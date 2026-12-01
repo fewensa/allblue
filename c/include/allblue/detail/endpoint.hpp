@@ -1,0 +1,166 @@
+#pragma once
+
+#include "flow.hpp"
+
+namespace allblue {
+enum class BleProfile { Auto, IvtFf00, FscUart, Custom = 1000 };
+enum class UsbBackend { Auto, UsbPrint, WinUsb, Libusb };
+enum class SerialParity : uint8_t { None, Odd, Even };
+enum class SerialFlowControl : uint8_t { None, RtsCts, XonXoff };
+
+namespace detail {
+inline const char* borrowed(const std::string& value) {
+    return value.empty() ? nullptr : value.c_str();
+}
+}
+
+class BleEndpoint {
+    friend class ALLBlue;
+    std::string id_, service_, write_, notify_, flow_uuid_;
+    std::optional<CustomFlowConfig> flow_;
+    allblue_ble_open_opts_t opts_{};
+    detail::Milliseconds timeout_{0};
+
+    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>& flow) const {
+        auto opts = opts_;
+        opts.struct_size = sizeof(opts);
+        if (!detail::valid_timeout(timeout_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid open timeout");
+        opts.connect_timeout_ms = static_cast<uint32_t>(timeout_.count());
+        opts.device_id = id_.c_str();
+        opts.service_uuid = detail::borrowed(service_);
+        opts.write_uuid = detail::borrowed(write_);
+        opts.notify_uuid = detail::borrowed(notify_);
+        opts.flow_uuid = detail::borrowed(flow_uuid_);
+        if (flow_) {
+            if (!flow_->parse) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Missing flow parser");
+            flow = std::make_unique<detail::FlowBox>(*flow_);
+            opts.custom_flow = &flow->native;
+        }
+        return detail::checked(allblue_open_ble(&opts, out));
+    }
+public:
+    explicit BleEndpoint(std::string id) : id_(std::move(id)) { opts_.write_with_response = -1; }
+    BleEndpoint& profile(BleProfile value) { opts_.profile = static_cast<int32_t>(value); return *this; }
+    BleEndpoint& write_mode(WriteMode value) { opts_.write_mode = static_cast<int32_t>(value); return *this; }
+    BleEndpoint& override_chunk_size(size_t value) { opts_.override_chunk_size = value; return *this; }
+    BleEndpoint& write_with_response(int32_t value) { opts_.write_with_response = value; return *this; }
+    BleEndpoint& ring_capacity(size_t value) { opts_.ring_capacity = value; return *this; }
+    BleEndpoint& connect_timeout(detail::Milliseconds timeout) { timeout_ = timeout; return *this; }
+    BleEndpoint& custom_uuids(std::string service, std::string write, std::string notify = {}, std::string flow = {}) {
+        service_ = std::move(service);
+        write_ = std::move(write);
+        notify_ = std::move(notify);
+        flow_uuid_ = std::move(flow);
+        return profile(BleProfile::Custom);
+    }
+    BleEndpoint& custom_flow(CustomFlowConfig config) { flow_ = std::move(config); return *this; }
+};
+
+class ClassicEndpoint {
+    friend class ALLBlue;
+    std::string id_, uuid_, protocol_;
+    allblue_classic_open_opts_t opts_{};
+    detail::Milliseconds timeout_{0};
+
+    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+        auto opts = opts_;
+        opts.struct_size = sizeof(opts);
+        if (!detail::valid_timeout(timeout_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid open timeout");
+        opts.connect_timeout_ms = static_cast<uint32_t>(timeout_.count());
+        opts.device_id = id_.c_str();
+        opts.spp_uuid = detail::borrowed(uuid_);
+        opts.mfi_protocol = detail::borrowed(protocol_);
+        return detail::checked(allblue_open_classic(&opts, out));
+    }
+public:
+    explicit ClassicEndpoint(std::string id) : id_(std::move(id)) { opts_.secure = 1; }
+    ClassicEndpoint& secure(bool value) { opts_.secure = value; return *this; }
+    ClassicEndpoint& ring_capacity(size_t value) { opts_.ring_capacity = value; return *this; }
+    ClassicEndpoint& connect_timeout(detail::Milliseconds timeout) { timeout_ = timeout; return *this; }
+    static ClassicEndpoint spp(std::string id) { return ClassicEndpoint(std::move(id)); }
+    static ClassicEndpoint mfi(std::string id, std::string protocol) {
+        ClassicEndpoint ep(std::move(id));
+        ep.protocol_ = std::move(protocol);
+        return ep;
+    }
+    ClassicEndpoint& spp_uuid(std::string uuid) { uuid_ = std::move(uuid); return *this; }
+};
+
+class UsbEndpoint {
+    friend class ALLBlue;
+    std::string serial_;
+    allblue_usb_open_opts_t opts_{};
+    detail::Milliseconds timeout_{0};
+
+    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+        auto opts = opts_;
+        opts.struct_size = sizeof(opts);
+        if (!detail::valid_timeout(timeout_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid open timeout");
+        opts.open_timeout_ms = static_cast<uint32_t>(timeout_.count());
+        opts.serial_number = detail::borrowed(serial_);
+        return detail::checked(allblue_open_usb(&opts, out));
+    }
+public:
+    UsbEndpoint(uint16_t vid, uint16_t pid) {
+        opts_.vid = vid;
+        opts_.pid = pid;
+        opts_.android_fd = opts_.interface_number = opts_.in_endpoint = opts_.out_endpoint = -1;
+    }
+    UsbEndpoint& backend(UsbBackend value) { opts_.backend = static_cast<int32_t>(value); return *this; }
+    UsbEndpoint& interface_number(int32_t value) { opts_.interface_number = value; return *this; }
+    UsbEndpoint& android_fd(int32_t value) { opts_.android_fd = value; return *this; }
+    UsbEndpoint& ring_capacity(size_t value) { opts_.ring_capacity = value; return *this; }
+    UsbEndpoint& open_timeout(detail::Milliseconds timeout) { timeout_ = timeout; return *this; }
+    UsbEndpoint& serial_number(std::string serial) { serial_ = std::move(serial); return *this; }
+    UsbEndpoint& endpoints(int32_t in, int32_t out) {
+        opts_.in_endpoint = in;
+        opts_.out_endpoint = out;
+        return *this;
+    }
+};
+
+class SerialEndpoint {
+    friend class ALLBlue;
+    std::string path_;
+    allblue_serial_open_opts_t opts_{};
+
+    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+        auto opts = opts_;
+        opts.struct_size = sizeof(opts);
+        opts.path = path_.c_str();
+        return detail::checked(allblue_open_serial(&opts, out));
+    }
+public:
+    explicit SerialEndpoint(std::string path, uint32_t baud = 115200) : path_(std::move(path)) {
+        opts_.baud_rate = baud;
+        opts_.android_fd = -1;
+    }
+    SerialEndpoint& data_bits(uint8_t value) { opts_.data_bits = value; return *this; }
+    SerialEndpoint& parity(SerialParity value) { opts_.parity = static_cast<uint8_t>(value); return *this; }
+    SerialEndpoint& stop_bits(uint8_t value) { opts_.stop_bits = value; return *this; }
+    SerialEndpoint& flow_control(SerialFlowControl value) { opts_.flow_control = static_cast<uint8_t>(value); return *this; }
+    SerialEndpoint& ring_capacity(size_t value) { opts_.ring_capacity = value; return *this; }
+    SerialEndpoint& android_fd(int32_t fd, uint16_t vid, uint16_t pid) {
+        opts_.android_fd = fd;
+        opts_.vid = vid;
+        opts_.pid = pid;
+        return *this;
+    }
+};
+
+class CustomEndpoint {
+    friend class ALLBlue;
+    allblue_custom_driver_vtable_t table_;
+    size_t capacity_;
+    WriteMode mode_;
+    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+        return detail::checked(allblue_open_custom(&table_, capacity_, static_cast<int32_t>(mode_), out));
+    }
+public:
+    explicit CustomEndpoint(allblue_custom_driver_vtable_t table, size_t capacity = 0,
+                            WriteMode mode = WriteMode::Default)
+        : table_(table), capacity_(capacity), mode_(mode) { table_.struct_size = sizeof(table_); }
+};
+
+using Endpoint = std::variant<BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint, CustomEndpoint>;
+} // namespace allblue

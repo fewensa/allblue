@@ -1,0 +1,109 @@
+#pragma once
+
+#include "channel.hpp"
+#include "endpoint.hpp"
+
+namespace allblue {
+enum class Transport { All, Ble, Classic, Usb, Serial };
+struct BleDetail {
+    int16_t rssi;
+    bool connectable;
+    uint16_t manufacturer_company_id;
+    std::vector<uint8_t> manufacturer_data;
+    std::vector<std::string> service_uuids;
+};
+struct ClassicDetail { int16_t rssi; bool paired; std::vector<std::string> service_uuids; };
+struct UsbDetail { uint16_t vid, pid; int32_t interface_number; std::optional<std::string> serial_number; };
+struct SerialDetail { std::string path; uint16_t vid, pid; std::optional<std::string> serial_number; };
+
+struct ALLBlueDevice {
+    std::string id;
+    std::optional<std::string> name;
+    Transport transport;
+    std::variant<BleDetail, ClassicDetail, UsbDetail, SerialDetail> detail;
+
+    Endpoint to_endpoint() const {
+        if (auto usb = std::get_if<UsbDetail>(&detail)) {
+            UsbEndpoint ep(usb->vid, usb->pid);
+            ep.interface_number(usb->interface_number);
+            if (usb->serial_number) ep.serial_number(*usb->serial_number);
+            return ep;
+        }
+        if (auto serial = std::get_if<SerialDetail>(&detail)) return SerialEndpoint(serial->path);
+        if (std::holds_alternative<ClassicDetail>(detail)) return ClassicEndpoint::spp(id);
+        return BleEndpoint(id);
+    }
+};
+using DevicePredicate = std::function<bool(const ALLBlueDevice&)>;
+using DeviceCallback = std::function<void(const ALLBlueDevice&)>;
+using DiscoverSubscription = detail::Subscription<struct DiscoverTag>;
+
+namespace detail {
+inline ALLBlueDevice device_from_native(const allblue_device_t& raw) {
+    ALLBlueDevice d{raw.id, optional_string(raw.name), static_cast<Transport>(raw.transport), {}};
+    std::vector<std::string> services;
+    for (size_t i = 0; i < raw.service_uuids_len; ++i) services.emplace_back(raw.service_uuids[i]);
+    switch (d.transport) {
+    case Transport::Usb:
+        d.detail = UsbDetail{raw.vid, raw.pid, raw.interface_number, optional_string(raw.serial_number)};
+        break;
+    case Transport::Serial:
+        d.detail = SerialDetail{raw.path ? raw.path : raw.id, raw.vid, raw.pid, optional_string(raw.serial_number)};
+        break;
+    case Transport::Classic:
+        d.detail = ClassicDetail{raw.rssi, raw.paired != 0, std::move(services)};
+        break;
+    default:
+        BleDetail ble{raw.rssi, raw.connectable != 0, raw.manufacturer_company_id, {}, std::move(services)};
+        if (raw.manufacturer_data_len)
+            ble.manufacturer_data.assign(raw.manufacturer_data, raw.manufacturer_data + raw.manufacturer_data_len);
+        d.detail = std::move(ble);
+    }
+    return d;
+}
+}
+
+class ALLBlue {
+    using Callbacks = detail::DiscoveryCallbacks<ALLBlueDevice, allblue_device_t, detail::device_from_native>;
+public:
+    ALLBlue() = delete;
+    static Result<Channel> open_nothrow(const Endpoint& ep) noexcept {
+        return detail::attempt([&]() -> Result<Channel> {
+            auto h = std::make_shared<detail::ChannelHandle>();
+            auto result = std::visit([&](auto& endpoint) { return endpoint.open(&h->raw, h->flow); }, ep);
+            if (!result.ok()) return result.error();
+            return Channel(std::move(h));
+        });
+    }
+    static Result<std::vector<ALLBlueDevice>> devices_nothrow(Transport transport = Transport::All, DevicePredicate filter = {}) noexcept {
+        return detail::attempt([&]() -> Result<std::vector<ALLBlueDevice>> {
+            auto accept = filter ? Callbacks::accept : nullptr;
+            detail::CallbackPin<Callbacks> pin({std::move(filter), {}});
+            allblue_device_t* list = nullptr;
+            size_t count = 0;
+            auto status = allblue_devices(static_cast<int32_t>(transport), accept, pin.context(), &list, &count);
+            if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+            return detail::snapshot<ALLBlueDevice>(list, count, detail::device_from_native, allblue_devices_free);
+        });
+    }
+    static Result<DiscoverSubscription> discover_nothrow(Transport transport, DeviceCallback on_device, DevicePredicate filter = {}) noexcept {
+        return detail::discover<DiscoverSubscription, allblue_discoverer_t>(
+            Callbacks{std::move(filter), std::move(on_device)},
+            [transport](auto predicate, auto notify, void* ctx, auto out) {
+                return allblue_discover(static_cast<int32_t>(transport), predicate, notify, ctx, out);
+            }, allblue_discover_stop, allblue_last_error_message);
+    }
+
+#ifdef ALLBLUE_HAS_EXCEPTIONS
+    static Channel open(const Endpoint& ep) {
+        return open_nothrow(ep).unwrap();
+    }
+    static std::vector<ALLBlueDevice> devices(Transport transport = Transport::All, DevicePredicate filter = {}) {
+        return devices_nothrow(transport, std::move(filter)).unwrap();
+    }
+    static DiscoverSubscription discover(Transport transport, DeviceCallback on_device, DevicePredicate filter = {}) {
+        return discover_nothrow(transport, std::move(on_device), std::move(filter)).unwrap();
+    }
+#endif
+};
+}
