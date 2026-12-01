@@ -1,0 +1,4 @@
+module CALLBlueHid {
+    header "bridge.h"
+    export *
+}
