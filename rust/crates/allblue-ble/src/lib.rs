@@ -1,5 +1,8 @@
 #![deny(unsafe_code)]
-#![cfg_attr(not(target_vendor = "apple"), forbid(unsafe_code))]
+#![cfg_attr(
+    not(any(target_vendor = "apple", target_os = "android")),
+    forbid(unsafe_code)
+)]
 
 pub mod backend;
 pub mod config;

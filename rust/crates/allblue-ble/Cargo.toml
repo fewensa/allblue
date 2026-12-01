@@ -21,6 +21,10 @@ async = ["allblue-core/async"]
 [dependencies]
 allblue-core = { path = "../allblue-core" }
 
+[target.'cfg(target_os = "android")'.dependencies]
+allblue-pal = { path = "../allblue-pal" }
+jni = { version = "0.21", default-features = false }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 allblue-pal = { path = "../allblue-pal" }
 libc = "0.2"

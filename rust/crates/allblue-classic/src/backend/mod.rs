@@ -1,3 +1,5 @@
+#[cfg(target_os = "android")]
+pub mod android_jni;
 #[cfg(any(target_vendor = "apple", test))]
 pub mod apple_ea;
 #[cfg(target_os = "linux")]
@@ -8,6 +10,8 @@ pub mod mock;
 #[cfg(windows)]
 pub mod windows_rfcomm;
 
+#[cfg(target_os = "android")]
+pub use android_jni::AndroidClassic as NativeBackend;
 #[cfg(target_os = "linux")]
 pub use linux_bluez::LinuxBluez as NativeBackend;
 #[cfg(windows)]

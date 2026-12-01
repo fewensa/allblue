@@ -1,3 +1,7 @@
+#[cfg(target_os = "android")]
+pub mod android_jni;
+#[cfg(target_os = "android")]
+pub use android_jni::{default_backend, AndroidJniBackend};
 #[cfg(target_os = "linux")]
 #[forbid(unsafe_code)]
 pub mod linux_bluez;
