@@ -1,4 +1,4 @@
-export CARGO_BUILD_JOBS := env_var_or_default("CARGO_BUILD_JOBS", "4")
+export CARGO_BUILD_JOBS := "4"
 
 check-hygiene:
     python3 scripts/check-hygiene.py
@@ -14,3 +14,38 @@ check-rust:
 
 test-rust:
     cargo test --manifest-path rust/Cargo.toml --workspace
+
+test-core:
+    cargo test --manifest-path rust/Cargo.toml -p allblue-core -p allblue-pal
+
+gen-headers-verify:
+    ./scripts/gen-headers.sh --verify
+
+build-ffi $target="":
+    python3 scripts/allblue_resolver.py --target "$target"
+
+build-wasm:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    output="${CARGO_TARGET_DIR:-rust/target}"
+    cargo build --manifest-path rust/Cargo.toml --target-dir "$output" --target wasm32-unknown-unknown -p allblue-wasm --profile release-ffi
+    wasm="$output/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm"
+    if command -v wasm-opt >/dev/null; then
+        wasm-opt -Oz "$wasm" -o "$wasm.opt"
+        mv "$wasm.opt" "$wasm"
+    fi
+
+build-xcframework:
+    ./scripts/build-xcframework.sh
+
+check-sizes $dist_dir="dist":
+    python3 scripts/check-size-budgets.py "$dist_dir"
+
+gen-manifest $version="0.1.0" $dist_dir="dist":
+    python3 scripts/gen-manifest.py --version "$version" --commit "$(git rev-parse HEAD)" --dist-dir "$dist_dir"
+
+sync-hashes $manifest="dist/manifest.json":
+    python3 scripts/sync-sdk-hashes.py --manifest "$manifest"
+
+test-resolver-faults:
+    python3 scripts/test-resolver-faults.py
