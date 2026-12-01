@@ -1,0 +1,344 @@
+import 'dart:async';
+import 'dart:ffi';
+import 'dart:typed_data';
+
+import 'package:ffi/ffi.dart';
+
+import '../channel.dart';
+import '../connection_state.dart';
+import '../exception.dart';
+import '../write_mode.dart';
+import 'bindings.dart';
+import 'custom_flow_bridge.dart';
+import 'library_loader.dart';
+import 'watcher_doorbell.dart';
+import 'worker_isolate.dart';
+
+/// Optional lifecycle hooks used by [CustomLoopbackChannel] so custom vtable
+/// callbacks always execute on their owning driver Isolate.
+final class CustomChannelHooks {
+  const CustomChannelHooks({
+    required this.maxPacketSize,
+    required this.write,
+    required this.onBeforeClose,
+    required this.onReleaseChannel,
+  });
+
+  final int Function() maxPacketSize;
+  final Future<void> Function(Uint8List data, int writeMode) write;
+  final Future<void> Function() onBeforeClose;
+  final Future<void> Function() onReleaseChannel;
+}
+
+/// Native `dart:ffi` implementation of the 11-member [ALLBlueChannel] contract.
+final class FfiALLBlueChannel implements ALLBlueChannel, Finalizable {
+  FfiALLBlueChannel._({
+    required Pointer<AllblueChannel> channel,
+    CustomFlowBridge? initialCustomFlow,
+    CustomChannelHooks? customHooks,
+  })  : _channel = channel,
+        _customFlow = initialCustomFlow,
+        _customHooks = customHooks {
+    if (customHooks == null) {
+      _finalizer.attach(this, channel.cast<Void>(), detach: this);
+    }
+  }
+
+  /// Wraps a newly opened native `allblue_channel_t*` handle.
+  factory FfiALLBlueChannel.fromAddress(
+    int address, {
+    CustomFlowBridge? initialCustomFlow,
+    CustomChannelHooks? customHooks,
+  }) {
+    final ptr = Pointer<AllblueChannel>.fromAddress(address);
+    if (ptr == nullptr) {
+      throw const ALLBlueInternalException('Native channel handle is null');
+    }
+    return FfiALLBlueChannel._(
+      channel: ptr,
+      initialCustomFlow: initialCustomFlow,
+      customHooks: customHooks,
+    );
+  }
+
+  static final NativeFinalizer _finalizer = NativeFinalizer(
+    AllblueNativeLibrary.instance.bindings.channelFreeNative,
+  );
+
+  Pointer<AllblueChannel> _channel;
+  final CustomChannelHooks? _customHooks;
+  CustomFlowBridge? _customFlow;
+  ChannelIoWorker? _readWorker;
+  ChannelIoWorker? _writeWorker;
+
+  final Set<ChannelDataWatcher> _dataWatchers = <ChannelDataWatcher>{};
+  final Set<ChannelStateWatcher> _stateWatchers = <ChannelStateWatcher>{};
+
+  bool _closing = false;
+  bool _closed = false;
+  Future<void>? _closeFuture;
+  int _inFlightOps = 0;
+  Completer<void>? _idleCompleter;
+
+  Pointer<AllblueChannel> _requireOpen() {
+    if (_closing || _closed || _channel == nullptr) {
+      throw const ALLBlueDisconnectedException('Channel is closed');
+    }
+    return _channel;
+  }
+
+  Future<T> _trackOp<T>(
+      Future<T> Function(Pointer<AllblueChannel> ch) action) async {
+    final ch = _requireOpen();
+    _inFlightOps++;
+    try {
+      return await action(ch);
+    } finally {
+      _inFlightOps--;
+      if (_inFlightOps == 0) {
+        final completer = _idleCompleter;
+        if (completer != null && !completer.isCompleted) {
+          completer.complete();
+        }
+      }
+    }
+  }
+
+  @override
+  ConnectionState get state {
+    if (_closed || _channel == nullptr) {
+      return ConnectionState.disconnected;
+    }
+    final raw = AllblueNativeLibrary.instance.bindings.channelState(_channel);
+    return ConnectionState.fromCode(raw);
+  }
+
+  @override
+  int get maxPacketSize {
+    if (_closed || _channel == nullptr) {
+      return 0;
+    }
+    final hooks = _customHooks;
+    if (hooks != null) {
+      return hooks.maxPacketSize();
+    }
+    return AllblueNativeLibrary.instance.bindings
+        .channelMaxPacketSize(_channel);
+  }
+
+  @override
+  Future<void> write(
+    Uint8List data, {
+    WriteMode mode = WriteMode.defaultMode,
+  }) {
+    return _trackOp((ch) async {
+      final hooks = _customHooks;
+      if (hooks != null) {
+        await hooks.write(data, mode.code);
+        return;
+      }
+      final worker = _writeWorker ??= ChannelIoWorker();
+      await worker.write(ch.address, data, mode.code);
+    });
+  }
+
+  @override
+  Future<Uint8List> read({
+    int maxBytes = 4096,
+    Duration timeout = const Duration(seconds: 2),
+  }) {
+    if (maxBytes < 0) {
+      return Future<Uint8List>.error(
+        const ALLBlueInvalidArgException('maxBytes must be non-negative'),
+      );
+    }
+    if (timeout.isNegative) {
+      return Future<Uint8List>.error(
+        const ALLBlueInvalidArgException('timeout must be non-negative'),
+      );
+    }
+    return _trackOp((ch) async {
+      if (maxBytes == 0) {
+        return Uint8List(0);
+      }
+      final worker = _readWorker ??= ChannelIoWorker();
+      return worker.read(ch.address, maxBytes, timeout.inMilliseconds);
+    });
+  }
+
+  @override
+  Future<Uint8List> readExact(
+    int length, {
+    Duration timeout = const Duration(seconds: 2),
+  }) {
+    if (length < 0) {
+      return Future<Uint8List>.error(
+        const ALLBlueInvalidArgException('length must be non-negative'),
+      );
+    }
+    if (timeout.isNegative) {
+      return Future<Uint8List>.error(
+        const ALLBlueInvalidArgException('timeout must be non-negative'),
+      );
+    }
+    return _trackOp((ch) async {
+      if (length == 0) {
+        return Uint8List(0);
+      }
+      final worker = _readWorker ??= ChannelIoWorker();
+      return worker.readExact(ch.address, length, timeout.inMilliseconds);
+    });
+  }
+
+  @override
+  Future<Uint8List> tryRead({int maxBytes = 4096}) async {
+    if (maxBytes < 0) {
+      throw const ALLBlueInvalidArgException('maxBytes must be non-negative');
+    }
+    final ch = _requireOpen();
+    if (maxBytes == 0) {
+      return Uint8List(0);
+    }
+    final lib = AllblueNativeLibrary.instance;
+    final buf = calloc<Uint8>(maxBytes);
+    final outRead = calloc<Size>();
+    try {
+      final status = lib.bindings.channelTryRead(ch, buf, maxBytes, outRead);
+      lib.checkStatus(status);
+      final count = outRead.value;
+      if (count == 0) {
+        return Uint8List(0);
+      }
+      return Uint8List.fromList(buf.asTypedList(count));
+    } finally {
+      calloc.free(buf);
+      calloc.free(outRead);
+    }
+  }
+
+  @override
+  Future<void> clearReadBuffer() async {
+    final ch = _requireOpen();
+    final lib = AllblueNativeLibrary.instance;
+    final status = lib.bindings.channelClearReadBuffer(ch);
+    lib.checkStatus(status);
+  }
+
+  @override
+  Stream<Uint8List> watch({int queueCapacity = 65536}) {
+    if (queueCapacity <= 0) {
+      return Stream<Uint8List>.error(
+        const ALLBlueInvalidArgException('queueCapacity must be positive'),
+      );
+    }
+    if (_closing || _closed || _channel == nullptr) {
+      return const Stream<Uint8List>.empty();
+    }
+    late final ChannelDataWatcher watcher;
+    watcher = ChannelDataWatcher(
+      channel: _channel,
+      queueCapacity: queueCapacity,
+      onDisposed: _dataWatchers.remove,
+    );
+    _dataWatchers.add(watcher);
+    return watcher.stream;
+  }
+
+  @override
+  Stream<ConnectionState> watchState() {
+    if (_closing || _closed || _channel == nullptr) {
+      return const Stream<ConnectionState>.empty();
+    }
+    late final ChannelStateWatcher watcher;
+    watcher = ChannelStateWatcher(
+      channel: _channel,
+      onDisposed: _stateWatchers.remove,
+    );
+    _stateWatchers.add(watcher);
+    return watcher.stream;
+  }
+
+  @override
+  Future<void> setCustomFlow(CustomFlowConfig flow) async {
+    final ch = _requireOpen();
+    final lib = AllblueNativeLibrary.instance;
+    final nextBridge = CustomFlowBridge(flow);
+    final flowStruct = nextBridge.allocStruct();
+    try {
+      final status = lib.bindings.channelSetCustomFlow(ch, flowStruct);
+      if (status != 0) {
+        nextBridge.close();
+        lib.checkStatus(status);
+      }
+      // Rust already drained the prior parser before channelSetCustomFlow returned.
+      final previous = _customFlow;
+      _customFlow = nextBridge;
+      previous?.close();
+    } finally {
+      calloc.free(flowStruct);
+    }
+  }
+
+  @override
+  Future<void> close() => _closeFuture ??= _performClose();
+
+  Future<void> _performClose() async {
+    if (_closed) {
+      return;
+    }
+    _closing = true;
+    final ch = _channel;
+
+    final hooks = _customHooks;
+    if (hooks != null) {
+      await hooks.onBeforeClose();
+    }
+
+    // 1. Close Track A watchers and state watchers before closing/freeing ch.
+    for (final watcher in _dataWatchers.toList()) {
+      await watcher.close();
+    }
+    _dataWatchers.clear();
+    for (final watcher in _stateWatchers.toList()) {
+      await watcher.close();
+    }
+    _stateWatchers.clear();
+
+    // 2. Signal native channel close on a background isolate so any blocked
+    //    read/write wakes up immediately.
+    if (ch != nullptr) {
+      try {
+        await runChannelClose(ch.address);
+      } on ALLBlueException {
+        // Channel may already be disconnected; continue deterministic cleanup.
+      }
+    }
+
+    // 3. Wait for all in-flight read/write operations to return before freeing.
+    if (_inFlightOps > 0) {
+      final idle = _idleCompleter ??= Completer<void>();
+      await idle.future;
+    }
+
+    // 4. Native close drained custom flow parsers; safe to close callable now.
+    final customFlow = _customFlow;
+    _customFlow = null;
+    customFlow?.close();
+
+    // 5. Shut down lazy read/write workers.
+    await _readWorker?.dispose();
+    _readWorker = null;
+    await _writeWorker?.dispose();
+    _writeWorker = null;
+
+    // 6. Release native channel memory exactly once.
+    _channel = nullptr;
+    _closed = true;
+    if (hooks != null) {
+      await hooks.onReleaseChannel();
+    } else if (ch != nullptr) {
+      _finalizer.detach(this);
+      AllblueNativeLibrary.instance.bindings.channelFree(ch);
+    }
+  }
+}

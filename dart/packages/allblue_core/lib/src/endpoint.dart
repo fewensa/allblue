@@ -1,0 +1,197 @@
+import 'package:meta/meta.dart';
+
+import 'options.dart';
+import 'transport.dart';
+import 'write_mode.dart';
+
+/// Base sealed hierarchy describing a target endpoint for [ALLBlue.open].
+@immutable
+sealed class ALLBlueEndpoint {
+  const ALLBlueEndpoint({this.ringCapacity = 0});
+
+  /// Transport family handled by this endpoint.
+  Transport get transport;
+
+  /// Optional inbound ring-buffer capacity in bytes (`0` uses core default).
+  final int ringCapacity;
+}
+
+/// Endpoint descriptor for a Bluetooth Low Energy (GATT) peripheral.
+@immutable
+final class BleEndpoint extends ALLBlueEndpoint {
+  const BleEndpoint({
+    required this.deviceId,
+    this.profile = BleProfile.auto,
+    this.serviceUuid,
+    this.writeUuid,
+    this.notifyUuid,
+    this.flowUuid,
+    this.writeWithResponse,
+    this.writeMode = WriteMode.defaultMode,
+    this.overrideChunkSize = 0,
+    this.customFlow,
+    this.connectTimeout = const Duration(seconds: 10),
+    super.ringCapacity = 0,
+  });
+
+  /// Platform BLE address or peripheral UUID.
+  final String deviceId;
+
+  /// Preset or custom GATT profile.
+  final BleProfile profile;
+
+  /// Custom GATT service UUID (required when [profile] is [BleProfile.custom]).
+  final String? serviceUuid;
+
+  /// Custom GATT write characteristic UUID.
+  final String? writeUuid;
+
+  /// Optional GATT notify/indicate characteristic UUID.
+  final String? notifyUuid;
+
+  /// Optional GATT flow-control characteristic UUID.
+  final String? flowUuid;
+
+  /// Write property preference: `null` = Auto (`-1`), `false` = WithoutResponse (`0`), `true` = WithResponse (`1`).
+  final bool? writeWithResponse;
+
+  /// Default write mode for this channel.
+  final WriteMode writeMode;
+
+  /// Optional chunk cap in bytes (`0` uses negotiated MTU).
+  final int overrideChunkSize;
+
+  /// Custom flow parser configuration when [writeMode] is [WriteMode.customFlow].
+  final CustomFlowConfig? customFlow;
+
+  /// Connection establishment timeout.
+  final Duration connectTimeout;
+
+  @override
+  Transport get transport => Transport.ble;
+}
+
+/// Endpoint descriptor for Bluetooth Classic (RFCOMM SPP / Apple MFi).
+@immutable
+final class ClassicEndpoint extends ALLBlueEndpoint {
+  const ClassicEndpoint({
+    required this.deviceId,
+    this.sppUuid,
+    this.mfiProtocol,
+    this.secure = true,
+    this.connectTimeout = const Duration(seconds: 10),
+    super.ringCapacity = 0,
+  });
+
+  /// Bluetooth MAC address or Apple ExternalAccessory identifier.
+  final String deviceId;
+
+  /// Optional RFCOMM SPP service UUID (defaults to standard SPP `0x1101`).
+  final String? sppUuid;
+
+  /// Optional Apple ExternalAccessory MFi protocol string.
+  final String? mfiProtocol;
+
+  /// Whether to request an authenticated/encrypted RFCOMM socket.
+  final bool secure;
+
+  /// Connection establishment timeout.
+  final Duration connectTimeout;
+
+  @override
+  Transport get transport => Transport.classic;
+}
+
+/// Endpoint descriptor for a direct USB device.
+@immutable
+final class UsbEndpoint extends ALLBlueEndpoint {
+  const UsbEndpoint({
+    required this.vid,
+    required this.pid,
+    this.serialNumber,
+    this.interfaceNumber,
+    this.inEndpoint,
+    this.outEndpoint,
+    this.backend = UsbBackend.auto,
+    this.androidFd,
+    this.openTimeout = const Duration(seconds: 5),
+    super.ringCapacity = 0,
+  });
+
+  /// USB Vendor ID.
+  final int vid;
+
+  /// USB Product ID.
+  final int pid;
+
+  /// Optional USB serial string filter.
+  final String? serialNumber;
+
+  /// Optional interface number (`null` maps to `-1` auto-select).
+  final int? interfaceNumber;
+
+  /// Optional bulk IN endpoint address (`null` maps to `-1` auto-select).
+  final int? inEndpoint;
+
+  /// Optional bulk OUT endpoint address (`null` maps to `-1` auto-select).
+  final int? outEndpoint;
+
+  /// USB transport driver backend.
+  final UsbBackend backend;
+
+  /// Detached Android `UsbDeviceConnection` file descriptor (`null` maps to `-1`).
+  final int? androidFd;
+
+  /// Device open timeout.
+  final Duration openTimeout;
+
+  @override
+  Transport get transport => Transport.usb;
+}
+
+/// Endpoint descriptor for a Serial / UART port.
+@immutable
+final class SerialEndpoint extends ALLBlueEndpoint {
+  const SerialEndpoint({
+    required this.path,
+    this.baudRate = 115200,
+    this.dataBits = 8,
+    this.parity = SerialParity.none,
+    this.stopBits = SerialStopBits.one,
+    this.flowControl = SerialFlowControl.none,
+    this.androidFd,
+    this.vid,
+    this.pid,
+    super.ringCapacity = 0,
+  });
+
+  /// OS serial port path (e.g. `/dev/ttyUSB0`, `/dev/cu.usbserial-*`, `COM3`).
+  final String path;
+
+  /// UART baud rate in bits per second.
+  final int baudRate;
+
+  /// Data bits per frame (`5`, `6`, `7`, or `8`).
+  final int dataBits;
+
+  /// Parity mode.
+  final SerialParity parity;
+
+  /// Stop bits configuration.
+  final SerialStopBits stopBits;
+
+  /// Hardware/software serial flow control.
+  final SerialFlowControl flowControl;
+
+  /// Optional Android USB-serial detached file descriptor (`null` maps to `-1`).
+  final int? androidFd;
+
+  /// Optional USB bridge vendor ID (Android USB-serial).
+  final int? vid;
+
+  /// Optional USB bridge product ID (Android USB-serial).
+  final int? pid;
+
+  @override
+  Transport get transport => Transport.serial;
+}

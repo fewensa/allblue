@@ -1,0 +1,51 @@
+import 'channel.dart';
+import 'device.dart';
+import 'endpoint.dart';
+import 'platform/runtime_stub.dart'
+    if (dart.library.ffi) 'native/native_runtime.dart'
+    if (dart.library.js_interop) 'platform/runtime_web_stub.dart'
+    as platform_runtime;
+import 'runtime.dart';
+import 'transport.dart';
+
+/// Global 3-method ALLBlue entrypoint (`open`, `devices`, `discover`).
+abstract final class ALLBlue {
+  static ALLBlueRuntime? _runtimeOverride;
+
+  static ALLBlueRuntime get _runtime =>
+      _runtimeOverride ?? platform_runtime.createPlatformRuntime();
+
+  /// Registers a custom [ALLBlueRuntime] (used by Web or test backends).
+  static void registerRuntime(ALLBlueRuntime? runtime) {
+    _runtimeOverride = runtime;
+  }
+
+  /// Opens a bidirectional [ALLBlueChannel] to [endpoint].
+  static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) {
+    return _runtime.open(endpoint);
+  }
+
+  /// Returns an immediate snapshot of discovered devices across [transport].
+  static Future<List<ALLBlueDevice>> devices({
+    Transport transport = Transport.all,
+    DeviceFilter? filter,
+  }) {
+    return _runtime.devices(transport: transport, filter: filter);
+  }
+
+  /// Streams live discovered devices across [transport].
+  ///
+  /// Canceling the returned subscription immediately stops underlying native
+  /// radio scans and hotplug monitors.
+  static Stream<ALLBlueDevice> discover({
+    Transport transport = Transport.all,
+    DeviceFilter? filter,
+    int queueCapacity = 256,
+  }) {
+    return _runtime.discover(
+      transport: transport,
+      filter: filter,
+      queueCapacity: queueCapacity,
+    );
+  }
+}

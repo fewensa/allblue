@@ -1,0 +1,132 @@
+import 'dart:typed_data';
+
+import 'package:meta/meta.dart';
+
+import 'endpoint.dart';
+import 'transport.dart';
+
+/// Transport-specific metadata attached to an [ALLBlueDevice].
+@immutable
+sealed class DeviceDetail {
+  const DeviceDetail();
+}
+
+/// Discovery metadata for a Bluetooth Low Energy peripheral.
+@immutable
+final class BleDetail extends DeviceDetail {
+  const BleDetail({
+    required this.rssi,
+    required this.connectable,
+    this.serviceUuids = const [],
+    this.manufacturerData = const [],
+  });
+
+  final int rssi;
+  final bool connectable;
+  final List<String> serviceUuids;
+  final List<(int companyId, Uint8List data)> manufacturerData;
+}
+
+/// Discovery metadata for a Bluetooth Classic device.
+@immutable
+final class ClassicDetail extends DeviceDetail {
+  const ClassicDetail({
+    required this.paired,
+    this.rssi,
+    this.sppUuids = const [],
+    this.mfiProtocols = const [],
+  });
+
+  final bool paired;
+  final int? rssi;
+  final List<String> sppUuids;
+  final List<String> mfiProtocols;
+}
+
+/// Discovery metadata for a USB device.
+@immutable
+final class UsbDetail extends DeviceDetail {
+  const UsbDetail({
+    required this.vid,
+    required this.pid,
+    this.serialNumber,
+    this.interfaceNumber,
+  });
+
+  final int vid;
+  final int pid;
+  final String? serialNumber;
+  final int? interfaceNumber;
+}
+
+/// Discovery metadata for a Serial / UART port.
+@immutable
+final class SerialDetail extends DeviceDetail {
+  const SerialDetail({
+    required this.path,
+    this.vid,
+    this.pid,
+    this.serialNumber,
+  });
+
+  final String path;
+  final int? vid;
+  final int? pid;
+  final String? serialNumber;
+}
+
+/// Unified device envelope returned by [ALLBlue.devices] and [ALLBlue.discover].
+@immutable
+final class ALLBlueDevice {
+  const ALLBlueDevice({
+    required this.id,
+    required this.name,
+    required this.transport,
+    required this.detail,
+  });
+
+  /// Transport-scoped stable identifier.
+  final String id;
+
+  /// Optional human-readable advertised or system name.
+  final String? name;
+
+  /// Transport family that discovered this device.
+  final Transport transport;
+
+  /// Transport-specific metadata payload.
+  final DeviceDetail detail;
+
+  /// Constructs a default-configured [ALLBlueEndpoint] matching this device.
+  ALLBlueEndpoint toEndpoint() {
+    return switch (detail) {
+      BleDetail() => BleEndpoint(deviceId: id),
+      ClassicDetail(:final sppUuids, :final mfiProtocols) => ClassicEndpoint(
+          deviceId: id,
+          sppUuid: sppUuids.isNotEmpty ? sppUuids.first : null,
+          mfiProtocol: mfiProtocols.isNotEmpty ? mfiProtocols.first : null,
+        ),
+      UsbDetail(
+        :final vid,
+        :final pid,
+        :final serialNumber,
+        :final interfaceNumber
+      ) =>
+        UsbEndpoint(
+          vid: vid,
+          pid: pid,
+          serialNumber: serialNumber,
+          interfaceNumber: interfaceNumber,
+        ),
+      SerialDetail(:final path, :final vid, :final pid) => SerialEndpoint(
+          path: path,
+          vid: vid,
+          pid: pid,
+        ),
+    };
+  }
+
+  @override
+  String toString() =>
+      'ALLBlueDevice(id: $id, name: $name, transport: ${transport.name})';
+}

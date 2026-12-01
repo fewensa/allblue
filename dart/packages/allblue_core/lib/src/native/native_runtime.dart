@@ -1,0 +1,81 @@
+import '../channel.dart';
+import '../device.dart';
+import '../endpoint.dart';
+import '../runtime.dart';
+import '../transport.dart';
+import 'custom_flow_bridge.dart';
+import 'ffi_channel.dart';
+import 'library_loader.dart';
+import 'watcher_doorbell.dart';
+import 'worker_isolate.dart';
+
+/// Creates the native `dart:ffi` runtime backed by `liballblue`.
+ALLBlueRuntime createPlatformRuntime() => const NativeALLBlueRuntime();
+
+/// Native FFI implementation of [ALLBlueRuntime].
+final class NativeALLBlueRuntime implements ALLBlueRuntime {
+  const NativeALLBlueRuntime();
+
+  @override
+  Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) async {
+    // Ensure ABI handshake succeeds on the caller isolate before spawning work.
+    AllblueNativeLibrary.instance;
+
+    switch (endpoint) {
+      case BleEndpoint():
+        CustomFlowBridge? flowBridge;
+        if (endpoint.customFlow != null) {
+          flowBridge = CustomFlowBridge(endpoint.customFlow!);
+        }
+        try {
+          final chAddress = await runOpenBle(
+            endpoint,
+            customFlowParseAddress: flowBridge?.nativeFunction.address,
+          );
+          return FfiALLBlueChannel.fromAddress(
+            chAddress,
+            initialCustomFlow: flowBridge,
+          );
+        } on Object {
+          flowBridge?.close();
+          rethrow;
+        }
+      case ClassicEndpoint():
+        final chAddress = await runOpenClassic(endpoint);
+        return FfiALLBlueChannel.fromAddress(chAddress);
+      case UsbEndpoint():
+        final chAddress = await runOpenUsb(endpoint);
+        return FfiALLBlueChannel.fromAddress(chAddress);
+      case SerialEndpoint():
+        final chAddress = await runOpenSerial(endpoint);
+        return FfiALLBlueChannel.fromAddress(chAddress);
+    }
+  }
+
+  @override
+  Future<List<ALLBlueDevice>> devices({
+    Transport transport = Transport.all,
+    DeviceFilter? filter,
+  }) async {
+    AllblueNativeLibrary.instance;
+    final all = await runListDevices(transport);
+    if (filter == null) {
+      return List<ALLBlueDevice>.unmodifiable(all);
+    }
+    return List<ALLBlueDevice>.unmodifiable(all.where(filter));
+  }
+
+  @override
+  Stream<ALLBlueDevice> discover({
+    Transport transport = Transport.all,
+    DeviceFilter? filter,
+    int queueCapacity = 256,
+  }) {
+    AllblueNativeLibrary.instance;
+    return openDiscoveryStream(
+      transport: transport,
+      filter: filter,
+      queueCapacity: queueCapacity,
+    );
+  }
+}
