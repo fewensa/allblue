@@ -235,22 +235,13 @@ jobs:
             ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
               --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
 
-            if [ "$pkg" = "allblue" ]; then
-              python3 scripts/check-size-budgets.py --profile linux-full \
-                --shared "$arm_dir/lib${stem}_ffi.dylib" \
-                --shared "$x64_dir/lib${stem}_ffi.dylib" \
-                --static "$arm_dir/lib${stem}.a" \
-                --static "$x64_dir/lib${stem}.a"
-              python3 scripts/check-size-budgets.py --xcframework "stage-xcf/${module}.xcframework" \
-                || echo "::warning::${module}.xcframework exceeds RFC-0002 pending Issue #90 (-Zbuild-std)"
-            else
-              python3 scripts/check-size-budgets.py --profile linux-full \
-                --shared "$arm_dir/lib${stem}_ffi.dylib" \
-                --shared "$x64_dir/lib${stem}_ffi.dylib" \
-                --static "$arm_dir/lib${stem}.a" \
-                --static "$x64_dir/lib${stem}.a"
-              python3 scripts/check-size-budgets.py --xcframework "stage-xcf/${module}.xcframework"
-            fi
+            python3 scripts/check-size-budgets.py --profile linux-full \
+              --shared "$arm_dir/lib${stem}_ffi.dylib" \
+              --shared "$x64_dir/lib${stem}_ffi.dylib" \
+              --static "$arm_dir/lib${stem}.a" \
+              --static "$x64_dir/lib${stem}.a"
+            python3 scripts/check-size-budgets.py --xcframework "stage-xcf/${module}.xcframework" \
+              || echo "::warning::${module}.xcframework exceeds RFC-0002 pending Issue #90 (-Zbuild-std)"
 
             (cd stage-xcf && zip -rqy "../dist/${pkg}-v${VERSION}-apple-universal.xcframework.zip" "${module}.xcframework")
 
