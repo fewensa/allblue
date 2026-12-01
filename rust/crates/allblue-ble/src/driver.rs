@@ -1,0 +1,127 @@
+use crate::{
+    resolve_gatt_profile, Advertisement, BleEndpoint, DiscoveredService, ResolvedProfile, ScanSink,
+    Uuid, WritePropertyMode,
+};
+use allblue_core::{
+    Channel, DiscoveryBackend, Error, ErrorCode, InboundSink, RawDriver, Result, Transport,
+};
+use std::{any::Any, sync::Arc, time::Duration};
+
+pub type NotificationHandler = Arc<dyn Fn(&[u8]) + Send + Sync>;
+
+/// Platform adapter. Each successful connection and scan owns its own OS resources.
+pub trait BleBackend: Send + Sync {
+    fn devices(&self) -> Result<Vec<Advertisement>>;
+    fn start_scan(&self, sink: Arc<dyn ScanSink>) -> Result<Box<dyn DiscoveryBackend>>;
+    fn connect(&self, device_id: &str, timeout: Duration) -> Result<Arc<dyn BleConnection>>;
+}
+
+/// Operations on one connected peripheral. Methods may invoke callbacks synchronously.
+pub trait BleConnection: Send + Sync {
+    fn services(&self) -> Result<Vec<DiscoveredService>>;
+    /// Install readiness, link-loss and error callbacks. Fail if already disconnected.
+    fn attach(&self, sink: Arc<dyn InboundSink>) -> Result<()>;
+    /// Arm the callback before enabling the CCCD. Return after the OS confirms enablement.
+    fn subscribe(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        handler: NotificationHandler,
+    ) -> Result<()>;
+    fn negotiated_mtu(&self) -> usize;
+    fn read_rssi(&self) -> Result<i16>;
+    fn is_write_ready(&self) -> bool;
+    /// Return after OS acceptance (or acknowledgement for WithResponse).
+    fn write(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+    ) -> Result<usize>;
+    /// Idempotent. Release all callbacks and handles, including after a partial open.
+    fn close(&self) -> Result<()>;
+}
+
+pub struct BleChannelDriver {
+    connection: Arc<dyn BleConnection>,
+    profile: ResolvedProfile,
+}
+
+impl BleChannelDriver {
+    pub fn open(backend: &dyn BleBackend, endpoint: BleEndpoint) -> Result<Channel> {
+        if endpoint.device_id.is_empty() {
+            return Err(Error::new(ErrorCode::InvalidArg, "Device ID is empty"));
+        }
+        let connection = backend.connect(&endpoint.device_id, endpoint.connect_timeout)?;
+        let result = (|| {
+            let profile = resolve_gatt_profile(&connection.services()?, &endpoint)?;
+            let mut config = endpoint.channel;
+            config.write_mode = profile.write_mode;
+            Channel::open_with(config, |sink| {
+                connection.attach(sink.clone())?;
+                if let Some(flow) = profile.flow_uuid {
+                    let sink = sink.clone();
+                    connection.subscribe(
+                        profile.service_uuid,
+                        flow,
+                        Arc::new(move |b| sink.push_flow_control(b)),
+                    )?;
+                }
+                if let Some(notify) = profile.notify_uuid {
+                    connection.subscribe(
+                        profile.service_uuid,
+                        notify,
+                        Arc::new(move |b| sink.push_data(b)),
+                    )?;
+                }
+                Ok(Box::new(Self {
+                    connection: connection.clone(),
+                    profile,
+                }))
+            })
+        })();
+        if result.is_err() {
+            let _ = connection.close();
+        }
+        result
+    }
+
+    pub fn profile(&self) -> &ResolvedProfile {
+        &self.profile
+    }
+
+    pub fn negotiated_mtu(&self) -> usize {
+        self.connection.negotiated_mtu()
+    }
+
+    pub fn read_rssi(&self) -> Result<i16> {
+        self.connection.read_rssi()
+    }
+}
+
+impl RawDriver for BleChannelDriver {
+    fn transport(&self) -> Option<Transport> {
+        Some(Transport::Ble)
+    }
+    fn max_packet_size(&self) -> usize {
+        self.negotiated_mtu().saturating_sub(3).clamp(20, 512)
+    }
+    fn is_write_ready(&self) -> bool {
+        self.connection.is_write_ready()
+    }
+    fn write_packet(&self, packet: &[u8]) -> Result<usize> {
+        self.connection.write(
+            self.profile.service_uuid,
+            self.profile.write_uuid,
+            self.profile.write_property,
+            packet,
+        )
+    }
+    fn close(&self) -> Result<()> {
+        self.connection.close()
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
