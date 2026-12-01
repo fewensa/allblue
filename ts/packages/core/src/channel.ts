@@ -1,0 +1,33 @@
+import type { ALLBlueDevice, Transport } from "./device.js";
+import type { Endpoint } from "./endpoints.js";
+import type { CustomFlowConfig, WriteMode } from "./flow.js";
+
+export type ConnectionState = "connecting" | "connected" | "disconnecting" | "disconnected";
+export interface SignalOptions { signal?: AbortSignal }
+export interface DeviceOptions extends SignalOptions {
+  transport?: Transport;
+  filter?: (device: ALLBlueDevice) => boolean;
+}
+export interface ReadOptions extends SignalOptions { timeoutMs?: number }
+export interface WriteOptions extends SignalOptions { mode?: WriteMode }
+export interface WatchOptions extends SignalOptions { queueCapacity?: number }
+export interface ALLBlueChannel extends AsyncDisposable {
+  readonly state: ConnectionState;
+  readonly maxPacketSize: number;
+  readonly writable: WritableStream<Uint8Array>;
+  write(data: Uint8Array, options?: WriteOptions): Promise<void>;
+  read(maxBytes?: number, options?: ReadOptions): Promise<Uint8Array>;
+  readExact(length: number, options?: ReadOptions): Promise<Uint8Array>;
+  tryRead(maxBytes?: number): Promise<Uint8Array>;
+  clearReadBuffer(): Promise<void>;
+  watch(options?: WatchOptions): ReadableStream<Uint8Array>;
+  watchState(options?: SignalOptions): ReadableStream<ConnectionState>;
+  setCustomFlow(flow: CustomFlowConfig): Promise<void>;
+  close(): Promise<void>;
+  [Symbol.asyncDispose](): Promise<void>;
+}
+export interface ALLBlueNamespace {
+  open(endpoint: Endpoint, options?: SignalOptions): Promise<ALLBlueChannel>;
+  devices(options?: DeviceOptions): Promise<ALLBlueDevice[]>;
+  discover(options?: DeviceOptions): ReadableStream<ALLBlueDevice>;
+}

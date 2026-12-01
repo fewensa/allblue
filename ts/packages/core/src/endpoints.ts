@@ -1,0 +1,50 @@
+import type { BleProfile, CustomFlowConfig, WriteMode } from "./flow.js";
+
+interface BufferOptions { ringCapacity?: number }
+export interface BleEndpoint extends BufferOptions {
+  transport: "ble";
+  deviceId?: string;
+  profile?: BleProfile;
+  serviceUuid?: string;
+  writeUuid?: string;
+  notifyUuid?: string;
+  flowUuid?: string;
+  writeWithResponse?: boolean;
+  writeMode?: WriteMode;
+  overrideChunkSize?: number;
+  connectTimeoutMs?: number;
+  customFlow?: CustomFlowConfig;
+}
+export interface ClassicEndpoint extends BufferOptions {
+  transport: "classic";
+  deviceId: string;
+  sppUuid?: string;
+  mfiProtocol?: string;
+  secure?: boolean;
+  connectTimeoutMs?: number;
+}
+export interface UsbEndpoint extends BufferOptions {
+  transport: "usb";
+  vid: number;
+  pid: number;
+  serialNumber?: string;
+  interfaceNumber?: number;
+  inEndpoint?: number;
+  outEndpoint?: number;
+  backend?: "auto" | "usbprint" | "winusb" | "libusb";
+  androidFd?: number;
+  openTimeoutMs?: number;
+}
+export interface SerialEndpoint extends BufferOptions {
+  transport: "serial";
+  path?: string;
+  baudRate?: number;
+  dataBits?: 5 | 6 | 7 | 8;
+  parity?: "none" | "odd" | "even";
+  stopBits?: 1 | 2;
+  flowControl?: "none" | "rts-cts" | "xon-xoff";
+  androidFd?: number;
+  vid?: number;
+  pid?: number;
+}
+export type Endpoint = BleEndpoint | ClassicEndpoint | UsbEndpoint | SerialEndpoint;
