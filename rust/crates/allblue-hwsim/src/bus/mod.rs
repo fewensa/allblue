@@ -14,3 +14,5 @@ pub mod unix_pty;
 mod usbip_peripheral;
 #[cfg(target_os = "linux")]
 mod usbip_wire;
+#[cfg(windows)]
+pub mod windows_overlapped;
