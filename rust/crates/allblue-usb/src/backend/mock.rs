@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use crate::{
     config::{select_endpoints, BulkEndpoints, UsbInterface},
     discovery::device,
