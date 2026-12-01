@@ -342,12 +342,18 @@ jobs:
 
       - name: Install Linux vHIL, BlueZ, and build dependencies
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config \
-            bluez bluez-test-tools dbus acl
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config dbus acl
           sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)" || true
-          sudo systemctl stop bluetooth.service || true
+          if sudo modprobe hci_vhci 2>/dev/null && [ -c /dev/vhci ]; then
+            sudo apt-get install -y --no-install-recommends bluez bluez-test-tools
+            sudo systemctl stop bluetooth.service || true
+          else
+            sudo apt-get install -y --no-install-recommends \
+              qemu-system-x86 qemu-utils cloud-image-utils
+          fi
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -411,7 +417,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build pkg-config libdbus-1-dev libudev-dev libusb-1.0-0-dev
+            cmake ninja-build pkg-config libffi-dev python3-venv \
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -428,18 +435,32 @@ jobs:
         with:
           sdk: stable
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.32.1"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - uses: actions/download-artifact@v4
         with:
           name: dist-linux-x86_64-gnu
           path: dist
 
-      - name: Unpack native libraries for SDK testing
+      - name: Unpack native libraries and fetch Cargo cache for SDK testing
         run: |
           set -euo pipefail
           mkdir -p native-stage
           for archive in dist/*-linux-x86_64-gnu.tar.gz; do
             tar -xzf "$archive" -C native-stage
           done
+          cargo fetch --manifest-path rust/Cargo.toml
           echo "ALLBLUE_LIB_DIR=${PWD}/native-stage/lib" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=${PWD}/native-stage/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
 
@@ -485,26 +506,27 @@ jobs:
             )
           fi
 
-      - name: Auto-activate Stage-4 and Stage-5 SDK and vHIL suites
+      - name: Test Python, TypeScript, JVM, and auto-activated Stage-4/5 suites
         run: |
           set -euo pipefail
           if [ -f python/allblue/pyproject.toml ]; then
             python3 -m venv .venv-py
             .venv-py/bin/pip install --upgrade pip pytest
             .venv-py/bin/pip install -e python/allblue
+            .venv-py/bin/pytest python/allblue/tests
             if [ -f python/allblue-hid/pyproject.toml ]; then
               .venv-py/bin/pip install -e python/allblue-hid
+              .venv-py/bin/pytest python/allblue-hid/tests
             fi
-            .venv-py/bin/pytest python
           fi
           if [ -f ts/package.json ]; then
-            (cd ts && npm ci && npm test)
+            (cd ts && pnpm install --frozen-lockfile && pnpm build && pnpm typecheck && pnpm test)
           fi
           if [ -f jvm/settings.gradle.kts ] || [ -f jvm/build.gradle.kts ]; then
             if [ -x jvm/gradlew ]; then
-              (cd jvm && ./gradlew test --no-daemon)
+              jvm/gradlew --max-workers=4 -p jvm check assemble --no-daemon
             elif command -v gradle >/dev/null; then
-              gradle -p jvm test --no-daemon
+              gradle -p jvm check assemble --no-daemon
             fi
           fi
           if [ -f zig/build.zig ] && command -v zig >/dev/null; then
@@ -517,7 +539,7 @@ jobs:
             (cd swift && swift test)
           fi
           if [ -f tests/web-vhil/package.json ]; then
-            (cd tests/web-vhil && npm ci && npm test)
+            (cd tests/web-vhil && pnpm install --frozen-lockfile && pnpm test)
           fi
           if [ -x tests/vhil-polyglot/run.sh ]; then
             ./tests/vhil-polyglot/run.sh
