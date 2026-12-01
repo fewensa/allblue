@@ -1,7 +1,11 @@
 //! Ownership and interruptible I/O primitives for native transports.
 #![allow(unsafe_code)]
 
+#[cfg(target_os = "macos")]
+pub mod apple;
 mod error;
+#[cfg(any(windows, target_os = "macos"))]
+pub mod hid;
 pub use error::PalError;
 
 #[cfg(any(target_os = "android", feature = "jni"))]

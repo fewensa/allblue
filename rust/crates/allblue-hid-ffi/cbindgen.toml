@@ -1,0 +1,41 @@
+language = "C"
+include_guard = "ALLBLUE_HID_H"
+cpp_compat = true
+usize_is_size_t = true
+style = "both"
+documentation = true
+no_includes = true
+sys_includes = ["stddef.h", "stdint.h"]
+after_includes = """
+/* ABI v1. All callbacks may run on library threads. Callback arguments are
+ * borrowed until return. Keep handles live until concurrent calls finish.
+ * Set struct_size to sizeof(struct) in every input structure.
+ * Report IDs are separate from payload bytes, including for ID zero.
+ * A zero queue capacity selects 256 reports. Overflow discards the oldest.
+ */
+enum {
+    ALLBLUE_HID_OK = 0,
+    ALLBLUE_HID_ERR_INVALID_ARG = -1,
+    ALLBLUE_HID_ERR_NOT_FOUND = -2,
+    ALLBLUE_HID_ERR_PERMISSION = -3,
+    ALLBLUE_HID_ERR_TIMEOUT = -4,
+    ALLBLUE_HID_ERR_DISCONNECTED = -5,
+    ALLBLUE_HID_ERR_PACKET_TOO_BIG = -6,
+    ALLBLUE_HID_ERR_UNSUPPORTED = -7,
+    ALLBLUE_HID_ERR_BUSY = -8,
+    ALLBLUE_HID_ERR_IO = -9,
+    ALLBLUE_HID_ERR_INTERNAL = -10
+};
+enum {
+    ALLBLUE_HID_BUS_UNKNOWN = 0,
+    ALLBLUE_HID_BUS_USB = 1,
+    ALLBLUE_HID_BUS_BLUETOOTH = 2,
+    ALLBLUE_HID_BUS_BLE_HOGP = 3
+};
+"""
+[export.rename]
+"Device" = "allblue_hid_device"
+"Discovery" = "allblue_hid_discoverer"
+"DeviceQueue" = "allblue_hid_discover_watcher"
+"ReportQueue" = "allblue_hid_watcher"
+"InputSink" = "allblue_hid_input_sink"

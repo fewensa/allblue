@@ -8,7 +8,10 @@ use std::{
     time::Duration,
 };
 
-pub(crate) trait Transport: Send + Sync {
+/// A discrete-report transport. Input arrives separately through a HidInputSink.
+pub trait Transport: Send + Sync {
+    /// Wake platform I/O already in flight when the last device handle closes.
+    fn cancel(&self) {}
     fn output(&self, id: u8, data: &[u8]) -> HidResult<usize>;
     fn send_feature(&self, id: u8, data: &[u8]) -> HidResult<()>;
     fn get_feature(&self, id: u8, buf: &mut [u8]) -> HidResult<usize>;
@@ -23,7 +26,9 @@ impl Handle {
     fn close(&self) {
         let transport = lock(&self.transport).take();
         self.reports.close(HidError::disconnected());
-        drop(transport);
+        if let Some(transport) = transport {
+            transport.cancel();
+        }
     }
 }
 impl Drop for Handle {
@@ -53,54 +58,21 @@ impl ALLBlueHidDevice {
     pub fn devices(
         filter: Option<impl Fn(&ALLBlueHidInfo) -> bool>,
     ) -> HidResult<Vec<ALLBlueHidInfo>> {
-        #[cfg(target_os = "linux")]
-        {
-            let mut devices = crate::backend::linux_hidraw::devices()?;
-            if let Some(filter) = filter {
-                devices.retain(filter);
-            }
-            Ok(devices)
+        let mut devices = crate::backend::platform::devices()?;
+        if let Some(filter) = filter {
+            devices.retain(filter);
         }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = filter;
-            Err(HidError::new(
-                HidErrorCode::Unsupported,
-                "HID discovery unavailable",
-            ))
-        }
+        Ok(devices)
     }
 
     pub fn discover(
         filter: Option<impl Fn(&ALLBlueHidInfo) -> bool + Send + 'static>,
     ) -> HidResult<HidDeviceWatcher> {
-        #[cfg(target_os = "linux")]
-        {
-            crate::backend::linux_hidraw::discover(filter)
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = filter;
-            Err(HidError::new(
-                HidErrorCode::Unsupported,
-                "HID discovery unavailable",
-            ))
-        }
+        crate::backend::platform::discover(filter)
     }
 
     pub fn open(info: &ALLBlueHidInfo) -> HidResult<Self> {
-        #[cfg(target_os = "linux")]
-        {
-            crate::backend::linux_hidraw::open(info, Reports::new(crate::report_queue::CAPACITY))
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = info;
-            Err(HidError::new(
-                HidErrorCode::Unsupported,
-                "HID transport unavailable",
-            ))
-        }
+        crate::backend::platform::open(info, Reports::new(crate::report_queue::CAPACITY))
     }
 
     pub fn write_output_report(&self, report_id: u8, data: &[u8]) -> HidResult<usize> {

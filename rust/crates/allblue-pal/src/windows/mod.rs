@@ -1,4 +1,5 @@
 mod handle;
+pub mod hid;
 mod overlapped;
 
 pub use handle::OwnedHandle;

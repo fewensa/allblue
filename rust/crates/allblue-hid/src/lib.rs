@@ -6,6 +6,7 @@ mod info;
 mod report_queue;
 mod watcher;
 
-pub use device::ALLBlueHidDevice;
+pub use backend::custom::HidInputSink;
+pub use device::{ALLBlueHidDevice, Transport as HidTransport};
 pub use info::{ALLBlueHidInfo, HidBusType, HidError, HidErrorCode, HidReport, HidResult};
 pub use watcher::{HidDeviceWatcher, HidReportWatcher, HidWatcher};
