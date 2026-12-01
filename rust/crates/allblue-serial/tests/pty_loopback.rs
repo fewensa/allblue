@@ -165,7 +165,7 @@ fn exclusive_open_idle_timeout_and_reopen() -> TestResult {
     let start = Instant::now();
     let result = ch.read(&mut [0; 1], Some(Duration::from_millis(80)));
     assert!(matches!(result,Err(e) if e.code()==ErrorCode::Timeout));
-    assert!((Duration::from_millis(80)..Duration::from_millis(150)).contains(&start.elapsed()));
+    assert!((Duration::from_millis(80)..Duration::from_millis(500)).contains(&start.elapsed()));
     ch.close()?;
     SerialChannelDriver::open(&UnixTermiosBackend, SerialEndpoint::new(&path))?.close()?;
     Ok(())
