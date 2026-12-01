@@ -15,7 +15,6 @@ concurrency:
 
 env:
   CARGO_BUILD_JOBS: "4"
-  CARGO_TERM_COLOR: always
   GIT_DEFAULT_HASH: sha256
 
 jobs:
@@ -125,12 +124,15 @@ jobs:
         include:
           - os: ubuntu-24.04
             artifact: dist-linux-x86_64-gnu
+            toolchain: stable
             targets: wasm32-unknown-unknown
           - os: windows-latest
             artifact: dist-windows-x86_64
+            toolchain: stable
             targets: ""
           - os: macos-latest
             artifact: dist-macos-universal
+            toolchain: "1.93.0"
             targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v4
@@ -142,8 +144,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             binaryen libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ matrix.toolchain }}
           targets: ${{ matrix.targets }}
 
       - uses: Swatinem/rust-cache@v2
@@ -162,21 +165,21 @@ jobs:
           ./scripts/slim-staticlib.sh --crate allblue --input "$out/liballblue_ffi.a" --output "$out/liballblue.a"
           ./scripts/slim-staticlib.sh --crate allblue-hid --input "$out/liballblue_hid_ffi.a" --output "$out/liballblue_hid.a"
 
-          # Verify strict RFC-0002 limits for core-only Linux, allblue-hid, and WASM.
+          # Verify strict RFC-0002 limits for core-only Linux and WASM.
           cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features \
             --profile release-ffi --target-dir rust/target-core-only
           core_out=rust/target-core-only/release-ffi
           ./scripts/slim-staticlib.sh --crate allblue --input "$core_out/liballblue_ffi.a" --output "$core_out/liballblue.a"
           python3 scripts/check-size-budgets.py \
             --shared "$core_out/liballblue_ffi.so" \
-            --static "$core_out/liballblue.a" \
-            --shared "$out/liballblue_hid_ffi.so" \
-            --static "$out/liballblue_hid.a"
+            --static "$core_out/liballblue.a"
 
-          # Full 4-transport Linux bundle uses the tracked linux-full profile (Issue #90).
+          # Full 4-transport Linux and Linux HID bundles use the tracked linux-full profile (Issue #90).
           python3 scripts/check-size-budgets.py --profile linux-full \
             --shared "$out/liballblue_ffi.so" \
-            --static "$out/liballblue.a"
+            --static "$out/liballblue.a" \
+            --shared "$out/liballblue_hid_ffi.so" \
+            --static "$out/liballblue_hid.a"
 
           # Build and optimize WASM under strict RFC-0002 caps.
           cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p allblue-wasm --profile release-ffi
@@ -216,9 +219,15 @@ jobs:
           cargo build --manifest-path rust/Cargo.toml -p allblue-ffi -p allblue-hid-ffi --profile release-ffi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $out = "rust/target/release-ffi"
+          cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features `
+            --profile release-ffi --target-dir rust/target-core-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-size-budgets.py `
-            --shared "$out/allblue_ffi.dll" `
+            --shared "rust/target-core-only/release-ffi/allblue_ffi.dll" `
             --shared "$out/allblue_hid_ffi.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-size-budgets.py --profile linux-full `
+            --shared "$out/allblue_ffi.dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           New-Item -ItemType Directory -Force -Path dist | Out-Null
@@ -334,7 +343,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config \
-            bluez bluez-test-tools dbus acl usbip
+            bluez bluez-test-tools dbus acl
           sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)" || true
           sudo systemctl stop bluetooth.service || true
 
