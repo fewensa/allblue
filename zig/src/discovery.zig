@@ -1,0 +1,67 @@
+const std = @import("std");
+const c = @import("c.zig").abi;
+const errors = @import("error.zig");
+const Transport = @import("types.zig").Transport;
+const Endpoint = @import("endpoint.zig").Endpoint;
+const ALLBlueDevice = @import("device.zig").ALLBlueDevice;
+const Allocator = std.mem.Allocator;
+
+pub const DiscoverSubscription = struct {
+    raw: ?*c.allblue_discoverer_t,
+    pub fn cancel(self: *DiscoverSubscription) void {
+        const handle = self.raw orelse return;
+        self.raw = null;
+        c.allblue_discover_stop(handle);
+    }
+};
+
+const Filter = *const fn (ALLBlueDevice) bool;
+
+fn filterDevice(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.c) u8 {
+    const predicate: *const Filter = @ptrCast(@alignCast(user));
+    return @intFromBool(predicate.*(ALLBlueDevice.borrowed(@ptrCast(raw))));
+}
+
+pub const ALLBlue = struct {
+    pub const open = Endpoint.open;
+
+    pub fn devices(a: Allocator, transport: Transport, filter: ?Filter) (Allocator.Error || errors.Error)![]ALLBlueDevice {
+        var list: [*c]c.allblue_device_t = null;
+        var count: usize = 0;
+        var predicate = filter;
+        try errors.check(c.allblue_devices(@intFromEnum(transport), if (filter != null) filterDevice else null, if (predicate) |*p| @ptrCast(p) else null, &list, &count));
+        defer c.allblue_devices_free(list, count);
+        return copySnapshot(a, list[0..count]);
+    }
+
+    pub fn freeDevices(a: Allocator, list: []ALLBlueDevice) void {
+        for (list) |d| d.deinit(a);
+        a.free(list);
+    }
+
+    pub fn discover(transport: Transport, ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueDevice) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void) errors.Error!DiscoverSubscription {
+        const Callback = struct {
+            fn accept(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.c) u8 {
+                return @intFromBool(filter.?(@ptrCast(@alignCast(user)), ALLBlueDevice.borrowed(@ptrCast(raw))));
+            }
+            fn found(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.c) void {
+                on_device(@ptrCast(@alignCast(user)), ALLBlueDevice.borrowed(@ptrCast(raw)));
+            }
+        };
+        var handle: ?*c.allblue_discoverer_t = null;
+        try errors.check(c.allblue_discover(@intFromEnum(transport), if (filter != null) Callback.accept else null, Callback.found, @constCast(ctx), &handle));
+        return .{ .raw = handle };
+    }
+};
+
+pub fn copySnapshot(a: Allocator, raw: []const c.allblue_device_t) Allocator.Error![]ALLBlueDevice {
+    const list = try a.alloc(ALLBlueDevice, raw.len);
+    errdefer a.free(list);
+    var completed: usize = 0;
+    errdefer for (list[0..completed]) |d| d.deinit(a);
+    for (raw, list) |*item, *dst| {
+        dst.* = try ALLBlueDevice.borrowed(item).clone(a);
+        completed += 1;
+    }
+    return list;
+}

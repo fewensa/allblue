@@ -1,0 +1,187 @@
+const std = @import("std");
+const sdk = @import("allblue");
+const c = sdk.c;
+const t = std.testing;
+
+const Driver = struct {
+    sink: [*c]c.allblue_custom_sink_t = null,
+    lengths: [16]usize = undefined,
+    packets: usize = 0,
+
+    fn from(ctx: ?*anyopaque) *Driver {
+        return @ptrCast(@alignCast(ctx));
+    }
+    fn bind(ctx: ?*anyopaque, sink: [*c]c.allblue_custom_sink_t) callconv(.c) void {
+        from(ctx).sink = sink;
+    }
+    fn mtu(_: ?*anyopaque) callconv(.c) usize {
+        return 182;
+    }
+    fn ready(_: ?*anyopaque) callconv(.c) u8 {
+        return 1;
+    }
+    fn write(ctx: ?*anyopaque, bytes: [*c]const u8, len: usize, n: [*c]usize) callconv(.c) c.allblue_status_t {
+        const d = from(ctx);
+        d.lengths[d.packets] = len;
+        d.packets += 1;
+        c.allblue_custom_sink_push_data(d.sink, bytes, len);
+        n.* = len;
+        return c.ALLBLUE_OK;
+    }
+    fn destroy(ctx: ?*anyopaque) callconv(.c) void {
+        c.allblue_custom_sink_free(from(ctx).sink);
+    }
+
+    fn open(self: *Driver) !sdk.Channel {
+        const table: c.allblue_custom_driver_vtable_t = .{
+            .struct_size = @sizeOf(c.allblue_custom_driver_vtable_t),
+            .driver_ctx = self,
+            .on_bind_sink = bind,
+            .max_packet_size = mtu,
+            .is_write_ready = ready,
+            .write_packet = write,
+            .destroy = destroy,
+        };
+        var handle: ?*c.allblue_channel_t = null;
+        try t.expectEqual(c.ALLBLUE_OK, c.allblue_open_custom(&table, 4096, c.ALLBLUE_WRITE_CHUNKED, &handle));
+        return .{ .raw = handle.? };
+    }
+    fn flow(self: Driver, bytes: []const u8) void {
+        c.allblue_custom_sink_push_flow_control(self.sink, bytes.ptr, bytes.len);
+    }
+};
+
+test "default writer chunks at the driver MTU and reports oversized packets" {
+    var d = Driver{};
+    var ch = try d.open();
+    defer ch.close();
+    try t.expectEqual(sdk.ConnectionState.connected, ch.state());
+    try t.expectEqual(@as(usize, 182), ch.maxPacketSize());
+    const bytes = [_]u8{0x42} ** 1000;
+    try t.expectError(error.PacketTooBig, ch.write(&bytes, .single_packet));
+    try t.expect(sdk.lastErrorMessage().len > 0);
+    try ch.writer().writeAll(&bytes);
+    try t.expectEqualSlices(usize, &.{ 182, 182, 182, 182, 182, 90 }, d.lengths[0..d.packets]);
+}
+
+const Capture = struct {
+    bytes: [16]u8 = undefined,
+    len: usize = 0,
+    state: ?sdk.ConnectionState = null,
+    fn data(self: *Capture, bytes: []const u8) void {
+        @memcpy(self.bytes[self.len..][0..bytes.len], bytes);
+        self.len += bytes.len;
+    }
+    fn changed(self: *Capture, value: sdk.ConnectionState) void {
+        self.state = value;
+    }
+};
+
+test "broadcast-tee subscriptions survive clear and the reader distinguishes timeout from EOF" {
+    var d = Driver{};
+    var ch = try d.open();
+    defer ch.close();
+    var capture = Capture{};
+    var data_sub = try ch.watch(&capture, Capture.data);
+    defer data_sub.cancel();
+    var state_sub = try ch.watchState(&capture, Capture.changed);
+    defer state_sub.cancel();
+    try ch.write("old", .single_packet);
+    try ch.clearReadBuffer();
+    var buf: [16]u8 = undefined;
+    try t.expectEqual(@as(usize, 0), try ch.tryRead(&buf));
+    try ch.write("reply", .default);
+    try ch.readExact(buf[0..5], 100);
+    try t.expectEqualStrings("reply", buf[0..5]);
+    try t.expectEqualStrings("oldreply", capture.bytes[0..capture.len]);
+    data_sub.cancel();
+    data_sub.cancel();
+    ch.read_timeout_ms = 5;
+    try t.expectError(error.TimedOut, ch.reader().read(&buf));
+    try ch.writer().print("{s}\n", .{"OK"});
+    c.allblue_custom_sink_notify_state(d.sink, c.ALLBLUE_STATE_DISCONNECTED);
+    try t.expectEqual(sdk.ConnectionState.disconnected, capture.state.?);
+    try t.expectEqualStrings("OK", (try ch.reader().readUntilDelimiterOrEof(&buf, '\n')).?);
+    try t.expectEqual(@as(?[]u8, null), try ch.reader().readUntilDelimiterOrEof(&buf, '\n'));
+    try t.expectEqual(@as(usize, 8), capture.len);
+}
+
+const Parser = struct {
+    calls: usize = 0,
+    fn parse(self: *Parser, bytes: []const u8) sdk.FlowDecision {
+        self.calls += 1;
+        return switch (bytes[0]) {
+            0xa5 => .{ .credit_delta = bytes[1] },
+            0xa6 => .{ .new_mtu = std.mem.readInt(u16, bytes[1..3], .little) },
+            else => .{},
+        };
+    }
+};
+
+const PendingWrite = struct {
+    started: std.Thread.ResetEvent = .{},
+    finished: std.Thread.ResetEvent = .{},
+    result: sdk.Error!void = {},
+
+    fn run(self: *PendingWrite, ch: *sdk.Channel, bytes: []const u8) void {
+        self.started.set();
+        self.result = ch.write(bytes, .custom_flow);
+        self.finished.set();
+    }
+};
+
+test "IVT FF03 and custom parsers control credits and packet sizes" {
+    var d = Driver{};
+    var ch = try d.open();
+    defer ch.close();
+    const bytes = [_]u8{0x42} ** 512;
+    d.flow(&.{ 2, 6, 0 });
+    d.flow(&.{ 1, 2 });
+    try ch.write(bytes[0..11], .ivt_ff03);
+    try t.expectEqualSlices(usize, &.{ 6, 5 }, d.lengths[0..d.packets]);
+    try t.expectEqual(c.ALLBLUE_WRITE_CUSTOM_FLOW, @intFromEnum(sdk.WriteMode.custom_flow));
+    var parser = Parser{};
+    const flow = sdk.CustomFlowConfig.init(&parser, 0, 0, Parser.parse);
+    try ch.setCustomFlow(&flow);
+    var pending = PendingWrite{};
+    const thread = try std.Thread.spawn(.{}, PendingWrite.run, .{ &pending, &ch, &bytes });
+    defer thread.join();
+    pending.started.wait();
+    const stalled = if (pending.finished.timedWait(10 * std.time.ns_per_ms)) |_| false else |_| true;
+    d.flow(&.{ 0xa6, 128, 0 });
+    d.flow(&.{ 0xa5, 4 });
+    pending.finished.timedWait(2 * std.time.ns_per_s) catch |err| {
+        _ = c.allblue_channel_close(ch.raw);
+        return err;
+    };
+    try pending.result;
+    try t.expect(stalled);
+    try t.expectEqual(@as(usize, 2), parser.calls);
+    try t.expectEqualSlices(usize, &.{ 128, 128, 128, 128 }, d.lengths[2..d.packets]);
+}
+
+test "all endpoint descriptors carry native sizes and sentinels" {
+    const ble = (sdk.BleEndpoint{ .device_id = "peripheral", .profile = .custom }).toNative();
+    try t.expectEqual(@sizeOf(c.allblue_ble_open_opts_t), ble.struct_size);
+    try t.expectEqual(c.ALLBLUE_BLE_PROFILE_CUSTOM, ble.profile);
+    try t.expectEqualStrings("peripheral", std.mem.span(ble.device_id));
+    const classic = (sdk.ClassicEndpoint{ .device_id = "paired" }).toNative();
+    try t.expectEqual(@sizeOf(c.allblue_classic_open_opts_t), classic.struct_size);
+    const usb = (sdk.UsbEndpoint{ .vid = 2, .pid = 3 }).toNative();
+    try t.expectEqual(@sizeOf(c.allblue_usb_open_opts_t), usb.struct_size);
+    try t.expectEqual(@as(i32, -1), usb.android_fd);
+    const serial = (sdk.SerialEndpoint{ .path = "port" }).toNative();
+    try t.expectEqual(@sizeOf(c.allblue_serial_open_opts_t), serial.struct_size);
+    try t.expectEqual(@as(u8, 8), serial.data_bits);
+}
+
+test "Linux serial channel exchanges bytes with a real PTY" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    try @import("pty.zig").roundTrip();
+}
+
+test "native serial snapshot owns its results" {
+    const devices = try sdk.devices(t.allocator, .serial, null);
+    defer sdk.freeDevices(t.allocator, devices);
+    for (devices) |device| try t.expect(device.toEndpoint() == .serial);
+}

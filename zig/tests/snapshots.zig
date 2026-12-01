@@ -1,0 +1,157 @@
+const std = @import("std");
+const sdk = @import("allblue");
+const hid = @import("allblue_hid");
+const c = sdk.c;
+const h = hid.c;
+const t = std.testing;
+
+const uuids = [_][*c]const u8{ "service-a", "service-b" };
+const manufacturer = [_]u8{ 0, 0x8a };
+var devices = [_]c.allblue_device_t{
+    .{ .transport = c.ALLBLUE_TRANSPORT_BLE, .id = "ble", .name = "radio", .manufacturer_data = &manufacturer, .manufacturer_data_len = manufacturer.len, .service_uuids = &uuids, .service_uuids_len = uuids.len },
+    .{ .transport = c.ALLBLUE_TRANSPORT_CLASSIC, .id = "classic", .paired = 1, .service_uuids = &uuids, .service_uuids_len = uuids.len },
+    .{ .transport = c.ALLBLUE_TRANSPORT_USB, .id = "usb", .vid = 2, .pid = 3, .serial_number = "unit-a", .interface_number = 4 },
+    .{ .transport = c.ALLBLUE_TRANSPORT_SERIAL, .id = "serial", .path = "/dev/example", .serial_number = "unit-b" },
+};
+var hid_devices = [_]h.allblue_hid_info_t{
+    .{ .id = "first", .path = "path-a", .serial_number = "serial-a", .manufacturer = "maker", .product = "product-a" },
+    .{ .id = "second", .path = "path-b", .product = "product-b" },
+};
+
+var core_frees: usize = 0;
+var hid_frees: usize = 0;
+var core_stops: usize = 0;
+var hid_stops: usize = 0;
+
+export fn allblue_devices(_: i32, filter: c.allblue_device_filter_fn, ctx: ?*anyopaque, list: [*c][*c]c.allblue_device_t, count: [*c]usize) c.allblue_status_t {
+    for (&devices) |*d| if (filter.?(d, ctx) == 0) return c.ALLBLUE_ERR_INTERNAL;
+    list.* = &devices;
+    count.* = devices.len;
+    return c.ALLBLUE_OK;
+}
+
+export fn allblue_devices_free(list: [*c]c.allblue_device_t, count: usize) void {
+    std.debug.assert(list == &devices[0] and count == devices.len);
+    core_frees += 1;
+}
+
+export fn allblue_hid_devices(filter: h.allblue_hid_filter_fn, ctx: ?*anyopaque, list: [*c][*c]h.allblue_hid_info_t, count: [*c]usize) i32 {
+    for (&hid_devices) |*d| if (filter.?(d, ctx) == 0) return h.ALLBLUE_HID_ERR_INTERNAL;
+    list.* = &hid_devices;
+    count.* = hid_devices.len;
+    return h.ALLBLUE_HID_OK;
+}
+
+export fn allblue_hid_devices_free(list: [*c]h.allblue_hid_info_t, count: usize) void {
+    std.debug.assert(list == &hid_devices[0] and count == hid_devices.len);
+    hid_frees += 1;
+}
+
+fn accept(d: sdk.ALLBlueDevice) bool {
+    return d.id.len > 0;
+}
+fn acceptHid(d: hid.ALLBlueHidInfo) bool {
+    return d.id.len > 0;
+}
+
+fn coreSnapshot(a: std.mem.Allocator) !void {
+    const before = core_frees;
+    defer std.debug.assert(core_frees == before + 1);
+    const list = try sdk.devices(a, .all, accept);
+    defer sdk.freeDevices(a, list);
+    try t.expectEqual(@as(usize, 4), list.len);
+    const ble = list[0].detail.ble;
+    try t.expect(list[0].name.?.ptr != devices[0].name);
+    try t.expectEqualStrings("radio", list[0].name.?);
+    try t.expectEqualStrings("ble", list[0].toEndpoint().ble.device_id);
+    try t.expect(ble.manufacturer_data.ptr != devices[0].manufacturer_data);
+    try t.expectEqualSlices(u8, &manufacturer, ble.manufacturer_data);
+    try t.expect(ble.service_uuids[1] != uuids[1]);
+    try t.expectEqualStrings("service-b", std.mem.span(ble.service_uuids[1]));
+    try t.expect(list[1].detail.classic.paired);
+    try t.expectEqualStrings("classic", list[1].toEndpoint().classic.device_id);
+    const usb = list[2].toEndpoint().usb;
+    try t.expectEqual(@as(i32, 4), usb.interface_number);
+    try t.expectEqualStrings("unit-a", usb.serial_number.?);
+    const serial = list[3].toEndpoint().serial;
+    try t.expect(serial.path.ptr != devices[3].path);
+    try t.expectEqualStrings("/dev/example", serial.path);
+}
+
+fn hidSnapshot(a: std.mem.Allocator) !void {
+    const before = hid_frees;
+    defer std.debug.assert(hid_frees == before + 1);
+    const list = try hid.ALLBlueHidDevice.devices(a, acceptHid);
+    defer hid.ALLBlueHidDevice.freeDevices(a, list);
+    try t.expectEqual(@as(usize, 2), list.len);
+    try t.expect(list[0].id.ptr != hid_devices[0].id);
+    try t.expect(list[0].path.?.ptr != hid_devices[0].path);
+    try t.expectEqualStrings("serial-a", list[0].serial_number.?);
+    try t.expectEqualStrings("maker", list[0].manufacturer.?);
+    try t.expectEqualStrings("product-b", list[1].product.?);
+    try t.expect(list[1].serial_number == null);
+}
+
+test "core devices frees native results and rolls back every allocation failure" {
+    try t.checkAllAllocationFailures(t.allocator, coreSnapshot, .{});
+}
+test "HID devices frees native results and rolls back every allocation failure" {
+    try t.checkAllAllocationFailures(t.allocator, hidSnapshot, .{});
+}
+
+var discover_token: usize = 0;
+
+export fn allblue_discover(_: i32, filter: c.allblue_device_filter_fn, found: c.allblue_discover_fn, ctx: ?*anyopaque, out: *?*c.allblue_discoverer_t) c.allblue_status_t {
+    for (&devices) |*d| if (filter == null or filter.?(d, ctx) != 0) {
+        found.?(d, ctx);
+    };
+    out.* = @ptrCast(&discover_token);
+    return c.ALLBLUE_OK;
+}
+export fn allblue_discover_stop(_: ?*c.allblue_discoverer_t) void {
+    core_stops += 1;
+}
+
+export fn allblue_hid_discover(filter: h.allblue_hid_filter_fn, found: h.allblue_hid_discover_fn, ctx: ?*anyopaque, out: *?*h.allblue_hid_discoverer_t) i32 {
+    for (&hid_devices) |*d| if (filter == null or filter.?(d, ctx) != 0) {
+        found.?(d, ctx);
+    };
+    out.* = @ptrCast(&discover_token);
+    return h.ALLBLUE_HID_OK;
+}
+export fn allblue_hid_discover_stop(_: ?*h.allblue_hid_discoverer_t) void {
+    hid_stops += 1;
+}
+
+const Counter = struct {
+    n: usize = 0,
+    fn usb(_: *Counter, d: sdk.ALLBlueDevice) bool {
+        return d.transport == .usb;
+    }
+    fn found(self: *Counter, _: sdk.ALLBlueDevice) void {
+        self.n += 1;
+    }
+    fn named(_: *Counter, d: hid.ALLBlueHidInfo) bool {
+        return d.manufacturer != null;
+    }
+    fn foundHid(self: *Counter, _: hid.ALLBlueHidInfo) void {
+        self.n += 1;
+    }
+};
+
+test "discovery filters receive borrowed devices and each stop is idempotent" {
+    var counter = Counter{};
+    var usb = try sdk.discover(.all, &counter, Counter.usb, Counter.found);
+    usb.cancel();
+    usb.cancel();
+    try t.expectEqual(@as(usize, 1), counter.n);
+    var all = try sdk.discover(.all, &counter, null, Counter.found);
+    all.cancel();
+    try t.expectEqual(@as(usize, 5), counter.n);
+    try t.expectEqual(@as(usize, 2), core_stops);
+    var reports = try hid.ALLBlueHidDevice.discover(&counter, Counter.named, Counter.foundHid);
+    reports.cancel();
+    reports.cancel();
+    try t.expectEqual(@as(usize, 6), counter.n);
+    try t.expectEqual(@as(usize, 1), hid_stops);
+}
