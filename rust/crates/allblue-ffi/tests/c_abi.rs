@@ -38,8 +38,10 @@ fn c11_loopback() {
     // Ask Cargo to stage the two linkable artifacts at its public build output paths.
     let build = run(Command::new(env!("CARGO"))
         .current_dir(crate_dir)
+        .env("CARGO_TERM_COLOR", "never")
         .args([
             "rustc",
+            "--color=never",
             "--offline",
             "--no-default-features",
             "--lib",

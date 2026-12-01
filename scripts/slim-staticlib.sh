@@ -130,6 +130,23 @@ else
         fi
         xcrun ld "${link[@]}"
     fi
+    # Inspect the native object before packaging. Older symbol readers may try
+    # to decode embedded bitcode even when the native symbol table is present.
+    xcrun otool -l "$tmp/api.o" > "$tmp/load-commands"
+    if grep -Eq '^[[:space:]]*segname __LLVM$' "$tmp/load-commands"; then
+        objcopy="$(dirname "$(rustc --print target-libdir)")/bin/rust-objcopy"
+        if [[ -x "$objcopy" ]]; then
+            DYLD_LIBRARY_PATH="$(rustc --print sysroot)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+                "$objcopy" --wildcard --remove-section='__LLVM,*' "$tmp/api.o" "$tmp/native.o"
+        else
+            xcrun bitcode_strip "$tmp/api.o" -r -o "$tmp/native.o"
+        fi
+        mv "$tmp/native.o" "$tmp/api.o"
+        xcrun otool -l "$tmp/api.o" > "$tmp/load-commands"
+        if grep -Eq '^[[:space:]]*segname __LLVM$' "$tmp/load-commands"; then
+            die 'The linked object still contains embedded bitcode.'
+        fi
+    fi
     xcrun strip -S -x "$tmp/api.o"
     xcrun libtool -static -o "$tmp/slim.a" "$tmp/api.o"
 fi
