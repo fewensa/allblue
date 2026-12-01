@@ -27,30 +27,59 @@ struct Hooks {
     snapshot: Snapshot,
     start: Start,
 }
-macro_rules! backend {
-    ($module:ident, $feature:literal, $opts:ty) => {
-        #[cfg(feature = $feature)]
-        mod $module {
-            use super::*;
-            pub(super) const HOOKS: Hooks = Hooks {
-                snapshot: || Err(unsupported()),
-                start: |_| Err(unsupported()),
-            };
-            pub(super) fn open(_opts: $opts) -> Result<ChannelHandle> {
-                Err(unsupported())
-            }
-        }
-    };
-}
-backend!(ble, "ble", allblue_ble_open_opts_t);
-backend!(classic, "classic", allblue_classic_open_opts_t);
-backend!(usb, "usb", allblue_usb_open_opts_t);
-backend!(serial, "serial", allblue_serial_open_opts_t);
+#[cfg(all(
+    feature = "ble",
+    any(
+        windows,
+        target_vendor = "apple",
+        target_os = "linux",
+        target_os = "android"
+    )
+))]
+mod ble;
+#[cfg(all(
+    feature = "classic",
+    any(
+        windows,
+        target_vendor = "apple",
+        target_os = "linux",
+        target_os = "android"
+    )
+))]
+mod classic;
+#[cfg(any(
+    feature = "ble",
+    feature = "classic",
+    feature = "usb",
+    feature = "serial"
+))]
+mod options;
+#[cfg(feature = "serial")]
+mod serial;
+#[cfg(feature = "usb")]
+mod usb;
+
 fn hooks(transport: Transport) -> Result<Hooks> {
     match transport {
-        #[cfg(feature = "ble")]
+        #[cfg(all(
+            feature = "ble",
+            any(
+                windows,
+                target_vendor = "apple",
+                target_os = "linux",
+                target_os = "android"
+            )
+        ))]
         Transport::Ble => Ok(ble::HOOKS),
-        #[cfg(feature = "classic")]
+        #[cfg(all(
+            feature = "classic",
+            any(
+                windows,
+                target_vendor = "apple",
+                target_os = "linux",
+                target_os = "android"
+            )
+        ))]
         Transport::Classic => Ok(classic::HOOKS),
         #[cfg(feature = "usb")]
         Transport::Usb => Ok(usb::HOOKS),
@@ -60,9 +89,35 @@ fn hooks(transport: Transport) -> Result<Hooks> {
     }
 }
 
-fn visit(transport: Transport, mut f: impl FnMut(Hooks) -> Result<()>) -> Result<()> {
+// A missing system bus or radio may surface as an I/O error from a native adapter.
+fn unavailable(t: Transport, error: &Error) -> bool {
+    error.code() == ErrorCode::Unsupported
+        || (matches!(t, Transport::Ble | Transport::Classic)
+            && matches!(
+                error.code(),
+                ErrorCode::NotFound | ErrorCode::Disconnected | ErrorCode::Io
+            ))
+}
+
+struct TransportSink {
+    transport: Transport,
+    downstream: Arc<dyn DiscoverySink>,
+}
+
+impl DiscoverySink for TransportSink {
+    fn push_device(&self, device: ALLBlueDevice) {
+        self.downstream.push_device(device);
+    }
+    fn report_error(&self, error: Error) {
+        if !unavailable(self.transport, &error) {
+            self.downstream.report_error(error);
+        }
+    }
+}
+
+fn visit(transport: Transport, mut f: impl FnMut(Transport, Hooks) -> Result<()>) -> Result<()> {
     if transport != Transport::All {
-        return f(hooks(transport)?);
+        return f(transport, hooks(transport)?);
     }
     for t in [
         Transport::Ble,
@@ -70,8 +125,8 @@ fn visit(transport: Transport, mut f: impl FnMut(Hooks) -> Result<()>) -> Result
         Transport::Usb,
         Transport::Serial,
     ] {
-        match hooks(t).and_then(&mut f) {
-            Err(e) if e.code() == ErrorCode::Unsupported => {}
+        match hooks(t).and_then(|h| f(t, h)) {
+            Err(e) if unavailable(t, &e) => {}
             other => other?,
         }
     }
@@ -79,7 +134,7 @@ fn visit(transport: Transport, mut f: impl FnMut(Hooks) -> Result<()>) -> Result
 }
 pub(crate) fn snapshot(t: Transport) -> Result<Vec<ALLBlueDevice>> {
     let mut list = Vec::new();
-    visit(t, |h| {
+    visit(t, |_, h| {
         list.extend((h.snapshot)()?);
         Ok(())
     })?;
@@ -99,8 +154,16 @@ pub(crate) fn start(
     sink: Arc<dyn DiscoverySink>,
 ) -> Result<Box<dyn DiscoveryBackend>> {
     let mut sessions = Sessions(Vec::new());
-    if let Err(e) = visit(t, |h| {
-        sessions.0.push((h.start)(sink.clone())?);
+    if let Err(e) = visit(t, |transport, h| {
+        let destination: Arc<dyn DiscoverySink> = if t == Transport::All {
+            Arc::new(TransportSink {
+                transport,
+                downstream: sink.clone(),
+            })
+        } else {
+            sink.clone()
+        };
+        sessions.0.push((h.start)(destination)?);
         Ok(())
     }) {
         sessions.stop();
@@ -112,14 +175,14 @@ pub(crate) fn start(
 unsafe fn open<T: Versioned>(
     opts: *const T,
     out: *mut *mut allblue_channel_t,
-    backend: Option<fn(T) -> Result<ChannelHandle>>,
+    backend: Option<unsafe fn(T) -> Result<ChannelHandle>>,
 ) -> allblue_status_t {
     status(|| {
         // SAFETY: private helper forwards the external call's writable output and versioned options.
         unsafe {
             output(out, std::ptr::null_mut())?;
-            let factory = backend.ok_or_else(unsupported)?;
-            let ch = factory(versioned(opts)?)?;
+            let options = versioned(opts)?;
+            let ch = backend.ok_or_else(unsupported)?(options)?;
             output(out, Box::into_raw(Box::new(ch)))
         }
     })
@@ -129,9 +192,25 @@ pub unsafe extern "C" fn allblue_open_ble(
     opts: *const allblue_ble_open_opts_t,
     out_ch: *mut *mut allblue_channel_t,
 ) -> allblue_status_t {
-    #[cfg(feature = "ble")]
-    let backend = Some(ble::open as fn(_) -> _);
-    #[cfg(not(feature = "ble"))]
+    #[cfg(all(
+        feature = "ble",
+        any(
+            windows,
+            target_vendor = "apple",
+            target_os = "linux",
+            target_os = "android"
+        )
+    ))]
+    let backend = Some(ble::open as unsafe fn(_) -> _);
+    #[cfg(not(all(
+        feature = "ble",
+        any(
+            windows,
+            target_vendor = "apple",
+            target_os = "linux",
+            target_os = "android"
+        )
+    )))]
     let backend = None;
     // SAFETY: the caller supplies versioned options and writable channel storage.
     unsafe { open(opts, out_ch, backend) }
@@ -141,9 +220,25 @@ pub unsafe extern "C" fn allblue_open_classic(
     opts: *const allblue_classic_open_opts_t,
     out_ch: *mut *mut allblue_channel_t,
 ) -> allblue_status_t {
-    #[cfg(feature = "classic")]
-    let backend = Some(classic::open as fn(_) -> _);
-    #[cfg(not(feature = "classic"))]
+    #[cfg(all(
+        feature = "classic",
+        any(
+            windows,
+            target_vendor = "apple",
+            target_os = "linux",
+            target_os = "android"
+        )
+    ))]
+    let backend = Some(classic::open as unsafe fn(_) -> _);
+    #[cfg(not(all(
+        feature = "classic",
+        any(
+            windows,
+            target_vendor = "apple",
+            target_os = "linux",
+            target_os = "android"
+        )
+    )))]
     let backend = None;
     // SAFETY: the caller supplies versioned options and writable channel storage.
     unsafe { open(opts, out_ch, backend) }
@@ -154,7 +249,7 @@ pub unsafe extern "C" fn allblue_open_usb(
     out_ch: *mut *mut allblue_channel_t,
 ) -> allblue_status_t {
     #[cfg(feature = "usb")]
-    let backend = Some(usb::open as fn(_) -> _);
+    let backend = Some(usb::open as unsafe fn(_) -> _);
     #[cfg(not(feature = "usb"))]
     let backend = None;
     // SAFETY: the caller supplies versioned options and writable channel storage.
@@ -166,9 +261,13 @@ pub unsafe extern "C" fn allblue_open_serial(
     out_ch: *mut *mut allblue_channel_t,
 ) -> allblue_status_t {
     #[cfg(feature = "serial")]
-    let backend = Some(serial::open as fn(_) -> _);
+    let backend = Some(serial::open as unsafe fn(_) -> _);
     #[cfg(not(feature = "serial"))]
     let backend = None;
     // SAFETY: the caller supplies versioned options and writable channel storage.
     unsafe { open(opts, out_ch, backend) }
 }
+
+#[cfg(all(test, feature = "ble", feature = "serial", target_os = "linux"))]
+#[path = "../tests/unit/partial_discovery.rs"]
+mod partial_discovery;

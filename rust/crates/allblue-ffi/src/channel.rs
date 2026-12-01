@@ -6,7 +6,7 @@ use std::time::Duration;
 
 pub struct ChannelHandle {
     pub(crate) core: Channel,
-    parsers: Parsers,
+    pub(crate) parsers: Parsers,
 }
 impl ChannelHandle {
     pub(crate) fn new(core: Channel) -> Self {

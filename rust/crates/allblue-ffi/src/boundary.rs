@@ -50,18 +50,20 @@ pub(crate) fn status(f: impl FnOnce() -> Result<()>) -> allblue_status_t {
 
 #[no_mangle]
 pub extern "C" fn allblue_abi_version() -> u32 {
-    1
+    guard(0, || Ok(1))
 }
 
 #[no_mangle]
 pub extern "C" fn allblue_version_string() -> *const c_char {
-    concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
+    guard(std::ptr::null(), || {
+        Ok(concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast())
+    })
 }
 
 /// Borrowed diagnostic for the last failure on this thread. Copy before the next ABI call.
 #[no_mangle]
 pub extern "C" fn allblue_last_error_message() -> *const c_char {
-    LAST_ERROR.with_borrow(|text| text.as_ptr())
+    catch_unwind(|| LAST_ERROR.with_borrow(|text| text.as_ptr())).unwrap_or(std::ptr::null())
 }
 
 pub(crate) fn mode(value: i32) -> Result<WriteMode> {

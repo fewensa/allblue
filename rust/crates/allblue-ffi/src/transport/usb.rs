@@ -1,0 +1,48 @@
+use super::options::{capacity, string};
+use super::*;
+use allblue_usb::{UsbBackend, UsbEndpoint, UsbTransportBackend};
+use std::time::Duration;
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+use allblue_usb::backend::LibusbBackend as Native;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use allblue_usb::backend::NativeUsbBackend as Native;
+#[cfg(windows)]
+use allblue_usb::backend::WindowsAutoBackend as Native;
+
+pub(super) const HOOKS: Hooks = Hooks {
+    snapshot: || allblue_usb::devices(&Native, None),
+    start: |sink| Native.start_scan(sink),
+};
+
+fn optional_byte(n: i32) -> Result<Option<u8>> {
+    if n < 0 {
+        Ok(None)
+    } else {
+        u8::try_from(n)
+            .map(Some)
+            .map_err(|_| invalid("USB interface or endpoint out of range"))
+    }
+}
+
+pub(super) unsafe fn open(opts: allblue_usb_open_opts_t) -> Result<ChannelHandle> {
+    let mut ep = UsbEndpoint::default_for(opts.vid, opts.pid);
+    // SAFETY: a non-null serial number is borrowed and terminated for the open call.
+    ep.serial_number = unsafe { string(opts.serial_number)? };
+    ep.interface_number = optional_byte(opts.interface_number)?;
+    ep.in_endpoint = optional_byte(opts.in_endpoint)?;
+    ep.out_endpoint = optional_byte(opts.out_endpoint)?;
+    ep.backend = match opts.backend {
+        0 => UsbBackend::Auto,
+        1 => UsbBackend::UsbPrint,
+        2 => UsbBackend::WinUsb,
+        3 => UsbBackend::Libusb,
+        _ => return Err(invalid("Unknown USB backend")),
+    };
+    ep.android_fd = (opts.android_fd >= 0).then_some(opts.android_fd);
+    if opts.open_timeout_ms != 0 {
+        ep.open_timeout = Duration::from_millis(opts.open_timeout_ms.into());
+    }
+    ep.channel.ring_capacity = capacity(opts.ring_capacity);
+    allblue_usb::open_usb(ep).map(ChannelHandle::new)
+}

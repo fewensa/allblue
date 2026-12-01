@@ -126,7 +126,10 @@ pub(crate) fn devices(items: Vec<allblue_device_t>) -> *mut allblue_device_t {
 #[no_mangle]
 pub unsafe extern "C" fn allblue_devices_free(p: *mut allblue_device_t, count: usize) {
     if !p.is_null() {
-        // SAFETY: caller returns the original allocation and exact count once.
-        drop(unsafe { take_slice(p, count) });
+        crate::boundary::guard((), || {
+            // SAFETY: caller returns the original allocation and exact count once.
+            drop(unsafe { take_slice(p, count) });
+            Ok(())
+        });
     }
 }

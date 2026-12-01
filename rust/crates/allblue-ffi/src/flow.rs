@@ -36,6 +36,36 @@ struct Slots {
 #[derive(Default)]
 pub(crate) struct Parsers(Mutex<Slots>);
 impl Parsers {
+    fn config(flow: allblue_custom_flow_t) -> Result<(Arc<Parser>, CustomFlowConfig)> {
+        let parser = Arc::new(Parser {
+            ctx: Context(flow.user_data),
+            parse: flow
+                .parse_fn
+                .ok_or_else(|| invalid("Missing flow parser"))?,
+            calls: Callbacks::default(),
+        });
+        let config = CustomFlowConfig {
+            initial_credits: flow.initial_credits,
+            initial_mtu: (flow.initial_mtu != 0).then_some(flow.initial_mtu as usize),
+            controller: parser.clone(),
+        };
+        Ok((parser, config))
+    }
+    #[cfg(all(
+        feature = "ble",
+        any(
+            windows,
+            target_vendor = "apple",
+            target_os = "android",
+            target_os = "linux"
+        )
+    ))]
+    pub(crate) fn initial(&self, flow: allblue_custom_flow_t) -> Result<CustomFlowConfig> {
+        let (parser, config) = Self::config(flow)?;
+        lock(&self.0).current = Some(parser);
+        Ok(config)
+    }
+
     pub(crate) fn replace(
         &self,
         channel: &Channel,
@@ -46,19 +76,9 @@ impl Parsers {
         let config = match flow {
             None => None,
             Some(flow) => {
-                let parser = Arc::new(Parser {
-                    ctx: Context(flow.user_data),
-                    parse: flow
-                        .parse_fn
-                        .ok_or_else(|| invalid("Missing flow parser"))?,
-                    calls: Callbacks::default(),
-                });
-                next = Some(parser.clone());
-                Some(CustomFlowConfig {
-                    initial_credits: flow.initial_credits,
-                    initial_mtu: (flow.initial_mtu != 0).then_some(flow.initial_mtu as usize),
-                    controller: parser,
-                })
+                let (parser, config) = Self::config(flow)?;
+                next = Some(parser);
+                Some(config)
             }
         };
         channel.set_custom_flow(config)?;

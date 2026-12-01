@@ -21,6 +21,14 @@ BUDGETS = {
     "aar": (18 * MIB // 10, 900 * KIB),
     "wasm": (90 * KIB, 40 * KIB),
 }
+PROFILES = {
+    "default": BUDGETS,
+    "linux-full": {
+        **BUDGETS,
+        "shared": (3 * MIB, 115 * MIB // 100),
+        "static": (5 * MIB, 135 * MIB // 100),
+    },
+}
 TYPES = {".so": "shared", ".dylib": "shared", ".dll": "shared", ".a": "static",
          ".lib": "static", ".xcframework": "xcframework", ".aar": "aar", ".wasm": "wasm"}
 
@@ -47,7 +55,7 @@ def framework_size(path, output):
     return raw
 
 
-def measure(kind, path):
+def measure(kind, path, budgets=BUDGETS):
     with tempfile.TemporaryFile() as output:
         if kind == "xcframework":
             raw = framework_size(path, output)
@@ -57,7 +65,7 @@ def measure(kind, path):
                                                         compresslevel=9, mtime=0) as compressed:
                 shutil.copyfileobj(source, compressed)
         compressed_size = output.tell()
-    raw_limit, compressed_limit = BUDGETS[kind]
+    raw_limit, compressed_limit = budgets[kind]
     return dict(type=kind, path=str(path), raw_bytes=raw, compressed_bytes=compressed_size,
                 raw_limit=raw_limit, compressed_limit=compressed_limit,
                 compression="zip" if kind == "xcframework" else "gzip",
@@ -85,6 +93,8 @@ def discover(path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=PROFILES, default="default",
+                        help="use linux-full for the four-transport Linux bundle (default: RFC-0002)")
     for kind in BUDGETS:
         parser.add_argument("--" + kind, action="append", type=Path, default=[], metavar="PATH")
     parser.add_argument("paths", type=Path, nargs="*", help="artifacts or a release directory")
@@ -96,7 +106,7 @@ def main():
             artifacts.extend(discover(path))
         if not artifacts:
             parser.error("Supply at least one release artifact.")
-        rows = [measure(kind, path) for kind, path in dict.fromkeys(artifacts)]
+        rows = [measure(kind, path, PROFILES[args.profile]) for kind, path in dict.fromkeys(artifacts)]
     except (OSError, ValueError) as error:
         parser.exit(2, f"{error}\n")
     if args.json:

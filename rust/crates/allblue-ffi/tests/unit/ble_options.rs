@@ -1,0 +1,58 @@
+use super::*;
+use std::ffi::c_void;
+
+extern "C" fn parse(_: *const u8, len: usize, delta: *mut i32, mtu: *mut i32, _: *mut c_void) {
+    // SAFETY: the parser trampoline supplies two distinct writable integers.
+    unsafe {
+        *delta = len as i32;
+        *mtu = 42;
+    }
+}
+
+#[test]
+fn custom_endpoint_owns_uuids_and_drains_its_parser() -> Result<()> {
+    let flow = allblue_custom_flow_t {
+        struct_size: size_of::<allblue_custom_flow_t>() as u32,
+        initial_credits: 4,
+        initial_mtu: 5,
+        parse_fn: Some(parse),
+        user_data: std::ptr::null_mut(),
+    };
+    let opts = allblue_ble_open_opts_t {
+        struct_size: size_of::<allblue_ble_open_opts_t>() as u32,
+        device_id: c"device".as_ptr(),
+        profile: 1000,
+        write_mode: 1000,
+        write_with_response: 1,
+        service_uuid: c"abcd".as_ptr(),
+        write_uuid: c"1234".as_ptr(),
+        flow_uuid: c"5678".as_ptr(),
+        notify_uuid: std::ptr::null(),
+        override_chunk_size: 20,
+        custom_flow: &flow,
+        connect_timeout_ms: 750,
+        ring_capacity: 1024,
+    };
+    // SAFETY: the descriptor and all strings outlive conversion and the synchronous parser calls.
+    let (ep, parsers) = unsafe { endpoint(opts)? };
+    assert_eq!(ep.profile, BleProfile::Custom);
+    let custom = ep
+        .custom_profile
+        .ok_or_else(|| invalid("Missing profile"))?;
+    assert_eq!(custom.service_uuid, "abcd".parse()?);
+    assert_eq!(custom.write_property, WritePropertyMode::WithResponse);
+    assert_eq!(ep.channel.write_mode, allblue_core::WriteMode::CustomFlow);
+    assert_eq!(ep.channel.override_chunk_size, Some(20));
+    assert_eq!(ep.channel.ring_capacity, 1024);
+    assert_eq!(ep.connect_timeout, Duration::from_millis(750));
+    let flow = ep
+        .channel
+        .custom_flow
+        .ok_or_else(|| invalid("Missing parser"))?;
+    assert_eq!((flow.initial_credits, flow.initial_mtu), (4, Some(5)));
+    let decision = flow.controller.parse_flow_packet(&[1, 2]);
+    assert_eq!((decision.credit_delta, decision.new_mtu), (2, Some(42)));
+    parsers.close();
+    assert_eq!(flow.controller.parse_flow_packet(&[1]), Default::default());
+    Ok(())
+}

@@ -96,7 +96,8 @@ pub unsafe extern "C" fn allblue_discover(
             notify: on_device.ok_or_else(|| invalid("Missing device callback"))?,
             calls: Callbacks::default(),
         });
-        let backend = transport::start(transport::selector(transport)?, receiver.clone())?;
+        let backend = transport::start(transport::selector(transport)?, receiver.clone())
+            .inspect_err(|_| receiver.stop())?;
         // SAFETY: validated storage receives ownership of this session.
         unsafe {
             output(
@@ -137,7 +138,8 @@ pub unsafe extern "C" fn allblue_discover_watcher_open(
         }
         let t = transport::selector(transport)?;
         let (enabled, bell) = doorbell(on_readable, Context(user_data));
-        let w = DeviceWatcher::open(queue_capacity, bell, |sink| transport::start(t, sink))?;
+        let w = DeviceWatcher::open(queue_capacity, bell, |sink| transport::start(t, sink))
+            .inspect_err(|_| enabled.store(false, Ordering::Release))?;
         // SAFETY: validated storage receives the newly owned handle.
         unsafe {
             output(
