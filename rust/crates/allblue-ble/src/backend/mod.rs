@@ -6,3 +6,11 @@ pub use crate::driver::{BleBackend, BleConnection};
 #[cfg(target_os = "linux")]
 pub use linux_bluez::{default_backend, LinuxBluezBackend};
 pub use mock::MockBleBackend;
+#[cfg(target_os = "windows")]
+pub mod windows_winrt;
+#[cfg(target_os = "windows")]
+pub use windows_winrt::{default_backend, WindowsWinrtBackend};
+#[cfg(target_vendor = "apple")]
+pub mod apple_cb;
+#[cfg(target_vendor = "apple")]
+pub use apple_cb::{default_backend, AppleCbBackend};
