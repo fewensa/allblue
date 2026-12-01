@@ -1,0 +1,318 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:archive/archive.dart';
+import 'package:code_assets/code_assets.dart';
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../hook/archive_extract.dart';
+import '../hook/resolver.dart';
+
+List<int> _buildTarGz(Map<String, List<int>> files) {
+  final archive = Archive();
+  for (final entry in files.entries) {
+    archive.addFile(ArchiveFile(entry.key, entry.value.length, entry.value));
+  }
+  final tarBytes = TarEncoder().encode(archive);
+  return const GZipEncoder().encode(tarBytes);
+}
+
+List<int> _buildZip(Map<String, List<int>> files) {
+  final archive = Archive();
+  for (final entry in files.entries) {
+    archive.addFile(ArchiveFile(entry.key, entry.value.length, entry.value));
+  }
+  return ZipEncoder().encode(archive);
+}
+
+void main() {
+  late Directory tempDir;
+
+  setUp(() async {
+    tempDir = await Directory.systemTemp.createTemp('allblue_hook_test_');
+  });
+
+  tearDown(() async {
+    if (tempDir.existsSync()) {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  group('NativeTargetSpec', () {
+    test('maps desktop and mobile OS/architecture pairs accurately', () {
+      final linuxX64 = NativeTargetSpec.forTarget(OS.linux, Architecture.x64)!;
+      expect(linuxX64.targetId, 'linux-x86_64-gnu');
+      expect(linuxX64.assetName('0.1.0'),
+          'allblue-v0.1.0-linux-x86_64-gnu.tar.gz');
+      expect(linuxX64.primaryRelativePath, 'lib/liballblue.so');
+
+      final winX64 = NativeTargetSpec.forTarget(OS.windows, Architecture.x64)!;
+      expect(winX64.targetId, 'windows-x86_64');
+      expect(winX64.assetName('0.1.0'), 'allblue-v0.1.0-windows-x86_64.zip');
+      expect(winX64.primaryRelativePath, 'bin/allblue.dll');
+
+      final macArm = NativeTargetSpec.forTarget(OS.macOS, Architecture.arm64)!;
+      expect(macArm.targetId, 'macos-universal');
+      expect(macArm.primaryRelativePath, 'lib/liballblue.dylib');
+
+      final androidArm64 = NativeTargetSpec.forTarget(
+        OS.android,
+        Architecture.arm64,
+      )!;
+      expect(androidArm64.targetId, 'android-universal');
+      expect(androidArm64.primaryRelativePath, 'jni/arm64-v8a/liballblue.so');
+
+      final iosArm64 = NativeTargetSpec.forTarget(OS.iOS, Architecture.arm64)!;
+      expect(iosArm64.useLookupInProcess, isTrue);
+    });
+  });
+
+  group('NativeBinaryResolver 4-step contract', () {
+    final target = NativeTargetSpec.forTarget(OS.linux, Architecture.x64)!;
+
+    test('Step 1: ALLBLUE_LIB_DIR resolves local library and fails if missing',
+        () async {
+      final libDir = Directory(p.join(tempDir.path, 'libs'))..createSync();
+      final ffiLib = File(p.join(libDir.path, 'liballblue_ffi.so'))
+        ..writeAsBytesSync(utf8.encode('fake-so'));
+
+      final resolver = NativeBinaryResolver(
+        environment: {'ALLBLUE_LIB_DIR': libDir.path},
+        hashes: const {},
+      );
+      final resolved = await resolver.resolve(
+        target: target,
+        packageRoot: tempDir.uri,
+      );
+      expect(resolved.linkMode, isA<DynamicLoadingBundled>());
+      expect(resolved.file!.path, ffiLib.path);
+
+      final emptyDir = Directory(p.join(tempDir.path, 'empty'))..createSync();
+      final missingResolver = NativeBinaryResolver(
+        environment: {'ALLBLUE_LIB_DIR': emptyDir.path},
+        hashes: const {},
+      );
+      await expectLater(
+        missingResolver.resolve(target: target, packageRoot: tempDir.uri),
+        throwsA(isA<NativeResolutionFailedException>()),
+      );
+    });
+
+    test(
+        'Step 2: ALLBLUE_BUILD_FROM_SOURCE invokes cargo with CARGO_BUILD_JOBS=4',
+        () async {
+      final repoRoot = Directory(p.join(tempDir.path, 'repo'))..createSync();
+      final rustDir = Directory(p.join(repoRoot.path, 'rust'))..createSync();
+      File(p.join(rustDir.path, 'Cargo.toml')).writeAsStringSync('[workspace]');
+      final pkgRoot = Directory(
+        p.join(repoRoot.path, 'dart', 'packages', 'allblue_core'),
+      )..createSync(recursive: true);
+      final cacheDir = Directory(p.join(tempDir.path, 'cache'));
+
+      late List<String> capturedArgs;
+      late Map<String, String> capturedEnv;
+
+      final resolver = NativeBinaryResolver(
+        environment: {
+          'ALLBLUE_BUILD_FROM_SOURCE': '1',
+          'ALLBLUE_CACHE_DIR': cacheDir.path,
+        },
+        runProcess: (executable, arguments,
+            {required workingDirectory, required environment}) async {
+          expect(executable, 'cargo');
+          capturedArgs = arguments;
+          capturedEnv = environment;
+          final outDir = Directory(
+            p.join(repoRoot.path, 'rust', 'target', 'release-ffi'),
+          )..createSync(recursive: true);
+          File(
+            p.join(outDir.path, 'liballblue_ffi.so'),
+          ).writeAsBytesSync(utf8.encode('compiled-so'));
+          return ProcessResult(0, 0, '', '');
+        },
+      );
+
+      final resolved = await resolver.resolve(
+        target: target,
+        packageRoot: pkgRoot.uri,
+      );
+      expect(capturedEnv['CARGO_BUILD_JOBS'], '4');
+      expect(
+          capturedArgs,
+          containsAll(
+              ['build', '-p', 'allblue-ffi', '--profile', 'release-ffi']));
+      expect(resolved.file!.existsSync(), isTrue);
+      expect(resolved.file!.readAsStringSync(), 'compiled-so');
+    });
+
+    test(
+        'Step 3 & 4: offline cache miss fails fast; warm .complete cache succeeds offline',
+        () async {
+      final cacheDir = Directory(p.join(tempDir.path, 'cache'));
+      final offlineResolver = NativeBinaryResolver(
+        environment: {
+          'ALLBLUE_CACHE_DIR': cacheDir.path,
+          'ALLBLUE_OFFLINE': '1',
+        },
+        hashes: const {},
+      );
+      await expectLater(
+        offlineResolver.resolve(target: target, packageRoot: tempDir.uri),
+        throwsA(isA<OfflineCacheMissException>()),
+      );
+
+      // Populate warm verified .complete cache.
+      final dest = Directory(
+        p.join(cacheDir.path, 'v0.1.0', 'allblue', target.targetId),
+      );
+      final libFile = File(p.join(dest.path, 'lib', 'liballblue.so'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(utf8.encode('cached-binary'));
+      final digest = sha256.convert(libFile.readAsBytesSync()).toString();
+      File(p.join(dest.path, '.complete')).writeAsStringSync('$digest\n');
+
+      final resolved = await offlineResolver.resolve(
+        target: target,
+        packageRoot: tempDir.uri,
+      );
+      expect(resolved.file!.path, libFile.path);
+    });
+
+    test(
+        'Step 4: downloads from mirror, verifies SHA-256, extracts, and caches',
+        () async {
+      final payload = utf8.encode('real-native-bytes');
+      final archiveBytes = _buildTarGz({
+        'lib/liballblue.so': payload,
+        'include/allblue/allblue.h': utf8.encode('// header'),
+      });
+      final archiveSha = sha256.convert(archiveBytes).toString();
+      final asset = target.assetName('0.1.0');
+
+      var requestCount = 0;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((request) {
+        requestCount++;
+        if (request.uri.path == '/v0.1.0/$asset') {
+          request.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentLength = archiveBytes.length
+            ..add(archiveBytes);
+        } else {
+          request.response.statusCode = HttpStatus.notFound;
+        }
+        request.response.close();
+      });
+
+      final cacheDir = Directory(p.join(tempDir.path, 'cache'));
+      final resolver = NativeBinaryResolver(
+        environment: {
+          'ALLBLUE_CACHE_DIR': cacheDir.path,
+          'ALLBLUE_MIRROR_URL': 'http://127.0.0.1:${server.port}',
+        },
+        hashes: {asset: archiveSha},
+      );
+
+      final first = await resolver.resolve(
+        target: target,
+        packageRoot: tempDir.uri,
+      );
+      expect(requestCount, 1);
+      expect(first.file!.readAsBytesSync(), payload);
+
+      // Second resolve must hit warm .complete cache with zero HTTP calls.
+      final second = await resolver.resolve(
+        target: target,
+        packageRoot: tempDir.uri,
+      );
+      expect(requestCount, 1);
+      expect(second.file!.path, first.file!.path);
+    });
+
+    test('Step 4: rejects checksum mismatch and deletes temp staging archive',
+        () async {
+      final archiveBytes = _buildTarGz({
+        'lib/liballblue.so': utf8.encode('tampered'),
+      });
+      final asset = target.assetName('0.1.0');
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      server.listen((request) {
+        request.response
+          ..statusCode = HttpStatus.ok
+          ..headers.contentLength = archiveBytes.length
+          ..add(archiveBytes);
+        request.response.close();
+      });
+
+      final cacheDir = Directory(p.join(tempDir.path, 'cache'));
+      final resolver = NativeBinaryResolver(
+        environment: {
+          'ALLBLUE_CACHE_DIR': cacheDir.path,
+          'ALLBLUE_MIRROR_URL': 'http://127.0.0.1:${server.port}',
+        },
+        hashes: {asset: '0' * 64},
+      );
+
+      await expectLater(
+        resolver.resolve(target: target, packageRoot: tempDir.uri),
+        throwsA(isA<ChecksumMismatchException>()),
+      );
+      final staging = Directory(p.join(cacheDir.path, 'staging'));
+      expect(staging.listSync(), isEmpty);
+    });
+  });
+
+  group('Archive extraction safety', () {
+    test('rejects path traversal, absolute paths, and .complete collisions',
+        () async {
+      expect(
+        () => validateSafeArchivePath('../escape.so'),
+        throwsA(isA<ArchiveSafetyException>()),
+      );
+      expect(
+        () => validateSafeArchivePath('/etc/passwd'),
+        throwsA(isA<ArchiveSafetyException>()),
+      );
+      expect(
+        () => validateSafeArchivePath('CON.txt'),
+        throwsA(isA<ArchiveSafetyException>()),
+      );
+
+      final badZip = File(p.join(tempDir.path, 'bad.zip'))
+        ..writeAsBytesSync(_buildZip({'.complete': utf8.encode('fake')}));
+      final outDir = Directory(p.join(tempDir.path, 'out'))..createSync();
+      await expectLater(
+        extractVerifiedArchive(
+          archiveFile: badZip,
+          destination: outDir,
+          isTarGz: false,
+          requiredPath: 'bin/allblue.dll',
+        ),
+        throwsA(isA<ArchiveSafetyException>()),
+      );
+    });
+
+    test('extracts valid Windows zip payload safely', () async {
+      final goodZip = File(p.join(tempDir.path, 'good.zip'))
+        ..writeAsBytesSync(
+          _buildZip({'bin/allblue.dll': utf8.encode('dll-bytes')}),
+        );
+      final outDir = Directory(p.join(tempDir.path, 'out_win'))..createSync();
+      await extractVerifiedArchive(
+        archiveFile: goodZip,
+        destination: outDir,
+        isTarGz: false,
+        requiredPath: 'bin/allblue.dll',
+      );
+      expect(
+        File(p.join(outDir.path, 'bin', 'allblue.dll')).readAsStringSync(),
+        'dll-bytes',
+      );
+    });
+  });
+}

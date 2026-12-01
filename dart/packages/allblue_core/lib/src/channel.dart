@@ -1,0 +1,52 @@
+import 'dart:typed_data';
+
+import 'connection_state.dart';
+import 'write_mode.dart';
+
+/// Unified 11-member bidirectional byte channel contract.
+///
+/// Inbound traffic follows Broadcast-Tee semantics:
+/// - Track A ([watch]) opens independent wire-tap queues that never steal
+///   bytes from Track B.
+/// - Track B ([read], [readExact], [tryRead], [clearReadBuffer]) operates on
+///   the dedicated command/response ring buffer.
+abstract interface class ALLBlueChannel {
+  /// Current connection lifecycle state.
+  ConnectionState get state;
+
+  /// Maximum single-packet write payload size in bytes.
+  int get maxPacketSize;
+
+  /// Writes [data] using [mode] (defaults to the channel's configured mode).
+  Future<void> write(Uint8List data, {WriteMode mode = WriteMode.defaultMode});
+
+  /// Reads up to [maxBytes] from Track B, waiting up to [timeout].
+  Future<Uint8List> read({
+    int maxBytes = 4096,
+    Duration timeout = const Duration(seconds: 2),
+  });
+
+  /// Reads exactly [length] bytes from Track B, waiting up to [timeout].
+  Future<Uint8List> readExact(
+    int length, {
+    Duration timeout = const Duration(seconds: 2),
+  });
+
+  /// Non-blocking read of up to [maxBytes] currently buffered in Track B.
+  Future<Uint8List> tryRead({int maxBytes = 4096});
+
+  /// Discards buffered Track B bytes without affecting Track A watchers.
+  Future<void> clearReadBuffer();
+
+  /// Opens an independent Track A Broadcast-Tee byte stream.
+  Stream<Uint8List> watch({int queueCapacity = 65536});
+
+  /// Streams [ConnectionState] lifecycle transitions.
+  Stream<ConnectionState> watchState();
+
+  /// Installs or replaces the channel's [WriteMode.customFlow] (`1000`) parser.
+  Future<void> setCustomFlow(CustomFlowConfig flow);
+
+  /// Closes the channel and releases all underlying native resources.
+  Future<void> close();
+}
