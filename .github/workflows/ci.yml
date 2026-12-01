@@ -540,9 +540,11 @@ jobs:
             python3 -m venv .venv-py
             .venv-py/bin/pip install --upgrade pip pytest
             .venv-py/bin/pip install -e python/allblue
-            .venv-py/bin/pytest python/allblue/tests
             if [ -f python/allblue-hid/pyproject.toml ]; then
               .venv-py/bin/pip install -e python/allblue-hid
+            fi
+            .venv-py/bin/pytest python/allblue/tests
+            if [ -d python/allblue-hid/tests ]; then
               .venv-py/bin/pytest python/allblue-hid/tests
             fi
           fi
