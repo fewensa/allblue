@@ -1,0 +1,4 @@
+framework module ALLBlue {
+    umbrella header "allblue.h"
+    export *
+}

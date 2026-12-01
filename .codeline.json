@@ -5,6 +5,7 @@
       "rust/crates/*/src/mod.rs",
       "rust/crates/*/src/**/mod.rs",
       "c/include/allblue/*.h",
+      "dart/packages/*/lib/*.dart",
       "**/__init__.py",
       "**/index.ts",
       "**/root.zig"

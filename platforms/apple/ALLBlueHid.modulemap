@@ -1,0 +1,4 @@
+framework module ALLBlueHid {
+    umbrella header "allblue_hid.h"
+    export *
+}

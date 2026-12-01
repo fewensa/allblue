@@ -10,10 +10,10 @@ repository.workspace = true
 jni = ["dep:jni"]
 
 [dependencies]
-jni = { version = "0.21", optional = true }
+jni = { version = "0.21", default-features = false, optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-jni = "0.21"
+jni = { version = "0.21", default-features = false }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.6"
