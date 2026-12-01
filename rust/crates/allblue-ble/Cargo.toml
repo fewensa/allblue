@@ -14,3 +14,9 @@ async = ["allblue-core/async"]
 
 [dependencies]
 allblue-core = { path = "../allblue-core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+allblue-pal = { path = "../allblue-pal" }
+libc = "0.2"
+rustix = { version = "1", features = ["net"] }
+zbus = { version = "5.12", default-features = false, features = ["async-io", "blocking-api"] }
