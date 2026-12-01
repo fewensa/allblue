@@ -1,0 +1,303 @@
+package io.allblue.android;
+
+import android.app.Activity;
+import android.content.Context;
+import android.hardware.usb.UsbDevice;
+import io.allblue.android.ALLBlueAndroidHost.PermissionOperation;
+import io.allblue.android.ALLBlueAndroidHost.PermissionPreflightResult;
+import io.allblue.core.ALLBlueChannel;
+import io.allblue.core.ALLBlueDevice;
+import io.allblue.core.ALLBlueException;
+import io.allblue.core.Transport;
+import io.allblue.core.WatchSubscription;
+import io.allblue.core.endpoint.Endpoint;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+
+/**
+ * Android SDK entrypoint integrating {@link ALLBlueAndroidHost} and the Android BLE,
+ * Bluetooth Classic, and USB Host transport bridges with the unified {@link ALLBlueChannel} API.
+ *
+ * <p>Stores only {@link Context#getApplicationContext()} so calling {@link #init(Context)} from
+ * an {@link Activity} never retains or leaks Activity instances.
+ */
+public final class ALLBlueAndroid {
+
+    private static final ExecutorService IO =
+            Executors.newCachedThreadPool(
+                    job -> {
+                        Thread thread = new Thread(job, "allblue-android-io");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+
+    private static final AtomicBoolean BRIDGES_REGISTERED = new AtomicBoolean(false);
+    private static final AtomicBoolean BLE_NATIVE_REGISTERED = new AtomicBoolean(false);
+    private static final AtomicBoolean CLASSIC_NATIVE_REGISTERED = new AtomicBoolean(false);
+
+    private ALLBlueAndroid() {}
+
+    /**
+     * Initializes the Android host context and registers the BLE, Classic, and USB bridges.
+     * Safe to invoke multiple times; stores {@code context.getApplicationContext()} only.
+     */
+    public static void init(Context context) {
+        Objects.requireNonNull(context, "context must not be null");
+        Context appContext = context.getApplicationContext();
+        ALLBlueAndroidHost.initialize(appContext != null ? appContext : context);
+        registerBridges();
+    }
+
+    /** Alias for {@link #init(Context)} matching {@link ALLBlueAndroidHost#initialize(Context)}. */
+    public static void initialize(Context context) {
+        init(context);
+    }
+
+    /** Returns {@code true} after {@link #init(Context)} has initialized the Android host. */
+    public static boolean isInitialized() {
+        return ALLBlueAndroidHost.isInitialized() && BRIDGES_REGISTERED.get();
+    }
+
+    /** Returns the stored {@link Context#getApplicationContext()}, or {@code null} if uninitialized. */
+    public static Context getApplicationContext() {
+        return ALLBlueAndroidHost.getContextOrNull();
+    }
+
+    /** Weakly tracks the foreground {@link Activity} without creating strong references. */
+    public static void setCurrentActivity(Activity activity) {
+        ALLBlueAndroidHost.setCurrentActivity(activity);
+    }
+
+    /** Returns the weakly held foreground {@link Activity}, or {@code null}. */
+    public static Activity getCurrentActivityOrNull() {
+        return ALLBlueAndroidHost.getCurrentActivityOrNull();
+    }
+
+    /** Returns whether the Android BLE, Classic, and USB bridge classes have been registered. */
+    public static boolean areBridgesRegistered() {
+        return BRIDGES_REGISTERED.get();
+    }
+
+    /** Runs a structured Android runtime permission preflight check without throwing. */
+    public static PermissionPreflightResult preflight(PermissionOperation operation) {
+        return ALLBlueAndroidHost.preflight(operation);
+    }
+
+    /**
+     * Verifies Android runtime permissions for {@code operation}, throwing
+     * {@link ALLBlueException.Permission} ({@code code == -3}) when denied or uninitialized.
+     */
+    public static void requirePermission(PermissionOperation operation) {
+        PermissionPreflightResult result = ALLBlueAndroidHost.preflight(operation);
+        if (!result.isGranted()) {
+            throw new ALLBlueException.Permission(result.getDiagnosticMessage());
+        }
+    }
+
+    /** Opens a unified {@link ALLBlueChannel} after validating Android host and permissions. */
+    public static ALLBlueChannel open(Endpoint endpoint) {
+        Objects.requireNonNull(endpoint, "endpoint must not be null");
+        requireInitialized();
+        preflightOpen(endpoint.transport());
+        return io.allblue.java.ALLBlue.open(endpoint);
+    }
+
+    /** Asynchronously opens a unified {@link ALLBlueChannel} on the Android I/O pool. */
+    public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint) {
+        return CompletableFuture.supplyAsync(() -> open(endpoint), IO);
+    }
+
+    /** Returns a snapshot of available devices across all transports. */
+    public static List<ALLBlueDevice> devices() {
+        return devices(Transport.ALL, null);
+    }
+
+    /** Returns a snapshot of available devices for {@code transport}. */
+    public static List<ALLBlueDevice> devices(Transport transport) {
+        return devices(transport, null);
+    }
+
+    /** Returns a filtered snapshot of available devices for {@code transport}. */
+    public static List<ALLBlueDevice> devices(
+            Transport transport, Predicate<ALLBlueDevice> filter) {
+        Objects.requireNonNull(transport, "transport must not be null");
+        requireInitialized();
+        preflightSnapshot(transport);
+        return io.allblue.java.ALLBlue.devices(transport, filter);
+    }
+
+    /** Asynchronously returns a snapshot of available devices across all transports. */
+    public static CompletableFuture<List<ALLBlueDevice>> devicesAsync() {
+        return devicesAsync(Transport.ALL, null);
+    }
+
+    /** Asynchronously returns a snapshot of available devices for {@code transport}. */
+    public static CompletableFuture<List<ALLBlueDevice>> devicesAsync(Transport transport) {
+        return devicesAsync(transport, null);
+    }
+
+    /** Asynchronously returns a filtered snapshot of available devices for {@code transport}. */
+    public static CompletableFuture<List<ALLBlueDevice>> devicesAsync(
+            Transport transport, Predicate<ALLBlueDevice> filter) {
+        return CompletableFuture.supplyAsync(() -> devices(transport, filter), IO);
+    }
+
+    /** Starts live device discovery across all transports. */
+    public static WatchSubscription discover(Consumer<ALLBlueDevice> listener) {
+        return discover(Transport.ALL, null, listener);
+    }
+
+    /** Starts live device discovery for {@code transport}. */
+    public static WatchSubscription discover(
+            Transport transport, Consumer<ALLBlueDevice> listener) {
+        return discover(transport, null, listener);
+    }
+
+    /** Starts filtered live device discovery for {@code transport}. */
+    public static WatchSubscription discover(
+            Transport transport,
+            Predicate<ALLBlueDevice> filter,
+            Consumer<ALLBlueDevice> listener) {
+        Objects.requireNonNull(transport, "transport must not be null");
+        Objects.requireNonNull(listener, "listener must not be null");
+        requireInitialized();
+        preflightDiscover(transport);
+        return io.allblue.java.ALLBlue.discover(transport, filter, listener);
+    }
+
+    /** Enumerates attached Android USB Host devices via {@link ALLBlueUsbBridge}. */
+    public static List<ALLBlueUsbBridge.DeviceInfo> usbDevices() {
+        requireInitialized();
+        return ALLBlueUsbBridge.devices();
+    }
+
+    /**
+     * Requests Android USB Host permission on a worker thread and throws the matching
+     * {@link ALLBlueException} subclass if permission is denied, timed out, or unsupported.
+     */
+    public static void requestUsbPermission(UsbDevice device, long timeoutMillis) {
+        requireInitialized();
+        int status = ALLBlueUsbBridge.requestPermission(device, timeoutMillis);
+        if (status != 0) {
+            throw ALLBlueException.fromStatus(status, "USB permission request failed (" + status + ")");
+        }
+    }
+
+    /**
+     * Opens a borrowed Android USB file descriptor via {@link ALLBlueUsbBridge}, throwing
+     * {@link ALLBlueException} on permission or I/O failure.
+     */
+    public static int openUsbDeviceFd(UsbDevice device) {
+        requireInitialized();
+        int fdOrErr = ALLBlueUsbBridge.openDeviceFd(device);
+        if (fdOrErr < 0) {
+            throw ALLBlueException.fromStatus(fdOrErr, "Failed to open Android USB FD (" + fdOrErr + ")");
+        }
+        return fdOrErr;
+    }
+
+    /** Releases a USB connection previously opened with {@link #openUsbDeviceFd(UsbDevice)}. */
+    public static void closeUsbConnection(int fd) {
+        ALLBlueUsbBridge.closeConnection(fd);
+    }
+
+    static void resetForTesting() {
+        BRIDGES_REGISTERED.set(false);
+        BLE_NATIVE_REGISTERED.set(false);
+        CLASSIC_NATIVE_REGISTERED.set(false);
+        ALLBlueBleBridge.resetForTesting();
+        ALLBlueClassicBridge.resetForTesting();
+        ALLBlueAndroidHost.resetForTesting();
+    }
+
+    private static void registerBridges() {
+        // Ensure bridge classes are initialized and register native callbacks when running on ART.
+        Class<?>[] bridges = {
+            ALLBlueBleBridge.class,
+            ALLBlueClassicBridge.class,
+            ALLBlueUsbBridge.class,
+        };
+        if (bridges.length == 3) {
+            BRIDGES_REGISTERED.set(true);
+        }
+        if (BLE_NATIVE_REGISTERED.compareAndSet(false, true)) {
+            try {
+                ALLBlueBleBridge.nativeInit();
+            } catch (UnsatisfiedLinkError ignored) {
+                // Desktop host liballblue.so (Robolectric JVM tests) omits Android-only JNI hooks.
+                BLE_NATIVE_REGISTERED.set(false);
+            }
+        }
+        if (CLASSIC_NATIVE_REGISTERED.compareAndSet(false, true)) {
+            try {
+                ALLBlueClassicBridge.nativeInit();
+            } catch (UnsatisfiedLinkError ignored) {
+                CLASSIC_NATIVE_REGISTERED.set(false);
+            }
+        }
+    }
+
+    private static void requireInitialized() {
+        if (!ALLBlueAndroidHost.isInitialized()) {
+            throw new ALLBlueException.Permission(
+                    "ALLBlueAndroid is not initialized; call ALLBlueAndroid.init(context) first");
+        }
+    }
+
+    private static void preflightOpen(Transport transport) {
+        switch (transport) {
+            case BLE:
+                requirePermission(PermissionOperation.BLE_CONNECT);
+                break;
+            case CLASSIC:
+                requirePermission(PermissionOperation.CLASSIC_CONNECT);
+                break;
+            case USB:
+            case SERIAL:
+                requirePermission(PermissionOperation.USB_HOST);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private static void preflightSnapshot(Transport transport) {
+        switch (transport) {
+            case BLE:
+                requirePermission(PermissionOperation.BLE_CONNECT);
+                break;
+            case CLASSIC:
+                requirePermission(PermissionOperation.CLASSIC_BONDED);
+                break;
+            case USB:
+            case SERIAL:
+                requirePermission(PermissionOperation.USB_HOST);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private static void preflightDiscover(Transport transport) {
+        switch (transport) {
+            case BLE:
+                requirePermission(PermissionOperation.BLE_SCAN);
+                break;
+            case CLASSIC:
+                requirePermission(PermissionOperation.CLASSIC_DISCOVER);
+                break;
+            case USB:
+            case SERIAL:
+                requirePermission(PermissionOperation.USB_HOST);
+                break;
+            default:
+                break;
+        }
+    }
+}
