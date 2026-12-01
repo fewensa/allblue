@@ -1,0 +1,160 @@
+#pragma once
+
+#include "watch.hpp"
+
+namespace allblue {
+class Channel {
+    friend class ALLBlue;
+    std::shared_ptr<detail::ChannelHandle> handle_;
+    explicit Channel(std::shared_ptr<detail::ChannelHandle> handle) : handle_(std::move(handle)) {}
+    allblue_channel_t* raw() const { return handle_ ? handle_->raw : nullptr; }
+
+    Result<void> replace_flow(std::unique_ptr<detail::FlowBox> next) noexcept {
+        auto keep = handle_;
+        if (!keep) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Missing channel");
+        // Never block a parser reentering while another setter drains it.
+        if (keep->updating.test_and_set()) return detail::failure(ALLBLUE_ERR_BUSY, "Flow update in progress");
+        auto status = allblue_channel_set_custom_flow(keep->raw, next ? &next->native : nullptr);
+        auto result = detail::checked(status);
+        if (result.ok()) keep->flow.swap(next);
+        keep->updating.clear();
+        return result;
+    }
+public:
+    Channel() = default;
+    Channel(Channel&&) noexcept = default;
+    Channel& operator=(Channel&& other) noexcept {
+        if (this != &other) {
+            close_nothrow();
+            handle_ = std::move(other.handle_);
+        }
+        return *this;
+    }
+    ~Channel() { close_nothrow(); }
+
+    ConnectionState state() const noexcept { return static_cast<ConnectionState>(allblue_channel_state(raw())); }
+    size_t max_packet_size() const noexcept { return allblue_channel_max_packet_size(raw()); }
+    Result<ConnectionState> state_nothrow() const noexcept { return state(); }
+    Result<size_t> max_packet_size_nothrow() const noexcept { return max_packet_size(); }
+
+    Result<void> write_nothrow(const uint8_t* data, size_t len, WriteMode mode = WriteMode::Default) noexcept {
+        auto keep = handle_;
+        return detail::checked(allblue_channel_write(raw(), data, len, static_cast<int32_t>(mode)));
+    }
+    Result<void> write_nothrow(const std::vector<uint8_t>& data, WriteMode mode = WriteMode::Default) noexcept {
+        return write_nothrow(data.data(), data.size(), mode);
+    }
+    Result<size_t> read_nothrow(uint8_t* buf, size_t cap, detail::Milliseconds timeout = detail::Milliseconds{2000}) noexcept {
+        if (!detail::valid_timeout(timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid timeout");
+        size_t count = 0;
+        auto status = allblue_channel_read(raw(), buf, cap, static_cast<uint32_t>(timeout.count()), &count);
+        if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+        return count;
+    }
+    Result<std::vector<uint8_t>> read_nothrow(size_t cap, detail::Milliseconds timeout = detail::Milliseconds{2000}) noexcept {
+        return detail::read_bytes(cap, [&](auto buf, auto n) { return read_nothrow(buf, n, timeout); });
+    }
+    Result<void> read_exact_nothrow(uint8_t* buf, size_t len, detail::Milliseconds timeout) noexcept {
+        if (!detail::valid_timeout(timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid timeout");
+        return detail::checked(allblue_channel_read_exact(raw(), buf, len, static_cast<uint32_t>(timeout.count())));
+    }
+    Result<std::vector<uint8_t>> read_exact_nothrow(size_t len, detail::Milliseconds timeout) noexcept {
+        return detail::read_bytes(len, [&](auto buf, size_t n) -> Result<size_t> {
+            auto result = read_exact_nothrow(buf, n, timeout);
+            if (!result.ok()) return result.error();
+            return n;
+        });
+    }
+    Result<size_t> try_read_nothrow(uint8_t* buf, size_t cap) noexcept {
+        size_t count = 0;
+        auto status = allblue_channel_try_read(raw(), buf, cap, &count);
+        if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+        return count;
+    }
+    Result<std::vector<uint8_t>> try_read_nothrow(size_t cap) noexcept {
+        return detail::read_bytes(cap, [&](auto buf, auto n) { return try_read_nothrow(buf, n); });
+    }
+    Result<void> clear_read_buffer_nothrow() noexcept {
+        return detail::checked(allblue_channel_clear_read_buffer(raw()));
+    }
+    Result<WatchSubscription> watch_nothrow(DataCallback cb) noexcept {
+        return detail::watch_channel(handle_, std::move(cb), [](auto ch, void* ctx, auto id) {
+            return allblue_channel_watch(ch, [](const uint8_t* p, size_t n, void* context) noexcept {
+                detail::callback<DataCallback>(context, [&](auto& fn) { fn(p, n); });
+            }, ctx, id);
+        });
+    }
+    Result<WatchSubscription> watch_state_nothrow(StateCallback cb) noexcept {
+        return detail::watch_channel(handle_, std::move(cb), [](auto ch, void* ctx, auto id) {
+            return allblue_channel_watch_state(ch, [](int32_t state, void* context) noexcept {
+                detail::callback<StateCallback>(context, [&](auto& fn) { fn(static_cast<ConnectionState>(state)); });
+            }, ctx, id);
+        });
+    }
+    Result<void> set_custom_flow_nothrow(CustomFlowConfig flow) noexcept {
+        if (!flow.parse) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Missing flow parser");
+        return detail::attempt([&]() -> Result<void> {
+            return replace_flow(std::make_unique<detail::FlowBox>(std::move(flow)));
+        });
+    }
+    Result<void> set_custom_flow_nothrow(std::nullptr_t) noexcept {
+        return replace_flow(nullptr);
+    }
+    Result<void> close_nothrow() noexcept {
+        auto keep = handle_;
+        if (!keep) return {};
+        auto result = detail::checked(allblue_channel_close(keep->raw));
+        // A concurrent replacement owns its box until its own native call returns.
+        if (!keep->updating.test_and_set()) {
+            auto retired = std::move(keep->flow);
+            keep->updating.clear();
+        }
+        return result;
+    }
+
+#ifdef ALLBLUE_HAS_EXCEPTIONS
+    void write(const uint8_t* data, size_t len, WriteMode mode = WriteMode::Default) {
+        return write_nothrow(data, len, mode).unwrap();
+    }
+    void write(const std::vector<uint8_t>& data, WriteMode mode = WriteMode::Default) {
+        return write_nothrow(data, mode).unwrap();
+    }
+    size_t read(uint8_t* buf, size_t cap, detail::Milliseconds timeout = detail::Milliseconds{2000}) {
+        return read_nothrow(buf, cap, timeout).unwrap();
+    }
+    std::vector<uint8_t> read(size_t cap, detail::Milliseconds timeout = detail::Milliseconds{2000}) {
+        return read_nothrow(cap, timeout).unwrap();
+    }
+    void read_exact(uint8_t* buf, size_t len, detail::Milliseconds timeout) {
+        return read_exact_nothrow(buf, len, timeout).unwrap();
+    }
+    std::vector<uint8_t> read_exact(size_t len, detail::Milliseconds timeout) {
+        return read_exact_nothrow(len, timeout).unwrap();
+    }
+    size_t try_read(uint8_t* buf, size_t cap) {
+        return try_read_nothrow(buf, cap).unwrap();
+    }
+    std::vector<uint8_t> try_read(size_t cap) {
+        return try_read_nothrow(cap).unwrap();
+    }
+    void clear_read_buffer() {
+        return clear_read_buffer_nothrow().unwrap();
+    }
+    WatchSubscription watch(DataCallback cb) {
+        return watch_nothrow(std::move(cb)).unwrap();
+    }
+    WatchSubscription watch_state(StateCallback cb) {
+        return watch_state_nothrow(std::move(cb)).unwrap();
+    }
+    void set_custom_flow(CustomFlowConfig flow) {
+        return set_custom_flow_nothrow(std::move(flow)).unwrap();
+    }
+    void set_custom_flow(std::nullptr_t) {
+        return set_custom_flow_nothrow(nullptr).unwrap();
+    }
+    void close() {
+        return close_nothrow().unwrap();
+    }
+#endif
+};
+}

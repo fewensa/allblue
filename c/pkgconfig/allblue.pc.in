@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@pc_prefix@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: allblue
+Description: ALLBlue byte-stream channels
+Version: @PROJECT_VERSION@
+Libs: -L${libdir} -l@link_name@
+Libs.private: @pc_deps@
+Cflags: -I${includedir}
