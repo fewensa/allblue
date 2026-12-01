@@ -8,3 +8,9 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+async = ["allblue-core/async"]
+
+[dependencies]
+allblue-core = { path = "../allblue-core" }
