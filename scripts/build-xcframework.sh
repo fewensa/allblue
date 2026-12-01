@@ -60,7 +60,7 @@ bundle() {
         cat "$@" > "$base/$module"
     else
         xcrun lipo -create "$@" -output "$base/$module"
-        xcrun lipo -verify_arch arm64 x86_64 "$base/$module"
+        xcrun lipo "$base/$module" -verify_arch arm64 x86_64
     fi
     if [[ "$platform" == MacOSX ]]; then
         ln -s A "$framework/Versions/Current"
