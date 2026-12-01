@@ -104,9 +104,15 @@ def get_build_hook() -> Any:
     class NativeBuild(BuildHookInterface[Any]):
         def initialize(self, version: str, build_data: dict[str, Any]) -> None:
             included = build_data["force_include"]
+            root = Path(self.root)
+            license_file = root / "LICENSE"
+            if not license_file.is_file():
+                license_file = root.parents[1] / "LICENSE"
             if self.target_name == "sdist":
+                included[str(license_file)] = "LICENSE"
                 included[str(_reference_path())] = f"src/{MODULE}/_release.py"
                 return
+            included[str(license_file)] = f"{MODULE}/LICENSE"
             included[str(_reference_path())] = f"{MODULE}/_release.py"
             sys.path.insert(0, str(Path(self.root) / "src"))
             try:

@@ -7,6 +7,7 @@ name = "allblue"
 version = "0.1.0"
 description = "Cross-platform byte-stream SDK for ALLBlue"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.9"
 dependencies = ["cffi>=1.16"]
 

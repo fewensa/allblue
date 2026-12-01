@@ -119,9 +119,17 @@ def test_release_pin_sync(tmp_path):
         package = Path("python") / pkg / "src" / pkg.replace("-", "_")
         dest = tmp_path / package
         dest.mkdir(parents=True)
-        assert (root / package / "_native_hashes.py").read_bytes() == b"NATIVE_HASHES = {\n}\n"
         (dest / "_native_hashes.py").write_bytes((root / package / "_native_hashes.py").read_bytes())
-        packages[pkg] = {"targets": {}}
+        name = pkg.replace("-", "_")
+        resolver = importlib.import_module(name + "._loader")
+        reference = resolver._reference()
+        pins = importlib.import_module(name + "._native_hashes").NATIVE_HASHES
+        targets = {}
+        for target in reference.SUFFIXES:
+            asset = reference.asset_name(pkg, resolver.VERSION, target)
+            if asset in pins:
+                targets[target] = {"asset": asset, "sha256": pins[asset]}
+        packages[pkg] = {"targets": targets}
     info = {"version": "0.1.0", "schema_version": 1, "base_download_url": "https://example.test",
             "packages": packages}
     manifest.write_text(json.dumps(info))
@@ -129,7 +137,9 @@ def test_release_pin_sync(tmp_path):
     subprocess.run([*cmd, "--check"], check=True)
     for pkg in packages:
         target = "linux-x86_64-gnu"
-        packages[pkg]["targets"][target] = {"asset": f"{pkg}-v0.1.0-{target}.tar.gz", "sha256": "a" * 64}
+        packages[pkg]["targets"] = {
+            target: {"asset": f"{pkg}-v0.1.0-{target}.tar.gz", "sha256": "a" * 64}
+        }
     manifest.write_text(json.dumps(info))
     subprocess.run(cmd, check=True)
     subprocess.run([*cmd, "--check"], check=True)
