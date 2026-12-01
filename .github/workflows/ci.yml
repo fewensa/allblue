@@ -15,6 +15,7 @@ concurrency:
 
 env:
   CARGO_BUILD_JOBS: "4"
+  CARGO_TERM_COLOR: never
   GIT_DEFAULT_HASH: sha256
 
 jobs:
@@ -94,6 +95,8 @@ jobs:
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
 
       - name: Run workspace unit tests
+        env:
+          CARGO_TERM_COLOR: never
         run: cargo test --manifest-path rust/Cargo.toml --workspace --all-features
 
       - uses: actions/setup-java@v4
@@ -124,15 +127,12 @@ jobs:
         include:
           - os: ubuntu-24.04
             artifact: dist-linux-x86_64-gnu
-            toolchain: stable
             targets: wasm32-unknown-unknown
           - os: windows-latest
             artifact: dist-windows-x86_64
-            toolchain: stable
             targets: ""
           - os: macos-latest
             artifact: dist-macos-universal
-            toolchain: "1.93.0"
             targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v4
@@ -144,9 +144,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             binaryen libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: ${{ matrix.toolchain }}
           targets: ${{ matrix.targets }}
 
       - uses: Swatinem/rust-cache@v2
@@ -184,7 +183,7 @@ jobs:
           # Build and optimize WASM under strict RFC-0002 caps.
           cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p allblue-wasm --profile release-ffi
           wasm=rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
-          wasm-opt -Oz --strip-debug --strip-producers "$wasm" -o "$wasm.opt"
+          wasm-opt -Oz --all-features --strip-debug --strip-producers "$wasm" -o "$wasm.opt"
           mv "$wasm.opt" "$wasm"
           python3 scripts/check-size-budgets.py --wasm "$wasm"
 
@@ -251,6 +250,8 @@ jobs:
         if: matrix.os == 'macos-latest'
         env:
           COMMIT_SHA: ${{ github.sha }}
+          CARGO_PROFILE_RELEASE_FFI_LTO: "false"
+          RUSTFLAGS: "-C embed-bitcode=no"
         run: |
           set -euo pipefail
           version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
