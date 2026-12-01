@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use crate::{
     resolve_gatt_profile, Advertisement, BleEndpoint, DiscoveredService, ResolvedProfile, ScanSink,
     Uuid, WritePropertyMode,

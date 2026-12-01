@@ -6,8 +6,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
 
 [features]
 async = ["allblue-core/async"]
@@ -20,3 +26,18 @@ allblue-pal = { path = "../allblue-pal" }
 libc = "0.2"
 rustix = { version = "1", features = ["net"] }
 zbus = { version = "5.12", default-features = false, features = ["async-io", "blocking-api"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = [
+    "Devices_Bluetooth", "Devices_Bluetooth_Advertisement",
+    "Devices_Bluetooth_GenericAttributeProfile", "Devices_Enumeration",
+    "Devices_Radios", "Foundation", "Foundation_Collections", "Storage_Streams",
+] }
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+allblue-pal = { path = "../allblue-pal" }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSError", "NSObject", "NSString", "NSUUID", "NSValue"] }
+objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "CBCentralManager", "CBManager", "CBPeripheral", "CBAttribute", "CBCharacteristic", "CBPeer", "CBService", "CBUUID", "CBAdvertisementData", "CBCentralManagerConstants", "dispatch2"] }
+block2 = "0.6"
+dispatch2 = "0.3"

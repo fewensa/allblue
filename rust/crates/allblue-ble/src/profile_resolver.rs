@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use crate::{BleEndpoint, BleProfile, CustomProfile, Uuid, WritePropertyMode};
 use allblue_core::{Error, ErrorCode, Result, WriteMode};
 

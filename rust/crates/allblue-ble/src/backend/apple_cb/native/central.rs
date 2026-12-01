@@ -1,0 +1,241 @@
+use super::{
+    delegate::Delegate,
+    event::{Event, Peripheral},
+    peripheral,
+};
+use allblue_core::{Error, ErrorCode, Result};
+use allblue_pal::objc_ext::RetainedObjcPtr as Retained;
+use dispatch2::{DispatchQueue, DispatchRetained};
+use objc2::{
+    runtime::{AnyObject, ProtocolObject},
+    AnyThread, DefinedClass,
+};
+use objc2_core_bluetooth::*;
+use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSUUID};
+use std::sync::{Arc, Mutex};
+
+struct Objects {
+    manager: Retained<CBCentralManager>,
+    delegate: Retained<Delegate>,
+}
+// SAFETY: Central creates, uses, and destroys these objects only on its private serial queue.
+// The mutex transports ownership into queue closures; no Objective-C reference escapes.
+unsafe impl Send for Objects {}
+
+pub struct Central {
+    queue: DispatchRetained<DispatchQueue>,
+    objects: Mutex<Option<Objects>>,
+}
+
+fn option(key: &NSString, value: bool) -> Retained<NSDictionary<NSString, AnyObject>> {
+    NSDictionary::from_slices(&[key], &[&*NSNumber::new_bool(value)])
+}
+fn closed() -> Error {
+    Error::new(ErrorCode::Disconnected, "Bluetooth session closed")
+}
+impl Central {
+    /// Events run on the manager queue. Consumers must return without waiting on this central.
+    pub fn new(emit: Arc<dyn Fn(Event) + Send + Sync>) -> Self {
+        let queue = DispatchQueue::new("io.allblue.ble", None);
+        let mut objects = None;
+        queue.exec_sync(|| {
+            let delegate = Delegate::new(emit);
+            // SAFETY: The delegate and serial queue outlive the manager. The option takes NSNumber.
+            let manager = unsafe {
+                CBCentralManager::initWithDelegate_queue_options(
+                    CBCentralManager::alloc(),
+                    Some(ProtocolObject::from_ref(&*delegate)),
+                    Some(&queue),
+                    Some(&option(CBCentralManagerOptionShowPowerAlertKey, false)),
+                )
+            };
+            objects = Some(Objects { manager, delegate });
+        });
+        Self {
+            queue,
+            objects: Mutex::new(objects),
+        }
+    }
+    fn call<T: Send>(&self, work: impl FnOnce(&Objects) -> Result<T> + Send) -> Result<T> {
+        let mut result = Err(closed());
+        self.queue.exec_sync(|| {
+            let guard = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(o) = guard.as_ref() {
+                result = work(o);
+            }
+        });
+        result
+    }
+    pub fn devices(&self) -> Result<Vec<Peripheral>> {
+        self.call(|o| {
+            // SAFETY: These literals are valid service UUIDs and the manager is on its queue.
+            unsafe {
+                let uuids = [
+                    "FF00",
+                    "49535343-FE7D-4AE5-8FA9-9FAFD205E455",
+                    "6E400001-B5A3-F393-E0A9-E50E24DCCA9E",
+                ]
+                .map(|s| CBUUID::UUIDWithString(&NSString::from_str(s)));
+                Ok(o.manager
+                    .retrieveConnectedPeripheralsWithServices(&NSArray::from_retained_slice(&uuids))
+                    .to_vec()
+                    .iter()
+                    .map(|p| peripheral::snapshot(p))
+                    .collect())
+            }
+        })
+    }
+    pub fn scan(&self) -> Result<()> {
+        self.call(|o| {
+            // SAFETY: The manager runs on its private queue; the duplicate option expects NSNumber.
+            unsafe {
+                o.manager.scanForPeripheralsWithServices_options(
+                    None,
+                    Some(&option(CBCentralManagerScanOptionAllowDuplicatesKey, true)),
+                );
+            }
+            Ok(())
+        })
+    }
+    pub fn connect(&self, id: &str) -> Result<()> {
+        self.call(|o| {
+            let uuid = NSUUID::initWithUUIDString(NSUUID::alloc(), &NSString::from_str(id))
+                .ok_or_else(|| {
+                    Error::new(ErrorCode::InvalidArg, "Invalid peripheral identifier")
+                })?;
+            // SAFETY: This queue owns the manager. The typed array contains a validated NSUUID.
+            unsafe {
+                if let Some(p) = o
+                    .manager
+                    .retrievePeripheralsWithIdentifiers(&NSArray::from_slice(&[&*uuid]))
+                    .firstObject()
+                {
+                    o.delegate.connect(&o.manager, &p);
+                } else {
+                    o.delegate.ivars().target.replace(Some(id.into()));
+                    o.manager.scanForPeripheralsWithServices_options(None, None);
+                }
+            }
+            Ok(())
+        })
+    }
+    fn peripheral<T: Send>(
+        &self,
+        work: impl FnOnce(&CBPeripheral, &Delegate) -> Result<T> + Send,
+    ) -> Result<T> {
+        self.call(|o| {
+            let p = o
+                .delegate
+                .ivars()
+                .peripheral
+                .borrow()
+                .clone()
+                .ok_or_else(closed)?;
+            // SAFETY: Read the retained peripheral state on its manager queue.
+            if unsafe { p.state() } != CBPeripheralState::Connected {
+                return Err(closed());
+            }
+            work(&p, &o.delegate)
+        })
+    }
+    pub fn services(&self) -> Result<()> {
+        self.peripheral(|p, _| {
+            // SAFETY: The retained, connected peripheral has this queue's delegate.
+            unsafe {
+                p.discoverServices(None);
+            }
+            Ok(())
+        })
+    }
+    pub fn mtu(&self) -> Result<usize> {
+        self.peripheral(|p, _| {
+            // SAFETY: Read the current limit from the queue owning this peripheral.
+            Ok(unsafe {
+                p.maximumWriteValueLengthForType(CBCharacteristicWriteType::WithoutResponse)
+            } + 3)
+        })
+    }
+    pub fn rssi(&self) -> Result<()> {
+        self.peripheral(|p, _| {
+            // SAFETY: The delegate receives the corresponding read on this queue.
+            unsafe {
+                p.readRSSI();
+            }
+            Ok(())
+        })
+    }
+    pub fn subscribe(&self, index: usize) -> Result<()> {
+        self.peripheral(|p, d| {
+            let c = d
+                .ivars()
+                .handles
+                .borrow()
+                .get(index)
+                .cloned()
+                .ok_or_else(closed)?;
+            // SAFETY: The handle came from characteristic discovery on this peripheral.
+            unsafe {
+                p.setNotifyValue_forCharacteristic(true, &c);
+            }
+            Ok(())
+        })
+    }
+    /// Returns false if the controller must signal readiness before retrying.
+    pub fn write(&self, index: usize, response: bool, data: &[u8]) -> Result<bool> {
+        self.peripheral(|p, d| {
+            let c = d
+                .ivars()
+                .handles
+                .borrow()
+                .get(index)
+                .cloned()
+                .ok_or_else(closed)?;
+            // SAFETY: The queue serializes checking capacity and submitting the owned payload
+            // against all readiness callbacks. The characteristic belongs to this peripheral.
+            unsafe {
+                if !response && !p.canSendWriteWithoutResponse() {
+                    d.emit(Event::Ready(false));
+                    return Ok(false);
+                }
+                let kind = if response {
+                    CBCharacteristicWriteType::WithResponse
+                } else {
+                    CBCharacteristicWriteType::WithoutResponse
+                };
+                p.writeValue_forCharacteristic_type(&NSData::with_bytes(data), &c, kind);
+                if !response && !p.canSendWriteWithoutResponse() {
+                    d.emit(Event::Ready(false));
+                }
+            }
+            Ok(true)
+        })
+    }
+    pub fn close(&self) {
+        self.queue.exec_sync(|| {
+            let objects = self
+                .objects
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(o) = objects {
+                // SAFETY: Unregister weak delegates and cancel on the manager queue, before
+                // dropping the last owned references to the manager, peripheral, and delegate.
+                unsafe {
+                    if o.manager.isScanning() {
+                        o.manager.stopScan();
+                    }
+                    o.manager.setDelegate(None);
+                    if let Some(p) = o.delegate.ivars().peripheral.take() {
+                        p.setDelegate(None);
+                        o.manager.cancelPeripheralConnection(&p);
+                    }
+                }
+            }
+        });
+    }
+}
+impl Drop for Central {
+    fn drop(&mut self) {
+        self.close();
+    }
+}

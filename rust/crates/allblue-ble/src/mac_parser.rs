@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::{fmt, sync::Arc};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

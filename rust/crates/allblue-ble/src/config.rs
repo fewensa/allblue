@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use allblue_core::{ChannelConfig, Error, ErrorCode, WriteMode};
 use std::{fmt, str::FromStr, time::Duration};
 
