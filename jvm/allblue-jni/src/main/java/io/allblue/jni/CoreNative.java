@@ -1,0 +1,26 @@
+package io.allblue.jni;
+
+import java.nio.ByteBuffer;
+
+public final class CoreNative {
+    static { NativeLibraryLoader.load("allblue"); }
+    private CoreNative() {}
+
+    public static native long open(int transport, byte[][] text, int[] options, Events flow,
+                                   int credits, int mtu);
+    public static native long loopback();
+    public static native void pushFlow(long channel, byte[] packet);
+    public static native DeviceRecord[] devices(int transport);
+    public static native long discover(int transport, Events events);
+    public static native void stop(long subscription);
+    public static native int transfer(long channel, int operation, byte[] array, ByteBuffer direct,
+                                      int offset, int length, long timeout, int mode);
+    public static native int state(long channel);
+    public static native int maxPacketSize(long channel);
+    public static native void clear(long channel);
+    public static native long watch(long channel, Events events, boolean state);
+    public static native void unwatch(long channel, long subscription);
+    public static native void flow(long channel, Events events, int credits, int mtu);
+    public static native void close(long channel);
+    public static native void free(long channel);
+}

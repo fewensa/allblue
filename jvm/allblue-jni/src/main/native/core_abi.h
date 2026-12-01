@@ -1,0 +1,70 @@
+#ifndef CORE_ABI_H
+#define CORE_ABI_H
+
+#include <allblue/allblue.h>
+
+typedef struct {
+    uint32_t (*abi_version)(void);
+    const char * (*last_error_message)(void);
+    allblue_status_t (*channel_set_custom_flow)(allblue_channel_t *ch, const struct allblue_custom_flow_t *flow);
+    allblue_status_t (*channel_write)(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode);
+    allblue_status_t (*channel_read)(allblue_channel_t *ch, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);
+    allblue_status_t (*channel_read_exact)(allblue_channel_t *ch, uint8_t *buf, size_t len, uint32_t timeout_ms);
+    allblue_status_t (*channel_try_read)(allblue_channel_t *ch, uint8_t *buf, size_t cap, size_t *out_read);
+    allblue_status_t (*channel_clear_read_buffer)(allblue_channel_t *ch);
+    int32_t (*channel_state)(const allblue_channel_t *ch);
+    size_t (*channel_max_packet_size)(const allblue_channel_t *ch);
+    allblue_status_t (*channel_close)(allblue_channel_t *ch);
+    void (*channel_free)(allblue_channel_t *ch);
+    allblue_status_t (*open_custom)(const struct allblue_custom_driver_vtable_t *vtable, size_t ring_capacity, int32_t write_mode, allblue_channel_t **out_ch);
+    void (*custom_sink_push_data)(const allblue_custom_sink_t *p, const uint8_t *data, size_t len);
+    void (*custom_sink_push_flow_control)(const allblue_custom_sink_t *p, const uint8_t *data, size_t len);
+    void (*custom_sink_notify_write_ready)(const allblue_custom_sink_t *p);
+    void (*custom_sink_notify_state)(const allblue_custom_sink_t *p, int32_t state);
+    void (*custom_sink_free)(allblue_custom_sink_t *p);
+    void (*devices_free)(struct allblue_device_t *p, size_t count);
+    allblue_status_t (*devices)(int32_t transport, allblue_device_filter_fn filter, void *user_data, struct allblue_device_t **out_devices, size_t *out_count);
+    allblue_status_t (*discover)(int32_t transport, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
+    void (*discover_stop)(allblue_discoverer_t *p);
+    allblue_status_t (*open_ble)(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
+    allblue_status_t (*open_classic)(const struct allblue_classic_open_opts_t *opts, allblue_channel_t **out_ch);
+    allblue_status_t (*open_usb)(const struct allblue_usb_open_opts_t *opts, allblue_channel_t **out_ch);
+    allblue_status_t (*open_serial)(const struct allblue_serial_open_opts_t *opts, allblue_channel_t **out_ch);
+    allblue_status_t (*channel_watch)(allblue_channel_t *ch, allblue_watch_data_fn cb, void *user_data, uint64_t *out_watch_id);
+    allblue_status_t (*channel_watch_state)(allblue_channel_t *ch, allblue_watch_state_fn cb, void *user_data, uint64_t *out_watch_id);
+    allblue_status_t (*channel_unwatch)(allblue_channel_t *ch, uint64_t watch_id);
+} core_api;
+extern core_api core;
+
+#define CORE_SYMBOLS(X) \
+    X(abi_version) \
+    X(last_error_message) \
+    X(channel_set_custom_flow) \
+    X(channel_write) \
+    X(channel_read) \
+    X(channel_read_exact) \
+    X(channel_try_read) \
+    X(channel_clear_read_buffer) \
+    X(channel_state) \
+    X(channel_max_packet_size) \
+    X(channel_close) \
+    X(channel_free) \
+    X(open_custom) \
+    X(custom_sink_push_data) \
+    X(custom_sink_push_flow_control) \
+    X(custom_sink_notify_write_ready) \
+    X(custom_sink_notify_state) \
+    X(custom_sink_free) \
+    X(devices_free) \
+    X(devices) \
+    X(discover) \
+    X(discover_stop) \
+    X(open_ble) \
+    X(open_classic) \
+    X(open_usb) \
+    X(open_serial) \
+    X(channel_watch) \
+    X(channel_watch_state) \
+    X(channel_unwatch)
+
+#endif

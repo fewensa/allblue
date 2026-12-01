@@ -1,0 +1,194 @@
+package io.allblue.java;
+
+import io.allblue.core.*;
+import io.allblue.jni.*;
+import java.io.*;
+import java.nio.*;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+
+final class NativeChannel implements ALLBlueChannel {
+    private static final int WRITE = 0, READ = 1, EXACT = 2, TRY = 3;
+    private final NativeResource handle;
+
+    NativeChannel(long token) {
+        handle = new NativeResource(token, CoreNative::close, CoreNative::free,
+                e -> ALLBlueException.fromStatus(e.code, e.getMessage()));
+    }
+
+    static NativeChannel loopback() { return new NativeChannel(CoreNative.loopback()); }
+    void pushFlow(byte[] packet) { handle.use(h -> { CoreNative.pushFlow(h, packet); return null; }); }
+
+    private int transfer(int op, byte[] array, int offset, int length, Duration timeout, WriteMode mode) {
+        Objects.checkFromIndexSize(offset, length, array.length);
+        return handle.use(h -> CoreNative.transfer(h, op, array, null, offset, length, Desktop.millis(timeout), mode.code()));
+    }
+
+    private int transfer(int op, ByteBuffer buffer, Duration timeout, WriteMode mode) {
+        if (op != WRITE && buffer.isReadOnly()) throw new ReadOnlyBufferException();
+        int position = buffer.position();
+        int length = buffer.remaining();
+        int count;
+        if (buffer.isDirect()) {
+            count = handle.use(h -> CoreNative.transfer(h, op, null, buffer, position, length, Desktop.millis(timeout), mode.code()));
+        } else if (buffer.hasArray()) {
+            count = transfer(op, buffer.array(), buffer.arrayOffset() + position, length, timeout, mode);
+        } else {
+            // Read-only heap views hide their array, but remain valid write sources.
+            byte[] staging = new byte[length];
+            buffer.duplicate().get(staging);
+            count = transfer(op, staging, 0, length, timeout, mode);
+        }
+        buffer.position(position + count);
+        return count;
+    }
+
+    private byte[] receive(int op, int size, Duration timeout) {
+        byte[] array = new byte[size];
+        int n = transfer(op, array, 0, size, timeout, WriteMode.DEFAULT);
+        return n == size ? array : Arrays.copyOf(array, n);
+    }
+
+    @Override public ConnectionState state() { return ConnectionState.values()[handle.use(CoreNative::state)]; }
+    @Override public int maxPacketSize() { return handle.use(CoreNative::maxPacketSize); }
+
+    @Override public void write(byte[] data) {
+        write(data, WriteMode.DEFAULT);
+    }
+
+    @Override public void write(byte[] data, WriteMode mode) {
+        write(data, 0, data.length, mode);
+    }
+
+    @Override public void write(byte[] data, int offset, int length, WriteMode mode) {
+        transfer(WRITE, data, offset, length, Duration.ZERO, mode);
+    }
+
+    @Override public void write(ByteBuffer buffer) {
+        write(buffer, WriteMode.DEFAULT);
+    }
+
+    @Override public void write(ByteBuffer buffer, WriteMode mode) {
+        transfer(WRITE, buffer, Duration.ZERO, mode);
+    }
+
+    @Override public CompletableFuture<Void> writeAsync(byte[] data) {
+        return CompletableFuture.runAsync(() -> write(data), Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Void> writeAsync(byte[] data, WriteMode mode) {
+        return CompletableFuture.runAsync(() -> write(data, mode), Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Void> writeAsync(byte[] data, int offset, int length, WriteMode mode) {
+        return CompletableFuture.runAsync(() -> write(data, offset, length, mode), Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Void> writeAsync(ByteBuffer buffer) {
+        return CompletableFuture.runAsync(() -> write(buffer), Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Void> writeAsync(ByteBuffer buffer, WriteMode mode) {
+        return CompletableFuture.runAsync(() -> write(buffer, mode), Desktop.IO);
+    }
+
+    @Override public byte[] read(int maxBytes, Duration timeout) {
+        return receive(READ, maxBytes, timeout);
+    }
+
+    @Override public int read(byte[] buffer, int offset, int length, Duration timeout) {
+        return transfer(READ, buffer, offset, length, timeout, WriteMode.DEFAULT);
+    }
+
+    @Override public int read(ByteBuffer buffer, Duration timeout) {
+        return transfer(READ, buffer, timeout, WriteMode.DEFAULT);
+    }
+
+    @Override public CompletableFuture<byte[]> readAsync(int maxBytes, Duration timeout) {
+        return CompletableFuture.supplyAsync(() -> read(maxBytes, timeout), Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Integer> readAsync(byte[] buffer, int offset, int length, Duration timeout) {
+        return CompletableFuture.supplyAsync(() -> read(buffer, offset, length, timeout), Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Integer> readAsync(ByteBuffer buffer, Duration timeout) {
+        return CompletableFuture.supplyAsync(() -> read(buffer, timeout), Desktop.IO);
+    }
+
+    @Override public byte[] readExact(int length, Duration timeout) {
+        return receive(EXACT, length, timeout);
+    }
+
+    @Override public void readExact(byte[] buffer, int offset, int length, Duration timeout) {
+        transfer(EXACT, buffer, offset, length, timeout, WriteMode.DEFAULT);
+    }
+
+    @Override public void readExact(ByteBuffer buffer, Duration timeout) {
+        transfer(EXACT, buffer, timeout, WriteMode.DEFAULT);
+    }
+
+    @Override public CompletableFuture<byte[]> readExactAsync(int length, Duration timeout) {
+        return CompletableFuture.supplyAsync(() -> readExact(length, timeout), Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Void> readExactAsync(byte[] buffer, int offset, int length, Duration timeout) {
+        return CompletableFuture.runAsync(() -> readExact(buffer, offset, length, timeout), Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Void> readExactAsync(ByteBuffer buffer, Duration timeout) {
+        return CompletableFuture.runAsync(() -> readExact(buffer, timeout), Desktop.IO);
+    }
+
+    @Override public byte[] tryRead(int maxBytes) {
+        return receive(TRY, maxBytes, Duration.ZERO);
+    }
+
+    @Override public int tryRead(byte[] buffer, int offset, int length) {
+        return transfer(TRY, buffer, offset, length, Duration.ZERO, WriteMode.DEFAULT);
+    }
+
+    @Override public int tryRead(ByteBuffer buffer) {
+        return transfer(TRY, buffer, Duration.ZERO, WriteMode.DEFAULT);
+    }
+
+    @Override public void clearReadBuffer() { handle.use(h -> { CoreNative.clear(h); return null; }); }
+
+    private static Events packetEvents(Delivery<byte[]> delivery) {
+        return new Events() {
+            @Override public void packet(int id, byte[] bytes) { delivery.offer(bytes); }
+        };
+    }
+
+    @Override public WatchSubscription watch(Consumer<byte[]> listener) {
+        Delivery<byte[]> delivery = new Delivery<>(listener);
+        Events events = packetEvents(delivery);
+        return handle.watch(h -> CoreNative.watch(h, events, false), CoreNative::unwatch, delivery)::run;
+    }
+
+    private static Events stateEvents(Delivery<ConnectionState> delivery) {
+        return new Events() {
+            @Override public void state(int state) { delivery.offer(ConnectionState.values()[state]); }
+        };
+    }
+
+    @Override public WatchSubscription watchState(Consumer<ConnectionState> listener) {
+        Delivery<ConnectionState> delivery = new Delivery<>(listener);
+        Events events = stateEvents(delivery);
+        return handle.watch(h -> CoreNative.watch(h, events, true), CoreNative::unwatch, delivery)::run;
+    }
+
+    @Override public void setCustomFlow(CustomFlowConfig config) {
+        Desktop.requireOutsideParser();
+        handle.configure(h -> CoreNative.flow(h, Desktop.parser(config),
+                config == null ? 0 : config.initialCredits(), config == null ? 0 : config.initialMtu()));
+    }
+    @Override public InputStream asInputStream(Duration timeout) { return ChannelStreams.input(this, timeout); }
+    @Override public OutputStream asOutputStream(WriteMode mode) { return ChannelStreams.output(this, mode); }
+    @Override public void close() {
+        Desktop.requireOutsideParser();
+        handle.close();
+    }
+}

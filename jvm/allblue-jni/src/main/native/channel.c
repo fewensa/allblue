@@ -1,0 +1,170 @@
+#include "bridge.h"
+
+static allblue_custom_flow_t flow_config(subscription *s, jint credits, jint mtu) {
+    allblue_custom_flow_t config = {sizeof(config), (uint32_t)credits, (uint32_t)mtu, on_flow, s};
+    return config;
+}
+
+jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
+                 jobject parser, jint credits, jint mtu) {
+    channel *ch = allocate(env, sizeof(*ch));
+    if (!ch) return 0;
+    char *s[5] = {0};
+    jint n[9] = {0};
+    if (!text || !options || (*env)->GetArrayLength(env, text) != 5 ||
+        (*env)->GetArrayLength(env, options) != 9) {
+        raise_java(env, "java/lang/IllegalArgumentException", "Invalid endpoint fields");
+        goto done;
+    }
+    (*env)->GetIntArrayRegion(env, options, 0, 9, n);
+    if ((*env)->ExceptionCheck(env)) goto done;
+    for (jsize i = 0; i < 5; i++) {
+        jbyteArray item = (*env)->GetObjectArrayElement(env, text, i);
+        if (item) s[i] = copy_array(env, item, 1);
+        (*env)->DeleteLocalRef(env, item);
+        if ((*env)->ExceptionCheck(env)) goto done;
+    }
+    if (parser && !(ch->parser = subscribe(env, parser))) goto done;
+    allblue_custom_flow_t flow = flow_config(ch->parser, credits, mtu);
+    allblue_status_t status;
+    switch (transport) {
+        case ALLBLUE_TRANSPORT_BLE: {
+            allblue_ble_open_opts_t opts = {
+                .struct_size=sizeof(opts), .device_id=s[0], .service_uuid=s[1], .write_uuid=s[2],
+                .notify_uuid=s[3], .flow_uuid=s[4], .profile=n[0], .write_with_response=n[1],
+                .write_mode=n[2], .override_chunk_size=(size_t)n[3], .custom_flow=parser ? &flow : NULL,
+                .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
+            status = core.open_ble(&opts, &ch->handle);
+            break;
+        }
+        case ALLBLUE_TRANSPORT_CLASSIC: {
+            allblue_classic_open_opts_t opts = {
+                .struct_size=sizeof(opts), .device_id=s[0], .spp_uuid=s[1], .mfi_protocol=s[2],
+                .secure=(uint8_t)n[0], .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
+            status = core.open_classic(&opts, &ch->handle);
+            break;
+        }
+        case ALLBLUE_TRANSPORT_USB: {
+            allblue_usb_open_opts_t opts = {
+                .struct_size=sizeof(opts), .vid=(uint16_t)n[0], .pid=(uint16_t)n[1], .serial_number=s[0],
+                .interface_number=n[2], .in_endpoint=n[3], .out_endpoint=n[4], .backend=n[5],
+                .android_fd=-1, .open_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
+            status = core.open_usb(&opts, &ch->handle);
+            break;
+        }
+        case ALLBLUE_TRANSPORT_SERIAL: {
+            allblue_serial_open_opts_t opts = {
+                .struct_size=sizeof(opts), .path=s[0], .baud_rate=(uint32_t)n[0], .data_bits=(uint8_t)n[1],
+                .parity=(uint8_t)n[2], .stop_bits=(uint8_t)n[3], .flow_control=(uint8_t)n[4],
+                .vid=(uint16_t)n[5], .pid=(uint16_t)n[6], .android_fd=-1, .ring_capacity=(size_t)n[8]};
+            status = core.open_serial(&opts, &ch->handle);
+            break;
+        }
+        default:
+            raise_java(env, "java/lang/IllegalArgumentException", "Unknown transport");
+            goto done;
+    }
+    check(env, status, 0);
+done:
+    for (size_t i = 0; i < 5; i++) free(s[i]);
+    if (!ch->handle) { release(env, ch->parser); free(ch); return 0; }
+    return TOKEN(ch);
+}
+
+jint CORE(transfer)(JNIEnv *env, jclass type, jlong token, jint op, jbyteArray array, jobject direct,
+                    jint offset, jint length, jlong timeout, jint mode) {
+    allblue_channel_t *ch = HANDLE(channel, token)->handle;
+    uint8_t stack[4096], *buf = stack;
+    jlong capacity = direct ? (*env)->GetDirectBufferCapacity(env, direct)
+                            : array ? (*env)->GetArrayLength(env, array) : -1;
+    if (offset < 0 || length < 0 || (jlong)offset + length > capacity || timeout < 0 ||
+            timeout > UINT32_MAX || op < 0 || op > 3) {
+        raise_java(env, "java/lang/IllegalArgumentException", "Invalid transfer range");
+        return 0;
+    }
+    if (direct && length) {
+        uint8_t *base = (*env)->GetDirectBufferAddress(env, direct);
+        if (!base) {
+            raise_java(env, "java/lang/IllegalArgumentException", "Unavailable direct buffer");
+            return 0;
+        }
+        buf = base + offset;
+    } else if (array && (size_t)length > sizeof(stack)) {
+        buf = allocate(env, (size_t)length);
+        if (!buf) return 0;
+    }
+    size_t count = (size_t)length;
+    allblue_status_t status;
+    switch (op) {
+        case 0:
+            if (array && length) (*env)->GetByteArrayRegion(env, array, offset, length, (jbyte *)buf);
+            if ((*env)->ExceptionCheck(env)) goto done;
+            status = core.channel_write(ch, buf, count, mode);
+            break;
+        case 1: status = core.channel_read(ch, buf, count, (uint32_t)timeout, &count); break;
+        case 2: status = core.channel_read_exact(ch, buf, count, (uint32_t)timeout); break;
+        default: status = core.channel_try_read(ch, buf, count, &count); break;
+    }
+    if (check(env, status, 0) && op && array && count)
+        (*env)->SetByteArrayRegion(env, array, offset, (jsize)count, (jbyte *)buf);
+done:
+    if (array && buf != stack) free(buf);
+    return (jint)count;
+}
+
+jint CORE(state)(JNIEnv *env, jclass type, jlong token) {
+    return core.channel_state(HANDLE(channel, token)->handle);
+}
+jint CORE(maxPacketSize)(JNIEnv *env, jclass type, jlong token) {
+    return (jint)core.channel_max_packet_size(HANDLE(channel, token)->handle);
+}
+void CORE(clear)(JNIEnv *env, jclass type, jlong token) {
+    check(env, core.channel_clear_read_buffer(HANDLE(channel, token)->handle), 0);
+}
+
+jlong CORE(watch)(JNIEnv *env, jclass type, jlong token, jobject events, jboolean state) {
+    subscription *sub = subscribe(env, events);
+    if (!sub) return 0;
+    allblue_channel_t *ch = HANDLE(channel, token)->handle;
+    int status = state ? core.channel_watch_state(ch, on_state, sub, &sub->id)
+                       : core.channel_watch(ch, on_data, sub, &sub->id);
+    if (!check(env, status, 0)) { release(env, sub); return 0; }
+    return TOKEN(sub);
+}
+
+void CORE(unwatch)(JNIEnv *env, jclass type, jlong token, jlong watch) {
+    subscription *sub = HANDLE(subscription, watch);
+    if (check(env, core.channel_unwatch(HANDLE(channel, token)->handle, sub->id), 0)) release(env, sub);
+}
+
+void CORE(flow)(JNIEnv *env, jclass type, jlong token, jobject events, jint credits, jint mtu) {
+    channel *ch = HANDLE(channel, token);
+    subscription *next = events ? subscribe(env, events) : NULL;
+    if (events && !next) return;
+    allblue_custom_flow_t config = flow_config(next, credits, mtu);
+    // Clearing drains all invocations that still borrow the previous global reference.
+    if (ch->parser && !check(env, core.channel_set_custom_flow(ch->handle, NULL), 0)) {
+        release(env, next);
+        return;
+    }
+    release(env, ch->parser);
+    ch->parser = NULL;
+    if (next && !check(env, core.channel_set_custom_flow(ch->handle, &config), 0)) {
+        release(env, next);
+        return;
+    }
+    ch->parser = next;
+}
+
+void CORE(close)(JNIEnv *env, jclass type, jlong token) {
+    channel *ch = HANDLE(channel, token);
+    check(env, core.channel_close(ch->handle), 0);
+}
+
+void CORE(free)(JNIEnv *env, jclass type, jlong token) {
+    channel *ch = HANDLE(channel, token);
+    core.channel_free(ch->handle);
+    if (ch->sink) core.custom_sink_free(ch->sink);
+    release(env, ch->parser);
+    free(ch);
+}

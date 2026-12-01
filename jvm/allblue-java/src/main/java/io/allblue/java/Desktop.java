@@ -1,0 +1,103 @@
+package io.allblue.java;
+
+import io.allblue.core.*;
+import io.allblue.core.endpoint.*;
+import io.allblue.jni.*;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.*;
+import java.util.function.Supplier;
+
+final class Desktop {
+    static final ExecutorService IO = Executors.newCachedThreadPool(job -> {
+        Thread thread = new Thread(job, "allblue-io");
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    static long millis(Duration timeout) {
+        if (timeout.isNegative() || timeout.compareTo(Duration.ofMillis(0xffff_ffffL)) > 0)
+            throw new IllegalArgumentException("Invalid timeout");
+        return timeout.toMillis();
+    }
+
+    static <T> T call(Supplier<T> operation) {
+        try { return operation.get(); }
+        catch (NativeFailure e) { throw ALLBlueException.fromStatus(e.code, e.getMessage()); }
+    }
+
+    private static final ThreadLocal<Boolean> IN_PARSER = new ThreadLocal<>();
+
+    static void requireOutsideParser() {
+        if (Boolean.TRUE.equals(IN_PARSER.get()))
+            throw new IllegalStateException("A flow parser cannot wait for callback shutdown");
+    }
+
+    static Events parser(CustomFlowConfig config) {
+        if (config == null) return null;
+        return new Events() {
+            @Override public long flow(byte[] data) {
+                Boolean previous = IN_PARSER.get();
+                IN_PARSER.set(true);
+                try {
+                    FlowDecision decision = config.parser().parse(data);
+                    return ((long)decision.creditDelta() << 32) | Integer.toUnsignedLong(decision.newMtu());
+                } finally {
+                    if (previous == null) IN_PARSER.remove();
+                    else IN_PARSER.set(previous);
+                }
+            }
+        };
+    }
+
+    static ALLBlueDevice device(DeviceRecord record) {
+        String[] t = record.text;
+        int[] n = record.numbers;
+        Transport transport = Transport.values()[n[0]];
+        DeviceDetail detail;
+        switch (transport) {
+            case BLE: detail = new BleDetail(n[1], n[2] != 0, n[7], record.manufacturerData, List.of(record.services)); break;
+            case CLASSIC: detail = new ClassicDetail(n[3] != 0, n[1], List.of(record.services)); break;
+            case USB: detail = new UsbDetail(n[4], n[5], n[6], t[2]); break;
+            case SERIAL: detail = new SerialDetail(t[3] == null ? t[0] : t[3], n[4], n[5], t[2]); break;
+            default: throw new IllegalArgumentException("Unknown device transport");
+        }
+        return new ALLBlueDevice(t[0], t[1], transport, detail);
+    }
+
+    static long open(Endpoint endpoint) {
+        String[] text = new String[5];
+        int[] options = new int[9];
+        CustomFlowConfig config = null;
+        if (endpoint instanceof BleEndpoint) {
+            BleEndpoint e = (BleEndpoint)endpoint;
+            text = new String[]{e.deviceId(), e.serviceUuid(), e.writeUuid(), e.notifyUuid(), e.flowUuid()};
+            options = new int[]{e.profile().code(), e.writeWithResponse(), e.writeMode().code(),
+                    e.overrideChunkSize(), 0, 0, 0, (int)millis(e.connectTimeout()), e.ringCapacity()};
+            config = e.customFlow();
+        } else if (endpoint instanceof ClassicEndpoint) {
+            ClassicEndpoint e = (ClassicEndpoint)endpoint;
+            text[0] = e.deviceId(); text[1] = e.sppUuid(); text[2] = e.mfiProtocol();
+            options[0] = e.secure() ? 1 : 0;
+            options[7] = (int)millis(e.connectTimeout());
+            options[8] = e.ringCapacity();
+        } else if (endpoint instanceof UsbEndpoint) {
+            UsbEndpoint e = (UsbEndpoint)endpoint;
+            text[0] = e.serialNumber();
+            options = new int[]{e.vid(), e.pid(), e.interfaceNumber(), e.inEndpoint(), e.outEndpoint(),
+                    e.backend().ordinal(), 0, (int)millis(e.openTimeout()), e.ringCapacity()};
+        } else if (endpoint instanceof SerialEndpoint) {
+            SerialEndpoint e = (SerialEndpoint)endpoint;
+            text[0] = e.path();
+            options = new int[]{e.baudRate(), e.dataBits(), e.parity().ordinal(), e.stopBits().ordinal() + 1,
+                    e.flowControl().ordinal(), e.vid(), e.pid(), 0, e.ringCapacity()};
+        } else throw new IllegalArgumentException("Unknown endpoint type");
+        byte[][] utf8 = new byte[text.length][];
+        for (int i = 0; i < text.length; i++) {
+            if (text[i] != null) utf8[i] = text[i].getBytes(StandardCharsets.UTF_8);
+        }
+        return CoreNative.open(endpoint.transport().code(), utf8, options, parser(config),
+                config == null ? 0 : config.initialCredits(), config == null ? 0 : config.initialMtu());
+    }
+}
