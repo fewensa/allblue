@@ -15,17 +15,17 @@ Communicating with physical hardware usually forces applications to maintain com
 **ALLBlue** unifies all byte-stream hardware transports behind a clean **two-stage architecture**:
 
 1. **Stage 1 — Typed Endpoint Selection**: Pass transport-specific parameters only when describing *where* to connect (`BleEndpoint`, `ClassicEndpoint`, `UsbEndpoint`, or `SerialEndpoint`), or install only the modular transport package you need.
-2. **Stage 2 — Unified `ALLBlueChannel`**: Once opened, every transport exposes the **exact same bidirectional byte-stream interface** (`write`, `read`, `readExact`, event stream subscription, connection state, and `close`), mapped onto each language's native I/O primitives.
+2. **Stage 2 — Unified `ALLBlueChannel`**: Once opened, every transport exposes the **exact same bidirectional byte-stream interface** (`write`, `read`, `readExact`, `tryRead`, `clearReadBuffer`, `watch` / `watchState`, `state`, and `close`), mapped onto each language's native I/O primitives.
 
 ---
 
 ## Key Capabilities
 
-- **Unified Byte-Stream Semantics**: Pull-based timed `read` / `readExact` and push-based event streams work identically whether the underlying hardware is notify-driven (BLE) or pipe-driven (Classic SPP, MFi, USB, Serial).
-- **Pluggable Write & Flow-Control Modes**:
+- **Dual-Track Broadcast-Tee Semantics**: Every transport normalizes hardware I/O so both pull-based reads (`read`, `readExact`, `tryRead`) and real-time push streams (`watch`, `watchState`) work simultaneously on BLE, Classic SPP/MFi, USB, and Serial without stealing bytes from each other.
+- **Pluggable Write & Flow-Control Modes (`WriteMode`)**:
   - `Chunked` *(default)* — Automatic dynamic MTU / packet slicing paired with OS-native write-readiness backpressure.
   - `SinglePacket` — Strict 1-call-to-1-packet passthrough for callers managing framing manually.
-  - `FlowControl` — Built-in credit-based hardware flow control (including `IVT FF03` token/MTU negotiation and custom codecs) backed by zero-spin condition variables.
+  - `IvtFf03` & `CustomFlow` — Built-in `IVT FF03` token/MTU negotiation and user-defined custom credit flow-control callbacks backed by zero-spin condition variables.
 - **Driverless Windows USB Out of the Box**: Automatic triple-backend probing on Windows (`usbprint.sys` direct `OVERLAPPED` bidirectional pipe → native `WinUSB` → `libusb` / `libusbK` / `UsbDk`), enabling full bidirectional USB printer and device I/O without overwriting inbox Windows drivers via Zadig.
 - **Native + Browser Parity**: First-class native backends for Windows, macOS, Linux, iOS, and Android alongside Web Bluetooth, WebUSB, and Web Serial in modern browsers.
 - **Ultra-Slim Zero-Runtime Core**: Built on a memory-safe, runtime-free core (~250 KB per native slice) with **100% open-source native code** — no proprietary static blobs or legacy 32-bit helper DLLs.
@@ -76,8 +76,9 @@ final channel = await ALLBlue.open(
   const UsbEndpoint(vid: 0x0FE6, pid: 0x811E), // Auto-probes UsbPrint -> WinUSB -> libusb on Windows
 );
 
+channel.watch().listen((chunk) => print('Push: ${chunk.length} B'));
 await channel.write(payload);
-final status = await channel.read(maxBytes: 32, timeout: const Duration(seconds: 2));
+final ack = await channel.readExact(4, timeout: const Duration(seconds: 2));
 await channel.close();
 ```
 
@@ -90,22 +91,25 @@ if err != nil {
 }
 defer ch.Close()
 
-// ALLBlueChannel implements standard io.ReadWriteCloser
+// ALLBlueChannel implements standard io.ReadWriteCloser + Watch(ctx)
 if _, err := ch.Write(payload); err != nil {
 	return err
 }
-n, err := ch.Read(buf)
+err = ch.ReadExact(ackBuf)
 ```
 
-### Python
+### Python (Sync & Async Unified `watch()`)
 
 ```python
 import allblue
-from allblue.ble import BleEndpoint, WriteMode
+from allblue import BleEndpoint, WriteMode
 
-with allblue.open(BleEndpoint(address="AA:BB:CC:DD:EE:FF", write_mode=WriteMode.IVT_FF03)) as ch:
+with allblue.open(BleEndpoint(device_id="AA:BB:CC:DD:EE:FF", write_mode=WriteMode.IVT_FF03)) as ch:
     ch.write(payload)
-    reply = ch.read(64, timeout=2.0)
+    ack = ch.read_exact(4, timeout=2.0)
+
+    for chunk in ch.watch():  # Same ch.watch() also supports `async for chunk in ch.watch():`
+        print("Push:", chunk.hex())
 ```
 
 ### TypeScript (Node.js & Browser Web)
@@ -120,17 +124,21 @@ await using ch = await ALLBlue.open({
 });
 
 await ch.write(payload);
-const reply = await ch.read(64, { timeoutMs: 2000 });
+const ack = await ch.readExact(4, { timeoutMs: 2000 });
 ```
 
-### Rust
+### Rust (Sync `Iterator` & Async `Stream` on One `watch()`)
 
 ```rust
 use allblue::{ALLBlue, Endpoint, UsbEndpoint};
 
 let ch = ALLBlue::open(Endpoint::Usb(UsbEndpoint::new(0x0FE6, 0x811E)))?;
 ch.write(&payload, None)?;
-let n = ch.read(&mut buf, Some(Duration::from_secs(2)))?;
+ch.read_exact(&mut ack, Duration::from_secs(2))?;
+
+for chunk in ch.watch() { // Also implements futures_core::Stream for `.next().await`
+    println!("Push: {} B", chunk.len());
+}
 ch.close()?;
 ```
 
