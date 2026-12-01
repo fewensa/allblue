@@ -37,3 +37,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Graphics_Printing",
     "Win32_System_IO",
 ] }
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+libc = "0.2"
+allblue-pal = { path = "../allblue-pal" }

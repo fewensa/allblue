@@ -37,6 +37,14 @@ pub struct UsbChannelDriver {
 }
 
 pub fn open_usb(endpoint: UsbEndpoint) -> Result<Channel> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    if endpoint.android_fd.is_some() {
+        return UsbChannelDriver::open_with(endpoint, |endpoint, sink| {
+            let device = crate::backend::android_fd::Device::open(endpoint, |_, _, _| true)?;
+            let (stream, _) = device.start(sink.clone(), move |data| sink.push_data(data))?;
+            Ok(stream)
+        });
+    }
     match endpoint.backend {
         UsbBackend::Libusb => UsbChannelDriver::open(&LibusbBackend, endpoint),
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -59,9 +67,16 @@ pub fn open_usb(endpoint: UsbEndpoint) -> Result<Channel> {
 
 impl UsbChannelDriver {
     pub fn open(backend: &dyn UsbTransportBackend, endpoint: UsbEndpoint) -> Result<Channel> {
+        Self::open_with(endpoint, |ep, sink| backend.connect(ep, sink))
+    }
+
+    fn open_with(
+        endpoint: UsbEndpoint,
+        connect: impl FnOnce(&UsbEndpoint, Arc<dyn InboundSink>) -> Result<Arc<dyn UsbConnection>>,
+    ) -> Result<Channel> {
         endpoint.validate()?;
         Channel::open_with(endpoint.channel.clone(), |sink| {
-            let connection = backend.connect(&endpoint, sink.clone())?;
+            let connection = connect(&endpoint, sink.clone())?;
             Ok(Box::new(Self {
                 max_packet_size: connection.max_packet_size(),
                 connection: Mutex::new(Some(connection)),
