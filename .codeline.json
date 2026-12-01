@@ -1,0 +1,17 @@
+{
+  "entrypoints": {
+    "module": [
+      "rust/crates/*/src/lib.rs",
+      "rust/crates/*/src/mod.rs",
+      "rust/crates/*/src/**/mod.rs",
+      "c/include/allblue/*.h",
+      "**/__init__.py",
+      "**/index.ts",
+      "**/root.zig"
+    ]
+  },
+  "sourceLines": {
+    "targetExclusive": 600,
+    "hardLimit": 800
+  }
+}
