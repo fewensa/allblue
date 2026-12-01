@@ -34,3 +34,6 @@ unwrap_used = "deny"
 expect_used = "deny"
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
 nix = { version = "0.31", features = ["term"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+allblue-usb = { path = "../allblue-usb" }
