@@ -1,9 +1,11 @@
+#![forbid(unsafe_code)]
+
+use super::native::Central;
 use super::{
     connection::Connection,
     state::{advertisement, disconnected, lock, State},
 };
 use crate::{Advertisement, BleBackend, BleConnection, ScanSink};
-use allblue_ble_corebluetooth::Central;
 use allblue_core::{DiscoveryBackend, Error, ErrorCode, Result};
 use std::{
     sync::Arc,

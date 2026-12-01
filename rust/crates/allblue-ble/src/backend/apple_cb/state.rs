@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use super::manufacturer::split_manufacturer;
 use super::native::{Event, Peripheral, Service};
 use crate::{Advertisement, BleDetail, NotificationHandler, ScanSink, Uuid};

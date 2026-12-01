@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use super::{adapter::Session, state::lock};
 use crate::{
     BleConnection, Characteristic, DiscoveredService, NotificationHandler, Uuid, WritePropertyMode,

@@ -6,8 +6,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
 
 [features]
 async = ["allblue-core/async"]
@@ -29,4 +35,9 @@ windows = { version = "0.58", features = [
 ] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-allblue-ble-corebluetooth = { path = "src/backend/apple_cb/native" }
+allblue-pal = { path = "../allblue-pal" }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSError", "NSObject", "NSString", "NSUUID", "NSValue"] }
+objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "CBCentralManager", "CBManager", "CBPeripheral", "CBAttribute", "CBCharacteristic", "CBPeer", "CBService", "CBUUID", "CBAdvertisementData", "CBCentralManagerConstants", "dispatch2"] }
+block2 = "0.6"
+dispatch2 = "0.3"

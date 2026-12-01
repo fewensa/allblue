@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use crate::{BleBackend, BleEndpoint};
 use allblue_core::{
     ALLBlueDevice, BleDetail, DeviceDetail, DeviceWatcher, DiscoverySink, Error, ErrorCode, Result,

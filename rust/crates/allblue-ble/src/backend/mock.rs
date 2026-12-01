@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! In-memory adapter. Tests advance the transmit queue and radio events explicitly.
 use crate::{
     Advertisement, BleBackend, BleConnection, DiscoveredService, NotificationHandler, ScanSink,

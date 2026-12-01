@@ -1,4 +1,5 @@
 #[cfg(target_os = "linux")]
+#[forbid(unsafe_code)]
 pub mod linux_bluez;
 pub mod mock;
 

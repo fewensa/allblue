@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 mod adapter;
 mod address;
 mod connection;
