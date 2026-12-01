@@ -44,12 +44,22 @@ impl SerialBackend for UnixTermiosBackend {
             ));
         }
         let wake = WakePipe::new().map_err(pal_error)?;
+        let flags = libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC;
+        // TIOCEXCL alone does not exclude a second open of a macOS PTY.
+        #[cfg(target_os = "macos")]
+        let flags = flags | libc::O_EXLOCK;
         let file = OpenOptions::new()
             .read(true)
             .write(true)
-            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC)
+            .custom_flags(flags)
             .open(&endpoint.path)
-            .map_err(io_error)?;
+            .map_err(|e| {
+                if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::WouldBlock {
+                    Error::new(ErrorCode::Busy, "serial port is already open")
+                } else {
+                    io_error(e)
+                }
+            })?;
         match termios::ioctl_tiocexcl(&file) {
             Ok(()) | Err(rustix::io::Errno::NOTTY) => (),
             Err(e) => return Err(errno(e)),
