@@ -53,7 +53,12 @@ impl<T> Queue<T> {
         waker
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android"
+    ))]
     pub(crate) fn push(&self, item: T) {
         let waker = self.enqueue(item);
         if let Some(w) = waker {

@@ -111,7 +111,7 @@ impl From<allblue_pal::PalError> for HidError {
         err
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) mod descriptor {
     use super::*;
     use std::collections::BTreeMap;
@@ -212,6 +212,39 @@ pub(crate) mod descriptor {
                 return Err(invalid());
             }
             Ok(out)
+        }
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl From<allblue_pal::hid::Collection> for ALLBlueHidInfo {
+    fn from(c: allblue_pal::hid::Collection) -> Self {
+        use allblue_pal::hid::Bus;
+        #[cfg(windows)]
+        let lengths = c.lengths.map(|n| n.saturating_sub(1));
+        #[cfg(target_os = "macos")]
+        let lengths = c.lengths;
+        let [input, output, feature] = lengths;
+        Self {
+            id: c.path.clone(),
+            path: c.path,
+            vid: c.vid,
+            pid: c.pid,
+            release_number: c.release,
+            usage_page: c.page,
+            usage: c.usage,
+            bus_type: match c.bus {
+                Bus::Usb => HidBusType::Usb,
+                Bus::Bluetooth => HidBusType::Bluetooth,
+                Bus::BleHogp => HidBusType::BleHogp,
+                Bus::Unknown => HidBusType::Unknown,
+            },
+            manufacturer: c.manufacturer,
+            product: c.product,
+            serial_number: c.serial,
+            max_input_report_len: input,
+            max_output_report_len: output,
+            max_feature_report_len: feature,
         }
     }
 }

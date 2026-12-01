@@ -1,1 +1,9 @@
-//! Library root for the `allblue-hid-ffi` crate.
+//! Standalone C bindings for discrete HID reports.
+mod abi;
+mod boundary;
+mod custom;
+mod device;
+mod discovery;
+mod info;
+mod pump;
+mod watch;

@@ -141,6 +141,12 @@ pub unsafe fn wait_overlapped_or_cancel(
 /// Interruptible reads and writes for stream devices opened with FILE_FLAG_OVERLAPPED.
 pub struct Win32OverlappedStream(OwnedHandle);
 
+impl AsHandle for Win32OverlappedStream {
+    fn as_handle(&self) -> BorrowedHandle<'_> {
+        self.0.as_handle()
+    }
+}
+
 impl Win32OverlappedStream {
     /// Open an existing stream device for interruptible reads, writes, or both.
     pub fn open(path: impl AsRef<Path>, read: bool, write: bool) -> Result<Self, PalError> {

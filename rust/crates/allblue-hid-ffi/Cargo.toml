@@ -6,5 +6,17 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[lints]
-workspace = true
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+allblue-hid = { path = "../allblue-hid" }
+futures-core = "0.3"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
