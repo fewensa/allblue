@@ -1,0 +1,56 @@
+{
+  "name": "allblue",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "./build/index.js",
+  "types": "./build/index.d.ts",
+  "exports": {
+    ".": {
+      "browser": {
+        "import": {
+          "types": "./build/web/index.web.d.ts",
+          "default": "./build/web/index.web.js"
+        },
+        "require": {
+          "types": "./build/index.web.d.ts",
+          "default": "./build/index.web.js"
+        }
+      },
+      "node": {
+        "import": {
+          "types": "./build/index.d.mts",
+          "default": "./build/index.mjs"
+        },
+        "require": {
+          "types": "./build/index.d.ts",
+          "default": "./build/index.js"
+        }
+      },
+      "default": {
+        "import": {
+          "types": "./build/index.d.mts",
+          "default": "./build/index.mjs"
+        },
+        "require": {
+          "types": "./build/index.d.ts",
+          "default": "./build/index.js"
+        }
+      }
+    }
+  },
+  "files": [
+    "build"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.web.json && node scripts/build.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit"
+  },
+  "dependencies": {
+    "@allblue/core": "workspace:*",
+    "@allblue/node": "workspace:*",
+    "@allblue/web": "workspace:*"
+  }
+}

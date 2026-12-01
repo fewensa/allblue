@@ -1,0 +1,562 @@
+import {
+  DisconnectedError,
+  InvalidArgumentError,
+  TimeoutError,
+  errorFromStatus,
+  writeModes,
+  type ALLBlueChannel,
+  type ConnectionState,
+  type CustomFlowConfig,
+  type ReadOptions,
+  type SignalOptions,
+  type WatchOptions,
+  type WriteMode,
+  type WriteOptions,
+} from "@allblue/core";
+import { WasmChannelEngine, loadWasmRuntime, type WasmRuntime } from "./wasm_engine.js";
+
+export interface WebTransportCallbacks {
+  onData(bytes: Uint8Array): void;
+  onFlowControl(bytes: Uint8Array): void;
+  onWriteReady(ready: boolean): void;
+  onMaxPacketSize(size: number): void;
+  onDisconnected(): void;
+}
+
+export interface WebTransportAdapter {
+  readonly initialMaxPacketSize: number;
+  readonly defaultWriteMode: WriteMode;
+  readonly overrideChunkSize?: number | undefined;
+  start(callbacks: WebTransportCallbacks): Promise<void>;
+  sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void>;
+  close(): Promise<void>;
+}
+
+interface WatcherRegistration {
+  readonly id: number;
+  pump(): void;
+  closeOnDisconnect(): void;
+}
+
+export class WebALLBlueChannel implements ALLBlueChannel {
+  readonly writable: WritableStream<Uint8Array>;
+
+  private readonly engine: WasmChannelEngine;
+  private readonly watchers = new Set<WatcherRegistration>();
+  private readonly stateListeners = new Set<(state: ConnectionState) => void>();
+  private readonly readWaiters = new Set<() => void>();
+  private readonly writeWaiters = new Set<() => void>();
+
+  private currentState: ConnectionState = "connected";
+  private currentMaxPacketSize: number;
+  private customFlow: CustomFlowConfig | undefined;
+  private writeChain: Promise<void> = Promise.resolve();
+  private closing: Promise<void> | undefined;
+
+  private constructor(
+    private readonly adapter: WebTransportAdapter,
+    engine: WasmChannelEngine,
+    initialMaxPacketSize: number,
+  ) {
+    this.engine = engine;
+    this.currentMaxPacketSize = Math.max(1, initialMaxPacketSize);
+    this.engine.setMaxPacketSize(this.currentMaxPacketSize);
+    if (adapter.overrideChunkSize !== undefined && adapter.overrideChunkSize > 0) {
+      this.engine.setOverrideChunkSize(adapter.overrideChunkSize);
+    }
+    this.writable = new WritableStream<Uint8Array>({
+      write: data => this.write(data),
+      close: () => this.close(),
+      abort: () => this.close(),
+    });
+  }
+
+  static async create(
+    adapter: WebTransportAdapter,
+    options: {
+      ringCapacity?: number;
+      writeMode?: WriteMode;
+      overrideChunkSize?: number;
+      customFlow?: CustomFlowConfig;
+      runtime?: WasmRuntime;
+    } = {},
+  ): Promise<WebALLBlueChannel> {
+    const runtime = options.runtime ?? (await loadWasmRuntime());
+    const mode = options.writeMode ?? adapter.defaultWriteMode;
+    const engine = runtime.createEngine(options.ringCapacity ?? 0, mode);
+    const channel = new WebALLBlueChannel(adapter, engine, adapter.initialMaxPacketSize);
+    if (options.overrideChunkSize !== undefined && options.overrideChunkSize > 0) {
+      engine.setOverrideChunkSize(options.overrideChunkSize);
+    }
+    if (options.customFlow) {
+      await channel.setCustomFlow(options.customFlow);
+    }
+    try {
+      await adapter.start({
+        onData: bytes => channel.handleInboundData(bytes),
+        onFlowControl: bytes => channel.handleFlowControl(bytes),
+        onWriteReady: ready => channel.handleWriteReady(ready),
+        onMaxPacketSize: size => channel.handleMaxPacketSize(size),
+        onDisconnected: () => channel.handleDisconnected(),
+      });
+      return channel;
+    } catch (error) {
+      engine.setDisconnected();
+      engine.free();
+      throw error;
+    }
+  }
+
+  get state(): ConnectionState {
+    if (this.currentState === "disconnecting" || this.currentState === "disconnected") {
+      return this.currentState;
+    }
+    return this.engine.state();
+  }
+
+  get maxPacketSize(): number {
+    return this.currentMaxPacketSize;
+  }
+
+  private handleInboundData(bytes: Uint8Array): void {
+    if (this.engine.isFreed || bytes.byteLength === 0) {
+      return;
+    }
+    this.engine.pushInboundData(bytes);
+    for (const watcher of this.watchers) {
+      watcher.pump();
+    }
+    this.notifyReadWaiters();
+  }
+
+  private handleFlowControl(packet: Uint8Array): void {
+    if (this.engine.isFreed || packet.byteLength === 0) {
+      return;
+    }
+    if (packet.byteLength >= 3 && packet[0] === 0x02) {
+      const announcedMtu = packet[1] | (packet[2] << 8);
+      if (announcedMtu > 0) {
+        this.currentMaxPacketSize = announcedMtu;
+        this.engine.setMaxPacketSize(announcedMtu);
+      }
+    }
+    this.engine.pushFlowControl(packet);
+    if (this.customFlow) {
+      const decision = this.customFlow.parsePacket(packet);
+      const creditDelta = decision.creditDelta ?? 0;
+      const newMtu = decision.newMtu ?? 0;
+      if (newMtu > 0) {
+        this.currentMaxPacketSize = newMtu;
+        this.engine.setMaxPacketSize(newMtu);
+      }
+      this.engine.applyCustomFlowDelta(creditDelta, newMtu);
+    }
+    this.notifyWriteWaiters();
+  }
+
+  private handleWriteReady(ready: boolean): void {
+    if (this.engine.isFreed) {
+      return;
+    }
+    this.engine.setWriteReady(ready);
+    if (ready) {
+      this.notifyWriteWaiters();
+    }
+  }
+
+  private handleMaxPacketSize(size: number): void {
+    if (this.engine.isFreed || size <= 0) {
+      return;
+    }
+    this.currentMaxPacketSize = size;
+    this.engine.setMaxPacketSize(size);
+    this.notifyWriteWaiters();
+  }
+
+  private handleDisconnected(): void {
+    if (this.currentState === "disconnected") {
+      return;
+    }
+    this.currentState = "disconnected";
+    this.engine.setDisconnected();
+    for (const watcher of this.watchers) {
+      watcher.pump();
+      watcher.closeOnDisconnect();
+    }
+    this.emitState("disconnected");
+    this.notifyReadWaiters();
+    this.notifyWriteWaiters();
+  }
+
+  private emitState(state: ConnectionState): void {
+    for (const listener of this.stateListeners) {
+      listener(state);
+    }
+  }
+
+  private notifyReadWaiters(): void {
+    const waiters = Array.from(this.readWaiters);
+    this.readWaiters.clear();
+    for (const wake of waiters) {
+      wake();
+    }
+  }
+
+  private notifyWriteWaiters(): void {
+    const waiters = Array.from(this.writeWaiters);
+    this.writeWaiters.clear();
+    for (const wake of waiters) {
+      wake();
+    }
+  }
+
+  private waitForEvent(
+    bucket: Set<() => void>,
+    signal?: AbortSignal,
+    timeoutMs?: number,
+  ): Promise<"event" | "timeout"> {
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason ?? new Error("Operation aborted"));
+    }
+    return new Promise<"event" | "timeout">((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const cleanup = () => {
+        bucket.delete(onEvent);
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+        signal?.removeEventListener("abort", onAbort);
+      };
+      const onEvent = () => {
+        cleanup();
+        resolve("event");
+      };
+      const onAbort = () => {
+        cleanup();
+        reject(signal?.reason ?? new Error("Operation aborted"));
+      };
+      bucket.add(onEvent);
+      signal?.addEventListener("abort", onAbort, { once: true });
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => {
+          cleanup();
+          resolve("timeout");
+        }, Math.max(0, timeoutMs));
+      }
+    });
+  }
+
+  write(data: Uint8Array, { mode = "default", signal }: WriteOptions = {}): Promise<void> {
+    if (!(data instanceof Uint8Array)) {
+      return Promise.reject(new InvalidArgumentError("write data must be a Uint8Array"));
+    }
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason ?? new Error("Write aborted"));
+    }
+    const task = this.writeChain.then(() => this.performWrite(data, mode, signal));
+    this.writeChain = task.catch(() => {});
+    return task;
+  }
+
+  private async performWrite(
+    data: Uint8Array,
+    mode: WriteMode,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const modeCode = writeModes[mode];
+    if (modeCode === undefined) {
+      throw new InvalidArgumentError(`Unknown write mode: ${String(mode)}`);
+    }
+    let offset = 0;
+    for (;;) {
+      signal?.throwIfAborted();
+      if (this.engine.isFreed || this.currentState !== "connected") {
+        throw new DisconnectedError("Channel disconnected");
+      }
+      const step = this.engine.planNextWriteSlice(data.byteLength, offset, modeCode);
+      if (step.kind === "done") {
+        return;
+      }
+      if (step.kind === "error") {
+        throw errorFromStatus(step.status, `Write failed with status ${step.status}`);
+      }
+      if (step.kind === "wait-backpressure" || step.kind === "wait-credit") {
+        await this.waitForEvent(this.writeWaiters, signal);
+        continue;
+      }
+      const slice = data.subarray(step.start, step.end);
+      try {
+        await this.adapter.sendPacket(slice, signal);
+        this.engine.consumeWriteSlice();
+        offset = step.end;
+      } catch (error) {
+        this.engine.refundWriteCredit();
+        throw error;
+      }
+    }
+  }
+
+  async read(maxBytes = 65536, { timeoutMs = 30000, signal }: ReadOptions = {}): Promise<Uint8Array> {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+      throw new InvalidArgumentError("maxBytes must be a non-negative safe integer");
+    }
+    if (maxBytes === 0) {
+      return new Uint8Array(0);
+    }
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      signal?.throwIfAborted();
+      const chunk = this.engine.tryRead(maxBytes);
+      if (chunk.byteLength > 0) {
+        return chunk;
+      }
+      if (this.engine.isFreed || this.currentState !== "connected") {
+        throw new DisconnectedError("Channel disconnected");
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
+      }
+      const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
+      if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
+        throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
+      }
+    }
+  }
+
+  async readExact(
+    length: number,
+    { timeoutMs = 30000, signal }: ReadOptions = {},
+  ): Promise<Uint8Array> {
+    if (!Number.isSafeInteger(length) || length < 0) {
+      throw new InvalidArgumentError("length must be a non-negative safe integer");
+    }
+    if (length === 0) {
+      return new Uint8Array(0);
+    }
+    const output = new Uint8Array(length);
+    let filled = 0;
+    const deadline = Date.now() + timeoutMs;
+    while (filled < length) {
+      signal?.throwIfAborted();
+      const chunk = this.engine.tryRead(length - filled);
+      if (chunk.byteLength > 0) {
+        output.set(chunk, filled);
+        filled += chunk.byteLength;
+        continue;
+      }
+      if (this.engine.isFreed || this.currentState !== "connected") {
+        throw new DisconnectedError("Channel disconnected before readExact completed");
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new TimeoutError(`readExact(${length}) timed out after ${timeoutMs} ms`);
+      }
+      const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
+      if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
+        throw new TimeoutError(`readExact(${length}) timed out after ${timeoutMs} ms`);
+      }
+    }
+    return output;
+  }
+
+  async tryRead(maxBytes = 65536): Promise<Uint8Array> {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+      throw new InvalidArgumentError("maxBytes must be a non-negative safe integer");
+    }
+    return this.engine.tryRead(maxBytes);
+  }
+
+  async clearReadBuffer(): Promise<void> {
+    this.engine.clearReadBuffer();
+  }
+
+  watch({ signal, queueCapacity }: WatchOptions = {}): ReadableStream<Uint8Array> {
+    if (queueCapacity !== undefined && (!Number.isSafeInteger(queueCapacity) || queueCapacity < 1)) {
+      throw new RangeError("queueCapacity must be positive");
+    }
+    if (this.engine.isFreed || this.currentState !== "connected") {
+      throw new DisconnectedError("Channel disconnected");
+    }
+    const watcherId = this.engine.openWatcher(queueCapacity ?? 0);
+    if (watcherId === 0) {
+      throw new DisconnectedError("Unable to open watcher on closed channel");
+    }
+    const drainChunkSize = Math.min(Math.max(queueCapacity ?? 65536, 1), 65536);
+    let closed = false;
+    let registration: WatcherRegistration | undefined;
+    let onAbort: (() => void) | undefined;
+
+    const cleanup = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      if (onAbort) {
+        signal?.removeEventListener("abort", onAbort);
+      }
+      if (registration) {
+        this.watchers.delete(registration);
+      }
+      this.engine.closeWatcher(watcherId);
+    };
+
+    return new ReadableStream<Uint8Array>({
+      start: controller => {
+        if (signal?.aborted) {
+          cleanup();
+          controller.error(signal.reason ?? new Error("Watch aborted"));
+          return;
+        }
+        onAbort = () => {
+          cleanup();
+          try {
+            controller.error(signal?.reason ?? new Error("Watch aborted"));
+          } catch {
+            // Stream already closed or errored.
+          }
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+
+        registration = {
+          id: watcherId,
+          pump: () => {
+            if (closed || this.engine.isFreed) {
+              return;
+            }
+            while (!closed && this.engine.watcherBufferedLen(watcherId) > 0) {
+              const chunk = this.engine.watcherTryRead(watcherId, drainChunkSize);
+              if (chunk.byteLength === 0) {
+                break;
+              }
+              try {
+                controller.enqueue(chunk);
+              } catch {
+                cleanup();
+                return;
+              }
+            }
+          },
+          closeOnDisconnect: () => {
+            if (closed) {
+              return;
+            }
+            cleanup();
+            try {
+              controller.close();
+            } catch {
+              // Stream already closed.
+            }
+          },
+        };
+        this.watchers.add(registration);
+      },
+      cancel: () => {
+        cleanup();
+      },
+    });
+  }
+
+  watchState({ signal }: SignalOptions = {}): ReadableStream<ConnectionState> {
+    let closed = false;
+    let listener: ((state: ConnectionState) => void) | undefined;
+    let onAbort: (() => void) | undefined;
+
+    const cleanup = () => {
+      if (closed) {
+        return;
+      }
+      closed = true;
+      if (listener) {
+        this.stateListeners.delete(listener);
+      }
+      if (onAbort) {
+        signal?.removeEventListener("abort", onAbort);
+      }
+    };
+
+    return new ReadableStream<ConnectionState>({
+      start: controller => {
+        if (signal?.aborted) {
+          cleanup();
+          controller.error(signal.reason ?? new Error("watchState aborted"));
+          return;
+        }
+        onAbort = () => {
+          cleanup();
+          try {
+            controller.error(signal?.reason ?? new Error("watchState aborted"));
+          } catch {
+            // Stream already closed.
+          }
+        };
+        signal?.addEventListener("abort", onAbort, { once: true });
+        listener = next => {
+          if (closed) {
+            return;
+          }
+          try {
+            controller.enqueue(next);
+            if (next === "disconnected") {
+              cleanup();
+              controller.close();
+            }
+          } catch {
+            cleanup();
+          }
+        };
+        this.stateListeners.add(listener);
+        if (this.currentState === "disconnected") {
+          listener("disconnected");
+        }
+      },
+      cancel: () => {
+        cleanup();
+      },
+    });
+  }
+
+  async setCustomFlow(flow: CustomFlowConfig): Promise<void> {
+    if (this.engine.isFreed || this.currentState !== "connected") {
+      throw new DisconnectedError("Channel disconnected");
+    }
+    if (!Number.isSafeInteger(flow.initialCredits) || flow.initialCredits < 0) {
+      throw new InvalidArgumentError("initialCredits must be a non-negative integer");
+    }
+    if (
+      flow.initialMtu !== undefined &&
+      (!Number.isSafeInteger(flow.initialMtu) || flow.initialMtu <= 0)
+    ) {
+      throw new InvalidArgumentError("initialMtu must be a positive integer");
+    }
+    this.customFlow = flow;
+    const initialMtu = flow.initialMtu ?? 0;
+    if (initialMtu > 0) {
+      this.currentMaxPacketSize = initialMtu;
+      this.engine.setMaxPacketSize(initialMtu);
+    }
+    this.engine.configureCustomFlow(flow.initialCredits, initialMtu);
+    this.notifyWriteWaiters();
+  }
+
+  close(): Promise<void> {
+    return (this.closing ??= this.performClose());
+  }
+
+  private async performClose(): Promise<void> {
+    if (this.currentState === "connected") {
+      this.currentState = "disconnecting";
+      this.emitState("disconnecting");
+    }
+    try {
+      await this.adapter.close();
+    } finally {
+      this.handleDisconnected();
+      this.engine.free();
+    }
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.close();
+  }
+}
