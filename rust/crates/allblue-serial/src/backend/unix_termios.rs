@@ -116,7 +116,12 @@ fn configure(file: &File, e: &SerialEndpoint) -> Result<()> {
     #[cfg(target_os = "macos")]
     if base_rate != e.baud_rate {
         let speed = libc::speed_t::from(e.baud_rate);
-        const IOSSIOSPEED: libc::c_ulong = 0x80045402;
+        const IOSSIOSPEED: libc::c_ulong =
+            0x8000_0000 | ((core::mem::size_of::<libc::speed_t>() as libc::c_ulong) << 16) | 0x5402;
+        #[cfg(target_pointer_width = "64")]
+        const _: () = assert!(IOSSIOSPEED == 0x8008_5402);
+        #[cfg(target_pointer_width = "32")]
+        const _: () = assert!(IOSSIOSPEED == 0x8004_5402);
         // SAFETY: IOSSIOSPEED reads one speed_t; file and speed remain live for the call.
         if unsafe { libc::ioctl(file.as_raw_fd(), IOSSIOSPEED, &speed) } < 0 {
             return Err(io_error(io::Error::last_os_error()));
