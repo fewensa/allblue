@@ -15,7 +15,32 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  packages/allblue:
+    dependencies:
+      '@allblue/core':
+        specifier: workspace:*
+        version: link:../core
+      '@allblue/node':
+        specifier: workspace:*
+        version: link:../node
+      '@allblue/web':
+        specifier: workspace:*
+        version: link:../web
+
   packages/core: {}
+
+  packages/hid:
+    dependencies:
+      tar:
+        specifier: ^7.5.24
+        version: 7.5.24
+      yauzl:
+        specifier: ^3.4.0
+        version: 3.4.0
+    devDependencies:
+      '@types/yauzl':
+        specifier: ^3.4.0
+        version: 3.4.0
 
   packages/node:
     dependencies:
@@ -32,6 +57,12 @@ importers:
       '@types/yauzl':
         specifier: ^3.4.0
         version: 3.4.0
+
+  packages/web:
+    dependencies:
+      '@allblue/core':
+        specifier: workspace:*
+        version: link:../core
 
 packages:
 

@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ES2022",
+    "moduleResolution": "Bundler",
+    "outDir": "build/web",
+    "rootDir": "src"
+  },
+  "files": [
+    "src/hid_types.ts",
+    "src/web_hid_types.ts",
+    "src/web_hid_device.ts",
+    "src/index.web.ts"
+  ]
+}

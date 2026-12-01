@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "module": "ES2022",
+    "moduleResolution": "Bundler",
+    "outDir": "build/web",
+    "rootDir": "src"
+  },
+  "files": [
+    "src/index.web.ts"
+  ]
+}

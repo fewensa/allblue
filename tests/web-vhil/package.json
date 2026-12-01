@@ -1,0 +1,17 @@
+{
+  "name": "allblue-web-vhil",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:bundle": "node build-harness.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node build-harness.mjs && playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.59.1",
+    "@types/node": "^22.19.3",
+    "esbuild": "^0.25.2",
+    "typescript": "^5.9.3"
+  }
+}

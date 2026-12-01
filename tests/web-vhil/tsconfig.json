@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable",
+      "ESNext.Disposable"
+    ],
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "allblue": [
+        "../../ts/packages/allblue/build/web/index.web.d.ts"
+      ],
+      "@allblue/web": [
+        "../../ts/packages/web/build/esm/index.d.ts"
+      ],
+      "@allblue/core": [
+        "../../ts/packages/core/build/index.d.ts"
+      ],
+      "@allblue/hid": [
+        "../../ts/packages/hid/build/web/index.web.d.ts"
+      ]
+    },
+    "skipLibCheck": true
+  },
+  "include": [
+    "*.ts"
+  ]
+}

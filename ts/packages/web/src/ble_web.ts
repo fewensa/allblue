@@ -1,0 +1,442 @@
+import {
+  InvalidArgumentError,
+  NotFoundError,
+  UnsupportedError,
+  type ALLBlueChannel,
+  type ALLBlueDevice,
+  type BleEndpoint,
+  type WriteMode,
+} from "@allblue/core";
+import {
+  WebALLBlueChannel,
+  type WebTransportAdapter,
+  type WebTransportCallbacks,
+} from "./web_channel.js";
+import {
+  copyBuffer,
+  getWebNavigator,
+  mapWebError,
+  normalizeUuid,
+  raceAbort,
+  toArrayBuffer,
+  type WebBluetoothCharacteristic,
+  type WebBluetoothDevice,
+  type WebBluetoothGattServer,
+  type WebBluetoothService,
+} from "./web_types.js";
+
+export const IVT_SERVICE_UUID = "0000ff00-0000-1000-8000-00805f9b34fb";
+export const IVT_NOTIFY_UUID = "0000ff01-0000-1000-8000-00805f9b34fb";
+export const IVT_WRITE_UUID = "0000ff02-0000-1000-8000-00805f9b34fb";
+export const IVT_FLOW_UUID = "0000ff03-0000-1000-8000-00805f9b34fb";
+
+export const FSC_SERVICE_UUID = "49535343-fe7d-4ae5-8fa9-9fafd205e455";
+export const FSC_WRITE_UUID = "49535343-8841-43f4-a8d4-ecbe34729bb3";
+export const FSC_NOTIFY_UUID = "49535343-1e4d-4bd9-ba61-23c647249616";
+export const FSC_COMBINED_UUID = "49535343-aca3-481c-91ec-d85e28a60318";
+
+interface ResolvedBleHandles {
+  readonly writeChar: WebBluetoothCharacteristic;
+  readonly notifyChar: WebBluetoothCharacteristic | undefined;
+  readonly flowChar: WebBluetoothCharacteristic | undefined;
+  readonly defaultWriteMode: WriteMode;
+  readonly initialMaxPacketSize: number;
+}
+
+async function tryGetService(
+  server: WebBluetoothGattServer,
+  uuid: string,
+): Promise<WebBluetoothService | undefined> {
+  try {
+    return await server.getPrimaryService(normalizeUuid(uuid));
+  } catch {
+    return undefined;
+  }
+}
+
+async function tryGetCharacteristic(
+  service: WebBluetoothService,
+  uuid: string,
+): Promise<WebBluetoothCharacteristic | undefined> {
+  try {
+    return await service.getCharacteristic(normalizeUuid(uuid));
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveIvtService(
+  service: WebBluetoothService,
+  endpoint: BleEndpoint,
+): Promise<ResolvedBleHandles> {
+  const writeUuid = endpoint.writeUuid ? normalizeUuid(endpoint.writeUuid) : IVT_WRITE_UUID;
+  const notifyUuid = endpoint.notifyUuid ? normalizeUuid(endpoint.notifyUuid) : IVT_NOTIFY_UUID;
+  const flowUuid = endpoint.flowUuid ? normalizeUuid(endpoint.flowUuid) : IVT_FLOW_UUID;
+
+  const writeChar = await tryGetCharacteristic(service, writeUuid);
+  if (!writeChar) {
+    throw new NotFoundError(`BLE write characteristic ${writeUuid} not found`);
+  }
+  const notifyChar = await tryGetCharacteristic(service, notifyUuid);
+  const flowChar = await tryGetCharacteristic(service, flowUuid);
+
+  // When FF03 is absent on an FF00 peripheral, automatically fall back to Chunked mode.
+  const hasFlow = flowChar !== undefined;
+  let defaultWriteMode: WriteMode;
+  if (endpoint.writeMode && endpoint.writeMode !== "default") {
+    defaultWriteMode =
+      endpoint.writeMode === "ivt-ff03" && !hasFlow ? "chunked" : endpoint.writeMode;
+  } else {
+    defaultWriteMode = hasFlow ? "ivt-ff03" : "chunked";
+  }
+
+  return {
+    writeChar,
+    notifyChar,
+    flowChar,
+    defaultWriteMode,
+    initialMaxPacketSize: hasFlow ? 512 : 20,
+  };
+}
+
+async function resolveFscService(
+  service: WebBluetoothService,
+  endpoint: BleEndpoint,
+): Promise<ResolvedBleHandles> {
+  const splitWrite = await tryGetCharacteristic(
+    service,
+    endpoint.writeUuid ?? FSC_WRITE_UUID,
+  );
+  const splitNotify = await tryGetCharacteristic(
+    service,
+    endpoint.notifyUuid ?? FSC_NOTIFY_UUID,
+  );
+  if (splitWrite && splitNotify) {
+    return {
+      writeChar: splitWrite,
+      notifyChar: splitNotify,
+      flowChar: undefined,
+      defaultWriteMode:
+        endpoint.writeMode && endpoint.writeMode !== "default" ? endpoint.writeMode : "chunked",
+      initialMaxPacketSize: endpoint.overrideChunkSize ?? 20,
+    };
+  }
+  const combined = await tryGetCharacteristic(service, FSC_COMBINED_UUID);
+  if (!combined) {
+    throw new NotFoundError("FSC UART characteristics not found");
+  }
+  return {
+    writeChar: combined,
+    notifyChar: combined,
+    flowChar: undefined,
+    defaultWriteMode:
+      endpoint.writeMode && endpoint.writeMode !== "default" ? endpoint.writeMode : "chunked",
+    initialMaxPacketSize: endpoint.overrideChunkSize ?? 20,
+  };
+}
+
+async function resolveCustomService(
+  server: WebBluetoothGattServer,
+  endpoint: BleEndpoint,
+): Promise<ResolvedBleHandles> {
+  if (!endpoint.serviceUuid || !endpoint.writeUuid) {
+    throw new InvalidArgumentError("Custom BLE profile requires serviceUuid and writeUuid");
+  }
+  const service = await tryGetService(server, endpoint.serviceUuid);
+  if (!service) {
+    throw new NotFoundError(`BLE custom service ${endpoint.serviceUuid} not found`);
+  }
+  const writeChar = await tryGetCharacteristic(service, endpoint.writeUuid);
+  if (!writeChar) {
+    throw new NotFoundError(`BLE custom write characteristic ${endpoint.writeUuid} not found`);
+  }
+  const notifyChar = endpoint.notifyUuid
+    ? await tryGetCharacteristic(service, endpoint.notifyUuid)
+    : undefined;
+  const flowChar = endpoint.flowUuid
+    ? await tryGetCharacteristic(service, endpoint.flowUuid)
+    : undefined;
+  const defaultWriteMode: WriteMode =
+    endpoint.writeMode && endpoint.writeMode !== "default"
+      ? endpoint.writeMode
+      : endpoint.customFlow
+        ? "custom-flow"
+        : "chunked";
+
+  return {
+    writeChar,
+    notifyChar,
+    flowChar,
+    defaultWriteMode,
+    initialMaxPacketSize: endpoint.customFlow?.initialMtu ?? endpoint.overrideChunkSize ?? 512,
+  };
+}
+
+async function resolveBleHandles(
+  server: WebBluetoothGattServer,
+  endpoint: BleEndpoint,
+): Promise<ResolvedBleHandles> {
+  const profile = endpoint.profile ?? "auto";
+  if (profile === "custom") {
+    return resolveCustomService(server, endpoint);
+  }
+  if (profile === "ivt-ff00") {
+    const service = await tryGetService(server, endpoint.serviceUuid ?? IVT_SERVICE_UUID);
+    if (!service) {
+      throw new NotFoundError("IVT FF00 BLE service not found");
+    }
+    return resolveIvtService(service, endpoint);
+  }
+  if (profile === "fsc-uart") {
+    const service = await tryGetService(server, endpoint.serviceUuid ?? FSC_SERVICE_UUID);
+    if (!service) {
+      throw new NotFoundError("FSC UART BLE service not found");
+    }
+    return resolveFscService(service, endpoint);
+  }
+  // Auto profile: probe custom serviceUuid if provided, then IVT FF00, then FSC UART.
+  if (endpoint.serviceUuid) {
+    const norm = normalizeUuid(endpoint.serviceUuid);
+    if (norm === IVT_SERVICE_UUID) {
+      const ivt = await tryGetService(server, IVT_SERVICE_UUID);
+      if (ivt) return resolveIvtService(ivt, endpoint);
+    } else if (norm === FSC_SERVICE_UUID) {
+      const fsc = await tryGetService(server, FSC_SERVICE_UUID);
+      if (fsc) return resolveFscService(fsc, endpoint);
+    } else if (endpoint.writeUuid) {
+      return resolveCustomService(server, endpoint);
+    }
+  }
+  const ivt = await tryGetService(server, IVT_SERVICE_UUID);
+  if (ivt) {
+    return resolveIvtService(ivt, endpoint);
+  }
+  const fsc = await tryGetService(server, FSC_SERVICE_UUID);
+  if (fsc) {
+    return resolveFscService(fsc, endpoint);
+  }
+  throw new NotFoundError("No supported BLE GATT profile found on peripheral");
+}
+
+class WebBleAdapter implements WebTransportAdapter {
+  readonly initialMaxPacketSize: number;
+  readonly defaultWriteMode: WriteMode;
+  readonly overrideChunkSize: number | undefined;
+
+  private readonly useWriteWithResponse: boolean;
+  private onFlowEvent: ((event: Event) => void) | undefined;
+  private onNotifyEvent: ((event: Event) => void) | undefined;
+  private onDisconnectEvent: (() => void) | undefined;
+  private closed = false;
+
+  constructor(
+    private readonly device: WebBluetoothDevice,
+    private readonly handles: ResolvedBleHandles,
+    endpoint: BleEndpoint,
+  ) {
+    this.initialMaxPacketSize = handles.initialMaxPacketSize;
+    this.defaultWriteMode = handles.defaultWriteMode;
+    this.overrideChunkSize = endpoint.overrideChunkSize;
+    const props = handles.writeChar.properties;
+    if (endpoint.writeWithResponse !== undefined) {
+      this.useWriteWithResponse = endpoint.writeWithResponse;
+    } else if (props && props.writeWithoutResponse === false && props.write) {
+      this.useWriteWithResponse = true;
+    } else {
+      this.useWriteWithResponse = false;
+    }
+  }
+
+  async start(callbacks: WebTransportCallbacks): Promise<void> {
+    this.onDisconnectEvent = () => {
+      callbacks.onDisconnected();
+    };
+    this.device.addEventListener("gattserverdisconnected", this.onDisconnectEvent);
+
+    // Enable flow-control CCCD (e.g. FF03) strictly BEFORE data notify CCCD (e.g. FF01).
+    if (this.handles.flowChar) {
+      this.onFlowEvent = event => {
+        const target = event.target as WebBluetoothCharacteristic | null;
+        if (target?.value && target.value.byteLength > 0) {
+          callbacks.onFlowControl(copyBuffer(target.value));
+        }
+      };
+      this.handles.flowChar.addEventListener("characteristicvaluechanged", this.onFlowEvent);
+      await this.handles.flowChar.startNotifications();
+    }
+
+    if (this.handles.notifyChar) {
+      this.onNotifyEvent = event => {
+        const target = event.target as WebBluetoothCharacteristic | null;
+        if (target?.value && target.value.byteLength > 0) {
+          callbacks.onData(copyBuffer(target.value));
+        }
+      };
+      this.handles.notifyChar.addEventListener("characteristicvaluechanged", this.onNotifyEvent);
+      await this.handles.notifyChar.startNotifications();
+    }
+  }
+
+  async sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void> {
+    const buffer = toArrayBuffer(slice);
+    const char = this.handles.writeChar;
+    let op: Promise<void>;
+    if (this.useWriteWithResponse) {
+      if (typeof char.writeValueWithResponse === "function") {
+        op = char.writeValueWithResponse(buffer);
+      } else if (typeof char.writeValue === "function") {
+        op = char.writeValue(buffer);
+      } else {
+        throw new UnsupportedError("Web Bluetooth characteristic does not support write");
+      }
+    } else if (typeof char.writeValueWithoutResponse === "function") {
+      op = char.writeValueWithoutResponse(buffer);
+    } else if (typeof char.writeValueWithResponse === "function") {
+      op = char.writeValueWithResponse(buffer);
+    } else if (typeof char.writeValue === "function") {
+      op = char.writeValue(buffer);
+    } else {
+      throw new UnsupportedError("Web Bluetooth characteristic does not support write");
+    }
+    try {
+      await raceAbort(signal, op);
+    } catch (error) {
+      throw mapWebError(error, "Web Bluetooth characteristic write failed");
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+    this.closed = true;
+    if (this.onFlowEvent && this.handles.flowChar) {
+      this.handles.flowChar.removeEventListener("characteristicvaluechanged", this.onFlowEvent);
+      await this.handles.flowChar.stopNotifications().catch(() => {});
+    }
+    if (this.onNotifyEvent && this.handles.notifyChar) {
+      this.handles.notifyChar.removeEventListener("characteristicvaluechanged", this.onNotifyEvent);
+      await this.handles.notifyChar.stopNotifications().catch(() => {});
+    }
+    if (this.onDisconnectEvent) {
+      this.device.removeEventListener("gattserverdisconnected", this.onDisconnectEvent);
+    }
+    if (this.device.gatt?.connected) {
+      this.device.gatt.disconnect();
+    }
+  }
+}
+
+async function acquireBluetoothDevice(
+  endpoint: BleEndpoint,
+  signal?: AbortSignal,
+): Promise<WebBluetoothDevice> {
+  const bluetooth = getWebNavigator().bluetooth;
+  if (!bluetooth) {
+    throw new UnsupportedError("Web Bluetooth API (navigator.bluetooth) is unavailable");
+  }
+  if (endpoint.deviceId && typeof bluetooth.getDevices === "function") {
+    const granted = await raceAbort(signal, bluetooth.getDevices());
+    const match = granted.find(d => d.id === endpoint.deviceId);
+    if (match) {
+      return match;
+    }
+  }
+
+  const optionalServices = new Set<string>([IVT_SERVICE_UUID, FSC_SERVICE_UUID]);
+  if (endpoint.serviceUuid) {
+    optionalServices.add(normalizeUuid(endpoint.serviceUuid));
+  }
+  const filters: Array<{ services?: string[] }> = [];
+  if (endpoint.profile === "custom" && endpoint.serviceUuid) {
+    filters.push({ services: [normalizeUuid(endpoint.serviceUuid)] });
+  } else if (endpoint.profile === "ivt-ff00") {
+    filters.push({ services: [normalizeUuid(endpoint.serviceUuid ?? IVT_SERVICE_UUID)] });
+  } else if (endpoint.profile === "fsc-uart") {
+    filters.push({ services: [normalizeUuid(endpoint.serviceUuid ?? FSC_SERVICE_UUID)] });
+  } else if (endpoint.serviceUuid) {
+    filters.push({ services: [normalizeUuid(endpoint.serviceUuid)] });
+  } else {
+    filters.push({ services: [IVT_SERVICE_UUID] }, { services: [FSC_SERVICE_UUID] });
+  }
+
+  try {
+    return await raceAbort(
+      signal,
+      bluetooth.requestDevice({
+        filters,
+        optionalServices: Array.from(optionalServices),
+      }),
+    );
+  } catch (error) {
+    throw mapWebError(error, "Web Bluetooth device selection failed");
+  }
+}
+
+export async function openWebBle(
+  endpoint: BleEndpoint,
+  signal?: AbortSignal,
+): Promise<ALLBlueChannel> {
+  const device = await acquireBluetoothDevice(endpoint, signal);
+  if (!device.gatt) {
+    throw new UnsupportedError("Selected Web Bluetooth device does not expose GATT");
+  }
+  let server: WebBluetoothGattServer;
+  try {
+    server = await raceAbort(signal, device.gatt.connect());
+  } catch (error) {
+    throw mapWebError(error, "Failed to connect to Web Bluetooth GATT server");
+  }
+  let handles: ResolvedBleHandles;
+  try {
+    handles = await raceAbort(signal, resolveBleHandles(server, endpoint));
+  } catch (error) {
+    server.disconnect();
+    throw mapWebError(error, "Failed to resolve BLE GATT services");
+  }
+  const adapter = new WebBleAdapter(device, handles, endpoint);
+  const createOpts: {
+    ringCapacity?: number;
+    writeMode?: WriteMode;
+    overrideChunkSize?: number;
+    customFlow?: NonNullable<BleEndpoint["customFlow"]>;
+  } = {
+    writeMode: handles.defaultWriteMode,
+  };
+  if (endpoint.ringCapacity !== undefined) createOpts.ringCapacity = endpoint.ringCapacity;
+  if (endpoint.overrideChunkSize !== undefined) {
+    createOpts.overrideChunkSize = endpoint.overrideChunkSize;
+  }
+  if (endpoint.customFlow !== undefined) createOpts.customFlow = endpoint.customFlow;
+
+  try {
+    return await WebALLBlueChannel.create(adapter, createOpts);
+  } catch (error) {
+    await adapter.close().catch(() => {});
+    throw mapWebError(error, "Failed to initialize Web Bluetooth channel");
+  }
+}
+
+export async function listWebBleDevices(): Promise<ALLBlueDevice[]> {
+  const bluetooth = getWebNavigator().bluetooth;
+  if (!bluetooth || typeof bluetooth.getDevices !== "function") {
+    return [];
+  }
+  const devices = await bluetooth.getDevices();
+  return devices.map(device => ({
+    id: device.id,
+    name: device.name ?? null,
+    transport: "ble" as const,
+    detail: {
+      kind: "ble" as const,
+      rssi: 0,
+      connectable: true,
+      serviceUuids: [],
+      manufacturerData: [],
+    },
+    toEndpoint: () => ({
+      transport: "ble" as const,
+      deviceId: device.id,
+    }),
+  }));
+}

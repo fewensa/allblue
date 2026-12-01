@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "build/cjs",
+    "rootDir": "src"
+  },
+  "include": [
+    "src"
+  ]
+}
