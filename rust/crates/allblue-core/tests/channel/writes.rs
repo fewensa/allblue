@@ -1,0 +1,207 @@
+use super::*;
+
+#[test]
+fn chunked_write_4mb_concurrent_writers() -> Result<()> {
+    let (pause, paused) = mpsc::channel();
+    let ch = Channel::open_with(
+        ChannelConfig {
+            write_stall_timeout: Some(LIMIT),
+            ..Default::default()
+        },
+        |sink| {
+            let mut d = Driver::new(sink);
+            let ready = d.ready.clone();
+            let count = AtomicUsize::default();
+            d.on_write = Some(Box::new(move |_| {
+                if count.fetch_add(1, Ordering::Relaxed) % 512 == 0 {
+                    ready.store(false, Ordering::Release);
+                    assert!(pause.send(()).is_ok());
+                }
+            }));
+            Ok(Box::new(d))
+        },
+    )?;
+    let sink = driver(&ch).sink.clone();
+    let ready = driver(&ch).ready.clone();
+    let resume = thread::spawn(move || {
+        for () in paused {
+            thread::sleep(Duration::from_micros(100));
+            ready.store(true, Ordering::Release);
+            sink.notify_write_ready();
+        }
+    });
+    let start = Arc::new(Barrier::new(4));
+    let handles: Vec<_> = (0..4)
+        .map(|tag| {
+            let (ch, start) = (ch.clone(), start.clone());
+            thread::spawn(move || {
+                let payload = vec![tag; 1024 * 1024];
+                start.wait();
+                ch.write(&payload, WriteMode::Default)
+            })
+        })
+        .collect();
+    for h in handles {
+        h.join().unwrap_or_else(|_| panic!("Writer panicked"))?;
+    }
+    let packets = driver(&ch).packets.clone();
+    drop(ch);
+    resume
+        .join()
+        .unwrap_or_else(|_| panic!("Resume thread panicked"));
+    let packets = packets.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut tags = vec![];
+    let mut totals = [0; 4];
+    for packet in packets.iter() {
+        let tag = packet[0];
+        assert!(!packet.is_empty() && packet.len() <= 185 && packet.iter().all(|&b| b == tag));
+        if tags.last() != Some(&tag) {
+            tags.push(tag);
+        }
+        totals[usize::from(tag)] += packet.len();
+    }
+    assert_eq!(tags.len(), 4);
+    assert_eq!(totals, [1024 * 1024; 4]);
+    Ok(())
+}
+
+#[test]
+fn ivt_ff03_credit_stall_replenish_and_mtu_resize() -> Result<()> {
+    let ch = open(ChannelConfig {
+        ivt_initial_mtu: Some(20),
+        write_stall_timeout: Some(LIMIT),
+        ..Default::default()
+    })?;
+    let writer = ch.clone();
+    let (done, rx) = mpsc::channel();
+    thread::spawn(move || done.send(writer.write(&[1; 300], WriteMode::IvtFf03)));
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_millis(20)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    assert!(driver(&ch)
+        .packets
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .is_empty());
+    driver(&ch).sink.push_flow_control(&[2, 100, 0]);
+    driver(&ch).sink.push_flow_control(&[1, 3]);
+    rx.recv_timeout(LIMIT).unwrap_or_else(|e| panic!("{e}"))?;
+    assert_eq!(
+        *driver(&ch)
+            .packets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+        vec![vec![1; 100]; 3]
+    );
+    Ok(())
+}
+
+struct Protocol(Option<Box<dyn Fn() + Send + Sync>>);
+impl FlowController for Protocol {
+    fn parse_flow_packet(&self, bytes: &[u8]) -> FlowDecision {
+        if let Some(cb) = &self.0 {
+            cb();
+        }
+        match bytes {
+            [0xaa, delta, hi, lo] => FlowDecision {
+                credit_delta: i32::from(*delta as i8),
+                new_mtu: Some(u16::from_be_bytes([*hi, *lo]) as usize),
+            },
+            _ => FlowDecision::default(),
+        }
+    }
+}
+
+fn custom(protocol: Protocol) -> CustomFlowConfig {
+    CustomFlowConfig {
+        initial_credits: 0,
+        initial_mtu: None,
+        controller: Arc::new(protocol),
+    }
+}
+
+#[test]
+fn custom_flow_protocol_callback_and_hot_swap() -> Result<()> {
+    let ch = open(ChannelConfig {
+        write_stall_timeout: Some(Duration::ZERO),
+        ..Default::default()
+    })?;
+    let target = ch.clone();
+    ch.set_custom_flow(Some(custom(Protocol(Some(Box::new(move || {
+        assert_eq!(target.state(), ConnectionState::Connected);
+        assert!(target.set_custom_flow(Some(custom(Protocol(None)))).is_ok());
+    }))))))?;
+    let sink = &driver(&ch).sink;
+    sink.push_flow_control(&[0xaa, 7, 0, 3]);
+    assert!(
+        matches!(ch.write(b"x", WriteMode::CustomFlow), Err(e) if e.code() == ErrorCode::Timeout)
+    );
+    sink.push_flow_control(&[0xaa, 3, 0, 128]);
+    sink.push_flow_control(&[0xaa, 255, 0, 128]);
+    ch.write(&[42; 256], WriteMode::CustomFlow)?;
+    assert!(
+        matches!(ch.write(b"x", WriteMode::CustomFlow), Err(e) if e.code() == ErrorCode::Timeout)
+    );
+    assert_eq!(
+        *driver(&ch)
+            .packets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+        vec![vec![42; 128]; 2]
+    );
+    Ok(())
+}
+
+#[test]
+fn default_chunked_preserves_early_frames_for_per_call_modes() -> Result<()> {
+    let ch = Channel::open_with(
+        ChannelConfig {
+            custom_flow: Some(custom(Protocol(None))),
+            write_stall_timeout: Some(Duration::ZERO),
+            ..Default::default()
+        },
+        |sink| {
+            sink.push_flow_control(&[2, 2, 0]);
+            sink.push_flow_control(&[1, 2]);
+            sink.push_flow_control(&[0xaa, 2, 0, 3]);
+            Ok(Box::new(Driver::new(sink)))
+        },
+    )?;
+    ch.write(b"abcd", WriteMode::IvtFf03)?;
+    ch.write(b"123456", WriteMode::CustomFlow)?;
+    assert_eq!(
+        *driver(&ch)
+            .packets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+        [
+            b"ab".to_vec(),
+            b"cd".to_vec(),
+            b"123".to_vec(),
+            b"456".to_vec()
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn single_packet_passthrough_and_oversize_rejection() -> Result<()> {
+    let ch = open(ChannelConfig {
+        override_chunk_size: Some(1),
+        ..Default::default()
+    })?;
+    ch.write(&[], WriteMode::SinglePacket)?;
+    ch.write(b"abc", WriteMode::SinglePacket)?;
+    assert!(
+        matches!(ch.write(&[0; 186], WriteMode::SinglePacket), Err(e) if e.code() == ErrorCode::PacketTooBig)
+    );
+    assert_eq!(
+        *driver(&ch)
+            .packets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+        [vec![], b"abc".to_vec()]
+    );
+    Ok(())
+}

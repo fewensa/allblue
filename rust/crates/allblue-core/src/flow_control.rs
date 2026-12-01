@@ -115,37 +115,39 @@ impl FlowGate {
         drop(old);
     }
 
-    pub fn on_flow_frame(&self, mode: WriteMode, bytes: &[u8]) {
-        match mode {
-            WriteMode::IvtFf03 => {
-                let decision = match bytes {
-                    [1, delta, ..] => FlowDecision {
-                        credit_delta: i32::from(*delta),
-                        new_mtu: None,
-                    },
-                    [2, low, high, ..] => FlowDecision {
-                        credit_delta: 0,
-                        new_mtu: Some(u16::from_le_bytes([*low, *high]) as usize),
-                    },
-                    _ => return,
-                };
-                self.lock().ivt.apply(decision);
+    pub fn on_flow_frame(&self, bytes: &[u8]) {
+        let config = {
+            let mut inner = self.lock();
+            if inner.disconnected {
+                return;
             }
-            WriteMode::CustomFlow => {
-                let config = self.lock().custom.as_ref().map(|(cfg, _)| cfg.clone());
-                if let Some(config) = config {
-                    let decision = config.controller.parse_flow_packet(bytes);
-                    // A parser may replace itself. Never credit its successor.
-                    if let Some((current, balance)) = &mut self.lock().custom {
-                        if Arc::ptr_eq(current, &config) {
-                            balance.apply(decision);
-                        }
-                    }
+            let decision = match bytes {
+                [1, delta, ..] => Some(FlowDecision {
+                    credit_delta: i32::from(*delta),
+                    new_mtu: None,
+                }),
+                [2, low, high, ..] => Some(FlowDecision {
+                    credit_delta: 0,
+                    new_mtu: Some(u16::from_le_bytes([*low, *high]) as usize),
+                }),
+                _ => None,
+            };
+            if let Some(decision) = decision {
+                inner.ivt.apply(decision);
+                self.changed.notify_all();
+            }
+            inner.custom.as_ref().map(|(cfg, _)| cfg.clone())
+        };
+        if let Some(config) = config {
+            let decision = config.controller.parse_flow_packet(bytes);
+            // A parser may replace itself. Never credit its successor.
+            if let Some((current, balance)) = &mut self.lock().custom {
+                if Arc::ptr_eq(current, &config) {
+                    balance.apply(decision);
+                    self.changed.notify_all();
                 }
             }
-            _ => return,
         }
-        self.changed.notify_all();
     }
 
     /// Waits for OS readiness and, for credit-based modes, reserves one credit.
