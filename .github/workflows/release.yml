@@ -218,8 +218,6 @@ jobs:
       - name: Build XCFrameworks and universal macOS archives
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-          CARGO_PROFILE_RELEASE_FFI_LTO: "false"
-          RUSTFLAGS: "-C embed-bitcode=no"
         run: |
           set -euo pipefail
           rm -rf stage-xcf dist

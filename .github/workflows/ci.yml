@@ -15,7 +15,6 @@ concurrency:
 
 env:
   CARGO_BUILD_JOBS: "4"
-  CARGO_TERM_COLOR: never
   GIT_DEFAULT_HASH: sha256
 
 jobs:
@@ -83,6 +82,12 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
 
+      - name: Install macOS native development dependencies
+        if: matrix.os == 'macos-latest'
+        run: |
+          brew list libusb >/dev/null 2>&1 || brew install libusb
+          echo "LIBRARY_PATH=$(brew --prefix)/lib:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -95,8 +100,6 @@ jobs:
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
 
       - name: Run workspace unit tests
-        env:
-          CARGO_TERM_COLOR: never
         run: cargo test --manifest-path rust/Cargo.toml --workspace --all-features
 
       - uses: actions/setup-java@v4
@@ -250,8 +253,6 @@ jobs:
         if: matrix.os == 'macos-latest'
         env:
           COMMIT_SHA: ${{ github.sha }}
-          CARGO_PROFILE_RELEASE_FFI_LTO: "false"
-          RUSTFLAGS: "-C embed-bitcode=no"
         run: |
           set -euo pipefail
           version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
