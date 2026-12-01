@@ -1,1 +1,10 @@
-//! Library root for the `allblue-classic` crate.
+pub mod backend;
+pub mod config;
+pub mod discovery;
+pub mod driver;
+
+pub use allblue_core::ClassicDetail;
+pub use config::{ClassicEndpoint, SPP_STANDARD_UUID};
+pub use discovery::{devices, discover, ClassicDevice, ClassicDeviceExt, DeviceFilter};
+pub use driver::{ClassicBackend, ClassicChannelDriver, ClassicConnection};
+pub use uuid::Uuid;
