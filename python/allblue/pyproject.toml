@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "allblue"
+version = "0.1.0"
+description = "Cross-platform byte-stream SDK for ALLBlue"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["cffi>=1.16"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/allblue"]
+
+[tool.hatch.build.hooks.custom]
+path = "src/allblue/_loader.py"
+
+[tool.mypy]
+strict = true
