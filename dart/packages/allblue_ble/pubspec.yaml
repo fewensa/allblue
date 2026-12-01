@@ -1,0 +1,19 @@
+name: allblue_ble
+description: >-
+  Modular BLE (GATT) transport plugin for ALLBlue with Android/Apple native
+  bridges and Flutter Web Bluetooth (navigator.bluetooth) backed by
+  allblue_wasm.wasm.
+version: 0.1.0
+repository: https://github.com/fewensa/allblue/tree/main/dart/packages/allblue_ble
+resolution: workspace
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  allblue_core: ^0.1.0
+  meta: ^1.16.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.15

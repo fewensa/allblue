@@ -10,7 +10,11 @@ environment:
   sdk: ^3.6.0
 
 dependencies:
+  allblue_ble: ^0.1.0
+  allblue_classic: ^0.1.0
   allblue_core: ^0.1.0
+  allblue_serial: ^0.1.0
+  allblue_usb: ^0.1.0
 
 dev_dependencies:
   lints: ^6.0.0

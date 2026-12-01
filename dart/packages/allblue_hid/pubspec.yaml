@@ -1,0 +1,20 @@
+name: allblue_hid
+description: >-
+  Standalone cross-platform Dart and Flutter HID report SDK backed by
+  liballblue_hid on native platforms and WebHID (navigator.hid) on Flutter Web.
+version: 0.1.0
+repository: https://github.com/fewensa/allblue/tree/main/dart/packages/allblue_hid
+resolution: workspace
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  code_assets: ^2.0.0
+  ffi: ^2.1.3
+  hooks: ^2.0.0
+  meta: ^1.16.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.15

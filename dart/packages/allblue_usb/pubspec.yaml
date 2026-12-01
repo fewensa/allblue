@@ -1,0 +1,19 @@
+name: allblue_usb
+description: >-
+  Modular USB transport plugin for ALLBlue supporting Windows UsbPrint/WinUSB/libusb,
+  Linux usbfs, macOS IOKit, Android USB Host FD handoff, and WebUSB (navigator.usb)
+  backed by allblue_wasm.wasm.
+version: 0.1.0
+repository: https://github.com/fewensa/allblue/tree/main/dart/packages/allblue_usb
+resolution: workspace
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  allblue_core: ^0.1.0
+  meta: ^1.16.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.15
