@@ -448,18 +448,28 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: "0.14.1"
+
       - uses: actions/download-artifact@v4
         with:
           name: dist-linux-x86_64-gnu
           path: dist
 
-      - name: Unpack native libraries and fetch Cargo cache for SDK testing
+      - name: Unpack native and WASM artifacts and fetch Cargo cache for SDK testing
         run: |
           set -euo pipefail
-          mkdir -p native-stage
+          mkdir -p native-stage rust/target/wasm32-unknown-unknown/release-ffi
           for archive in dist/*-linux-x86_64-gnu.tar.gz; do
             tar -xzf "$archive" -C native-stage
           done
+          for wasm_archive in dist/*-wasm32.tar.gz; do
+            tar -xzf "$wasm_archive" -C native-stage
+          done
+          if [ -f native-stage/lib/allblue_wasm.wasm ]; then
+            cp native-stage/lib/allblue_wasm.wasm rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
+          fi
           cargo fetch --manifest-path rust/Cargo.toml
           echo "ALLBLUE_LIB_DIR=${PWD}/native-stage/lib" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=${PWD}/native-stage/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
@@ -539,7 +549,13 @@ jobs:
             (cd swift && swift test)
           fi
           if [ -f tests/web-vhil/package.json ]; then
-            (cd tests/web-vhil && pnpm install --frozen-lockfile && pnpm test)
+            (
+              cd tests/web-vhil
+              pnpm install --frozen-lockfile
+              pnpm exec playwright install --with-deps chromium
+              pnpm typecheck
+              pnpm test
+            )
           fi
           if [ -x tests/vhil-polyglot/run.sh ]; then
             ./tests/vhil-polyglot/run.sh
