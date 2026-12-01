@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use allblue_core::{ChannelConfig, Error, ErrorCode, Result};
 use std::time::Duration;
 

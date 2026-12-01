@@ -10,3 +10,12 @@ pub use mock::MockUsbBackend;
 pub use nusb_native::NativeUsbBackend;
 
 pub use crate::config::{select_endpoints, BulkEndpoints, UsbInterface};
+
+#[cfg(any(windows, test))]
+mod windows_auto;
+#[cfg(any(windows, test))]
+mod windows_usbprint;
+#[cfg(windows)]
+pub use windows_auto::WindowsAutoBackend;
+#[cfg(windows)]
+pub use windows_usbprint::WindowsUsbPrintDriver;

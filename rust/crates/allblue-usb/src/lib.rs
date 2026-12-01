@@ -1,5 +1,3 @@
-#![forbid(unsafe_code)]
-
 pub mod backend;
 mod config;
 mod discovery;

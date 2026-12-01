@@ -1,7 +1,9 @@
+#![forbid(unsafe_code)]
+
 use crate::{backend::LibusbBackend, UsbBackend, UsbEndpoint};
 use allblue_core::{
-    ALLBlueDevice, Channel, DiscoveryBackend, DiscoverySink, Error, ErrorCode, InboundSink,
-    RawDriver, Result, Transport,
+    ALLBlueDevice, Channel, DiscoveryBackend, DiscoverySink, Error, InboundSink, RawDriver, Result,
+    Transport,
 };
 use std::{
     any::Any,
@@ -38,11 +40,18 @@ pub fn open_usb(endpoint: UsbEndpoint) -> Result<Channel> {
     match endpoint.backend {
         UsbBackend::Libusb => UsbChannelDriver::open(&LibusbBackend, endpoint),
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-        UsbBackend::WinUsb | UsbBackend::Auto => {
-            UsbChannelDriver::open(&crate::backend::NativeUsbBackend, endpoint)
+        UsbBackend::WinUsb => UsbChannelDriver::open(&crate::backend::NativeUsbBackend, endpoint),
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        UsbBackend::Auto => UsbChannelDriver::open(&crate::backend::NativeUsbBackend, endpoint),
+        #[cfg(windows)]
+        UsbBackend::Auto => UsbChannelDriver::open(&crate::backend::WindowsAutoBackend, endpoint),
+        #[cfg(windows)]
+        UsbBackend::UsbPrint => {
+            UsbChannelDriver::open(&crate::backend::WindowsUsbPrintDriver, endpoint)
         }
+        #[cfg(not(windows))]
         _ => Err(Error::new(
-            ErrorCode::Unsupported,
+            allblue_core::ErrorCode::Unsupported,
             "USB backend unavailable on this target",
         )),
     }
@@ -246,5 +255,157 @@ mod tests {
         });
         worker.stop();
         Ok(())
+    }
+}
+
+#[cfg(windows)]
+pub(crate) mod printer_stream {
+    use crate::UsbConnection;
+    use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result};
+    use allblue_pal::{
+        windows::{CancelToken, Win32OverlappedStream},
+        PalError,
+    };
+    use std::{
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, Mutex,
+        },
+        thread::{self, JoinHandle},
+        time::Duration,
+    };
+    use windows_sys::Win32::Foundation::{
+        ERROR_BAD_COMMAND, ERROR_DEVICE_NOT_CONNECTED, ERROR_FILE_NOT_FOUND, ERROR_GEN_FAILURE,
+        ERROR_OPERATION_ABORTED, ERROR_TIMEOUT,
+    };
+
+    struct Io {
+        stream: Win32OverlappedStream,
+        cancel: CancelToken,
+        closed: AtomicBool,
+        wrote: AtomicBool,
+    }
+
+    struct Connection {
+        io: Arc<Io>,
+        reader: Mutex<Option<JoinHandle<()>>>,
+        wake: thread::Thread,
+        timeout: Duration,
+    }
+
+    fn transfer_error(error: PalError) -> Error {
+        let Some(n) = error.os_code else {
+            return Error::new(ErrorCode::Io, error.to_string());
+        };
+        let code = match n as u32 {
+            ERROR_OPERATION_ABORTED
+            | ERROR_DEVICE_NOT_CONNECTED
+            | ERROR_FILE_NOT_FOUND
+            | ERROR_GEN_FAILURE
+            | ERROR_BAD_COMMAND => ErrorCode::Disconnected,
+            ERROR_TIMEOUT => ErrorCode::Timeout,
+            _ => ErrorCode::Io,
+        };
+        Error::new(code, error.to_string()).with_os_error(n)
+    }
+
+    pub(crate) fn connect(
+        stream: Win32OverlappedStream,
+        sink: Arc<dyn InboundSink>,
+        timeout: Duration,
+    ) -> Result<Arc<dyn UsbConnection>> {
+        let io = Arc::new(Io {
+            stream,
+            cancel: CancelToken::new().map_err(transfer_error)?,
+            closed: AtomicBool::new(false),
+            wrote: AtomicBool::new(false),
+        });
+        let input = io.clone();
+        let reader = thread::Builder::new()
+            .name("usbprint-in".into())
+            .spawn(move || input.read(sink.as_ref()))
+            .map_err(super::desktop::io_error)?;
+        let wake = reader.thread().clone();
+        Ok(Arc::new(Connection {
+            io,
+            reader: Mutex::new(Some(reader)),
+            wake,
+            timeout,
+        }))
+    }
+
+    impl Io {
+        fn read(&self, sink: &dyn InboundSink) {
+            let mut buf = [0; 16 * 1024];
+            let mut backoff = 0;
+            while !self.closed.load(Ordering::Acquire) {
+                match self.stream.read(&mut buf, &self.cancel, None) {
+                    Ok(0) => {
+                        if self.wrote.swap(false, Ordering::AcqRel) {
+                            backoff = 0;
+                        }
+                        backoff = (backoff + 1).min(5);
+                        thread::park_timeout(Duration::from_millis(backoff));
+                    }
+                    Ok(n) => {
+                        backoff = 0;
+                        sink.push_data(&buf[..n]);
+                    }
+                    Err(e) if e.os_code == Some(ERROR_OPERATION_ABORTED as i32) => break,
+                    Err(e) => {
+                        let err = transfer_error(e);
+                        if !self.closed.swap(true, Ordering::AcqRel) {
+                            let _ = self.cancel.cancel();
+                            if err.code() == ErrorCode::Disconnected {
+                                sink.notify_state_changed(ConnectionState::Disconnected);
+                            } else {
+                                sink.report_error(err);
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    impl UsbConnection for Connection {
+        fn max_packet_size(&self) -> usize {
+            64 * 1024
+        }
+
+        fn write_packet(&self, bytes: &[u8]) -> Result<usize> {
+            if self.io.closed.load(Ordering::Acquire) {
+                return Err(Error::disconnected());
+            }
+            let bytes = &bytes[..bytes.len().min(self.max_packet_size())];
+            let n = self
+                .io
+                .stream
+                .write(bytes, &self.io.cancel, Some(self.timeout))
+                .map_err(transfer_error)?;
+            self.io.wrote.store(true, Ordering::Release);
+            self.wake.unpark();
+            Ok(n)
+        }
+
+        fn close(&self) -> Result<()> {
+            self.io.closed.store(true, Ordering::Release);
+            self.io.cancel.cancel().map_err(transfer_error)?;
+            self.wake.unpark();
+            let join = self.reader.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(join) = join {
+                if join.thread().id() != thread::current().id() {
+                    let _ = join.join();
+                }
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for Connection {
+        fn drop(&mut self) {
+            let _ = self.close();
+        }
     }
 }

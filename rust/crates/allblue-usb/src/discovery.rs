@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use crate::{UsbEndpoint, UsbTransportBackend};
 use allblue_core::{
     ALLBlueDevice, DeviceDetail, DeviceWatcher, DiscoverySink, Error, ErrorCode, Result, Transport,
