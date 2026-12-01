@@ -1,0 +1,182 @@
+use crate::abi::*;
+use crate::boundary::*;
+use crate::callback::Callbacks;
+use crate::{device, transport};
+use allblue_core::{ALLBlueDevice, DeviceWatcher, DiscoveryBackend, DiscoverySink, Error};
+use std::ffi::c_void;
+use std::ptr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+#[no_mangle]
+pub unsafe extern "C" fn allblue_devices(
+    transport: i32,
+    filter: allblue_device_filter_fn,
+    user_data: *mut c_void,
+    out_devices: *mut *mut allblue_device_t,
+    out_count: *mut usize,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller provides two distinct writable output slots.
+        unsafe {
+            output(out_devices, ptr::null_mut())?;
+            output(out_count, 0)?;
+        }
+        let mut result = Vec::new();
+        for d in transport::snapshot(transport::selector(transport)?)? {
+            let item = allblue_device_t::from_core(d)?;
+            if filter.is_none_or(|f| f(&item, user_data) != 0) {
+                result.push(item);
+            }
+        }
+        // SAFETY: both slots were validated before invoking the filter.
+        unsafe {
+            output(out_count, result.len())?;
+            output(out_devices, device::devices(result))
+        }
+    })
+}
+
+struct Receiver {
+    ctx: Context,
+    filter: allblue_device_filter_fn,
+    notify: extern "C" fn(*const allblue_device_t, *mut c_void),
+    calls: Callbacks,
+}
+impl Receiver {
+    fn stop(&self) {
+        self.calls.disable();
+        if !self.calls.reentrant() {
+            self.calls.drain();
+        }
+    }
+}
+impl DiscoverySink for Receiver {
+    fn push_device(&self, device: ALLBlueDevice) {
+        let Ok(device) = allblue_device_t::from_core(device) else {
+            return;
+        };
+        if let Some(f) = self.filter {
+            let Some(_call) = self.calls.enter() else {
+                return;
+            };
+            if f(&device, self.ctx.ptr()) == 0 {
+                return;
+            }
+        }
+        if let Some(_call) = self.calls.enter() {
+            (self.notify)(&device, self.ctx.ptr());
+        }
+    }
+    fn report_error(&self, _: Error) {
+        self.stop();
+    }
+}
+
+pub struct Discoverer {
+    receiver: Arc<Receiver>,
+    backend: Box<dyn DiscoveryBackend>,
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover(
+    transport: i32,
+    filter: allblue_device_filter_fn,
+    on_device: allblue_discover_fn,
+    user_data: *mut c_void,
+    out_discoverer: *mut *mut allblue_discoverer_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller provides writable handle storage.
+        unsafe {
+            output(out_discoverer, ptr::null_mut())?;
+        }
+        let receiver = Arc::new(Receiver {
+            ctx: Context(user_data),
+            filter,
+            notify: on_device.ok_or_else(|| invalid("Missing device callback"))?,
+            calls: Callbacks::default(),
+        });
+        let backend = transport::start(transport::selector(transport)?, receiver.clone())?;
+        // SAFETY: validated storage receives ownership of this session.
+        unsafe {
+            output(
+                out_discoverer,
+                Box::into_raw(Box::new(Discoverer { receiver, backend })),
+            )
+        }
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover_stop(p: *mut allblue_discoverer_t) {
+    if !p.is_null() {
+        guard((), || {
+            // SAFETY: the owner releases the handle once; drain before freeing.
+            unsafe {
+                handle(p)?.receiver.stop();
+                handle(p)?.backend.stop();
+                drop(Box::from_raw(p));
+            }
+            Ok(())
+        });
+    }
+}
+pub struct DiscoverWatcher(DeviceWatcher, Arc<AtomicBool>);
+
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover_watcher_open(
+    transport: i32,
+    queue_capacity: usize,
+    on_readable: allblue_doorbell_fn,
+    user_data: *mut c_void,
+    out_watcher: *mut *mut allblue_discover_watcher_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller provides writable handle storage.
+        unsafe {
+            output(out_watcher, ptr::null_mut())?;
+        }
+        let t = transport::selector(transport)?;
+        let (enabled, bell) = doorbell(on_readable, Context(user_data));
+        let w = DeviceWatcher::open(queue_capacity, bell, |sink| transport::start(t, sink))?;
+        // SAFETY: validated storage receives the newly owned handle.
+        unsafe {
+            output(
+                out_watcher,
+                Box::into_raw(Box::new(DiscoverWatcher(w, enabled))),
+            )
+        }
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover_watcher_try_next(
+    watcher: *mut allblue_discover_watcher_t,
+    out_device: *mut *mut allblue_device_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller borrows a live watcher and provides writable pointer storage.
+        unsafe {
+            output(out_device, ptr::null_mut())?;
+            if let Some(d) = handle(watcher)?.0.try_next()? {
+                output(
+                    out_device,
+                    device::devices(vec![allblue_device_t::from_core(d)?]),
+                )?;
+            }
+        }
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover_watcher_close(p: *mut allblue_discover_watcher_t) {
+    if !p.is_null() {
+        guard((), || {
+            // SAFETY: caller releases the live handle exactly once after other pull calls.
+            unsafe {
+                handle(p)?.1.store(false, Ordering::Release);
+                handle(p)?.0.close();
+                drop(Box::from_raw(p));
+            }
+            Ok(())
+        });
+    }
+}

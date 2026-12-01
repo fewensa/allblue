@@ -1,0 +1,132 @@
+use crate::abi::allblue_device_t;
+use crate::boundary::invalid;
+use allblue_core::{ALLBlueDevice, DeviceDetail, Result};
+use std::ffi::{c_char, CString};
+use std::ptr;
+
+fn string(s: String) -> Result<CString> {
+    CString::new(s).map_err(|_| invalid("NUL in device string"))
+}
+fn nullable(s: Option<String>) -> Result<*const c_char> {
+    Ok(s.map(string)
+        .transpose()?
+        .map_or(ptr::null(), |s| s.into_raw()))
+}
+
+fn owned_slice<T>(items: Vec<T>) -> *const T {
+    if items.is_empty() {
+        ptr::null()
+    } else {
+        Box::into_raw(items.into_boxed_slice()).cast()
+    }
+}
+unsafe fn take_slice<T>(p: *const T, n: usize) -> Box<[T]> {
+    // SAFETY: p and n identify the same nonempty boxed slice created by owned_slice.
+    unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(p.cast_mut(), n)) }
+}
+unsafe fn free_string(p: *const c_char) {
+    if !p.is_null() {
+        // SAFETY: this field owns one unmodified CString::into_raw allocation.
+        drop(unsafe { CString::from_raw(p.cast_mut()) });
+    }
+}
+
+impl allblue_device_t {
+    pub(crate) fn from_core(d: ALLBlueDevice) -> Result<Self> {
+        let mut item = Self {
+            struct_size: size_of::<Self>() as u32,
+            id: string(d.id)?.into_raw(),
+            name: ptr::null(),
+            transport: d.transport as i32,
+            rssi: 0,
+            connectable: 0,
+            paired: 0,
+            vid: 0,
+            pid: 0,
+            interface_number: -1,
+            serial_number: ptr::null(),
+            path: ptr::null(),
+            manufacturer_data: ptr::null(),
+            manufacturer_data_len: 0,
+            manufacturer_company_id: 0,
+            service_uuids: ptr::null(),
+            service_uuids_len: 0,
+        };
+        item.name = nullable(d.name)?;
+        let uuids = match d.detail {
+            DeviceDetail::Ble(b) => {
+                item.rssi = b.rssi;
+                item.connectable = b.connectable.into();
+                // ABI v1 carries one manufacturer record in advertisement order.
+                if let Some((id, data)) = b.manufacturer_data.into_iter().next() {
+                    item.manufacturer_company_id = id;
+                    item.manufacturer_data_len = data.len();
+                    item.manufacturer_data = owned_slice(data);
+                }
+                b.service_uuids
+            }
+            DeviceDetail::Classic(c) => {
+                item.rssi = c.rssi.unwrap_or_default();
+                item.paired = c.paired.into();
+                c.spp_uuids.into_iter().chain(c.mfi_protocols).collect()
+            }
+            DeviceDetail::Usb(u) => {
+                item.vid = u.vid;
+                item.pid = u.pid;
+                item.interface_number = u.interface_number.map_or(-1, i32::from);
+                item.serial_number = nullable(u.serial_number)?;
+                Vec::new()
+            }
+            DeviceDetail::Serial(s) => {
+                item.vid = s.vid.unwrap_or_default();
+                item.pid = s.pid.unwrap_or_default();
+                item.serial_number = nullable(s.serial_number)?;
+                item.path = string(s.path)?.into_raw();
+                Vec::new()
+            }
+        };
+        let strings = uuids.into_iter().map(string).collect::<Result<Vec<_>>>()?;
+        item.service_uuids_len = strings.len();
+        item.service_uuids = owned_slice(
+            strings
+                .into_iter()
+                .map(|s| s.into_raw().cast_const())
+                .collect(),
+        );
+        Ok(item)
+    }
+}
+impl Drop for allblue_device_t {
+    fn drop(&mut self) {
+        // SAFETY: from_core gives each field sole ownership; C may only borrow these fields.
+        unsafe {
+            for p in [self.id, self.name, self.serial_number, self.path] {
+                free_string(p);
+            }
+            if !self.manufacturer_data.is_null() {
+                drop(take_slice(
+                    self.manufacturer_data,
+                    self.manufacturer_data_len,
+                ));
+            }
+            if !self.service_uuids.is_null() {
+                for &p in take_slice(self.service_uuids, self.service_uuids_len).iter() {
+                    free_string(p);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn devices(items: Vec<allblue_device_t>) -> *mut allblue_device_t {
+    owned_slice(items).cast_mut()
+}
+
+/// Release the unmodified array with its original count. NULL is accepted.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_devices_free(p: *mut allblue_device_t, count: usize) {
+    if !p.is_null() {
+        // SAFETY: caller returns the original allocation and exact count once.
+        drop(unsafe { take_slice(p, count) });
+    }
+}
