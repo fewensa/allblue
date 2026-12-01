@@ -5,7 +5,10 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use std::{thread, time::Duration};
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 use zbus::{
     blocking::{connection::Builder, Connection, Proxy},
     fdo,
@@ -15,6 +18,8 @@ use zbus::{
 const APP: &str = "/allblue/gatt";
 const SERVICE: &str = "/allblue/gatt/service";
 const ADV: &str = "/allblue/advertisement";
+const GATT_MANAGER: &str = "org.bluez.GattManager1";
+const BACKOFF: Duration = Duration::from_millis(200);
 const CHAR: &str = "org.bluez.GattCharacteristic1";
 
 pub enum GattPeripheral {
@@ -236,6 +241,57 @@ fn export_objects(
     Ok(paths)
 }
 
+fn managed_objects(conn: &Connection, name: &str, path: &str) -> zbus::Result<fdo::ManagedObjects> {
+    Proxy::new(conn, name, path, "org.freedesktop.DBus.ObjectManager")?
+        .call("GetManagedObjects", &())
+}
+
+fn wait_for_gatt_manager(conn: &Connection) -> BusResult<()> {
+    let peripheral = ObjectPath::try_from(PERIPHERAL)?;
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        if managed_objects(conn, "org.bluez", "/")?
+            .get(&peripheral)
+            .is_some_and(|interfaces| interfaces.contains_key(GATT_MANAGER))
+        {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("{GATT_MANAGER} did not appear on {PERIPHERAL}").into());
+        }
+        thread::sleep(BACKOFF);
+    }
+}
+
+fn transient_registration_error(error: &zbus::Error) -> bool {
+    let zbus::Error::MethodError(name, detail, _) = error else {
+        return false;
+    };
+    matches!(
+        name.as_str(),
+        "org.bluez.Error.InProgress" | "org.bluez.Error.NotReady"
+    ) || (name.as_str() == "org.bluez.Error.Failed"
+        && detail.as_deref() == Some("No object received"))
+}
+
+fn register_application(conn: &Connection) -> zbus::Result<()> {
+    let manager = Proxy::new(conn, "org.bluez", PERIPHERAL, GATT_MANAGER)?;
+    let args = (
+        ObjectPath::try_from(APP)?,
+        HashMap::<String, Value<'_>>::new(),
+    );
+    let mut retries = 4;
+    loop {
+        match manager.call("RegisterApplication", &args) {
+            Err(error) if retries > 0 && transient_registration_error(&error) => {
+                retries -= 1;
+                thread::sleep(BACKOFF);
+            }
+            result => return result,
+        }
+    }
+}
+
 pub struct GattApplication {
     twin: Arc<Mutex<GattPeripheral>>,
     stop: Arc<AtomicBool>,
@@ -248,11 +304,21 @@ impl GattApplication {
         let conn = Builder::address(bus.address())?.build()?;
         let twin = Arc::new(Mutex::new(twin));
         let paths = export_objects(&conn, &twin)?;
-        let options = HashMap::<String, Value<'_>>::new();
-        Proxy::new(&conn, "org.bluez", PERIPHERAL, "org.bluez.GattManager1")?.call::<_, _, ()>(
-            "RegisterApplication",
-            &(ObjectPath::try_from(APP)?, &options),
-        )?;
+        let observer = bus.connection()?;
+        let name = conn.unique_name().ok_or("missing GATT bus name")?;
+        let objects = managed_objects(observer, name.as_str(), APP)?;
+        for (path, interface) in std::iter::once((SERVICE, "org.bluez.GattService1"))
+            .chain(paths.values().map(|path| (path.as_str(), CHAR)))
+        {
+            if !objects
+                .get(&ObjectPath::try_from(path)?)
+                .is_some_and(|interfaces| interfaces.contains_key(interface))
+            {
+                return Err(format!("missing exported {interface} at {path}").into());
+            }
+        }
+        wait_for_gatt_manager(observer)?;
+        register_application(&conn)?;
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let state = twin.clone();
@@ -334,13 +400,7 @@ mod tests {
         ))));
         let paths = export_objects(server, &twin)?;
         let name = server.unique_name().ok_or("missing private bus name")?;
-        let objects: fdo::ManagedObjects = Proxy::new(
-            &client,
-            name.as_str(),
-            APP,
-            "org.freedesktop.DBus.ObjectManager",
-        )?
-        .call("GetManagedObjects", &())?;
+        let objects = managed_objects(&client, name.as_str(), APP)?;
         assert_eq!(objects.len(), 4);
         for (uuid, path) in paths {
             let props = objects
