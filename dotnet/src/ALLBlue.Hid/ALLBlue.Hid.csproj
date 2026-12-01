@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>AllBlue.Hid</RootNamespace>
+    <Description>ALLBlue.Hid native device access for .NET.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ALLBlue.Hid.Tests" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Update="runtimes/**/*" Pack="true" PackagePath="%(Identity)" />
+    <Compile Include="../ALLBlue/Resolver/*.cs" Link="Resolver/%(Filename)%(Extension)" />
+    <Compile Include="../ALLBlue/Interop/EventQueue.cs" Link="Interop/EventQueue.cs" />
+    <Compile Include="../ALLBlue/Interop/Subscriptions.cs" Link="Interop/Subscriptions.cs" />
+  </ItemGroup>
+</Project>

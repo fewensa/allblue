@@ -1,0 +1,28 @@
+namespace AllBlue.Endpoints;
+
+public abstract record Endpoint
+{
+    public nuint RingCapacity { get; init; }
+}
+
+public enum BleProfile { Auto, IvtFf00, FscUart, Custom = 1000 }
+public enum UsbBackend { Auto, UsbPrint, WinUsb, Libusb }
+public enum SerialParity : byte { None, Odd, Even }
+public enum SerialStopBits : byte { One = 1, Two }
+public enum SerialFlowControl : byte { None, RtsCts, XonXoff }
+
+public sealed record BleEndpoint(string DeviceId, BleProfile Profile = BleProfile.Auto,
+    string? ServiceUuid = null, string? WriteUuid = null, string? NotifyUuid = null,
+    string? FlowUuid = null, bool? WriteWithResponse = null, WriteMode WriteMode = WriteMode.Default,
+    nuint OverrideChunkSize = 0, CustomFlowConfig? CustomFlow = null, TimeSpan ConnectTimeout = default) : Endpoint;
+
+public sealed record ClassicEndpoint(string DeviceId, string? SppUuid = null, string? MfiProtocol = null,
+    bool Secure = true, TimeSpan ConnectTimeout = default) : Endpoint;
+
+public sealed record UsbEndpoint(ushort Vid, ushort Pid, string? SerialNumber = null,
+    int InterfaceNumber = -1, int InEndpoint = -1, int OutEndpoint = -1, UsbBackend Backend = UsbBackend.Auto,
+    int AndroidFd = -1, TimeSpan OpenTimeout = default) : Endpoint;
+
+public sealed record SerialEndpoint(string Path, uint BaudRate = 115200, byte DataBits = 8,
+    SerialParity Parity = SerialParity.None, SerialStopBits StopBits = SerialStopBits.One,
+    SerialFlowControl FlowControl = SerialFlowControl.None, int AndroidFd = -1, ushort Vid = 0, ushort Pid = 0) : Endpoint;
