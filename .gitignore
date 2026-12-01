@@ -1,0 +1,89 @@
+# Local workspace data & isolated git worktrees
+/.data/
+/.worktrees/
+
+# OS & Editor metadata
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.iml
+
+# Shared build & release staging
+/dist/
+/artifacts/
+
+# Rust
+**/target/
+
+# C / C++
+**/cmake-build-*/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.pdb
+*.exp
+*.xcframework/
+
+# Dart / Flutter
+**/.dart_tool/
+**/.packages
+**/build/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+
+# Go
+**/vendor/
+*.exe
+*.test
+*.out
+
+# Python
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+**/*.egg-info/
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+
+# TypeScript / JavaScript
+**/node_modules/
+**/.turbo/
+*.tsbuildinfo
+*.node
+
+# JVM / Kotlin / Android
+**/.gradle/
+**/local.properties
+*.apk
+*.aab
+*.aar
+*.jar
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# Zig
+**/.zig-cache/
+**/zig-cache/
+**/zig-out/
+
+# .NET / C#
+**/[Bb]in/
+**/[Oo]bj/
+*.nupkg
+*.snupkg
+*.user
+
+# Swift
+**/.build/
+**/.swiftpm/
+**/DerivedData/
