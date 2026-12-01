@@ -25,6 +25,7 @@ ATTRIBUTION = re.compile(
     r"(?:(?:co-authored-by|generated[- ]by|assisted-by)\s*:|generated[- ]with\b)",
     re.IGNORECASE | re.MULTILINE,
 )
+CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 NAME = r"[A-Za-z_]\w*"
 STRING = r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')'''
 # Keep quoted comment markers intact while removing comments.
@@ -45,6 +46,18 @@ TS_ITEM = re.compile(
     rf"export\s+(?:type\s+)?(?:{TS_NAMES}(?:\s*from\s*{STRING})?|"
     rf"\*(?:\s+as\s+{NAME})?\s+from\s*{STRING}))\s*;?\s*"
 )
+DART_LEXEME = re.compile(rf"//[^\n]*|/\*|{STRING}")
+DART_COMMENT_DELIMITER = re.compile(r"/\*|\*/")
+DART_NAME = r"[A-Za-z_$][A-Za-z0-9_$]*"
+DART_PATH = rf"{DART_NAME}(?:\s*\.\s*{DART_NAME})*"
+DART_URI = rf"(?:r?{STRING})"
+DART_CONDITION = rf"\s+if\s*\(\s*{DART_PATH}(?:\s*==\s*{STRING})?\s*\)\s*{DART_URI}"
+DART_FILTER = rf"\s+(?:show|hide)\s+{DART_NAME}(?:\s*,\s*{DART_NAME})*"
+DART_ITEM = re.compile(
+    rf"(?:library(?:\s+{DART_PATH})?|(?:export\s+{DART_URI}(?:{DART_CONDITION})*|"
+    rf"import\s+{DART_URI}(?:{DART_CONDITION})*(?:\s+(?:deferred\s+)?as\s+{DART_NAME})?)"
+    rf"(?:{DART_FILTER})*)\s*;\s*"
+)
 ZIG_PATH = rf'(?:@import\(\s*"(?:\\.|[^"\\])*"\s*\)|{NAME})(?:\s*\.\s*{NAME})*'
 ZIG_ITEM = re.compile(rf"(?:pub\s+)?(?:const\s+{NAME}\s*=|usingnamespace)\s*{ZIG_PATH}\s*;\s*")
 ENTRYPOINTS = {"lib.rs": RUST_ITEM, "mod.rs": RUST_ITEM, "index.ts": TS_ITEM, "root.zig": ZIG_ITEM}
@@ -56,6 +69,26 @@ def output(*args):
 
 def without_comments(content):
     return LEXEMES.sub(lambda m: " " if m[0].startswith("/") else m[0], content)
+
+
+def dart_without_comments(content):
+    # Dart permits nested block comments, including quotes inside a comment.
+    pieces = []
+    pos = 0
+    while match := DART_LEXEME.search(content, pos):
+        pieces.append(content[pos:match.start()])
+        pos = match.end()
+        if match[0] == "/*":
+            depth = 1
+            while depth:
+                delimiter = DART_COMMENT_DELIMITER.search(content, pos)
+                if delimiter is None:
+                    return "/*"
+                depth += 1 if delimiter[0] == "/*" else -1
+                pos = delimiter.end()
+        pieces.append(" " if match[0].startswith("/") else match[0])
+    pieces.append(content[pos:])
+    return "".join(pieces)
 
 
 def python_entrypoint(content):
@@ -77,14 +110,15 @@ def python_entrypoint(content):
     return True
 
 
-def declarative(name, content):
+def declarative(name, content, pattern=None):
     if name == "__init__.py":
         try:
             return python_entrypoint(content)
         except SyntaxError:
             return False
-    pattern = ENTRYPOINTS[name]
-    code = without_comments(content).strip()
+    pattern = pattern or ENTRYPOINTS[name]
+    strip_comments = dart_without_comments if pattern is DART_ITEM else without_comments
+    code = strip_comments(content).strip()
     pos = 0
     while pos < len(code):
         item = pattern.match(code, pos)
@@ -113,6 +147,8 @@ def deny_terms(explicit):
 
 
 def text_errors(content, terms):
+    if CJK.search(content):
+        yield "non-English CJK character"
     if ATTRIBUTION.search(content):
         yield "attribution trailer"
     folded = content.casefold()
@@ -146,7 +182,10 @@ def tracked_errors(terms):
                 yield f"{path}: {count} lines exceed the hard limit"
             elif count >= limits["targetExclusive"]:
                 yield f"{path}: {count} lines reach the source size limit"
-        if path.name in ENTRYPOINTS or path.name == "__init__.py":
+        if re.fullmatch(r"dart/packages/[^/]+/lib/[^/]+\.dart", path.as_posix()):
+            if not declarative(path.name, content, DART_ITEM):
+                yield f"{path}: Dart barrel entrypoints must be declarative"
+        elif path.name in ENTRYPOINTS or path.name == "__init__.py":
             if not declarative(path.name, content):
                 yield f"{path}: module entrypoints must be declarative"
 
@@ -194,7 +233,7 @@ def workspace_errors():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--deny-terms-file", type=Path, help="one forbidden term per line")
-    parser.add_argument("--check-commits", nargs="?", const="origin/main..HEAD", metavar="RANGE",
+    parser.add_argument("--check-commits", "--commit-range", nargs="?", const="origin/main..HEAD", metavar="RANGE",
                         help="also check commit messages (default range: origin/main..HEAD)")
     args = parser.parse_args()
     terms = deny_terms(args.deny_terms_file)

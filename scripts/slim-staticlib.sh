@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C
+
+usage() {
+    cat <<'EOF'
+Usage: slim-staticlib.sh --input archive [--output slim.a] [options]
+  --target gnu|apple|TRIPLE  Linker family or Rust target triple (default: host)
+  --crate allblue|allblue-hid
+  --symbols FILE            One public C symbol per line (optional Apple underscore)
+  --verify                  Check an existing archive supplied via --input
+  --dry-run                 Show the link plan without modifying the archive
+For cross-ELF links set LD, OBJCOPY, STRIP, NM and AR to target binutils or LLVM tools.
+EOF
+}
+
+die() { echo "$*" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+target=$(uname -s)
+crate=allblue
+input= output= symbols= mode=build
+while (($#)); do
+    case "$1" in
+        --target|--family) target=${2:?missing target}; shift 2 ;;
+        --crate|--prefix) crate=${2:?missing crate}; shift 2 ;;
+        --input) input=${2:?missing input}; shift 2 ;;
+        --output) output=${2:?missing output}; shift 2 ;;
+        --symbols|--symbol-list) symbols=${2:?missing symbol list}; shift 2 ;;
+        --verify) mode=verify; shift ;;
+        --dry-run) mode=plan; shift ;;
+        -h|--help) usage; exit ;;
+        *) die "Unknown option: $1" ;;
+    esac
+done
+case "$target" in
+    apple|Darwin|*-apple-*) family=apple ;;
+    gnu|Linux|*-linux-*) family=gnu ;;
+    *) die "Unsupported target: $target" ;;
+esac
+case "$crate" in
+    allblue) stem=allblue ;;
+    allblue-hid|allblue_hid) stem=allblue_hid ;;
+    *) die "Unsupported crate: $crate" ;;
+esac
+[[ -f "$input" ]] || die "Missing input archive: $input"
+[[ "$mode" == verify || -n "$output" ]] || die 'Specify --output for the slim archive.'
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+python3 - "$root/c/include/allblue/$stem.h" "$symbols" "$stem" "$family" > "$tmp/api" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+header, override, stem, family = sys.argv[1:]
+if override:
+    names = {line.strip().removeprefix("_") for line in Path(override).read_text().splitlines()
+             if line.strip()}
+else:
+    text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", Path(header).read_text(), flags=re.S)
+    names = set(re.findall(r"\b(" + stem + r"_[a-zA-Z0-9_]+)\s*\((?!\s*\*)", text))
+if not names or any(not re.fullmatch(stem + r"_\w+", name, re.ASCII) for name in names):
+    sys.exit("Empty or invalid public symbol list")
+for name in sorted(names):
+    print(("_" if family == "apple" else "") + name)
+PY
+
+verify() {
+    if [[ "$family" == apple ]]; then
+        xcrun nm -gjU "$1"
+    else
+        "${NM:-nm}" -g --defined-only -j "$1"
+    fi | sed '/^[[:space:]]*$/d; /:$/d' | sort > "$tmp/defined"
+    diff -u "$tmp/api" "$tmp/defined"
+}
+
+if [[ "$mode" == verify ]]; then verify "$input"; exit; fi
+if [[ "$mode" == plan ]]; then
+    echo "$family relocatable link: $input -> $output ($(wc -l < "$tmp/api") public symbols)"
+    exit
+fi
+roots=()
+while IFS= read -r name; do roots+=(-u "$name"); done < "$tmp/api"
+
+if [[ "$family" == gnu ]]; then
+    # Group live input sections so long Rust section names and relocation headers
+    # do not dominate the archive. Keep TLS, unwind and read-only data distinct.
+    cat > "$tmp/sections.ld" <<'EOF'
+SECTIONS {
+    .text : { *(.text .text.*) }
+    .rodata : { *(.rodata .rodata.*) }
+    .data.rel.ro : { *(.data.rel.ro .data.rel.ro.*) }
+    .data : { *(.data .data.*) }
+    .bss : { *(.bss .bss.*) }
+    .tdata : { *(.tdata .tdata.*) }
+    .tbss : { *(.tbss .tbss.*) }
+    .gcc_except_table : { *(.gcc_except_table .gcc_except_table.*) }
+    /DISCARD/ : { *(.llvmbc .llvmcmd) }
+}
+EOF
+    "${LD:-ld}" -r --gc-sections -T "$tmp/sections.ld" "${roots[@]}" \
+        --whole-archive "$input" --no-whole-archive -o "$tmp/api.o"
+    "${OBJCOPY:-objcopy}" --keep-global-symbols="$tmp/api" --strip-debug "$tmp/api.o"
+    "${STRIP:-strip}" --strip-unneeded "$tmp/api.o"
+    "${AR:-ar}" rcsD "$tmp/slim.a" "$tmp/api.o"
+else
+    case "$target" in
+        aarch64-*) arch=arm64 ;;
+        x86_64-*) arch=x86_64 ;;
+        *) arch=$(xcrun lipo -archs "$input") ;;
+    esac
+    link=(-r -arch "$arch")
+    case "$target" in
+        *-apple-darwin) platform=macos; sdk=macosx ;;
+        *-apple-ios-sim|x86_64-apple-ios) platform=ios-simulator; sdk=iphonesimulator ;;
+        *-apple-ios) platform=ios; sdk=iphoneos ;;
+        *) platform= ;;
+    esac
+    if [[ -n "$platform" ]]; then
+        deployment=$(rustc --target "$target" --print deployment-target)
+        sdk_version=$(xcrun --sdk "$sdk" --show-sdk-version)
+        link+=(-platform_version "$platform" "${deployment#*=}" "$sdk_version")
+    fi
+    # Feed the archive lazily. Only members reachable from the API roots enter
+    # the partial link. Classic ld64 defers atom-level dead stripping to final link.
+    link+=(-exported_symbols_list "$tmp/api" "${roots[@]}" "$input" -o "$tmp/api.o")
+    if ! xcrun ld -dead_strip "${link[@]}" 2>"$tmp/ld.log"; then
+        if ! grep -E '(-r.*-dead_strip|-dead_strip.*-r)' "$tmp/ld.log" | grep -Eiq "cannot|can't|incompatib|not supported"; then
+            cat "$tmp/ld.log" >&2; exit 1
+        fi
+        xcrun ld "${link[@]}"
+    fi
+    xcrun strip -S -x "$tmp/api.o"
+    xcrun libtool -static -o "$tmp/slim.a" "$tmp/api.o"
+fi
+verify "$tmp/slim.a"
+mv -f "$tmp/slim.a" "$output"
