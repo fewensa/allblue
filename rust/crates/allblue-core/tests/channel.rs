@@ -1,0 +1,301 @@
+use allblue_core::*;
+use std::any::Any;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Barrier, Mutex, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[cfg(feature = "async")]
+#[path = "channel/async_reads.rs"]
+mod async_reads;
+#[path = "channel/writes.rs"]
+mod writes;
+
+const LIMIT: Duration = Duration::from_secs(2);
+
+type PacketHook = Box<dyn Fn(&[u8]) + Send + Sync>;
+
+struct Driver {
+    sink: Arc<dyn InboundSink>,
+    ready: Arc<AtomicBool>,
+    packets: Arc<Mutex<Vec<Vec<u8>>>>,
+    closed: Arc<AtomicUsize>,
+    on_write: Option<PacketHook>,
+}
+
+impl RawDriver for Driver {
+    fn transport(&self) -> Option<Transport> {
+        None
+    }
+    fn max_packet_size(&self) -> usize {
+        185
+    }
+    fn is_write_ready(&self) -> bool {
+        self.ready.load(Ordering::Acquire)
+    }
+    fn write_packet(&self, bytes: &[u8]) -> Result<usize> {
+        self.packets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(bytes.to_vec());
+        if let Some(hook) = &self.on_write {
+            hook(bytes);
+        }
+        Ok(bytes.len())
+    }
+    fn close(&self) -> Result<()> {
+        self.closed.fetch_add(1, Ordering::Relaxed);
+        self.sink
+            .notify_state_changed(ConnectionState::Disconnected);
+        Ok(())
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+impl Driver {
+    fn new(sink: Arc<dyn InboundSink>) -> Self {
+        Self {
+            sink,
+            ready: Arc::new(AtomicBool::new(true)),
+            packets: Default::default(),
+            closed: Default::default(),
+            on_write: None,
+        }
+    }
+}
+
+fn open(config: ChannelConfig) -> Result<Channel> {
+    Channel::open_with(config, |sink| Ok(Box::new(Driver::new(sink))))
+}
+fn driver(ch: &Channel) -> &Driver {
+    ch.driver_as()
+        .unwrap_or_else(|| panic!("Missing test driver"))
+}
+
+#[test]
+fn broadcast_tee_watch_and_read_exact_zero_stealing() -> Result<()> {
+    let ch = open(Default::default())?;
+    let payload: Vec<u8> = (0..4096).map(|i| (i * 13) as u8).collect();
+    let mut a = ch.watch();
+    let mut b = ch.watch();
+    let source = payload.clone();
+    let sink = driver(&ch).sink.clone();
+    let consumers = [
+        thread::spawn(move || a.by_ref().flatten().take(4096).collect::<Vec<_>>()),
+        thread::spawn(move || {
+            #[cfg(feature = "async")]
+            return async_reads::stream_bytes(&mut b, 4096);
+            #[cfg(not(feature = "async"))]
+            b.by_ref().flatten().take(4096).collect::<Vec<_>>()
+        }),
+    ];
+    let producer = thread::spawn(move || {
+        let mut seed = 41_u32;
+        let mut rest = &source[..];
+        while !rest.is_empty() {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let n = rest.len().min(1 + (seed >> 24) as usize % 88);
+            sink.push_data(&rest[..n]);
+            rest = &rest[n..];
+        }
+    });
+    let mut read = vec![0; 4096];
+    ch.read_exact(&mut read, LIMIT)?;
+    producer
+        .join()
+        .unwrap_or_else(|_| panic!("Producer panicked"));
+    ch.close()?;
+    assert_eq!(read, payload);
+    for consumer in consumers {
+        assert_eq!(
+            consumer
+                .join()
+                .unwrap_or_else(|_| panic!("Consumer panicked")),
+            payload
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn clear_read_buffer_isolates_track_b_from_watch() -> Result<()> {
+    let ch = open(Default::default())?;
+    let mut watch = ch.watch();
+    driver(&ch).sink.push_data(b"STALE");
+    ch.clear_read_buffer();
+    driver(&ch).sink.push_data(b"FRESH");
+    let mut buf = [0; 12];
+    assert_eq!(ch.try_read(&mut buf)?, 5);
+    assert_eq!(&buf[..5], b"FRESH");
+    assert_eq!(watch.next().as_deref(), Some(&b"STALE"[..]));
+    assert_eq!(watch.next().as_deref(), Some(&b"FRESH"[..]));
+    Ok(())
+}
+
+#[test]
+fn watcher_and_device_watcher_auto_cleanup_on_drop() -> Result<()> {
+    let ch = open(Default::default())?;
+    let bells = Arc::new(AtomicUsize::default());
+    let signal = bells.clone();
+    let watch = ch.open_doorbell_watcher(
+        1,
+        Some(Box::new(move || {
+            signal.fetch_add(1, Ordering::Relaxed);
+        })),
+    )?;
+    let block = [9; 16384];
+    for _ in 0..640 {
+        driver(&ch).sink.push_data(&block);
+    }
+    assert_eq!(ch.dropped_inbound_bytes(), 10 * 1024 * 1024 - 65536);
+    drop(watch);
+    assert_eq!(Arc::strong_count(&bells), 1);
+    let hub = WatchHub::default();
+    let watch = hub.watch();
+    assert_eq!(hub.active_watchers(), 1);
+    drop(watch);
+    assert_eq!(hub.active_watchers(), 0);
+
+    struct Scan(Arc<AtomicUsize>);
+    impl DiscoveryBackend for Scan {
+        fn stop(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    let stops = Arc::new(AtomicUsize::default());
+    drop(DeviceWatcher::open(0, None, |_| {
+        Ok(Box::new(Scan(stops.clone())))
+    })?);
+    assert_eq!(stops.load(Ordering::Relaxed), 1);
+    Ok(())
+}
+
+#[test]
+fn disconnect_wakes_reader_watcher_and_writer_immediately() -> Result<()> {
+    for from_driver in [true, false] {
+        let ch = open(Default::default())?;
+        let (done, rx) = mpsc::channel();
+        let mut watch = ch.watch();
+        let (bells, rings) = mpsc::channel();
+        let bell = bells.clone();
+        let _bytes = ch.open_doorbell_watcher(
+            1,
+            Some(Box::new(move || {
+                let _ = bell.send(());
+            })),
+        )?;
+        let mut state = ch.open_state_watcher(
+            1,
+            Some(Box::new(move || {
+                let _ = bells.send(());
+            })),
+        );
+        let start = Arc::new(Barrier::new(5));
+        for operation in 0..3 {
+            let (c, done, start) = (ch.clone(), done.clone(), start.clone());
+            thread::spawn(move || {
+                start.wait();
+                let result = if operation == 0 {
+                    c.read(&mut [0], None).map(|_| ())
+                } else {
+                    c.write(b"job", WriteMode::IvtFf03)
+                };
+                assert!(matches!(result, Err(e) if e.code() == ErrorCode::Disconnected));
+                done.send(Instant::now())
+            });
+        }
+        let started = start.clone();
+        thread::spawn(move || {
+            started.wait();
+            assert!(watch.next().is_none());
+            done.send(Instant::now())
+        });
+        start.wait();
+        assert!(matches!(
+            rx.recv_timeout(Duration::from_millis(12)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        let before = Instant::now();
+        if from_driver {
+            driver(&ch)
+                .sink
+                .notify_state_changed(ConnectionState::Disconnected);
+        } else {
+            ch.close()?;
+        }
+        for _ in 0..4 {
+            let finished = rx.recv_timeout(LIMIT).unwrap_or_else(|e| panic!("{e}"));
+            assert!(finished.duration_since(before) < Duration::from_millis(20));
+        }
+        assert_eq!(rings.try_iter().count(), 2);
+        assert_eq!(state.next(), Some(ConnectionState::Disconnected));
+        assert_eq!(state.next(), None);
+        ch.close()?;
+        assert_eq!(driver(&ch).closed.load(Ordering::Relaxed), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn reentrant_watch_callback_calls_write_unwatch_close() {
+    let (done, rx) = mpsc::channel();
+    thread::spawn(move || -> Result<()> {
+        for _ in 0..1000 {
+            let ch = Channel::open_with(Default::default(), |sink| {
+                let mut driver = Driver::new(sink.clone());
+                driver.on_write = Some(Box::new(move |bytes| {
+                    if bytes == b"ask" {
+                        sink.push_data(b"reply");
+                    }
+                }));
+                Ok(Box::new(driver))
+            })?;
+            let id = Arc::new(AtomicU64::default());
+            let (target, own_id) = (ch.clone(), id.clone());
+            id.store(
+                ch.watch_with_callback(Box::new(move |_| {
+                    assert!(target.write(b"ACK", WriteMode::Default).is_ok());
+                    assert!(target.unwatch(own_id.load(Ordering::Acquire)).is_ok());
+                    assert!(target.close().is_ok());
+                }))?,
+                Ordering::Release,
+            );
+            ch.write(b"ask", WriteMode::SinglePacket)?;
+            assert_eq!(ch.state(), ConnectionState::Disconnected);
+            assert_eq!(
+                *driver(&ch)
+                    .packets
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+                [b"ask", b"ACK"]
+            );
+        }
+        let _ = done.send(());
+        Ok(())
+    });
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(()));
+}
+
+#[test]
+fn disconnect_during_factory_closes_late_driver_and_sink_is_weak() -> Result<()> {
+    let closed = Arc::new(AtomicUsize::default());
+    let result = Channel::open_with(Default::default(), |sink| {
+        sink.notify_state_changed(ConnectionState::Disconnected);
+        let mut d = Driver::new(sink);
+        d.closed = closed.clone();
+        Ok(Box::new(d))
+    });
+    assert!(matches!(result, Err(e) if e.code() == ErrorCode::Disconnected));
+    assert_eq!(closed.load(Ordering::Relaxed), 1);
+    let ch = open(Default::default())?;
+    let sink = driver(&ch).sink.clone();
+    let closed = driver(&ch).closed.clone();
+    let mut states = ch.watch_state();
+    drop(ch);
+    assert_eq!(closed.load(Ordering::Relaxed), 1);
+    sink.push_data(b"late");
+    assert_eq!(states.next(), Some(ConnectionState::Disconnected));
+    Ok(())
+}

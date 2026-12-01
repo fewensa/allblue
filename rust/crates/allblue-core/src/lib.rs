@@ -1,5 +1,8 @@
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "async")]
+mod async_adapter;
+mod channel;
 mod chunker;
 mod device;
 mod driver;
@@ -9,6 +12,9 @@ mod ring_buffer;
 mod state;
 mod watcher;
 
+#[cfg(feature = "async")]
+pub use async_adapter::AsyncChannel;
+pub use channel::{Channel, ChannelConfig};
 pub use chunker::next_chunk;
 pub use device::{
     ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, SerialDetail, Transport, UsbDetail,

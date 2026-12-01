@@ -104,10 +104,10 @@ fn ff03_requires_both_signals_and_refunds_only_failed_writes() {
         };
         tx.send(run())
     });
-    gate.on_flow_frame(WriteMode::IvtFf03, &[2, 0x2c, 1]);
-    gate.on_flow_frame(WriteMode::IvtFf03, &[2, 0, 0]);
-    gate.on_flow_frame(WriteMode::IvtFf03, &[2, 8]);
-    gate.on_flow_frame(WriteMode::IvtFf03, &[1, 3]);
+    gate.on_flow_frame(&[2, 0x2c, 1]);
+    gate.on_flow_frame(&[2, 0, 0]);
+    gate.on_flow_frame(&[2, 8]);
+    gate.on_flow_frame(&[1, 3]);
     assert_eq!(
         rx.recv_timeout(Duration::from_millis(40)).err(),
         Some(mpsc::RecvTimeoutError::Timeout)
@@ -159,14 +159,14 @@ fn reentrant_parser_replacement_isolates_decisions_and_refunds() {
         let mode = WriteMode::CustomFlow;
         let run = || -> Result<()> {
             let old = gate.reserve(mode, NOW)?;
-            gate.on_flow_frame(mode, &[]);
+            gate.on_flow_frame(&[]);
             drop(old);
             assert!(matches!(gate.reserve(mode, NOW), Err(e) if e.code() == ErrorCode::Timeout));
-            gate.on_flow_frame(mode, &[1, 128]);
+            gate.on_flow_frame(&[1, 128]);
             assert_eq!(gate.reserve(mode, NOW)?.peer_mtu(), Some(128));
-            gate.on_flow_frame(mode, &[0x80, 0]);
+            gate.on_flow_frame(&[0x80, 0]);
             assert!(matches!(gate.reserve(mode, NOW), Err(e) if e.code() == ErrorCode::Timeout));
-            gate.on_flow_frame(mode, &[1, 0]);
+            gate.on_flow_frame(&[1, 0]);
             assert_eq!(gate.reserve(mode, NOW)?.peer_mtu(), Some(128));
             gate.set_custom_flow(None);
             assert!(
@@ -197,4 +197,27 @@ fn disconnect_wakes_all_waiters_and_is_terminal() {
     for _ in 0..2 {
         assert_eq!(rx.recv_timeout(LIMIT), Ok(Some(ErrorCode::Disconnected)));
     }
+}
+
+#[test]
+fn overlapping_frame_credits_both_independent_balances() -> Result<()> {
+    let gate = FlowGate::new(true, 0, None);
+    gate.set_custom_flow(Some(CustomFlowConfig {
+        initial_credits: 0,
+        initial_mtu: None,
+        controller: Arc::new(Protocol),
+    }));
+    gate.on_flow_frame(&[1, 2]);
+    let first = gate.reserve(WriteMode::IvtFf03, NOW)?;
+    let second = gate.reserve(WriteMode::IvtFf03, NOW)?;
+    assert!(
+        matches!(gate.reserve(WriteMode::IvtFf03, NOW), Err(e) if e.code() == ErrorCode::Timeout)
+    );
+    let custom = gate.reserve(WriteMode::CustomFlow, NOW)?;
+    assert_eq!(custom.peer_mtu(), Some(2));
+    assert!(
+        matches!(gate.reserve(WriteMode::CustomFlow, NOW), Err(e) if e.code() == ErrorCode::Timeout)
+    );
+    drop((first, second, custom));
+    Ok(())
 }
