@@ -469,6 +469,10 @@ jobs:
         with:
           version: "0.14.1"
 
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
       - uses: actions/download-artifact@v4
         with:
           name: dist-linux-x86_64-gnu
@@ -564,11 +568,11 @@ jobs:
           if [ -f zig/build.zig ] && command -v zig >/dev/null; then
             (cd zig && zig build test)
           fi
-          if compgen -G "dotnet/*.sln" >/dev/null && command -v dotnet >/dev/null; then
-            dotnet test dotnet
+          if [ -f dotnet/ALLBlue.sln ] && command -v dotnet >/dev/null; then
+            dotnet test dotnet/ALLBlue.sln -c Release
           fi
           if [ -f swift/Package.swift ] && command -v swift >/dev/null; then
-            (cd swift && swift test)
+            swift test --package-path swift
           fi
           if [ -f tests/web-vhil/package.json ]; then
             (
