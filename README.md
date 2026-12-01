@@ -26,7 +26,7 @@ Communicating with physical hardware usually forces applications to maintain com
   - `Chunked` *(default)* — Automatic dynamic MTU / packet slicing paired with OS-native write-readiness backpressure.
   - `SinglePacket` — Strict 1-call-to-1-packet passthrough for callers managing framing manually.
   - `IvtFf03` & `CustomFlow` — Built-in `IVT FF03` token/MTU negotiation and user-defined custom credit flow-control callbacks backed by zero-spin condition variables.
-- **Driverless Windows USB Out of the Box**: Automatic triple-backend probing on Windows (`usbprint.sys` direct `OVERLAPPED` bidirectional pipe → native `WinUSB` → `libusb` / `libusbK` / `UsbDk`), enabling full bidirectional USB printer and device I/O without overwriting inbox Windows drivers via Zadig.
+- **Driverless Windows USB Out of the Box**: Automatic triple-backend probing on Windows (`usbprint.sys` direct `OVERLAPPED` bidirectional pipe → native `WinUSB` → `libusb` / `libusbK` / `UsbDk`), enabling full bidirectional USB printer and device I/O without replacing or modifying inbox Windows system drivers.
 - **Native + Browser Parity**: First-class native backends for Windows, macOS, Linux, iOS, and Android alongside Web Bluetooth, WebUSB, and Web Serial in modern browsers.
 - **Ultra-Slim Zero-Runtime Core**: Built on a memory-safe, runtime-free core (~250 KB per native slice) with **100% open-source native code** — no proprietary static blobs or legacy 32-bit helper DLLs.
 - **Zero-Toolchain Install + Source Escape Hatch**: Language packages automatically fetch and SHA-256-verify prebuilt GitHub Release binaries on install, while setting `ALLBLUE_BUILD_FROM_SOURCE=1` builds everything locally from source.
@@ -55,7 +55,7 @@ Every language lives as a peer top-level project inside this repository and adap
 | **Dart / Flutter** | `dart/` | `Stream<Uint8List>` + `Future` (`dart:ffi` Native Assets & Web) | pub.dev (`allblue`, `allblue_*`) |
 | **Rust** | `rust/` | Safe `Channel` + optional `futures-core` `AsyncRead` / `AsyncWrite` | crates.io (`allblue`, `allblue-*`) |
 | **Go** | `go/` | Standard `io.ReadWriteCloser` + `context.Context` + deadlines | `github.com/fewensa/allblue/go` |
-| **Python** | `python/` | PySerial-style sync `with` context manager + `asyncio` streams | PyPI (`allblue`, ABI3 wheels) |
+| **Python** | `python/` | Idiomatic sync `with` context manager + `asyncio` streams | PyPI (`allblue`, ABI3 wheels) |
 | **TypeScript / JS** | `ts/` | Web `ReadableStream` / `WritableStream` + `AsyncDisposable` | npm (`allblue`, `@allblue/*`) |
 | **Java / Kotlin** | `jvm/` | Zero-dep Java 11 `AutoCloseable` (`.jar` / Android `.aar`) + Kotlin `Flow` | Maven Central (`io.allblue:*`) |
 | **C / C++** | `c/` | Pure C11 `allblue.h` + header-only C++17 RAII `allblue.hpp` | CMake / pkg-config / Release |
