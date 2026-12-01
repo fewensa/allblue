@@ -1,0 +1,18 @@
+/// Modular Bluetooth Classic (RFCOMM SPP & Apple MFi) transport plugin.
+library;
+
+export 'package:allblue_core/allblue_core.dart'
+    show
+        ALLBlueChannel,
+        ALLBlueDevice,
+        ALLBlueEndpoint,
+        ALLBlueException,
+        ClassicDetail,
+        ClassicEndpoint,
+        ConnectionState,
+        DeviceFilter,
+        Transport,
+        WriteMode;
+
+export 'src/classic_transport.dart';
+export 'src/classic_web_driver.dart';

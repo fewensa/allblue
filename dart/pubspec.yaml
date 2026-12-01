@@ -6,4 +6,9 @@ environment:
 
 workspace:
   - packages/allblue_core
+  - packages/allblue_ble
+  - packages/allblue_classic
+  - packages/allblue_usb
+  - packages/allblue_serial
   - packages/allblue
+  - packages/allblue_hid

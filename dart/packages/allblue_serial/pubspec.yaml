@@ -1,0 +1,19 @@
+name: allblue_serial
+description: >-
+  Modular Serial / UART transport plugin for ALLBlue supporting desktop TTY/COM
+  ports, Android USB-UART FD handoff, and Web Serial (navigator.serial) backed
+  by allblue_wasm.wasm.
+version: 0.1.0
+repository: https://github.com/fewensa/allblue/tree/main/dart/packages/allblue_serial
+resolution: workspace
+
+environment:
+  sdk: ^3.6.0
+
+dependencies:
+  allblue_core: ^0.1.0
+  meta: ^1.16.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.15
