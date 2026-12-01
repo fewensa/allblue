@@ -13,7 +13,9 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 SAFE_CRATES = {"allblue", "allblue-core", "allblue-hid", "allblue-hwsim"}
-RUNTIME_FREE = {"allblue-core", "allblue-ffi", "allblue-hid-ffi", "allblue-wasm"}
+RUNTIME_FREE = {
+    "allblue", "allblue-core", "allblue-ffi", "allblue-hid", "allblue-hid-ffi", "allblue-wasm",
+}
 SOURCE_SUFFIXES = set(
     ".rs .py .pyi .js .jsx .cjs .mjs .ts .tsx .zig .c .h .cc .hh .cpp .hpp "
     ".m .mm .go .java .kt .kts .swift .dart .cs .rb .sh .bash .ps1".split()
@@ -32,6 +34,7 @@ RUST_PATH = r"[\w\s:{},*]+"
 RUST_ITEM = re.compile(
     rf"(?:#\s*!?\s*\[\s*(?:forbid|deny|warn|allow|cfg|cfg_attr|path|doc)\b"
     rf"(?:{STRING}|[^\]\"'])*\]|{VIS}mod\s+{NAME}\s*;|"
+    rf"{VIS}type\s+{NAME}\s*=\s*(?:::)?{NAME}(?:\s*::\s*{NAME})*\s*;|"
     rf"{VIS}use\s+{RUST_PATH};|{VIS}extern\s+crate\s+{NAME}(?:\s+as\s+{NAME})?\s*;)\s*"
 )
 TS_NAME = rf"(?:type\s+)?{NAME}(?:\s+as\s+{NAME})?"
@@ -92,10 +95,13 @@ def declarative(name, content):
 
 
 def deny_terms(explicit):
-    candidates = [explicit] if explicit else [
-        ROOT / ".data/hygiene-deny-terms.txt",
-        Path("/code/fewensa/allblue/.data/hygiene-deny-terms.txt"),
-    ]
+    if explicit:
+        candidates = [explicit]
+    else:
+        common_dir = output("git", "rev-parse", "--path-format=absolute", "--git-common-dir")
+        main_root = Path(os.fsdecode(common_dir).rstrip("\n")).parent
+        relative = Path(".data/hygiene-deny-terms.txt")
+        candidates = {ROOT / relative, main_root / relative}
     terms = set()
     for path in candidates:
         if explicit or path.is_file():
