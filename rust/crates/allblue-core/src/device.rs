@@ -1,0 +1,58 @@
+#[repr(i32)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Transport {
+    #[default]
+    All = 0,
+    Ble = 1,
+    Classic = 2,
+    Usb = 3,
+    Serial = 4,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BleDetail {
+    pub rssi: i16,
+    pub connectable: bool,
+    pub service_uuids: Vec<String>,
+    pub manufacturer_data: Vec<(u16, Vec<u8>)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassicDetail {
+    pub paired: bool,
+    pub rssi: Option<i16>,
+    pub spp_uuids: Vec<String>,
+    pub mfi_protocols: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsbDetail {
+    pub vid: u16,
+    pub pid: u16,
+    pub serial_number: Option<String>,
+    pub interface_number: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SerialDetail {
+    pub path: String,
+    pub vid: Option<u16>,
+    pub pid: Option<u16>,
+    pub serial_number: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeviceDetail {
+    Ble(BleDetail),
+    Classic(ClassicDetail),
+    Usb(UsbDetail),
+    Serial(SerialDetail),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ALLBlueDevice {
+    pub id: String,
+    pub name: Option<String>,
+    pub transport: Transport,
+    pub detail: DeviceDetail,
+}
