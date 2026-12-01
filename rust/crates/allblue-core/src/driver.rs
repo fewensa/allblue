@@ -1,0 +1,31 @@
+use crate::{ALLBlueDevice, ConnectionState, Error, Result, Transport};
+use core::any::Any;
+
+/// Driver callbacks. Channel implementations should hold a weak reference to
+/// channel state so a driver can retain the sink for its entire lifetime.
+pub trait InboundSink: Send + Sync + 'static {
+    fn push_data(&self, bytes: &[u8]);
+    fn push_flow_control(&self, bytes: &[u8]);
+    fn notify_write_ready(&self);
+    fn notify_state_changed(&self, state: ConnectionState);
+    fn report_error(&self, err: Error);
+}
+
+pub trait RawDriver: Send + Sync + Any {
+    fn transport(&self) -> Option<Transport>;
+    fn max_packet_size(&self) -> usize;
+    fn is_write_ready(&self) -> bool;
+    fn write_packet(&self, packet: &[u8]) -> Result<usize>;
+    fn close(&self) -> Result<()>;
+    fn as_any(&self) -> &dyn Any;
+}
+
+/// Discovery callbacks may outlive the watcher that started the scan.
+pub trait DiscoverySink: Send + Sync + 'static {
+    fn push_device(&self, device: ALLBlueDevice);
+    fn report_error(&self, err: Error);
+}
+
+pub trait DiscoveryBackend: Send + Sync + 'static {
+    fn stop(&self);
+}
