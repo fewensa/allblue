@@ -1,0 +1,164 @@
+//! Layouts shared with C. Integer selectors are checked before entering the core.
+#![allow(non_camel_case_types)]
+use std::ffi::{c_char, c_void};
+
+/// cbindgen:no-export
+pub type allblue_status_t = i32;
+pub type allblue_flow_parse_fn =
+    Option<extern "C" fn(*const u8, usize, *mut i32, *mut i32, *mut c_void)>;
+pub type allblue_watch_data_fn = Option<extern "C" fn(*const u8, usize, *mut c_void)>;
+pub type allblue_watch_state_fn = Option<extern "C" fn(i32, *mut c_void)>;
+pub type allblue_doorbell_fn = Option<extern "C" fn(*mut c_void)>;
+pub type allblue_device_filter_fn =
+    Option<extern "C" fn(*const allblue_device_t, *mut c_void) -> u8>;
+pub type allblue_discover_fn = Option<extern "C" fn(*const allblue_device_t, *mut c_void)>;
+
+/// Owned by the custom driver after on_bind_sink. Release once with allblue_custom_sink_free.
+#[repr(C)]
+pub struct allblue_custom_sink {
+    pub struct_size: u32,
+}
+
+pub type allblue_custom_sink_t = allblue_custom_sink;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_custom_flow_t {
+    pub struct_size: u32,
+    pub initial_credits: u32,
+    pub initial_mtu: u32,
+    pub parse_fn: allblue_flow_parse_fn,
+    pub user_data: *mut c_void,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_ble_open_opts_t {
+    pub struct_size: u32,
+    pub device_id: *const c_char,
+    pub profile: i32,
+    pub service_uuid: *const c_char,
+    pub write_uuid: *const c_char,
+    pub notify_uuid: *const c_char,
+    pub flow_uuid: *const c_char,
+    pub write_with_response: i32,
+    pub write_mode: i32,
+    pub override_chunk_size: usize,
+    pub custom_flow: *const allblue_custom_flow_t,
+    pub connect_timeout_ms: u32,
+    pub ring_capacity: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_classic_open_opts_t {
+    pub struct_size: u32,
+    pub device_id: *const c_char,
+    pub spp_uuid: *const c_char,
+    pub mfi_protocol: *const c_char,
+    pub secure: u8,
+    pub connect_timeout_ms: u32,
+    pub ring_capacity: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_usb_open_opts_t {
+    pub struct_size: u32,
+    pub vid: u16,
+    pub pid: u16,
+    pub serial_number: *const c_char,
+    pub interface_number: i32,
+    pub in_endpoint: i32,
+    pub out_endpoint: i32,
+    pub backend: i32,
+    pub android_fd: i32,
+    pub open_timeout_ms: u32,
+    pub ring_capacity: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_serial_open_opts_t {
+    pub struct_size: u32,
+    pub path: *const c_char,
+    pub baud_rate: u32,
+    pub data_bits: u8,
+    pub parity: u8,
+    pub stop_bits: u8,
+    pub flow_control: u8,
+    pub android_fd: i32,
+    pub vid: u16,
+    pub pid: u16,
+    pub ring_capacity: usize,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_custom_driver_vtable_t {
+    pub struct_size: u32,
+    pub driver_ctx: *mut c_void,
+    pub on_bind_sink: Option<extern "C" fn(*mut c_void, *mut allblue_custom_sink_t)>,
+    pub max_packet_size: Option<extern "C" fn(*mut c_void) -> usize>,
+    pub is_write_ready: Option<extern "C" fn(*mut c_void) -> u8>,
+    pub write_packet:
+        Option<extern "C" fn(*mut c_void, *const u8, usize, *mut usize) -> allblue_status_t>,
+    pub close: Option<extern "C" fn(*mut c_void) -> allblue_status_t>,
+    pub destroy: Option<extern "C" fn(*mut c_void)>,
+}
+
+#[repr(C)]
+pub struct allblue_device_t {
+    pub struct_size: u32,
+    pub id: *const c_char,
+    pub name: *const c_char,
+    pub transport: i32,
+    pub rssi: i16,
+    pub connectable: u8,
+    pub paired: u8,
+    pub vid: u16,
+    pub pid: u16,
+    pub interface_number: i32,
+    pub serial_number: *const c_char,
+    pub path: *const c_char,
+    pub manufacturer_data: *const u8,
+    pub manufacturer_data_len: usize,
+    pub manufacturer_company_id: u16,
+    pub service_uuids: *const *const c_char,
+    pub service_uuids_len: usize,
+}
+
+pub type allblue_channel_t = crate::channel::ChannelHandle;
+
+pub type allblue_watcher_t = crate::watch::WatcherHandle;
+
+pub type allblue_discoverer_t = crate::discovery::Discoverer;
+
+pub type allblue_discover_watcher_t = crate::discovery::DiscoverWatcher;
+
+/// # Safety
+/// Implement only for repr(C) layouts beginning with struct_size whose optional
+/// trailing fields accept zero. V1_SIZE must stay fixed when fields are appended.
+pub(crate) unsafe trait Versioned: Copy {
+    const V1_SIZE: usize;
+}
+macro_rules! v1_layout {
+    ($ty:ty, $last:ident, $field_ty:ty) => {
+        // SAFETY: all v1 fields are C integers, pointers or nullable callbacks.
+        // Each v1 layout has pointer alignment and ends at the named field.
+        unsafe impl Versioned for $ty {
+            const V1_SIZE: usize = (std::mem::offset_of!($ty, $last) + size_of::<$field_ty>())
+                .next_multiple_of(align_of::<*const ()>());
+        }
+    };
+}
+v1_layout!(allblue_ble_open_opts_t, ring_capacity, usize);
+v1_layout!(allblue_classic_open_opts_t, ring_capacity, usize);
+v1_layout!(allblue_usb_open_opts_t, ring_capacity, usize);
+v1_layout!(allblue_serial_open_opts_t, ring_capacity, usize);
+v1_layout!(allblue_custom_flow_t, user_data, *mut c_void);
+v1_layout!(
+    allblue_custom_driver_vtable_t,
+    destroy,
+    Option<extern "C" fn(*mut c_void)>
+);

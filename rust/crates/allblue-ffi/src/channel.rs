@@ -1,0 +1,145 @@
+use crate::abi::*;
+use crate::boundary::*;
+use crate::flow::Parsers;
+use allblue_core::{Channel, ConnectionState, Result};
+use std::time::Duration;
+
+pub struct ChannelHandle {
+    pub(crate) core: Channel,
+    parsers: Parsers,
+}
+impl ChannelHandle {
+    pub(crate) fn new(core: Channel) -> Self {
+        Self {
+            core,
+            parsers: Parsers::default(),
+        }
+    }
+    fn close(&self) -> Result<()> {
+        let result = self.core.close();
+        self.parsers.close();
+        result
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_set_custom_flow(
+    ch: *mut allblue_channel_t,
+    flow: *const allblue_custom_flow_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: the handle stays live, and a non-null flow has a readable size prefix.
+        unsafe {
+            let ch = handle(ch)?;
+            let config = if flow.is_null() {
+                None
+            } else {
+                Some(versioned(flow)?)
+            };
+            ch.parsers.replace(&ch.core, config)
+        }
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_write(
+    ch: *mut allblue_channel_t,
+    data: *const u8,
+    len: usize,
+    write_mode: i32,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller borrows the live channel and len input bytes through the write.
+        unsafe { handle(ch)?.core.write(input(data, len)?, mode(write_mode)?) }
+    })
+}
+/// Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_read(
+    ch: *mut allblue_channel_t,
+    buf: *mut u8,
+    cap: usize,
+    timeout_ms: u32,
+    out_read: *mut usize,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller supplies a live handle and disjoint output storage.
+        unsafe {
+            output(out_read, 0)?;
+            let n = handle(ch)?.core.read(
+                buffer(buf, cap)?,
+                Some(Duration::from_millis(timeout_ms.into())),
+            )?;
+            output(out_read, n)
+        }
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_read_exact(
+    ch: *mut allblue_channel_t,
+    buf: *mut u8,
+    len: usize,
+    timeout_ms: u32,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller supplies a live handle and an exclusive buffer for len bytes.
+        unsafe {
+            handle(ch)?
+                .core
+                .read_exact(buffer(buf, len)?, Duration::from_millis(timeout_ms.into()))
+        }
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_try_read(
+    ch: *mut allblue_channel_t,
+    buf: *mut u8,
+    cap: usize,
+    out_read: *mut usize,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller supplies a live handle and disjoint output storage.
+        unsafe {
+            output(out_read, 0)?;
+            let n = handle(ch)?.core.try_read(buffer(buf, cap)?)?;
+            output(out_read, n)
+        }
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_clear_read_buffer(
+    ch: *mut allblue_channel_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller holds a live channel.
+        unsafe { handle(ch)? }.core.clear_read_buffer();
+        Ok(())
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_state(ch: *const allblue_channel_t) -> i32 {
+    guard(ConnectionState::Disconnected as i32, || {
+        // SAFETY: a non-null channel stays live for this call.
+        Ok(unsafe { handle(ch)? }.core.state() as i32)
+    })
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_max_packet_size(ch: *const allblue_channel_t) -> usize {
+    // SAFETY: a non-null channel stays live for this call.
+    guard(0, || Ok(unsafe { handle(ch)? }.core.max_packet_size()))
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_close(ch: *mut allblue_channel_t) -> allblue_status_t {
+    // SAFETY: close borrows the handle and preserves it for subsequent calls.
+    status(|| unsafe { handle(ch)? }.close())
+}
+/// Free once, after concurrent channel operations return. Close may run concurrently with I/O.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_free(ch: *mut allblue_channel_t) {
+    if !ch.is_null() {
+        guard((), || {
+            // SAFETY: caller relinquishes exclusive ownership of the originally returned Box.
+            let channel = unsafe { Box::from_raw(ch) };
+            channel.close()
+        });
+    }
+}

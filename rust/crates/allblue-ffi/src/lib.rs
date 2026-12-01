@@ -1,1 +1,14 @@
-//! Library root for the `allblue-ffi` crate.
+mod abi;
+mod boundary;
+mod callback;
+mod channel;
+mod custom;
+mod device;
+mod discovery;
+mod flow;
+mod transport;
+mod watch;
+
+#[cfg(test)]
+#[path = "../tests/unit/device_ownership.rs"]
+mod device_ownership;
