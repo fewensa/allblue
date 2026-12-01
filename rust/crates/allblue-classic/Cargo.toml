@@ -24,6 +24,25 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_IO",
 ] }
 
+[target.'cfg(target_vendor = "apple")'.dependencies]
+allblue-pal = { path = "../allblue-pal" }
+core-foundation = "0.10"
+objc2 = "0.6"
+objc2-external-accessory = { version = "0.3", default-features = false, features = [
+    "std", "EAAccessory", "EAAccessoryManager", "EASession",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSNotification",
+    "NSObjCRuntime", "NSObject", "NSRunLoop", "NSStream", "NSString", "bitflags",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-io-bluetooth = { version = "0.3", default-features = false, features = [
+    "std", "objc2", "objc2-foundation", "Bluetooth", "IOBluetoothObject",
+    "IOBluetoothDevice", "IOBluetoothDeviceInquiry", "IOBluetoothRFCOMMChannel",
+    "IOBluetoothSDPDataElement", "IOBluetoothSDPServiceRecord", "IOBluetoothSDPUUID",
+] }
+
 [lints.rust]
 unsafe_code = "allow"
 unsafe_op_in_unsafe_fn = "deny"
