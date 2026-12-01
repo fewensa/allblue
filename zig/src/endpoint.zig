@@ -1,0 +1,136 @@
+const c = @import("c.zig").abi;
+const types = @import("types.zig");
+const errors = @import("error.zig");
+const Channel = @import("channel.zig").Channel;
+const CustomFlowConfig = @import("flow.zig").CustomFlowConfig;
+
+pub const BleEndpoint = struct {
+    device_id: [:0]const u8,
+    profile: types.BleProfile = .auto,
+    service_uuid: ?[:0]const u8 = null,
+    write_uuid: ?[:0]const u8 = null,
+    notify_uuid: ?[:0]const u8 = null,
+    flow_uuid: ?[:0]const u8 = null,
+    write_with_response: types.WriteWithResponse = .auto,
+    write_mode: types.WriteMode = .default,
+    override_chunk_size: usize = 0,
+    custom_flow: ?*const CustomFlowConfig = null,
+    connect_timeout_ms: u32 = 0,
+    ring_capacity: usize = 0,
+
+    pub fn toNative(self: BleEndpoint) c.allblue_ble_open_opts_t {
+        return .{
+            .struct_size = @sizeOf(c.allblue_ble_open_opts_t),
+            .device_id = self.device_id.ptr,
+            .profile = @intFromEnum(self.profile),
+            .service_uuid = if (self.service_uuid) |s| s.ptr else null,
+            .write_uuid = if (self.write_uuid) |s| s.ptr else null,
+            .notify_uuid = if (self.notify_uuid) |s| s.ptr else null,
+            .flow_uuid = if (self.flow_uuid) |s| s.ptr else null,
+            .write_with_response = @intFromEnum(self.write_with_response),
+            .write_mode = @intFromEnum(self.write_mode),
+            .override_chunk_size = self.override_chunk_size,
+            .custom_flow = if (self.custom_flow) |flow| &flow.raw else null,
+            .connect_timeout_ms = self.connect_timeout_ms,
+            .ring_capacity = self.ring_capacity,
+        };
+    }
+};
+
+pub const ClassicEndpoint = struct {
+    device_id: [:0]const u8,
+    spp_uuid: ?[:0]const u8 = null,
+    mfi_protocol: ?[:0]const u8 = null,
+    secure: bool = true,
+    connect_timeout_ms: u32 = 0,
+    ring_capacity: usize = 0,
+
+    pub fn toNative(self: ClassicEndpoint) c.allblue_classic_open_opts_t {
+        return .{
+            .struct_size = @sizeOf(c.allblue_classic_open_opts_t),
+            .device_id = self.device_id.ptr,
+            .spp_uuid = if (self.spp_uuid) |s| s.ptr else null,
+            .mfi_protocol = if (self.mfi_protocol) |s| s.ptr else null,
+            .secure = @intFromBool(self.secure),
+            .connect_timeout_ms = self.connect_timeout_ms,
+            .ring_capacity = self.ring_capacity,
+        };
+    }
+};
+
+pub const UsbEndpoint = struct {
+    vid: u16,
+    pid: u16,
+    serial_number: ?[:0]const u8 = null,
+    interface_number: i32 = -1,
+    in_endpoint: i32 = -1,
+    out_endpoint: i32 = -1,
+    backend: types.UsbBackend = .auto,
+    android_fd: i32 = -1,
+    open_timeout_ms: u32 = 0,
+    ring_capacity: usize = 0,
+
+    pub fn toNative(self: UsbEndpoint) c.allblue_usb_open_opts_t {
+        return .{
+            .struct_size = @sizeOf(c.allblue_usb_open_opts_t),
+            .vid = self.vid,
+            .pid = self.pid,
+            .serial_number = if (self.serial_number) |s| s.ptr else null,
+            .interface_number = self.interface_number,
+            .in_endpoint = self.in_endpoint,
+            .out_endpoint = self.out_endpoint,
+            .backend = @intFromEnum(self.backend),
+            .android_fd = self.android_fd,
+            .open_timeout_ms = self.open_timeout_ms,
+            .ring_capacity = self.ring_capacity,
+        };
+    }
+};
+
+pub const SerialEndpoint = struct {
+    path: [:0]const u8,
+    baud_rate: u32 = 115200,
+    data_bits: u8 = 8,
+    parity: types.SerialParity = .none,
+    stop_bits: u8 = 1,
+    flow_control: types.SerialFlowControl = .none,
+    android_fd: i32 = -1,
+    vid: u16 = 0,
+    pid: u16 = 0,
+    ring_capacity: usize = 0,
+
+    pub fn toNative(self: SerialEndpoint) c.allblue_serial_open_opts_t {
+        return .{
+            .struct_size = @sizeOf(c.allblue_serial_open_opts_t),
+            .path = self.path.ptr,
+            .baud_rate = self.baud_rate,
+            .data_bits = self.data_bits,
+            .parity = @intFromEnum(self.parity),
+            .stop_bits = self.stop_bits,
+            .flow_control = @intFromEnum(self.flow_control),
+            .android_fd = self.android_fd,
+            .vid = self.vid,
+            .pid = self.pid,
+            .ring_capacity = self.ring_capacity,
+        };
+    }
+};
+
+pub const Endpoint = union(enum) {
+    ble: BleEndpoint,
+    classic: ClassicEndpoint,
+    usb: UsbEndpoint,
+    serial: SerialEndpoint,
+
+    pub fn open(self: Endpoint) errors.Error!Channel {
+        var handle: ?*c.allblue_channel_t = null;
+        const status = switch (self) {
+            .ble => |ep| c.allblue_open_ble(&ep.toNative(), &handle),
+            .classic => |ep| c.allblue_open_classic(&ep.toNative(), &handle),
+            .usb => |ep| c.allblue_open_usb(&ep.toNative(), &handle),
+            .serial => |ep| c.allblue_open_serial(&ep.toNative(), &handle),
+        };
+        try errors.check(status);
+        return .{ .raw = handle.? };
+    }
+};

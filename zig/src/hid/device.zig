@@ -1,0 +1,199 @@
+const std = @import("std");
+const c = @import("c.zig").abi;
+
+pub const Error = error{ InvalidArg, NotFound, Permission, Timeout, Disconnected, PacketTooBig, Unsupported, Busy, Io, Internal };
+
+pub fn check(status: i32) Error!void {
+    return switch (status) {
+        c.ALLBLUE_HID_OK => {},
+        c.ALLBLUE_HID_ERR_INVALID_ARG => error.InvalidArg,
+        c.ALLBLUE_HID_ERR_NOT_FOUND => error.NotFound,
+        c.ALLBLUE_HID_ERR_PERMISSION => error.Permission,
+        c.ALLBLUE_HID_ERR_TIMEOUT => error.Timeout,
+        c.ALLBLUE_HID_ERR_DISCONNECTED => error.Disconnected,
+        c.ALLBLUE_HID_ERR_PACKET_TOO_BIG => error.PacketTooBig,
+        c.ALLBLUE_HID_ERR_UNSUPPORTED => error.Unsupported,
+        c.ALLBLUE_HID_ERR_BUSY => error.Busy,
+        c.ALLBLUE_HID_ERR_IO => error.Io,
+        c.ALLBLUE_HID_ERR_INTERNAL => error.Internal,
+        else => error.Internal,
+    };
+}
+
+/// Borrowed until the next native call on this thread.
+pub fn lastErrorMessage() []const u8 {
+    const message = c.allblue_hid_last_error_message();
+    return if (message == null) "" else std.mem.span(message);
+}
+
+const Allocator = std.mem.Allocator;
+
+pub const ALLBlueHidInfo = struct {
+    id: [:0]const u8,
+    path: ?[:0]const u8,
+    serial_number: ?[:0]const u8,
+    manufacturer: ?[:0]const u8,
+    product: ?[:0]const u8,
+    vid: u16,
+    pid: u16,
+    release_number: u16,
+    usage_page: u16,
+    usage: u16,
+    bus_type: i32,
+    max_input_report_len: usize,
+    max_output_report_len: usize,
+    max_feature_report_len: usize,
+
+    fn borrowed(raw: *const c.allblue_hid_info_t) ALLBlueHidInfo {
+        return .{
+            .id = std.mem.span(raw.id),
+            .path = if (raw.path == null) null else std.mem.span(raw.path),
+            .serial_number = if (raw.serial_number == null) null else std.mem.span(raw.serial_number),
+            .manufacturer = if (raw.manufacturer == null) null else std.mem.span(raw.manufacturer),
+            .product = if (raw.product == null) null else std.mem.span(raw.product),
+            .vid = raw.vid,
+            .pid = raw.pid,
+            .release_number = raw.release_number,
+            .usage_page = raw.usage_page,
+            .usage = raw.usage,
+            .bus_type = raw.bus_type,
+            .max_input_report_len = raw.max_input_report_len,
+            .max_output_report_len = raw.max_output_report_len,
+            .max_feature_report_len = raw.max_feature_report_len,
+        };
+    }
+
+    pub fn clone(self: ALLBlueHidInfo, a: Allocator) Allocator.Error!ALLBlueHidInfo {
+        var copy = self;
+        copy.id = try a.dupeZ(u8, self.id);
+        errdefer a.free(copy.id);
+        copy.path = if (self.path) |s| try a.dupeZ(u8, s) else null;
+        errdefer if (copy.path) |s| a.free(s);
+        copy.serial_number = if (self.serial_number) |s| try a.dupeZ(u8, s) else null;
+        errdefer if (copy.serial_number) |s| a.free(s);
+        copy.manufacturer = if (self.manufacturer) |s| try a.dupeZ(u8, s) else null;
+        errdefer if (copy.manufacturer) |s| a.free(s);
+        copy.product = if (self.product) |s| try a.dupeZ(u8, s) else null;
+        return copy;
+    }
+
+    pub fn deinit(self: ALLBlueHidInfo, a: Allocator) void {
+        a.free(self.id);
+        if (self.path) |s| a.free(s);
+        if (self.serial_number) |s| a.free(s);
+        if (self.manufacturer) |s| a.free(s);
+        if (self.product) |s| a.free(s);
+    }
+};
+
+pub const DiscoverSubscription = struct {
+    raw: ?*c.allblue_hid_discoverer_t,
+    pub fn cancel(self: *DiscoverSubscription) void {
+        const handle = self.raw orelse return;
+        self.raw = null;
+        c.allblue_hid_discover_stop(handle);
+    }
+};
+
+pub const HidWatchSubscription = struct {
+    device: ?*c.allblue_hid_device_t,
+    id: u64,
+    pub fn cancel(self: *HidWatchSubscription) void {
+        const device = self.device orelse return;
+        self.device = null;
+        _ = c.allblue_hid_unwatch(device, self.id);
+    }
+};
+
+const Filter = *const fn (ALLBlueHidInfo) bool;
+fn filterInfo(raw: [*c]const c.allblue_hid_info_t, user: ?*anyopaque) callconv(.c) u8 {
+    const predicate: *const Filter = @ptrCast(@alignCast(user));
+    return @intFromBool(predicate.*(ALLBlueHidInfo.borrowed(@ptrCast(raw))));
+}
+
+pub const InputReport = struct { report_id: u8, len: usize };
+
+pub const ALLBlueHidDevice = struct {
+    raw: *c.allblue_hid_device_t,
+
+    pub fn devices(a: Allocator, filter: ?Filter) (Allocator.Error || Error)![]ALLBlueHidInfo {
+        var raw: [*c]c.allblue_hid_info_t = null;
+        var count: usize = 0;
+        var predicate = filter;
+        try check(c.allblue_hid_devices(if (filter != null) filterInfo else null, if (predicate) |*p| @ptrCast(p) else null, &raw, &count));
+        defer c.allblue_hid_devices_free(raw, count);
+        const list = try a.alloc(ALLBlueHidInfo, count);
+        errdefer a.free(list);
+        var completed: usize = 0;
+        errdefer for (list[0..completed]) |d| d.deinit(a);
+        for (list, 0..) |*dst, i| {
+            dst.* = try ALLBlueHidInfo.borrowed(@ptrCast(&raw[i])).clone(a);
+            completed += 1;
+        }
+        return list;
+    }
+
+    pub fn freeDevices(a: Allocator, list: []ALLBlueHidInfo) void {
+        for (list) |d| d.deinit(a);
+        a.free(list);
+    }
+
+    pub fn discover(ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueHidInfo) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueHidInfo) void) Error!DiscoverSubscription {
+        const Callback = struct {
+            fn accept(raw: [*c]const c.allblue_hid_info_t, user: ?*anyopaque) callconv(.c) u8 {
+                return @intFromBool(filter.?(@ptrCast(@alignCast(user)), ALLBlueHidInfo.borrowed(@ptrCast(raw))));
+            }
+            fn found(raw: [*c]const c.allblue_hid_info_t, user: ?*anyopaque) callconv(.c) void {
+                on_device(@ptrCast(@alignCast(user)), ALLBlueHidInfo.borrowed(@ptrCast(raw)));
+            }
+        };
+        var handle: ?*c.allblue_hid_discoverer_t = null;
+        try check(c.allblue_hid_discover(if (filter != null) Callback.accept else null, Callback.found, @constCast(ctx), &handle));
+        return .{ .raw = handle };
+    }
+
+    pub fn open(info: ALLBlueHidInfo) Error!ALLBlueHidDevice {
+        var handle: ?*c.allblue_hid_device_t = null;
+        try check(c.allblue_hid_open(info.id.ptr, &handle));
+        return .{ .raw = handle.? };
+    }
+
+    pub fn writeOutputReport(self: ALLBlueHidDevice, report_id: u8, bytes: []const u8) Error!usize {
+        var n: usize = undefined;
+        try check(c.allblue_hid_write_output_report(self.raw, report_id, bytes.ptr, bytes.len, &n));
+        return n;
+    }
+
+    pub fn readInputReport(self: ALLBlueHidDevice, buf: []u8, timeout_ms: i64) Error!InputReport {
+        var report: InputReport = undefined;
+        try check(c.allblue_hid_read_input_report(self.raw, &report.report_id, buf.ptr, buf.len, timeout_ms, &report.len));
+        return report;
+    }
+
+    pub fn sendFeatureReport(self: ALLBlueHidDevice, report_id: u8, bytes: []const u8) Error!void {
+        try check(c.allblue_hid_send_feature_report(self.raw, report_id, bytes.ptr, bytes.len));
+    }
+
+    pub fn getFeatureReport(self: ALLBlueHidDevice, report_id: u8, buf: []u8) Error!usize {
+        var n: usize = undefined;
+        try check(c.allblue_hid_get_feature_report(self.raw, report_id, buf.ptr, buf.len, &n));
+        return n;
+    }
+
+    pub fn watchInputReports(self: ALLBlueHidDevice, ctx: anytype, comptime cb: fn (@TypeOf(ctx), u8, []const u8) void) Error!HidWatchSubscription {
+        const Callback = struct {
+            fn call(id: u8, bytes: [*c]const u8, len: usize, user: ?*anyopaque) callconv(.c) void {
+                cb(@ptrCast(@alignCast(user)), id, bytes[0..len]);
+            }
+        };
+        var id: u64 = undefined;
+        try check(c.allblue_hid_watch_input_reports(self.raw, Callback.call, @constCast(ctx), &id));
+        return .{ .device = self.raw, .id = id };
+    }
+
+    pub fn close(self: *ALLBlueHidDevice) void {
+        _ = c.allblue_hid_close(self.raw);
+        c.allblue_hid_free(self.raw);
+        self.* = undefined;
+    }
+};
