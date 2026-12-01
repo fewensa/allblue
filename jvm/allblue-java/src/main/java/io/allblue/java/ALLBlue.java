@@ -1,0 +1,55 @@
+package io.allblue.java;
+
+import io.allblue.core.*;
+import io.allblue.core.endpoint.Endpoint;
+import io.allblue.jni.*;
+import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.*;
+
+public final class ALLBlue {
+    private ALLBlue() {}
+
+    public static ALLBlueChannel open(Endpoint endpoint) {
+        return Desktop.call(() -> new NativeChannel(Desktop.open(endpoint)));
+    }
+    public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint) {
+        return CompletableFuture.supplyAsync(() -> open(endpoint), Desktop.IO);
+    }
+    public static List<ALLBlueDevice> devices() { return devices(Transport.ALL); }
+    public static List<ALLBlueDevice> devices(Transport transport) { return devices(transport, null); }
+    public static List<ALLBlueDevice> devices(Transport transport, Predicate<ALLBlueDevice> filter) {
+        DeviceRecord[] records = Desktop.call(() -> CoreNative.devices(transport.code()));
+        List<ALLBlueDevice> result = new ArrayList<>();
+        for (DeviceRecord record : records) {
+            ALLBlueDevice device = Desktop.device(record);
+            if (filter == null || filter.test(device)) result.add(device);
+        }
+        return List.copyOf(result);
+    }
+    public static CompletableFuture<List<ALLBlueDevice>> devicesAsync() { return devicesAsync(Transport.ALL); }
+    public static CompletableFuture<List<ALLBlueDevice>> devicesAsync(Transport transport) {
+        return devicesAsync(transport, null);
+    }
+    public static CompletableFuture<List<ALLBlueDevice>> devicesAsync(Transport transport, Predicate<ALLBlueDevice> filter) {
+        return CompletableFuture.supplyAsync(() -> devices(transport, filter), Desktop.IO);
+    }
+
+    public static WatchSubscription discover(Consumer<ALLBlueDevice> listener) {
+        return discover(Transport.ALL, null, listener);
+    }
+    public static WatchSubscription discover(Transport transport, Consumer<ALLBlueDevice> listener) {
+        return discover(transport, null, listener);
+    }
+    public static WatchSubscription discover(Transport transport, Predicate<ALLBlueDevice> filter,
+                                              Consumer<ALLBlueDevice> listener) {
+        Objects.requireNonNull(listener);
+        Delivery<ALLBlueDevice> delivery = new Delivery<>(device -> {
+            if (filter == null || filter.test(device)) listener.accept(device);
+        });
+        long token = Desktop.call(() -> CoreNative.discover(transport.code(), new Events() {
+            @Override public void device(DeviceRecord record) { delivery.offer(Desktop.device(record)); }
+        }));
+        return delivery.subscription(() -> CoreNative.stop(token))::run;
+    }
+}
