@@ -1,0 +1,146 @@
+package ffi
+
+/*
+#include "bridge.h"
+*/
+import "C"
+import (
+	"runtime/cgo"
+	"strings"
+	"unsafe"
+
+	"github.com/fewensa/allblue/go/ble"
+	"github.com/fewensa/allblue/go/classic"
+	"github.com/fewensa/allblue/go/internal/model"
+	"github.com/fewensa/allblue/go/serial"
+	"github.com/fewensa/allblue/go/usb"
+)
+
+type stringsArg struct {
+	alloc []*C.char
+	err   error
+}
+
+func (s *stringsArg) get(v string) *C.char {
+	if v == "" {
+		return nil
+	}
+	if strings.IndexByte(v, 0) >= 0 {
+		s.err = model.ErrInvalidArg
+		return nil
+	}
+	p := C.CString(v)
+	s.alloc = append(s.alloc, p)
+	return p
+}
+
+func (s *stringsArg) free() {
+	for _, p := range s.alloc {
+		C.free(unsafe.Pointer(p))
+	}
+}
+
+func fd(v *int32) C.int32_t {
+	if v == nil {
+		return -1
+	}
+	return C.int32_t(*v)
+}
+
+func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
+	var s stringsArg
+	defer s.free()
+	var raw *C.allblue_channel_t
+	var flowHandle cgo.Handle
+	var run func() C.allblue_status_t
+	switch e := ep.(type) {
+	case ble.Endpoint:
+		o := C.allblue_ble_open_opts_t{
+			struct_size:         C.sizeof_allblue_ble_open_opts_t,
+			device_id:           s.get(e.DeviceID),
+			profile:             C.int32_t(e.Profile),
+			service_uuid:        s.get(e.ServiceUUID),
+			write_uuid:          s.get(e.WriteUUID),
+			notify_uuid:         s.get(e.NotifyUUID),
+			flow_uuid:           s.get(e.FlowUUID),
+			write_with_response: C.int32_t(e.WriteWithResponse) - 1,
+			write_mode:          C.int32_t(e.WriteMode),
+			override_chunk_size: C.size_t(e.OverrideChunkSize),
+			ring_capacity:       C.size_t(e.RingCapacity),
+			connect_timeout_ms:  C.uint32_t(timeout),
+		}
+		if f := e.CustomFlow; f != nil {
+			if f.ParsePacket == nil {
+				return nil, model.ErrInvalidArg
+			}
+			flowHandle = cgo.NewHandle(f.ParsePacket)
+			p := (*C.allblue_custom_flow_t)(C.malloc(C.sizeof_allblue_custom_flow_t))
+			defer C.free(unsafe.Pointer(p))
+			*p = C.flow_config(C.uint32_t(f.InitialCredits), C.uint32_t(f.InitialMTU), C.uintptr_t(flowHandle))
+			o.custom_flow = p
+		}
+		run = func() C.allblue_status_t { return C.allblue_open_ble(&o, &raw) }
+	case classic.Endpoint:
+		o := C.allblue_classic_open_opts_t{
+			struct_size:        C.sizeof_allblue_classic_open_opts_t,
+			device_id:          s.get(e.DeviceID),
+			spp_uuid:           s.get(e.SPPUUID),
+			mfi_protocol:       s.get(e.MFiProtocol),
+			connect_timeout_ms: C.uint32_t(timeout),
+			ring_capacity:      C.size_t(e.RingCapacity),
+		}
+		if e.Secure {
+			o.secure = 1
+		}
+		run = func() C.allblue_status_t { return C.allblue_open_classic(&o, &raw) }
+	case usb.Endpoint:
+		o := C.allblue_usb_open_opts_t{
+			struct_size:      C.sizeof_allblue_usb_open_opts_t,
+			vid:              C.uint16_t(e.VID),
+			pid:              C.uint16_t(e.PID),
+			serial_number:    s.get(e.SerialNumber),
+			interface_number: C.int32_t(e.InterfaceNumber),
+			in_endpoint:      C.int32_t(e.InEndpoint),
+			out_endpoint:     C.int32_t(e.OutEndpoint),
+			backend:          C.int32_t(e.Backend),
+			android_fd:       fd(e.AndroidFD),
+			open_timeout_ms:  C.uint32_t(timeout),
+			ring_capacity:    C.size_t(e.RingCapacity),
+		}
+		if o.in_endpoint == 0 {
+			o.in_endpoint = -1
+		}
+		if o.out_endpoint == 0 {
+			o.out_endpoint = -1
+		}
+		run = func() C.allblue_status_t { return C.allblue_open_usb(&o, &raw) }
+	case serial.Endpoint:
+		o := C.allblue_serial_open_opts_t{
+			struct_size:   C.sizeof_allblue_serial_open_opts_t,
+			path:          s.get(e.Path),
+			baud_rate:     C.uint32_t(e.BaudRate),
+			data_bits:     C.uint8_t(e.DataBits),
+			parity:        C.uint8_t(e.Parity),
+			stop_bits:     C.uint8_t(e.StopBits),
+			flow_control:  C.uint8_t(e.FlowControl),
+			ring_capacity: C.size_t(e.RingCapacity),
+			android_fd:    fd(e.AndroidFD),
+			vid:           C.uint16_t(e.VID),
+			pid:           C.uint16_t(e.PID),
+		}
+		run = func() C.allblue_status_t { return C.allblue_open_serial(&o, &raw) }
+	default:
+		return nil, model.ErrInvalidArg
+	}
+	err := s.err
+	if err == nil {
+		err = call(run)
+	}
+	if err != nil {
+		if flowHandle != 0 {
+			flowHandle.Delete()
+		}
+		return nil, err
+	}
+	return &Channel{ptr: raw, flow: flowHandle}, nil
+}

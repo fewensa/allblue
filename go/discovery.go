@@ -1,0 +1,73 @@
+package allblue
+
+import (
+	"context"
+
+	"github.com/fewensa/allblue/go/ble"
+	"github.com/fewensa/allblue/go/classic"
+	"github.com/fewensa/allblue/go/internal/ffi"
+	"github.com/fewensa/allblue/go/internal/lifetime"
+	"github.com/fewensa/allblue/go/internal/model"
+	"github.com/fewensa/allblue/go/serial"
+	"github.com/fewensa/allblue/go/usb"
+)
+
+type Transport = model.Transport
+
+const (
+	TransportAll     Transport = 0
+	TransportBle               = model.Ble
+	TransportClassic           = model.Classic
+	TransportUsb               = model.USB
+	TransportSerial            = model.Serial
+)
+
+type Endpoint = model.Endpoint
+type ALLBlueDevice ffi.Device
+type BleDetail = model.BleDetail
+type ClassicDetail = model.ClassicDetail
+type UsbDetail = model.UsbDetail
+type SerialDetail = model.SerialDetail
+
+func (d ALLBlueDevice) ToEndpoint() (Endpoint, error) {
+	switch d.Transport {
+	case TransportBle:
+		if d.ID != "" {
+			return ble.Endpoint{DeviceID: d.ID}, nil
+		}
+	case TransportClassic:
+		if d.ID != "" {
+			return classic.Endpoint{DeviceID: d.ID}, nil
+		}
+	case TransportUsb:
+		if u := d.Usb; u != nil {
+			return usb.Endpoint{VID: u.VID, PID: u.PID, InterfaceNumber: u.InterfaceNumber, SerialNumber: u.SerialNumber}, nil
+		}
+	case TransportSerial:
+		if s := d.Serial; s != nil && s.Path != "" {
+			return serial.Endpoint{Path: s.Path}, nil
+		}
+	}
+	return nil, ErrInvalidArg
+}
+
+func Devices(t Transport, filter func(ALLBlueDevice) bool) ([]ALLBlueDevice, error) {
+	devices, err := ffi.Devices(t)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ALLBlueDevice, 0, len(devices))
+	for _, raw := range devices {
+		d := ALLBlueDevice(raw)
+		if filter == nil || filter(d) {
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func Discover(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool) (<-chan ALLBlueDevice, error) {
+	return lifetime.Discover(ctx, filter, func(emit func(ALLBlueDevice)) (func(), error) {
+		return ffi.Discover(t, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
+	})
+}
