@@ -5,6 +5,51 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+readme = "README.md"
+description = "Unified byte-stream SDK for Bluetooth, USB, and serial devices"
+keywords = ["bluetooth", "ble", "usb", "serial", "hardware"]
+categories = ["hardware-support", "asynchronous"]
 
 [lints]
 workspace = true
+
+[features]
+default = ["ble", "classic", "usb", "serial"]
+ble = ["dep:allblue-ble"]
+classic = ["dep:allblue-classic"]
+usb = ["dep:allblue-usb"]
+serial = ["dep:allblue-serial"]
+libusb = ["usb", "allblue-usb/libusb"]
+async = ["allblue-core/async", "dep:futures-core", "dep:futures-io", "dep:futures-channel"]
+
+[dependencies]
+allblue-core = { version = "0.1.0", path = "../allblue-core" }
+allblue-ble = { version = "0.1.0", path = "../allblue-ble", optional = true }
+allblue-classic = { version = "0.1.0", path = "../allblue-classic", optional = true }
+allblue-usb = { version = "0.1.0", path = "../allblue-usb", optional = true }
+allblue-serial = { version = "0.1.0", path = "../allblue-serial", optional = true }
+futures-channel = { version = "0.3", optional = true }
+futures-core = { version = "0.3", optional = true }
+futures-io = { version = "0.3", optional = true }
+
+[dev-dependencies]
+futures-lite = "2"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+nix = { version = "0.31", features = ["term", "poll"] }
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
+
+[[example]]
+name = "ble_ivt_async"
+required-features = ["ble", "async"]
+
+[[example]]
+name = "serial_bufreader"
+required-features = ["serial"]
+
+[[example]]
+name = "usb_sync_print"
+required-features = ["usb"]

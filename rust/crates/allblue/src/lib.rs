@@ -1,1 +1,34 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+//! Native byte-stream channels for Bluetooth, USB, and serial devices.
+
+#[cfg(feature = "async")]
+mod async_channel;
+#[cfg(feature = "ble")]
+pub mod ble;
+#[cfg(feature = "classic")]
+pub mod classic;
+mod client;
+mod discovery;
+mod endpoint;
+mod io_adapter;
+mod native;
+#[cfg(feature = "serial")]
+pub mod serial;
+#[cfg(feature = "usb")]
+pub mod usb;
+
+pub use allblue_core::{
+    ALLBlueDevice, BleDetail, ChannelConfig, ClassicDetail, ConnectionState, CustomFlowConfig,
+    DeviceDetail, Error, ErrorCode, FlowController, FlowDecision, InboundSink, OverflowPolicy,
+    RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher, WriteMode,
+};
+#[cfg(feature = "async")]
+pub use async_channel::{AsyncChannel, OpenFuture};
+pub use client::{ALLBlue, Channel};
+pub use discovery::{DeviceFilter, DeviceWatcher};
+pub use endpoint::{ALLBlueDeviceExt, Endpoint};
+pub use io_adapter::{StdIoBuilder, StdIoChannel};
+
+/// Idiomatic spelling of the SDK entrypoint.
+pub type AllBlue = ALLBlue;
