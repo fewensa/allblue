@@ -1,0 +1,117 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Union
+
+from .types import (BleProfile, CustomFlowConfig, SerialFlowControl, SerialParity,
+                    Transport, UsbBackend, WriteMode, WriteWithResponse)
+
+
+@dataclass(frozen=True)
+class BleEndpoint:
+    device_id: str
+    profile: BleProfile = BleProfile.AUTO
+    service_uuid: str | None = None
+    write_uuid: str | None = None
+    notify_uuid: str | None = None
+    flow_uuid: str | None = None
+    write_with_response: WriteWithResponse = WriteWithResponse.AUTO
+    write_mode: WriteMode = WriteMode.DEFAULT
+    override_chunk_size: int = 0
+    custom_flow: CustomFlowConfig | None = None
+    connect_timeout: float = 0
+    ring_capacity: int = 0
+
+
+@dataclass(frozen=True)
+class ClassicEndpoint:
+    device_id: str
+    spp_uuid: str | None = None
+    mfi_protocol: str | None = None
+    secure: bool = True
+    connect_timeout: float = 0
+    ring_capacity: int = 0
+
+
+@dataclass(frozen=True)
+class UsbEndpoint:
+    vid: int
+    pid: int
+    serial_number: str | None = None
+    interface_number: int = -1
+    in_endpoint: int = -1
+    out_endpoint: int = -1
+    backend: UsbBackend = UsbBackend.AUTO
+    android_fd: int = -1
+    open_timeout: float = 0
+    ring_capacity: int = 0
+
+
+@dataclass(frozen=True)
+class SerialEndpoint:
+    path: str
+    baud_rate: int = 115200
+    data_bits: int = 8
+    parity: SerialParity = SerialParity.NONE
+    stop_bits: int = 1
+    flow_control: SerialFlowControl = SerialFlowControl.NONE
+    android_fd: int = -1
+    vid: int = 0
+    pid: int = 0
+    ring_capacity: int = 0
+
+
+Endpoint = Union[BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint]
+
+
+@dataclass(frozen=True)
+class BleDetail:
+    rssi: int
+    connectable: bool
+    manufacturer_company_id: int
+    manufacturer_data: bytes
+    service_uuids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ClassicDetail:
+    paired: bool
+    rssi: int
+    service_uuids: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class UsbDetail:
+    vid: int
+    pid: int
+    interface_number: int
+    serial_number: str | None
+
+
+@dataclass(frozen=True)
+class SerialDetail:
+    path: str
+    vid: int
+    pid: int
+    serial_number: str | None
+
+
+DeviceDetail = Union[BleDetail, ClassicDetail, UsbDetail, SerialDetail]
+
+
+@dataclass(frozen=True)
+class ALLBlueDevice:
+    id: str
+    name: str | None
+    transport: Transport
+    detail: DeviceDetail
+
+    def to_endpoint(self) -> Endpoint:
+        detail = self.detail
+        if isinstance(detail, BleDetail):
+            return BleEndpoint(self.id)
+        if isinstance(detail, ClassicDetail):
+            return ClassicEndpoint(self.id)
+        if isinstance(detail, UsbDetail):
+            return UsbEndpoint(detail.vid, detail.pid, detail.serial_number, detail.interface_number)
+        return SerialEndpoint(detail.path, vid=detail.vid, pid=detail.pid)

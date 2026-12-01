@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import asyncio
+from dataclasses import fields
+from typing import Any, Callable
+
+from ._cdefs import ffi
+from ._loader import native
+from .channel import AsyncChannel, Channel, _flow, _milliseconds
+from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
+                        DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
+from .errors import check
+from .types import Transport
+from .watcher import DeviceWatcher, _Inbox
+
+
+def _text(value: Any) -> str:
+    return bytes(ffi.string(value)).decode("utf-8")
+
+
+def _device(item: Any) -> ALLBlueDevice:
+    transport = Transport(item.transport)
+    uuids = tuple(_text(item.service_uuids[i]) for i in range(item.service_uuids_len))
+    serial = _text(item.serial_number) if item.serial_number else None
+    detail: DeviceDetail
+    if transport == Transport.BLE:
+        data = bytes(ffi.buffer(item.manufacturer_data, item.manufacturer_data_len))
+        detail = BleDetail(item.rssi, bool(item.connectable), item.manufacturer_company_id, data, uuids)
+    elif transport == Transport.CLASSIC:
+        detail = ClassicDetail(bool(item.paired), item.rssi, uuids)
+    elif transport == Transport.USB:
+        detail = UsbDetail(item.vid, item.pid, item.interface_number, serial)
+    else:
+        detail = SerialDetail(_text(item.path), item.vid, item.pid, serial)
+    return ALLBlueDevice(_text(item.id), _text(item.name) if item.name else None, transport, detail)
+
+
+def _discovered(item: Any, ctx: Any) -> None:
+    ffi.from_handle(ctx).push(_device(item))
+
+
+class ALLBlue:
+    @staticmethod
+    def open(endpoint: Endpoint) -> Channel:
+        transports = {BleEndpoint: "ble", ClassicEndpoint: "classic",
+                      UsbEndpoint: "usb", SerialEndpoint: "serial"}
+        kind = transports[type(endpoint)]
+        opts = ffi.new(f"allblue_{kind}_open_opts_t *")
+        opts.struct_size = ffi.sizeof(opts[0])
+        strings = []
+        flow_pins: tuple[Any, ...] = ()
+        for field in fields(endpoint):
+            key = field.name
+            value = getattr(endpoint, key)
+            if value is None:
+                continue
+            if key == "custom_flow":
+                flow_pins = _flow(value)
+                value = flow_pins[0]
+            elif isinstance(value, str):
+                if "\0" in value:
+                    raise ValueError(f"NUL in {key}")
+                value = ffi.new("char[]", value.encode("utf-8"))
+                strings.append(value)
+            elif key.endswith("_timeout"):
+                key += "_ms"
+                value = _milliseconds(value)
+            setattr(opts, key, value)
+        out = ffi.new("allblue_channel_t **")
+        check(getattr(native(), "allblue_open_" + kind)(opts, out))
+        return Channel(out[0], flow_pins)
+
+    @staticmethod
+    async def open_async(endpoint: Endpoint) -> AsyncChannel:
+        return AsyncChannel(await asyncio.to_thread(ALLBlue.open, endpoint))
+
+    @staticmethod
+    def devices(transport: Transport = Transport.ALL,
+                filter: Callable[[ALLBlueDevice], bool] | None = None) -> list[ALLBlueDevice]:
+        lib = native()
+        out = ffi.new("allblue_device_t **")
+        count = ffi.new("size_t *")
+        check(lib.allblue_devices(transport, ffi.NULL, ffi.NULL, out, count))
+        try:
+            devices = [_device(out[0][i]) for i in range(count[0])]
+        finally:
+            lib.allblue_devices_free(out[0], count[0])
+        return devices if filter is None else [dev for dev in devices if filter(dev)]
+
+    @staticmethod
+    def discover(transport: Transport = Transport.ALL,
+                 filter: Callable[[ALLBlueDevice], bool] | None = None) -> DeviceWatcher:
+        box: _Inbox[ALLBlueDevice] = _Inbox()
+        ctx = ffi.new_handle(box)
+        callback = ffi.callback("allblue_discover_fn", _discovered)
+        out = ffi.new("allblue_discoverer_t **")
+        lib = native()
+        check(lib.allblue_discover(transport, ffi.NULL, callback, ctx, out))
+        return DeviceWatcher(box, lambda: lib.allblue_discover_stop(out[0]), (callback, ctx), filter)
+
+
+open = ALLBlue.open
+open_async = ALLBlue.open_async
+devices = ALLBlue.devices
+discover = ALLBlue.discover

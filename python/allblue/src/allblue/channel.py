@@ -1,0 +1,208 @@
+from __future__ import annotations
+
+import asyncio
+import math
+from threading import RLock
+from typing import Any, TypeVar
+from weakref import WeakSet
+
+from ._cdefs import ffi
+from ._loader import native
+from .errors import DisconnectedError, check
+from .types import Buffer, ConnectionState, CustomFlowConfig, WriteMode
+from .watcher import StateWatcher, Watcher, _Inbox, _Subscription
+
+S = TypeVar("S", Watcher, StateWatcher)
+
+
+def _milliseconds(seconds: float) -> int:
+    if seconds < 0:
+        raise ValueError("Negative timeout")
+    return math.ceil(seconds * 1000)
+
+
+def _parse(data: Any, length: int, credits: Any, mtu: Any, context: Any) -> None:
+    config: CustomFlowConfig = ffi.from_handle(context)
+    decision = config.parse_packet(ffi.buffer(data, length)[:])
+    credits[0] = decision.credit_delta
+    mtu[0] = decision.new_mtu or 0
+
+
+def _flow(config: CustomFlowConfig) -> tuple[Any, ...]:
+    context = ffi.new_handle(config)
+    callback = ffi.callback("allblue_flow_parse_fn", _parse)
+    flow = ffi.new("allblue_custom_flow_t *")
+    flow.struct_size = ffi.sizeof(flow[0])
+    flow.initial_credits = config.initial_credits
+    flow.initial_mtu = config.initial_mtu
+    flow.parse_fn = callback
+    flow.user_data = context
+    return flow, context, callback
+
+
+def _data(data: Any, length: int, context: Any) -> None:
+    ffi.from_handle(context).push(ffi.buffer(data, length)[:])
+
+
+def _state(state: int, context: Any) -> None:
+    ffi.from_handle(context).push(ConnectionState(state))
+
+
+class Channel:
+    def __init__(self, pointer: Any, flow_pins: tuple[Any, ...] = ()) -> None:
+        self._lib = native()
+        self._lock = RLock()
+        self._watches: WeakSet[_Subscription[Any]] = WeakSet()
+        # The managed pointer also lives on each active call's stack. Close
+        # can wake a blocking read without freeing its handle underneath it.
+        pins = {"flow": flow_pins}
+        free = self._lib.allblue_channel_free
+
+        def release(ptr: Any) -> None:
+            free(ptr)
+            pins.clear()
+
+        self._pins = pins
+        self._ptr = ffi.gc(pointer, release)
+
+    def _live(self) -> Any:
+        ptr = self._ptr
+        if ptr is None:
+            raise DisconnectedError("Channel closed")
+        return ptr
+
+    @property
+    def state(self) -> ConnectionState:
+        ptr = self._ptr
+        if ptr is None:
+            return ConnectionState.DISCONNECTED
+        return ConnectionState(self._lib.allblue_channel_state(ptr))
+
+    @property
+    def max_packet_size(self) -> int:
+        return int(self._lib.allblue_channel_max_packet_size(self._live()))
+
+    def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT) -> None:
+        view = ffi.from_buffer("const uint8_t[]", data)
+        check(self._lib.allblue_channel_write(self._live(), view, len(view), mode))
+
+    def read(self, max_bytes: int, timeout: float | None = 2.0) -> bytes:
+        dest = ffi.new("uint8_t[]", max_bytes)
+        count = ffi.new("size_t *")
+        ms = 0xffffffff if timeout is None else _milliseconds(timeout)
+        while True:
+            status = self._lib.allblue_channel_read(self._live(), dest, max_bytes, ms, count)
+            if status != -4 or timeout is not None:
+                check(status)
+                return bytes(ffi.buffer(dest, count[0]))
+
+    def read_exact(self, length: int, timeout: float = 2.0) -> bytes:
+        dest = ffi.new("uint8_t[]", length)
+        check(self._lib.allblue_channel_read_exact(self._live(), dest, length, _milliseconds(timeout)))
+        return bytes(ffi.buffer(dest, length))
+
+    def try_read(self, max_bytes: int = 4096) -> bytes:
+        dest = ffi.new("uint8_t[]", max_bytes)
+        count = ffi.new("size_t *")
+        check(self._lib.allblue_channel_try_read(self._live(), dest, max_bytes, count))
+        return bytes(ffi.buffer(dest, count[0]))
+
+    def clear_read_buffer(self) -> None:
+        check(self._lib.allblue_channel_clear_read_buffer(self._live()))
+
+    def _watch(self, cls: type[S], register: Any, callback: Any) -> S:
+        box: _Inbox[Any] = _Inbox()
+        context = ffi.new_handle(box)
+        watch_id = ffi.new("uint64_t *")
+        with self._lock:
+            ptr = self._live()
+            check(register(ptr, callback, context, watch_id))
+            lib = self._lib
+            lock = self._lock
+
+            def stop() -> None:
+                with lock:
+                    status = lib.allblue_channel_unwatch(ptr, watch_id[0])
+                    # Disconnect may already have drained this subscription.
+                    if status != -2:
+                        check(status)
+
+            watcher = cls(box, stop, (context, callback))
+            self._watches.add(watcher)
+            return watcher
+
+    def watch(self) -> Watcher:
+        return self._watch(Watcher, self._lib.allblue_channel_watch,
+                           ffi.callback("allblue_watch_data_fn", _data))
+
+    def watch_state(self) -> StateWatcher:
+        return self._watch(StateWatcher, self._lib.allblue_channel_watch_state,
+                           ffi.callback("allblue_watch_state_fn", _state))
+
+    def set_custom_flow(self, flow: CustomFlowConfig | None) -> None:
+        pins = () if flow is None else _flow(flow)
+        with self._lock:
+            check(self._lib.allblue_channel_set_custom_flow(self._live(), pins[0] if pins else ffi.NULL))
+            self._pins["flow"] = pins
+
+    def close(self) -> None:
+        with self._lock:
+            if self._ptr is None:
+                return
+            for watcher in list(self._watches):
+                watcher.close()
+            check(self._lib.allblue_channel_close(self._ptr))
+            self._pins.clear()
+            self._ptr = None
+
+    def __enter__(self) -> Channel:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class AsyncChannel:
+    def __init__(self, channel: Channel) -> None:
+        self._channel = channel
+
+    @property
+    def state(self) -> ConnectionState:
+        return self._channel.state
+
+    @property
+    def max_packet_size(self) -> int:
+        return self._channel.max_packet_size
+
+    async def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT) -> None:
+        await asyncio.to_thread(self._channel.write, data, mode)
+
+    async def read(self, max_bytes: int, timeout: float | None = 2.0) -> bytes:
+        return await asyncio.to_thread(self._channel.read, max_bytes, timeout)
+
+    async def read_exact(self, length: int, timeout: float = 2.0) -> bytes:
+        return await asyncio.to_thread(self._channel.read_exact, length, timeout)
+
+    def try_read(self, max_bytes: int = 4096) -> bytes:
+        return self._channel.try_read(max_bytes)
+
+    def clear_read_buffer(self) -> None:
+        self._channel.clear_read_buffer()
+
+    def watch(self) -> Watcher:
+        return self._channel.watch()
+
+    def watch_state(self) -> StateWatcher:
+        return self._channel.watch_state()
+
+    def set_custom_flow(self, flow: CustomFlowConfig | None) -> None:
+        self._channel.set_custom_flow(flow)
+
+    async def close(self) -> None:
+        await asyncio.to_thread(self._channel.close)
+
+    async def __aenter__(self) -> AsyncChannel:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
