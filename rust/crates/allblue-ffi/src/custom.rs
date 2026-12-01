@@ -186,7 +186,10 @@ pub unsafe extern "C" fn allblue_custom_sink_notify_state(
 #[no_mangle]
 pub unsafe extern "C" fn allblue_custom_sink_free(p: *mut allblue_custom_sink_t) {
     if !p.is_null() {
-        // SAFETY: caller relinquishes the unique allocation once, after all sink calls finish.
-        drop(unsafe { Box::from_raw(p.cast::<Sink>()) });
+        crate::boundary::guard((), || {
+            // SAFETY: caller relinquishes the unique allocation once, after all sink calls finish.
+            drop(unsafe { Box::from_raw(p.cast::<Sink>()) });
+            Ok(())
+        });
     }
 }

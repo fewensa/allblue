@@ -176,29 +176,25 @@ static void discovery(void) {
     allblue_discover_watcher_t *watcher;
     size_t count;
     OK(allblue_devices(ALLBLUE_TRANSPORT_ALL, NULL, NULL, &devices, &count));
-    assert(!devices && count == 0);
+    for (size_t i = 0; i < count; ++i) {
+        assert(devices[i].id && devices[i].struct_size == sizeof(*devices));
+        assert(devices[i].transport >= ALLBLUE_TRANSPORT_BLE && devices[i].transport <= ALLBLUE_TRANSPORT_SERIAL);
+    }
     allblue_devices_free(devices, count);
     assert(allblue_devices(17, NULL, NULL, &devices, &count) == ALLBLUE_ERR_INVALID_ARG);
-    allblue_channel_t *ch;
-    allblue_ble_open_opts_t ble = {.struct_size = sizeof(ble)};
-    allblue_classic_open_opts_t classic = {.struct_size = sizeof(classic)};
-    allblue_usb_open_opts_t usb = {.struct_size = sizeof(usb)};
-    allblue_serial_open_opts_t serial = {.struct_size = sizeof(serial)};
-    assert(allblue_open_ble(&ble, &ch) == ALLBLUE_ERR_UNSUPPORTED && !ch);
-    assert(allblue_open_classic(&classic, &ch) == ALLBLUE_ERR_UNSUPPORTED && !ch);
-    assert(allblue_open_usb(&usb, &ch) == ALLBLUE_ERR_UNSUPPORTED && !ch);
-    assert(allblue_open_serial(&serial, &ch) == ALLBLUE_ERR_UNSUPPORTED && !ch);
     OK(allblue_discover(ALLBLUE_TRANSPORT_ALL, NULL, found, NULL, &scan));
     allblue_discover_stop(scan);
     OK(allblue_discover_watcher_open(ALLBLUE_TRANSPORT_ALL, 0, NULL, NULL, &watcher));
     OK(allblue_discover_watcher_try_next(watcher, &devices));
-    assert(!devices);
+    allblue_devices_free(devices, devices ? 1 : 0);
     allblue_discover_watcher_close(watcher);
 }
+void test_native(void);
 int main(void) {
     alarm(10);
     assert(allblue_abi_version() == ALLBLUE_ABI_VERSION);
     assert(strlen(allblue_version_string()) > 0);
+    test_native();
     discovery();
     struct driver d = {0};
     struct {

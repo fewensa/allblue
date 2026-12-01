@@ -1,9 +1,9 @@
 //! Exercise the public C header against the static and shared libraries.
 #![cfg(unix)]
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
 
-fn run(command: &mut Command) {
+fn run(command: &mut Command) -> Output {
     let output = command
         .output()
         .unwrap_or_else(|e| panic!("{command:?}: {e}"));
@@ -14,6 +14,7 @@ fn run(command: &mut Command) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    output
 }
 
 #[test]
@@ -27,6 +28,7 @@ fn c11_loopback() {
         ("ble", cfg!(feature = "ble")),
         ("classic", cfg!(feature = "classic")),
         ("usb", cfg!(feature = "usb")),
+        ("libusb", cfg!(feature = "libusb")),
         ("serial", cfg!(feature = "serial")),
     ]
     .into_iter()
@@ -34,17 +36,24 @@ fn c11_loopback() {
     .collect::<Vec<_>>()
     .join(",");
     // Ask Cargo to stage the two linkable artifacts at its public build output paths.
-    run(Command::new(env!("CARGO"))
+    let build = run(Command::new(env!("CARGO"))
         .current_dir(crate_dir)
         .args([
-            "build",
+            "rustc",
             "--offline",
+            "--no-default-features",
             "--lib",
             "--features",
             &features,
             "--target-dir",
         ])
-        .arg(target));
+        .arg(target)
+        .args(["--", "--print=native-static-libs"]));
+    let diagnostics = String::from_utf8_lossy(&build.stderr);
+    let native_libs = diagnostics
+        .lines()
+        .find_map(|line| line.strip_prefix("note: native-static-libs: "))
+        .unwrap_or_else(|| panic!("missing static link flags: {diagnostics}"));
     let lib = target.join("debug");
     let bin = tmp.join(format!("c11-loopback-{}", std::process::id()));
     std::fs::create_dir_all(tmp).unwrap_or_else(|e| panic!("test directory: {e}"));
@@ -61,12 +70,19 @@ fn c11_loopback() {
         ])
         .arg(crate_dir.join("../../../c/include"))
         .arg(crate_dir.join("tests/loopback.c"))
-        .arg(crate_dir.join("tests/parser_drain.c"));
+        .arg(crate_dir.join("tests/parser_drain.c"))
+        .arg(crate_dir.join("tests/native.c"));
+        for name in features.split(',').filter(|s| !s.is_empty()) {
+            cc.arg(format!("-DHAS_{}=1", name.to_ascii_uppercase()));
+        }
         if archive {
-            cc.arg(lib.join("liballblue_ffi.a")).args(["-ldl", "-lm"]);
+            cc.arg(lib.join("liballblue_ffi.a"))
+                .args(native_libs.split_whitespace());
         } else {
             cc.arg("-L").arg(&lib).arg("-lallblue_ffi");
         }
+        #[cfg(target_os = "linux")]
+        cc.arg("-lutil");
         run(cc.arg("-o").arg(&bin));
         run(Command::new(&bin)
             .env("LD_LIBRARY_PATH", &lib)

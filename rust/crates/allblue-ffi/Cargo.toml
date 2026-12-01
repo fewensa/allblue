@@ -10,13 +10,22 @@ repository.workspace = true
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
-ble = []
-classic = []
-usb = []
-serial = []
+default = ["ble", "classic", "usb", "serial"]
+ble = ["dep:allblue-ble"]
+classic = ["dep:allblue-classic"]
+usb = ["dep:allblue-usb"]
+libusb = ["usb", "allblue-usb/libusb"]
+serial = ["dep:allblue-serial"]
 
 [dependencies]
 allblue-core = { path = "../allblue-core" }
+allblue-ble = { path = "../allblue-ble", optional = true }
+allblue-classic = { path = "../allblue-classic", optional = true }
+allblue-usb = { path = "../allblue-usb", optional = true }
+allblue-serial = { path = "../allblue-serial", optional = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.21", default-features = false }
 
 [lints.rust]
 unsafe_code = "allow"

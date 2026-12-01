@@ -1,0 +1,70 @@
+use super::options::{capacity, string};
+use super::*;
+use allblue_serial::{
+    DataBits, Parity, SerialBackend, SerialChannelDriver, SerialEndpoint, SerialFlowControl,
+    StopBits,
+};
+
+fn desktop() -> Result<&'static dyn SerialBackend> {
+    #[cfg(windows)]
+    {
+        Ok(&allblue_serial::backend::WindowsComBackend)
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        Ok(&allblue_serial::backend::UnixTermiosBackend)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        Err(unsupported())
+    }
+}
+
+pub(super) const HOOKS: Hooks = Hooks {
+    snapshot: || allblue_serial::devices(None),
+    start: |sink| desktop()?.watch_ports(sink),
+};
+
+pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHandle> {
+    // SAFETY: the caller keeps the optional path string readable through open.
+    let mut ep = SerialEndpoint::new(unsafe { string(opts.path)? }.unwrap_or_default());
+    if opts.baud_rate != 0 {
+        ep.baud_rate = opts.baud_rate;
+    }
+    ep.data_bits = match opts.data_bits {
+        0 | 8 => DataBits::Eight,
+        5 => DataBits::Five,
+        6 => DataBits::Six,
+        7 => DataBits::Seven,
+        _ => return Err(invalid("Invalid serial data bits")),
+    };
+    ep.parity = match opts.parity {
+        0 => Parity::None,
+        1 => Parity::Odd,
+        2 => Parity::Even,
+        _ => return Err(invalid("Invalid serial parity")),
+    };
+    ep.stop_bits = match opts.stop_bits {
+        0 | 1 => StopBits::One,
+        2 => StopBits::Two,
+        _ => return Err(invalid("Invalid serial stop bits")),
+    };
+    ep.flow_control = match opts.flow_control {
+        0 => SerialFlowControl::None,
+        1 => SerialFlowControl::RtsCts,
+        2 => SerialFlowControl::XonXoff,
+        _ => return Err(invalid("Invalid serial flow control")),
+    };
+    ep.android_fd = (opts.android_fd >= 0).then_some(opts.android_fd);
+    ep.vid = (opts.vid != 0).then_some(opts.vid);
+    ep.pid = (opts.pid != 0).then_some(opts.pid);
+    ep.channel.ring_capacity = capacity(opts.ring_capacity);
+    if ep.android_fd.is_some() {
+        #[cfg(any(target_os = "android", target_os = "linux"))]
+        return SerialChannelDriver::open(&allblue_serial::backend::AndroidUsbSerialBackend, ep)
+            .map(ChannelHandle::new);
+        #[cfg(not(any(target_os = "android", target_os = "linux")))]
+        return Err(unsupported());
+    }
+    SerialChannelDriver::open(desktop()?, ep).map(ChannelHandle::new)
+}
