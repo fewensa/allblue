@@ -1,0 +1,4 @@
+module CALLBlue {
+    header "bridge.h"
+    export *
+}

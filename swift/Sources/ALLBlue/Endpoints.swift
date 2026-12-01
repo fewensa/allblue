@@ -1,0 +1,101 @@
+import CALLBlue
+import Foundation
+
+public enum Transport: Int32, Sendable { case all, ble, classic, usb, serial }
+public enum ConnectionState: Int32, Sendable { case connecting, connected, disconnecting, disconnected }
+public enum WriteMode: Int32, Sendable { case `default`, singlePacket, chunked, ivtFf03, customFlow = 1000 }
+public enum BleProfile: Int32, Sendable { case auto, ivtFf00, fscUart, custom = 1000 }
+public enum UsbBackend: Int32, Sendable { case auto, usbPrint, winUsb, libusb }
+public enum Parity: UInt8, Sendable { case none, odd, even }
+public enum StopBits: UInt8, Sendable { case one = 1, two }
+public enum SerialFlowControl: UInt8, Sendable { case none, rtsCts, xonXoff }
+
+public enum ALLBlueEndpoint: Sendable {
+    case ble(deviceId: String, profile: BleProfile = .auto, serviceUuid: String? = nil,
+             writeUuid: String? = nil, notifyUuid: String? = nil, flowUuid: String? = nil,
+             writeWithResponse: Bool? = nil, writeMode: WriteMode = .default, overrideChunkSize: Int = 0,
+             customFlow: CustomFlowConfig? = nil, connectTimeout: TimeInterval = 0)
+    case classic(deviceId: String, sppUuid: String? = nil, mfiProtocol: String? = nil,
+                 secure: Bool = true, connectTimeout: TimeInterval = 0)
+    case usb(vid: UInt16, pid: UInt16, serialNumber: String? = nil, interfaceNumber: UInt8? = nil,
+             inEndpoint: UInt8? = nil, outEndpoint: UInt8? = nil, backend: UsbBackend = .auto,
+             openTimeout: TimeInterval = 0)
+    case serial(path: String, baudRate: UInt32 = 115_200, dataBits: UInt8 = 8, parity: Parity = .none,
+                stopBits: StopBits = .one, flowControl: SerialFlowControl = .none)
+}
+
+// Holds UTF-8 buffers for the duration of a synchronous native open.
+private final class Strings {
+    var buffers: [UnsafeMutablePointer<CChar>] = []
+    func copy(_ string: String?) throws -> UnsafePointer<CChar>? {
+        guard let string else { return nil }
+        guard !string.utf8.contains(0) else { throw ALLBlueError.invalid("Embedded NUL in endpoint") }
+        guard let buffer = strdup(string) else { throw ALLBlueError(code: .io, message: "Allocation failed") }
+        buffers.append(buffer)
+        return UnsafePointer(buffer)
+    }
+    deinit { for buffer in buffers { free(buffer) } }
+}
+
+extension ALLBlueEndpoint {
+    func open() throws -> ALLBlueChannel {
+        let strings = Strings()
+        defer { withExtendedLifetime(strings) {} }
+        var pointer: OpaquePointer?
+        var parser: Unmanaged<FlowBox>?
+        switch self {
+        case let .ble(id, profile, service, write, notify, flow, response, mode, chunk, config, timeout):
+            guard chunk >= 0 else { throw ALLBlueError.invalid("Negative chunk size") }
+            var options = allblue_ble_open_opts_t()
+            options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
+            options.device_id = try strings.copy(id)
+            options.profile = profile.rawValue
+            options.service_uuid = try strings.copy(service)
+            options.write_uuid = try strings.copy(write)
+            options.notify_uuid = try strings.copy(notify)
+            options.flow_uuid = try strings.copy(flow)
+            options.write_with_response = response.map { $0 ? 1 : 0 } ?? -1
+            options.write_mode = mode.rawValue
+            options.override_chunk_size = chunk
+            options.connect_timeout_ms = try milliseconds(timeout)
+            parser = try withFlow(config) { descriptor in
+                options.custom_flow = descriptor
+                try check(allblue_open_ble(&options, &pointer))
+            }
+        case let .classic(id, uuid, mfi, secure, timeout):
+            var options = allblue_classic_open_opts_t()
+            options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
+            options.device_id = try strings.copy(id)
+            options.spp_uuid = try strings.copy(uuid)
+            options.mfi_protocol = try strings.copy(mfi)
+            options.secure = secure ? 1 : 0
+            options.connect_timeout_ms = try milliseconds(timeout)
+            try check(allblue_open_classic(&options, &pointer))
+        case let .usb(vid, pid, serial, interface, input, output, backend, timeout):
+            var options = allblue_usb_open_opts_t()
+            options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
+            options.vid = vid
+            options.pid = pid
+            options.serial_number = try strings.copy(serial)
+            options.interface_number = interface.map(Int32.init) ?? -1
+            options.in_endpoint = input.map(Int32.init) ?? -1
+            options.out_endpoint = output.map(Int32.init) ?? -1
+            options.android_fd = -1
+            options.backend = backend.rawValue
+            options.open_timeout_ms = try milliseconds(timeout)
+            try check(allblue_open_usb(&options, &pointer))
+        case let .serial(path, rate, bits, parity, stops, flow):
+            var options = allblue_serial_open_opts_t()
+            options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
+            options.path = try strings.copy(path)
+            options.baud_rate = rate
+            options.data_bits = bits
+            options.parity = parity.rawValue
+            options.stop_bits = stops.rawValue
+            options.flow_control = flow.rawValue
+            options.android_fd = -1
+            try check(allblue_open_serial(&options, &pointer))
+        }
+        return ALLBlueChannel(pointer!, parser: parser)
+    }
+}
