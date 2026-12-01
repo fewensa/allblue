@@ -1,0 +1,159 @@
+#include "common.h"
+
+enum { DATA, STATE, DISCOVER };
+typedef struct {
+    int kind;
+    int32_t state;
+    size_t length;
+    allblue_device_t *device;
+    uint8_t data[];
+} Event;
+typedef struct {
+    napi_env env;
+    napi_ref owner;
+    Channel *channel;
+    Api api;
+    allblue_discoverer_t *discovery;
+    uint64_t id;
+    napi_threadsafe_function notify;
+    napi_deferred *flushed;
+    bool active;
+} Watch;
+static const napi_type_tag watch_tag = { UINT64_C(0x298709fcb327be15), UINT64_C(0x9d4c7305d426ea95) };
+
+static void deliver(napi_env env, napi_value fn, void *ctx, void *data) {
+    (void)ctx;
+    Event *e = data;
+    if (env && fn) {
+        napi_value arg, receiver;
+        if (e->kind == DATA) arg = bytes(env, e->data, e->length);
+        else if (e->kind == STATE) arg = integer(env, e->state);
+        else arg = device_value(env, e->device);
+        napi_get_undefined(env, &receiver);
+        if (arg) napi_call_function(env, receiver, fn, 1, &arg, NULL);
+    }
+    drop_device(e->device);
+    free(e);
+}
+static void post(Watch *w, Event *e) {
+    if (napi_call_threadsafe_function(w->notify, e, napi_tsfn_nonblocking) != napi_ok)
+        deliver(NULL, NULL, NULL, e);
+}
+static void on_data(const uint8_t *p, size_t n, void *ctx) {
+    if (n > SIZE_MAX - sizeof(Event)) return;
+    Event *e = calloc(1, sizeof(Event) + n);
+    if (!e) return;
+    if (n) memcpy(e->data, p, n);
+    e->length = n;
+    post(ctx, e);
+}
+static void on_state(int32_t state, void *ctx) {
+    Event *e = calloc(1, sizeof(Event));
+    if (!e) return;
+    e->kind = STATE;
+    e->state = state;
+    post(ctx, e);
+}
+static void on_device(const allblue_device_t *device, void *ctx) {
+    Event *e = calloc(1, sizeof(Event));
+    if (!e) return;
+    e->kind = DISCOVER;
+    e->device = copy_device(device);
+    if (e->device) post(ctx, e);
+    else free(e);
+}
+static void drain(Watch *w) {
+    if (w->active) {
+        if (w->discovery) w->api.allblue_discover_stop(w->discovery);
+        else w->api.allblue_channel_unwatch(w->channel->raw, w->id);
+        w->active = false;
+    }
+    // No transport callback can access the TSFN after native drain returns.
+    if (w->notify) napi_release_threadsafe_function(w->notify, napi_tsfn_release);
+    w->notify = NULL;
+    if (w->owner) {
+        release_channel_user(w->channel);
+        napi_delete_reference(w->env, w->owner);
+        w->owner = NULL;
+    }
+}
+static void cleanup(void *data) { drain(data); }
+static void flushed(napi_env env, void *data, void *hint) {
+    (void)hint;
+    napi_deferred *promise = data;
+    if (env && *promise) {
+        napi_value result;
+        napi_get_undefined(env, &result);
+        napi_resolve_deferred(env, *promise, result);
+    }
+    free(promise);
+}
+static void finalize(napi_env env, void *data, void *hint) {
+    (void)hint;
+    napi_remove_env_cleanup_hook(env, cleanup, data);
+    drain(data);
+    free(data);
+}
+napi_value observe(napi_env env, napi_callback_info info) {
+    napi_value args[4], label, token;
+    void *ctx;
+    int64_t kind, option;
+    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], DATA, DISCOVER, &kind) ||
+        !number(env, args[2], 0, UINT32_MAX, &option)) return NULL;
+    Binding *b = ctx;
+    if (!b->loaded) return fail(env, "Library not loaded");
+    Channel *c = NULL;
+    if (kind != DISCOVER) {
+        c = channel_arg(env, args[1]);
+        if (!c) return NULL;
+        if (c->closing) { napi_throw(env, js_error(env, -5, "Channel closed")); return NULL; }
+    }
+    Watch *w = calloc(1, sizeof(*w));
+    if (!w) return fail(env, "Out of memory");
+    w->api = b->api;
+    w->channel = c;
+    w->env = env;
+    napi_create_string_utf8(env, "ALLBlue subscription", NAPI_AUTO_LENGTH, &label);
+    w->flushed = calloc(1, sizeof(*w->flushed));
+    if (!w->flushed || napi_create_threadsafe_function(env, args[3], NULL, label, kind == DATA ? (size_t)option : 0,
+            1, w->flushed, flushed, NULL, deliver, &w->notify) != napi_ok) {
+        free(w->flushed);
+        free(w);
+        return fail(env, "Invalid subscription callback");
+    }
+    int status;
+    if (c) {
+        if (napi_create_reference(env, args[1], 1, &w->owner) != napi_ok) {
+            drain(w); free(w); return fail(env, "Cannot retain channel");
+        }
+        ++c->users;
+    }
+    if (kind == DATA) status = w->api.allblue_channel_watch(c->raw, on_data, w, &w->id);
+    else if (kind == STATE) status = w->api.allblue_channel_watch_state(c->raw, on_state, w, &w->id);
+    else status = w->api.allblue_discover((int32_t)option, NULL, on_device, w, &w->discovery);
+    if (status) {
+        napi_value error = js_error(env, status, w->api.allblue_last_error_message());
+        drain(w); free(w); napi_throw(env, error); return NULL;
+    }
+    w->active = true;
+    if (napi_create_external(env, w, finalize, NULL, &token) != napi_ok) {
+        drain(w); free(w); return fail(env, "Cannot retain subscription");
+    }
+    napi_type_tag_object(env, token, &watch_tag);
+    napi_add_env_cleanup_hook(env, cleanup, w);
+    return token;
+}
+napi_value stop_observing(napi_env env, napi_callback_info info) {
+    napi_value token, result;
+    bool match = false;
+    void *data;
+    if (!get_args(env, info, 1, &token, NULL)) return NULL;
+    if (napi_check_object_type_tag(env, token, &watch_tag, &match) != napi_ok || !match ||
+        napi_get_value_external(env, token, &data) != napi_ok) return fail(env, "Invalid subscription");
+    Watch *w = data;
+    if (w->notify) {
+        if (napi_create_promise(env, w->flushed, &result) != napi_ok) return fail(env, "Cannot drain subscription");
+        drain(w);
+    } else napi_get_undefined(env, &result);
+    return result;
+}

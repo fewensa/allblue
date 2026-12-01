@@ -1,0 +1,44 @@
+{
+  "name": "@allblue/node",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "./build/index.js",
+  "types": "./build/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./build/index.d.mts",
+        "default": "./build/index.mjs"
+      },
+      "require": {
+        "types": "./build/index.d.ts",
+        "default": "./build/index.js"
+      }
+    }
+  },
+  "files": [
+    "build/*.js",
+    "build/*.mjs",
+    "build/*.d.ts",
+    "build/*.d.mts",
+    "build/*.node",
+    "scripts/install.cjs"
+  ],
+  "scripts": {
+    "build": "tsc && node ../core/scripts/esm.mjs && node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "postinstall": "node scripts/install.cjs",
+    "test": "node --expose-gc --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@allblue/core": "workspace:*",
+    "tar": "^7.5.24",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/yauzl": "^3.4.0"
+  }
+}
