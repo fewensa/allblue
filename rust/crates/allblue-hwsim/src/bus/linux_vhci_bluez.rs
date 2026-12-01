@@ -129,10 +129,7 @@ impl BluezBus {
             ])
             .ok_or("btvirt missing")?,
         );
-        // An LE-only pair keeps generic Device1.Connect on the GATT bearer.
-        if mode == RadioMode::LowEnergy {
-            btvirt.arg("-L");
-        }
+        // Dual-mode controllers get distinct public addresses from btvirt.
         btvirt.arg("-l2");
         this.spawn(btvirt)?;
         let mut daemon = Command::new(
@@ -144,9 +141,13 @@ impl BluezBus {
             .ok_or("bluetoothd missing")?,
         );
         let settings = this.dir.path().join("main.conf");
+        let controller_mode = match mode {
+            RadioMode::LowEnergy => "le",
+            RadioMode::Dual => "dual",
+        };
         fs::write(
             &settings,
-            "[General]\nName=ALLBlue\nControllerMode=dual\n[Policy]\nAutoEnable=false\n",
+            format!("[General]\nName=ALLBlue\nControllerMode={controller_mode}\n[Policy]\nAutoEnable=false\n"),
         )?;
         daemon
             .args(["--nodetach", "--experimental", "--configfile"])

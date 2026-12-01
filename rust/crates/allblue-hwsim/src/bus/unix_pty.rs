@@ -20,12 +20,25 @@ impl PtyWireHarness {
         grantpt(&master)?;
         unlockpt(&master)?;
         let name = ptsname(&master, Vec::new())?;
-        let mut settings = tcgetattr(&master)?;
+        let slave = PathBuf::from(std::ffi::OsString::from_vec(name.into_bytes()));
+        // macOS exposes the terminal attributes on the slave.
+        #[cfg(target_os = "macos")]
+        let terminal = &{
+            use rustix::fs::{open, Mode, OFlags};
+            open(
+                &slave,
+                OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?
+        };
+        #[cfg(target_os = "linux")]
+        let terminal = &master;
+        let mut settings = tcgetattr(terminal)?;
         settings.make_raw();
-        tcsetattr(&master, OptionalActions::Now, &settings)?;
+        tcsetattr(terminal, OptionalActions::Now, &settings)?;
         Ok(Self {
             master: master.into(),
-            slave: std::ffi::OsString::from_vec(name.into_bytes()).into(),
+            slave,
         })
     }
 
