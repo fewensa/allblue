@@ -232,6 +232,8 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install Mach-O inspection tools
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends llvm
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
@@ -502,6 +504,8 @@ jobs:
       VERSION: ${{ needs.verify-tag.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - name: Install Mach-O inspection tools
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends llvm
       - uses: actions/download-artifact@v8
         if: needs.verify-tag.outputs.dry_run == 'true'
         with:
