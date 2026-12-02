@@ -4,8 +4,8 @@ use crate::{
     discovery::Discoverer,
     net_abi::*,
 };
-use allblue_core::{ALLBlueDevice, DeviceDetail, DiscoverySink, Error, Result};
-use allblue_net::{NetDiscoveryConfig, NetDiscoveryProvider};
+use allblue_core::{Error, Result};
+use allblue_net::{NetDetail, NetDiscoveryConfig, NetDiscoveryProvider, NetDiscoverySink};
 use std::{
     ffi::{c_char, c_void, CString},
     ptr,
@@ -22,14 +22,11 @@ fn optional(s: Option<&str>) -> Option<CString> {
 fn raw(s: &Option<CString>) -> *const c_char {
     s.as_ref().map_or(ptr::null(), |s| s.as_ptr())
 }
-impl DiscoverySink for Receiver {
+impl NetDiscoverySink for Receiver {
     fn report_error(&self, _: Error) {
         self.calls.stop()
     }
-    fn push_device(&self, d: ALLBlueDevice) {
-        let DeviceDetail::Net(n) = d.detail else {
-            return;
-        };
+    fn found(&self, n: NetDetail) {
         let Some(_call) = self.calls.enter() else {
             return;
         };
@@ -86,6 +83,7 @@ pub(super) fn start(
         ctx,
         calls: calls.clone(),
     };
-    let backend = NetDiscoveryProvider::start(cfg, Arc::new(r)).inspect_err(|_| calls.stop())?;
+    let backend =
+        NetDiscoveryProvider::start_details(cfg, Arc::new(r)).inspect_err(|_| calls.stop())?;
     Ok(Discoverer { calls, backend })
 }

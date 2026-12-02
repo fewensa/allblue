@@ -1,10 +1,9 @@
 use super::{interfaces, mdns, tcp_probe, udp_probe};
 use crate::{socket_sys::error, NetDetail, NetDiscoveryConfig, NetProtocol, NetworkBinding};
 use allblue_core::{
-    ALLBlueDevice, DeviceDetail, DiscoveryBackend, DiscoverySink, Result, Transport,
+    ALLBlueDevice, DeviceDetail, DiscoveryBackend, DiscoverySink, Error, Result, Transport,
 };
 use std::{
-    collections::HashSet,
     net::SocketAddr,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -13,32 +12,58 @@ use std::{
     time::Duration,
 };
 
-type Sighting = (NetProtocol, String, u16, Option<u32>, Option<String>);
+/// Receives resolved network metadata directly, including binary probe and TXT values.
+pub trait NetDiscoverySink: Send + Sync {
+    fn found(&self, detail: NetDetail);
+    fn report_error(&self, error: Error);
+}
+struct DeviceSink(Arc<dyn DiscoverySink>);
+impl NetDiscoverySink for DeviceSink {
+    fn found(&self, n: NetDetail) {
+        let protocol = match n.protocol {
+            NetProtocol::Tcp => "tcp",
+            NetProtocol::Udp => "udp",
+        };
+        self.0.push_device(ALLBlueDevice {
+            id: format!("{protocol}://{}:{}", n.host, n.port),
+            name: n.hostname.clone(),
+            transport: Transport::Net,
+            detail: DeviceDetail::Net(n),
+        });
+    }
+    fn report_error(&self, error: Error) {
+        self.0.report_error(error);
+    }
+}
+
+type Sighting = (i32, String, u16, Option<u32>, Option<String>);
 
 pub(super) struct Scan {
     stopped: AtomicBool,
-    sink: Arc<dyn DiscoverySink>,
-    seen: Mutex<HashSet<Sighting>>,
+    sink: Arc<dyn NetDiscoverySink>,
+    seen: Mutex<Vec<Sighting>>,
 }
 impl Scan {
     pub(super) fn running(&self) -> bool {
         !self.stopped.load(Ordering::Acquire)
     }
     pub(super) fn emit(&self, n: NetDetail) {
-        let fresh = self.seen.lock().unwrap_or_else(|p| p.into_inner()).insert((
-            n.protocol,
+        let key = (
+            n.protocol as i32,
             n.host.clone(),
             n.port,
             n.interface_index,
             n.service_type.clone(),
-        ));
-        if fresh && self.running() {
-            self.sink.push_device(ALLBlueDevice {
-                id: format!("{:?}://{}:{}", n.protocol, n.host, n.port),
-                name: n.hostname.clone(),
-                transport: Transport::Net,
-                detail: DeviceDetail::Net(n),
-            });
+        );
+        {
+            let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
+            match seen.binary_search(&key) {
+                Ok(_) => return,
+                Err(i) => seen.insert(i, key),
+            }
+        }
+        if self.running() {
+            self.sink.found(n);
         }
     }
 }
@@ -61,6 +86,12 @@ impl NetDiscoveryProvider {
     pub fn start(
         cfg: NetDiscoveryConfig,
         sink: Arc<dyn DiscoverySink>,
+    ) -> Result<Box<dyn DiscoveryBackend>> {
+        Self::start_details(cfg, Arc::new(DeviceSink(sink)))
+    }
+    pub fn start_details(
+        cfg: NetDiscoveryConfig,
+        sink: Arc<dyn NetDiscoverySink>,
     ) -> Result<Box<dyn DiscoveryBackend>> {
         let scan = Arc::new(Scan {
             sink,
