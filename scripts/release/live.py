@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import subprocess
 
+from swift_dist import verify_manifest
+
 from catalog import CRATES, DART, NPM, NUGET, PACKAGES, fetch, metadata, require
 from inspect_packages import assets, exact, npm_tarball, nuget, release_dist, wheels
 
@@ -86,7 +88,7 @@ def dotnet(pkg, version, dist, temp):
     nuget(path, pkg, version, dist)
 
 
-def go_swift(version, dist):
+def go(version):
     tag = "v" + version
     info = document(f"https://proxy.golang.org/github.com/fewensa/allblue/go/@v/{tag}.info")
     require(info["Version"] == tag, "Go proxy version mismatch")
@@ -96,10 +98,11 @@ def go_swift(version, dist):
     refs = dict(line.split()[::-1] for line in output.splitlines())
     commits = [refs.get(t+"^{}", refs[t]) for t in tags]
     require(commits[0] == commits[1], "Go tag does not point to release commit")
-    swift = fetch(f"https://raw.githubusercontent.com/fewensa/allblue/{commits[0]}/Package.swift").decode()
-    doc = json.loads((dist / "manifest.json").read_text())
-    for pkg in PACKAGES:
-        import re
-        row = doc["packages"][pkg]["targets"]["apple-xcframework"]
-        pattern = rf'url:\s*"[^"]*/{re.escape(row["asset"])}",\s*checksum:\s*"{row["sha256"]}"'
-        require(re.search(pattern, swift), f"Swift checksum mismatch: {pkg}")
+
+
+def swift(version, dist):
+    repo = "fewensa/allblue-swift"
+    ref = document(f"https://api.github.com/repos/{repo}/git/ref/tags/{version}")
+    require(ref["ref"] == "refs/tags/" + version, "Missing Swift distribution tag")
+    text = fetch(f"https://raw.githubusercontent.com/{repo}/{version}/Package.swift").decode()
+    verify_manifest(text, json.loads((dist / "manifest.json").read_bytes()), version)

@@ -4,11 +4,11 @@ import argparse
 from contextlib import contextmanager, ExitStack
 import ctypes as c
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import importlib.util
 import io
 import json
 import multiprocessing
 import os
+import re
 from pathlib import Path
 import shutil
 import socket
@@ -110,14 +110,20 @@ def mirror(archive):
         def do_GET(self):
             with route_lock:
                 routes.append(self.path)
-            if self.path not in (f"/v{VERSION}/{ASSET}", f"{PREFIX}/v{VERSION}/{ASSET}"):
+            file = archive
+            if self.path == f"{PREFIX}/v{VERSION}/SHA256SUMS.txt":
+                file = archive.with_name("SHA256SUMS.txt")
+            elif self.path not in (f"/v{VERSION}/{ASSET}", f"{PREFIX}/v{VERSION}/{ASSET}"):
+                self.send_error(404)
+                return
+            if not file.is_file():
                 self.send_error(404)
                 return
             time.sleep(0.1)
             self.send_response(200)
-            self.send_header("Content-Length", str(archive.stat().st_size))
+            self.send_header("Content-Length", str(file.stat().st_size))
             self.end_headers()
-            with archive.open("rb") as reader:
+            with file.open("rb") as reader:
                 shutil.copyfileobj(reader, self.wfile)
 
         def log_message(self, fmt, *args):
@@ -175,7 +181,7 @@ def expect_error(error, action):
         action()
     except error as exc:
         return str(exc)
-    raise AssertionError(f"Expected {error.__name__}")
+    raise AssertionError(f"Expected {error}")
 
 
 def smoke(path):
@@ -236,6 +242,44 @@ def exercise(root, archive, pin, url, routes):
             assert "cargo" in message and "PATH" in message, message
     assert routes == [f"{PREFIX}/v{VERSION}/{ASSET}"]
     print("5. Offline Cargo build passed native loopback; missing cargo diagnosed.", flush=True)
+
+
+def checksum_fallback(root, archive, pin, url):
+    # Exercise the Zig resolver and the CMake fetch path against the same release.
+    cmake = root / "fetch.cmake"
+    cmake.write_text(f'''cmake_minimum_required(VERSION 3.20)
+set(CMAKE_SYSTEM_NAME "{dict(linux="Linux", darwin="Darwin", win32="Windows")[sys.platform]}")
+set(CMAKE_SYSTEM_PROCESSOR "{resolver.platform.machine()}")
+set(CMAKE_SIZEOF_VOID_P {c.sizeof(c.c_void_p)})
+set(ALLBlue_VERSION "{VERSION}")
+include("{(resolver.ROOT / 'c/cmake/FetchPrebuilt.cmake').as_posix()}")
+allblue_fetch_package(output "{PKG}")
+''')
+    key = "ALLBLUE_HASH_" + re.sub("[^A-Za-z0-9]", "_", ASSET)
+    sums = archive.with_name("SHA256SUMS.txt")
+    for mode, static, entry, ok in [
+        ("pinned", pin, None, True), ("pinned-mismatch", "1"*64, pin+"  "+ASSET, False),
+        ("fallback", None, pin.upper()+"  "+ASSET, True), ("mismatch", None, "1"*64+"  "+ASSET, False),
+        ("missing", None, pin+"  "+ASSET+".other", False), ("unavailable", None, None, False),
+        ("invalid", None, "xyz  "+ASSET, False), ("zero", None, "0"*64+"  "+ASSET, False),
+        ("duplicate", None, (pin+"  "+ASSET+"\n")*2, False),
+    ]:
+        if entry is None:
+            sums.unlink(missing_ok=True)
+        else:
+            sums.write_text(entry + "\n")
+        with patch.dict(os.environ, ALLBLUE_BUILD_FROM_SOURCE="0", ALLBLUE_OFFLINE="0",
+                        ALLBLUE_MIRROR_URL=url + PREFIX, ALLBLUE_CACHE_DIR=str(root / ("zig-" + mode))):
+            if ok:
+                smoke(resolve(static))
+            else:
+                expect_error((resolver.ChecksumMismatchError, OSError), lambda: resolve(static))
+            args = ["cmake", f"-DALLBLUE_CACHE_DIR={root / ('c-' + mode)}"]
+            if static is not None:
+                args.append(f"-D{key}=SHA256={static}")
+            result = subprocess.run([*args, "-P", cmake], capture_output=True, text=True)
+            assert (result.returncode == 0) == ok, (mode, result.stderr)
+    print("C and Zig resolvers verified static and release checksums against the mirror.")
 
 
 def synthetic_archive(path, names, link=None):
@@ -382,88 +426,6 @@ def sdk_pins(root, manifest):
     print("SDK pins: SDK and companion files passed read-only drift and repair checks.")
 
 
-def release_promotion(repo, dist_dir):
-    spec = importlib.util.spec_from_file_location("sync_sdk_hashes", resolver.ROOT / "scripts/sync-sdk-hashes.py")
-    sync_mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(sync_mod)
-
-    repo.mkdir()
-    for rel, content in [
-        ("rust/Cargo.toml", f'[workspace.package]\nversion = "{VERSION}"\n'),
-        ("rust/crates/allblue-core/src/lib.rs", "// baseline\n"),
-        ("go/allblue.go", "package allblue\n"),
-        ("README.md", "# ALLBlue\n"),
-        ("CHANGELOG.md", "# Changelog\n"),
-    ]:
-        target = repo / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
-    for _, rel, _ in sync_mod.OUTPUTS:
-        target = repo / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(sync_mod.render(target, [], f"{resolver.MIRROR}/v{VERSION}"), encoding="utf-8")
-
-    script = "prepare-release.py"
-    cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION, error="Incomplete SDK hash pins")
-    cli(script, "--repo-root", repo, "--check-populated", error="Incomplete SDK hash pins")
-
-    def git(*args):
-        return subprocess.check_output(
-            ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
-             "-c", "commit.gpgsign=false", *args],
-            text=True,
-        ).strip()
-
-    git("init")
-    git("add", "-A")
-    git("commit", "-m", "chore: baseline")
-    c1 = git("rev-parse", "HEAD")
-    cli(script, "--repo-root", repo, "--verify-promotion-diff", f"{c1}..{c1}")
-
-    bad_dist = repo.parent / "bad-dist"
-    shutil.copytree(dist_dir, bad_dist)
-    (bad_dist / "SHA256SUMS.txt").write_text("0" * 64 + "  tampered.tar.gz\n", encoding="utf-8")
-    cli(script, "--repo-root", repo, "--dist-dir", bad_dist, error="SHA256SUMS.txt")
-
-    output = cli(script, "--repo-root", repo, "--dist-dir", dist_dir)
-    assert f"Prepared {len(sync_mod.OUTPUTS)} SDK hash-pin files for v{VERSION}" in output, output
-    assert "0123456789abcdef0123456789abcdef01234567" in output, output
-    cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION)
-    cli(script, "--repo-root", repo, "--check-populated", "--version", "0.2.0", error="Incomplete SDK hash pins")
-
-    manifest = json.loads((dist_dir / "manifest.json").read_bytes())
-    xcf_hash = manifest["packages"]["allblue"]["targets"]["apple-xcframework"]["sha256"]
-    for name in ("Package.swift", "swift/Package.swift"):
-        swift_pkg = repo / name
-        original = swift_pkg.read_text(encoding="utf-8")
-        swift_pkg.write_text(original.replace(xcf_hash, "0" * 64), encoding="utf-8")
-        cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION, error=name)
-        swift_pkg.write_text(original, encoding="utf-8")
-    cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION)
-
-    (repo / "README.md").write_text("# ALLBlue\nRelease v0.1.0\n", encoding="utf-8")
-    (repo / "CHANGELOG.md").write_text("# Changelog\n- v0.1.0\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-m", "chore(release): sync SDK SHA-256 pins for v0.1.0")
-    c2 = git("rev-parse", "HEAD")
-    cli(script, "--repo-root", repo, "--verify-promotion-diff", f"{c1}..{c2}")
-
-    (repo / "rust/crates/allblue-core/src/lib.rs").write_text("// modified\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-m", "fix(core): mutate rust source")
-    c3 = git("rev-parse", "HEAD")
-    cli(script, "--repo-root", repo, "--verify-promotion-diff", f"{c1}..{c3}",
-        error="rust/crates/allblue-core/src/lib.rs")
-
-    git("reset", "--hard", c2)
-    (repo / "go/allblue.go").write_text("package allblue\n// modified\n", encoding="utf-8")
-    git("add", "-A")
-    git("commit", "-m", "fix(go): mutate sdk source")
-    c4 = git("rev-parse", "HEAD")
-    cli(script, "--repo-root", repo, "--verify-promotion-diff", f"{c1}..{c4}", error="go/allblue.go")
-    print("Release promotion: check-populated gate, dist-dir sync, and promotion-diff allowlist verified.")
-
-
 def main():
     if not __debug__:
         sys.exit("Run the verification suite without Python optimization so assertions are enabled.")
@@ -482,7 +444,6 @@ def main():
         dist_dir = root / "dist"
         manifest = manifests(dist_dir)
         sdk_pins(root / "sdks", manifest)
-        release_promotion(root / "promotion", dist_dir)
         archive = root / ASSET
         if args.dist_dir:
             shutil.copyfile(args.dist_dir / ASSET, archive)
@@ -495,6 +456,7 @@ def main():
             pin = resolver.sha256(archive)
         with mirror(archive) as (url, routes):
             exercise(root, archive, pin, url, routes)
+            checksum_fallback(root, archive, pin, url)
 
 
 if __name__ == "__main__":

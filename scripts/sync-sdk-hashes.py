@@ -39,7 +39,7 @@ def read_pins(manifest):
     for pkg, package in manifest["packages"].items():
         for target, entry in package["targets"].items():
             asset, digest = entry["asset"], entry["sha256"]
-            if asset != asset_name(pkg, version, target) or not re.fullmatch("[0-9a-f]{64}", digest):
+            if asset != asset_name(pkg, version, target) or not re.fullmatch("[0-9a-f]{64}", digest) or digest == "0"*64:
                 raise ValueError(f"Invalid asset or SHA-256 for {pkg}/{target}")
             rows.append((asset, digest, pkg, target))
     return sorted(rows)

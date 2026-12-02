@@ -16,9 +16,13 @@ Set `ALLBLUE_LIB_DIR` to an absolute library directory to use a different build.
 
 ## Apple binaries
 
-With both local-build variables unset, SwiftPM links XCFrameworks. Release manifests supply the archive URLs and SHA-256 checksums. Set `ALLBLUE_MIRROR_URL` to a mirror's download root to fetch the same pinned archives from its version directory. For a development checkout before release pins exist, run `scripts/build-xcframework.sh` on macOS to populate `dist/`.
+Add the binary distribution to your Swift package dependencies:
 
-Add the checkout's `swift` directory as a local package dependency and select the product your application uses.
+```swift
+.package(url: "https://github.com/fewensa/allblue-swift", from: "0.1.0")
+```
+
+Select the `ALLBlue` or `ALLBlueHid` product. Pushing the main repository release tag with `git tag vX.Y.Z && git push origin vX.Y.Z` publishes the matching binary package.
 
 ## Channels
 

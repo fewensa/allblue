@@ -95,11 +95,8 @@ const resolve_release =
     \\import allblue_resolver as resolver
     \\text = pathlib.Path(manifest).read_text("ascii")
     \\version = re.search(r'\.version\s*=\s*"([^"]+)"', text)[1]
-    \\pins = dict(re.findall(r'\.@"([^"]+)"\s*=\s*"([0-9a-f]{64})"', text))
-    \\asset = resolver.asset_name(package, version, target)
-    \\if asset not in pins:
-    \\    sys.exit(f"No release pin for {asset}. Supply -Dallblue-lib-dir or -Dbuild-from-source=true.")
-    \\library = resolver.resolve(version, package, target, pins[asset])
+    \\pins = dict(re.findall(r'\.@"([^"]+)"\s*=\s*"([^"]*)"', text))
+    \\library = resolver.resolve(version, package, target, pins.get(resolver.asset_name(package, version, target)))
     \\root = library.parent.parent
     \\for directory in ("lib", "include", "bin"):
     \\    if (root / directory).is_dir():

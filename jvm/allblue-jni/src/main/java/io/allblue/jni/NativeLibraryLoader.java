@@ -131,18 +131,16 @@ final class NativeLibraryLoader {
         try (FileChannel channel = FileChannel.open(lock, CREATE, WRITE); FileLock guard = channel.lock()) {
             if (verified(library, marker)) return library;
             if ("1".equals(env.get("ALLBLUE_OFFLINE"))) throw new IOException("Offline cache miss for " + asset);
-            String pin = pins.getProperty(asset, "");
-            if (!pin.matches("[0-9a-f]{64}")) throw new IOException("Missing SHA-256 pin for " + asset);
+            String pin = pins.getProperty(asset);
+            if (pin == null) pin = releaseChecksum(env, asset);
+            if (!validPin(pin)) throw new IOException("Invalid SHA-256 pin for " + asset);
             Files.createDirectories(library.getParent());
             Path archive = Files.createTempFile(cache, "release-", ".tmp");
             Path staged = Files.createTempFile(library.getParent(), "library-", ".tmp");
             Path stamp = Files.createTempFile(dest, "marker-", ".tmp");
             try {
-                java.net.URLConnection download = new java.net.URL(downloadUrl(env, asset)).openConnection();
-                download.setConnectTimeout(10000);
-                download.setReadTimeout(60000);
-                try (InputStream in = download.getInputStream()) { Files.copy(in, archive, REPLACE_EXISTING); }
-                if (!digest(archive).equals(pin)) throw new IOException("SHA-256 mismatch for " + asset);
+                try (InputStream in = open(env, asset)) { Files.copy(in, archive, REPLACE_EXISTING); }
+                if (!digest(archive).equalsIgnoreCase(pin)) throw new IOException("SHA-256 mismatch for " + asset);
                 NativeArchive.extract(archive, zip, member, staged);
                 Files.writeString(stamp, digest(staged) + "\n");
                 Files.move(staged, library, REPLACE_EXISTING, ATOMIC_MOVE);
@@ -154,6 +152,32 @@ final class NativeLibraryLoader {
                 Files.deleteIfExists(archive);
             }
         }
+    }
+
+    private static InputStream open(Map<String, String> env, String file) throws IOException {
+        java.net.URLConnection connection = new java.net.URL(downloadUrl(env, file)).openConnection();
+        connection.setConnectTimeout(10000);
+        connection.setReadTimeout(60000);
+        return connection.getInputStream();
+    }
+
+    private static boolean validPin(String pin) {
+        return pin.matches("[0-9a-fA-F]{64}") && !pin.matches("0{64}");
+    }
+
+    private static String releaseChecksum(Map<String, String> env, String asset) throws IOException {
+        String digest = null;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(open(env, "SHA256SUMS.txt"),
+                StandardCharsets.US_ASCII))) {
+            for (String line; (line = reader.readLine()) != null;) {
+                int split = line.indexOf("  ");
+                if (split < 0 || !line.substring(split + 2).equals(asset)) continue;
+                if (digest != null) throw new IOException("Duplicate checksum for " + asset);
+                digest = line.substring(0, split);
+            }
+        }
+        if (digest == null) throw new IOException("Missing checksum for " + asset);
+        return digest;
     }
 
     static String downloadUrl(Map<String, String> env, String asset) {

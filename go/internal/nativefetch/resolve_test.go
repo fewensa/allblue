@@ -208,8 +208,7 @@ func TestOverridePrecedesBuildAndOffline(t *testing.T) {
 	}
 }
 
-func TestMissingReleasePin(t *testing.T) {
-	cfg := Config{Cache: t.TempDir(), Mirror: "http://127.0.0.1:1"}
+func TestReleaseChecksumFallback(t *testing.T) {
 	a, err := host("allblue")
 	if err != nil {
 		t.Skip(err)
@@ -217,7 +216,47 @@ func TestMissingReleasePin(t *testing.T) {
 	old := NativeHashes
 	NativeHashes = map[string]string{}
 	defer func() { NativeHashes = old }()
-	if _, err := cfg.Resolve(context.Background(), a.pkg); err == nil || !strings.Contains(err.Error(), "no trusted release pin") {
-		t.Fatal(err)
+	body := bundle(t, a, a.member)
+	sum := fmt.Sprintf("%X", sha256.Sum256(body))
+	for _, tc := range []struct {
+		name, entry string
+		ok          bool
+	}{
+		{"valid", sum + "  " + a.asset, true},
+		{"missing", sum + "  other", false},
+		{"wrong", strings.Repeat("a", 64) + "  " + a.asset, false},
+		{"invalid", "bad  " + a.asset, false},
+		{"zero", strings.Repeat("0", 64) + "  " + a.asset, false},
+		{"duplicate", strings.Repeat(sum+"  "+a.asset+"\n", 2), false},
+		{"unavailable", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/mirror/v" + Version + "/SHA256SUMS.txt":
+					if tc.entry == "" {
+						http.NotFound(w, r)
+						return
+					}
+					fmt.Fprintln(w, tc.entry)
+				case "/mirror/v" + Version + "/" + a.asset:
+					w.Write(body)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			cfg := Config{Cache: t.TempDir(), Mirror: server.URL + "/mirror"}
+			_, err := cfg.Resolve(context.Background(), a.pkg)
+			if (err == nil) != tc.ok {
+				t.Fatalf("unexpected result: %v", err)
+			}
+			if tc.ok {
+				cfg.Offline = true
+				if _, err := cfg.Resolve(context.Background(), a.pkg); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }

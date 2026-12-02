@@ -28,6 +28,7 @@ def load(name):
 import catalog
 import inspect_packages as inspect
 import stage
+import swift_dist
 import live
 verify = load("verify-published-release")
 fixtures = load("test-resolver-faults")
@@ -64,6 +65,27 @@ class Packages(unittest.TestCase):
         path.write_bytes(b"corrupt")
         with self.assertRaisesRegex(ValueError, "integrity mismatch"):
             inspect.release_dist(self.dist, V)
+
+    def test_swift_mirror(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            manifest = fixtures.manifests(self.dist)
+        doc = json.loads(manifest.read_bytes())
+        mirror, receipt = self.root / "mirror", self.root / "swift-dist-readiness"
+        swift_dist.stage(mirror, receipt, doc, V)
+        self.assertEqual((mirror / "Package.swift").read_bytes(), (receipt / "Package.swift").read_bytes())
+        check = dict(verify.staged(self.root, V))["SwiftPM mirror"]
+        check()
+        for name, (_, digest) in swift_dist.pins(doc, V).items():
+            header = mirror / "Sources" / ("C" + name) / "include" / "bridge.h"
+            self.assertTrue((header.parent / header.read_text().split('"')[1]).is_file())
+            text = (mirror / "Package.swift").read_text()
+            (receipt / "Package.swift").write_text(text.replace(digest, "0"*64))
+            with self.assertRaisesRegex(ValueError, "binary targets"):
+                check()
+        with patch.object(live, "document", return_value={"ref": "refs/tags/" + V}), \
+                patch.object(live, "fetch", return_value=text.encode()) as raw:
+            live.swift(V, self.dist)
+            raw.assert_called_once_with(f"https://raw.githubusercontent.com/fewensa/allblue-swift/{V}/Package.swift")
 
     def test_addon_architecture(self):
         data = bytearray(64)
