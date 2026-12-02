@@ -1,58 +1,268 @@
 ![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-# ALLBlue Zig SDK
+# ALLBlue Zig SDK (`allblue` & `allblue_hid`)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Zig 0.14.1+](https://img.shields.io/badge/Zig-0.14.1%2B-f7a41d.svg)](https://github.com/fewensa/allblue/tree/main/zig)
 [![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-> **ALLBlue Marine Codename — The Legendary Sea (Zig 0.14+)**: Idiomatic Zig `0.14+` error unions, `std.io.GenericReader`/`GenericWriter`, and explicit allocator discipline.
+> **ALLBlue Marine Codename — The Legendary Sea (Zig 0.14+)**: Explicit allocator discipline, zero-heap-allocation channel I/O, `comptime`-specialized C trampolines, and `std.io.GenericReader` / `GenericWriter` over BLE, Classic, USB, Serial, and HID.
 
-Zig `0.14+` SDK (`build.zig.zon`) wrapping `liballblue` and `liballblue_hid`.
+The `zig/` package (`minimum_zig_version = "0.14.1"`) wraps **ALLBlue**'s compact zero-Tokio C11 ABI (`@cImport` isolated strictly inside `src/c.zig` and `src/hid/c.zig`) into two idiomatic Zig modules: `allblue` for 4-transport byte streams and `allblue_hid` for discrete HID report devices. Channel reads, writes, watchers, and custom flow-control parsers perform zero heap allocations; only device snapshot cloning (`devices` / `freeDevices`) touches an explicit `std.mem.Allocator`.
 
-## Installation
+---
+
+## Platform & Capability Support
+
+| Capability | Windows | macOS | Linux | Android (NDK) | iOS (XCFramework) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Auto-Fetched Release Archive (`build.zig.zon`)** | ✅ | ✅ | ✅ | — | — |
+| **BLE** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ | ✅ | — |
+| **Bluetooth Classic (`MFi`)** | — | ✅ | — | — | ✅ |
+| **USB** | ✅ | ✅ | ✅ | ✅ | — |
+| **Serial** | ✅ | ✅ | ✅ | ✅ | — |
+| **HID (Standalone `allblue_hid`)** | ✅ | ✅ | ✅ | ✅ | — |
+| **`watch` + `readExact` (Broadcast-Tee)** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **`ivt_ff03` / `CustomFlow`** | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+*Cross-compiled Android NDK and Apple `XCFramework` targets link via `-Dallblue-lib-dir=<dir>`.*
+
+---
+
+## The Four Seas & Exported Zig Modules
+
+| Marine Codename | Hardware Bus | Zig Module | Endpoint / Type |
+| :--- | :--- | :---: | :--- |
+| **Flying Fish** | **BLE** *(GATT Central)* | `allblue` | `Endpoint{ .ble = BleEndpoint{ ... } }` |
+| **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `allblue` | `Endpoint{ .classic = ClassicEndpoint{ ... } }` |
+| **Remora** | **USB** *(Bulk / Vendor / Printer)* | `allblue` | `Endpoint{ .usb = UsbEndpoint{ ... } }` |
+| **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `allblue` | `Endpoint{ .serial = SerialEndpoint{ ... } }` |
+| **Anglerfish** *(HID)* | **HID** *(Discrete Reports)* | `allblue_hid` | `ALLBlueHidDevice` (`ALLBlueHidInfo`, `InputReport`) |
+
+---
+
+## Installation & `build.zig` Setup
+
+### 1. Add Dependency (`zig fetch` / `build.zig.zon`)
+
+Fetch a tagged release archive or point `.path` at `zig/` inside an ALLBlue checkout:
 
 ```sh
 zig fetch --save https://github.com/fewensa/allblue/archive/refs/tags/v0.1.0.tar.gz
 ```
 
-## Key Capabilities
-
-- Zero hidden allocations; exposes idiomatic `reader()` / `writer()` adapters and `deinit()` cleanup.
-
-## Quick Start
+Or in `build.zig.zon` next to a local checkout / extracted archive:
 
 ```zig
-const allblue = @import("allblue");
-var ch = try allblue.ALLBlue.open(.{ .usb = .{ .vid = 0x0FE6, .pid = 0x811E } });
-defer ch.close();
-try ch.write(&.{ 0x10, 0x04, 0x01 }, .default);
+.dependencies = .{
+    .allblue = .{
+        .path = "../allblue/zig",
+    },
+},
 ```
 
-## Architecture & Packet Flow
+### 2. Import `allblue` and `allblue_hid` in `build.zig`
+
+```zig
+const allblue_dep = b.dependency("allblue", .{
+    .target = target,
+    .optimize = optimize,
+    // Optional overrides:
+    // .@"allblue-lib-dir" = "/opt/allblue/lib",
+    // .@"build-from-source" = true,
+});
+
+exe.root_module.addImport("allblue", allblue_dep.module("allblue"));
+exe.root_module.addImport("allblue_hid", allblue_dep.module("allblue_hid"));
+```
+
+### Build Options & Prebuilt Native Archive Coverage
+
+| `zig build` Flag | Environment Equivalent | Behavior |
+| :--- | :--- | :--- |
+| `-Dallblue-lib-dir=<dir>` | `ALLBLUE_LIB_DIR` | Links `liballblue` / `liballblue_hid` (or MSVC `*.dll.lib`) from `<dir>` and headers from `<dir>/../include` (required when cross-compiling). |
+| `-Dbuild-from-source=true` | `ALLBLUE_BUILD_FROM_SOURCE=1` | Compiles `allblue-ffi` and `allblue-hid-ffi` for the host via Cargo (`--profile release-ffi`). |
+| *(default)* | `ALLBLUE_CACHE_DIR` / `ALLBLUE_MIRROR_URL` / `ALLBLUE_OFFLINE=1` | Resolves and SHA-256 verifies the pinned release archive from `build.zig.zon` (`linux-{x86_64-gnu,aarch64-gnu,armv7-gnueabihf}`, `macos-universal`, `windows-{x86_64,aarch64,i686}`). |
+
+---
+
+## Architecture & Broadcast-Tee Data Flow
 
 ```mermaid
 flowchart LR
-    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
-    TEE(("Broadcast<br/>Tee"))
-    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
-    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
-    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
+    HW["allblue.Endpoint<br/>.ble · .classic · .usb · .serial"]
+    TEE(("Native<br/>Broadcast-Tee"))
+    TA["Track A · Zero-Alloc comptime Callbacks<br/>ch.watch(&ctx, Fn) -> WatchSubscription<br/>ch.watchState(&ctx, Fn) -> WatchSubscription"]
+    TB["Track B · Caller-Buffer Pull Reads<br/>ch.read / readExact / tryRead / reader()<br/>ch.clearReadBuffer() leaves Track A intact"]
+    TX["WriteMode & writer()<br/>.default (0) · .single_packet (1) · .chunked (2)<br/>.ivt_ff03 (3) · .custom_flow (1000)"]
 
     HW -- "Inbound RX" --> TEE
     TEE --> TA
     TEE --> TB
-    TX -- "Framed TX" --> HW
+    TX -- "ch.write(bytes, mode)" --> HW
 ```
 
-## Supported Transports & Platforms
+---
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+## Quick Start
+
+### Discovery, `Channel`, `reader()` / `writer()`, and `CustomFlowConfig`
+
+```zig
+const std = @import("std");
+const allblue = @import("allblue");
+
+const WatchStats = struct {
+    rx_bytes: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
+
+    fn onData(self: *WatchStats, chunk: []const u8) void {
+        _ = self.rx_bytes.fetchAdd(chunk.len, .monotonic);
+    }
+};
+
+const FlowState = struct {
+    packets: usize = 0,
+
+    fn parse(self: *FlowState, pkt: []const u8) allblue.FlowDecision {
+        self.packets += 1;
+        if (pkt.len >= 4 and pkt[0] == 0xA5) {
+            return .{
+                .credit_delta = @intCast(pkt[1]),
+                .new_mtu = std.mem.readInt(u16, pkt[2..4], .little),
+            };
+        }
+        return .{};
+    }
+};
+
+fn isTargetUsb(dev: allblue.ALLBlueDevice) bool {
+    return switch (dev.detail) {
+        .usb => |u| u.vid == 0x0FE6,
+        else => false,
+    };
+}
+
+pub fn runDemo(allocator: std.mem.Allocator, payload: []const u8) !void {
+    // 1. Explicit-allocator device snapshot + `freeDevices` cleanup
+    const usb_list = try allblue.devices(allocator, .usb, isTargetUsb);
+    defer allblue.freeDevices(allocator, usb_list);
+
+    if (usb_list.len > 0) {
+        var usb_ch = try allblue.open(usb_list[0].toEndpoint());
+        defer usb_ch.close();
+        try usb_ch.write(payload, .default);
+    }
+
+    // 2. Serial UART with `std.io.GenericWriter` (`writer()`) and `GenericReader` (`reader()`)
+    var serial_ch = try allblue.open(.{ .serial = .{
+        .path = "/dev/ttyUSB0",
+        .baud_rate = 115_200,
+        .data_bits = 8,
+        .parity = .none,
+        .stop_bits = 1,
+        .flow_control = .rts_cts,
+    } });
+    defer serial_ch.close();
+
+    serial_ch.read_timeout_ms = 2000;
+    try serial_ch.clearReadBuffer();
+    try serial_ch.writer().print("AT+VER?\r\n", .{});
+
+    var line_buf: [128]u8 = undefined;
+    const reply = try serial_ch.reader().readUntilDelimiterOrEof(&line_buf, '\n');
+    _ = reply;
+
+    // 3. BLE with zero-heap `comptime` CustomFlowConfig and Track A `watch`
+    var flow_state = FlowState{};
+    const flow_cfg = allblue.CustomFlowConfig.init(&flow_state, 4, 180, FlowState.parse);
+
+    var ble_ch = try allblue.open(.{ .ble = .{
+        .device_id = "AA:BB:CC:DD:EE:FF",
+        .profile = .custom,
+        .service_uuid = "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+        .write_uuid = "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+        .notify_uuid = "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+        .flow_uuid = "6e400004-b5a3-f393-e0a9-e50e24dcca9e",
+        .write_with_response = .without_response,
+        .write_mode = .custom_flow,
+        .custom_flow = &flow_cfg,
+    } });
+    defer ble_ch.close();
+
+    var stats = WatchStats{};
+    var sub = try ble_ch.watch(&stats, WatchStats.onData);
+    defer sub.cancel();
+
+    try ble_ch.write(payload, .custom_flow);
+}
+```
+
+### Standalone Discrete HID Reports (`@import("allblue_hid")`)
+
+```zig
+const std = @import("std");
+const hid = @import("allblue_hid");
+
+fn matchScanner(info: hid.ALLBlueHidInfo) bool {
+    return info.vid == 0x05E0 and info.usage_page == 0xFF00;
+}
+
+const ReportTap = struct {
+    seen: usize = 0,
+    fn onReport(self: *ReportTap, report_id: u8, bytes: []const u8) void {
+        _ = report_id;
+        self.seen += bytes.len;
+    }
+};
+
+pub fn runHidDemo(allocator: std.mem.Allocator) !void {
+    const infos = try hid.ALLBlueHidDevice.devices(allocator, matchScanner);
+    defer hid.ALLBlueHidDevice.freeDevices(allocator, infos);
+    if (infos.len == 0) return;
+
+    var dev = try hid.ALLBlueHidDevice.open(infos[0]);
+    defer dev.close();
+
+    var tap = ReportTap{};
+    var watch_sub = try dev.watchInputReports(&tap, ReportTap.onReport);
+    defer watch_sub.cancel();
+
+    try dev.clearReadBuffer();
+    try dev.sendFeatureReport(0x02, &.{ 0x01, 0x05, 0x00, 0x00 });
+    var feat_buf: [64]u8 = undefined;
+    const feat_len = try dev.getFeatureReport(0x02, &feat_buf);
+    _ = feat_len;
+
+    _ = try dev.writeOutputReport(0x01, &.{ 0xA0, 0x01, 0x00 });
+    var in_buf: [64]u8 = undefined;
+    const report = try dev.readInputReport(&in_buf, 2000);
+    const payload = in_buf[0..report.len];
+    _ = payload;
+}
+```
+
+---
+
+## API Reference Overview
+
+### `allblue` Root Exports (`src/root.zig`)
+
+- **Global Entrypoints** (exposed both at root `allblue.*` and `allblue.ALLBlue.*`):
+  - `open(ep: Endpoint) Error!Channel`
+  - `devices(a: Allocator, transport: Transport, filter: ?*const fn (ALLBlueDevice) bool) (Allocator.Error || Error)![]ALLBlueDevice`
+  - `freeDevices(a: Allocator, list: []ALLBlueDevice) void`
+  - `discover(transport: Transport, ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueDevice) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void) Error!DiscoverSubscription`
+- **`Channel` (`ALLBlueChannel` alias)**:
+  - Configurable fields: `read_timeout_ms: u32 = 2000`, `default_write_mode: WriteMode = .default` (used by `reader()` / `writer()`).
+  - 11 Unified Methods: `state()`, `maxPacketSize()`, `write(bytes, mode)`, `read(buf, timeout_ms)`, `readExact(buf, timeout_ms)`, `tryRead(buf)`, `clearReadBuffer()`, `watch(ctx, cb)`, `watchState(ctx, cb)`, `setCustomFlow(flow)`, `close()`.
+  - Standard I/O Adapters: `reader() -> std.io.GenericReader(*Channel, Error || error{TimedOut}, ...)` (maps `error.Disconnected` to `0` EOF and `error.Timeout` to `error.TimedOut`) and `writer() -> std.io.GenericWriter(*Channel, Error, ...)`.
+- **Errors (`allblue.Error`)**: `error{ InvalidArg, NotFound, Permission, Timeout, Disconnected, PacketTooBig, Unsupported, Busy, Io, Internal }`, plus thread-local diagnostic `allblue.lastErrorMessage() []const u8`.
+
+### `allblue_hid` Root Exports (`src/hid/root.zig`)
+
+- `ALLBlueHidDevice`: `devices(a, filter)`, `freeDevices(a, list)`, `discover(ctx, filter, on_device)`, `open(info)`, `writeOutputReport(report_id, bytes) Error!usize`, `readInputReport(buf, timeout_ms) Error!InputReport`, `clearReadBuffer()`, `sendFeatureReport(report_id, bytes)`, `getFeatureReport(report_id, buf) Error!usize`, `watchInputReports(ctx, cb) Error!HidWatchSubscription`, `close()`.
+- Diagnostics: `hid.Error` and `hid.lastErrorMessage() []const u8`.
 
 ## License
 

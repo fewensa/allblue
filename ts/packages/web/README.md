@@ -2,57 +2,176 @@
 
 # @allbluex/web
 
+[![npm](https://img.shields.io/npm/v/@allbluex/web?color=0a7ea4)](https://www.npmjs.com/package/@allbluex/web)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![WASM Core](https://img.shields.io/badge/WASM-Bundled%20Engine-654ff0.svg)](https://www.npmjs.com/package/@allbluex/web)
 
-> **ALLBlue Marine Codename — Surface Current (Web Bluetooth / WebUSB / Web Serial)**: Browser W3C hardware runtime powered by the bundled `37 KiB` `allblue_wasm.wasm` engine.
+> **ALLBlue Marine Codename — Surface Current (W3C Browser Runtime)**: Brings *Flying Fish* (Web Bluetooth), *Remora* (WebUSB), and *Electric Eel* (Web Serial) to browser apps with the exact same Broadcast-Tee ring buffer and `ivt-ff03` credit flow control via a lightweight bundled WebAssembly state machine (`allblue_wasm.wasm`).
 
-Browser transport runtime for ALLBlue providing identical Broadcast-Tee buffering and `IvtFf03` credit flow control in web apps.
+`@allbluex/web` is the pure browser transport package for **ALLBlue**. It ships clean ESM and CommonJS modules with **zero Node.js polyfills**, pairing browser hardware APIs (`navigator.bluetooth`, `navigator.usb`, `navigator.serial`) with `allblue_wasm.wasm` (`WasmChannelEngine`) so web applications get byte-for-byte identical Broadcast-Tee streaming, `readExact` framing, and BLE credit negotiation as native desktop/mobile SDKs.
+
+---
+
+## Platform & Capability Support
+
+| Capability | Chrome / Edge (Desktop) | Opera (Desktop) | Chrome (Android) | Safari / Firefox |
+| :--- | :---: | :---: | :---: | :---: |
+| **Web Bluetooth** (`transport: "ble"`) | ✅ | ✅ | ✅ | — |
+| **WebUSB** (`transport: "usb"`) | ✅ | ✅ | ✅ | — |
+| **Web Serial** (`transport: "serial"`) | ✅ | ✅ | — | — |
+| **Bluetooth Classic** (`transport: "classic"`) | — | — | — | — |
+| **WASM Broadcast-Tee & `ivt-ff03` Engine** (`WasmChannelEngine`) | ✅ | ✅ | ✅ | ✅ |
+
+> Hardware transports require a **Secure Context** (`https://` or `http://localhost`). `transport: "classic"` (RFCOMM) and unavailable browser hardware APIs throw a typed `UnsupportedError`.
+
+---
 
 ## Installation
 
 ```sh
 npm install @allbluex/web
+# or
+pnpm add @allbluex/web
 ```
 
-## Key Capabilities
+> Need a single isomorphic import across Node.js and browsers? Install [`allbluex`](https://www.npmjs.com/package/allbluex). Need browser `navigator.hid` discrete reports? Install [`@allbluex/hid`](https://www.npmjs.com/package/@allbluex/hid).
 
-- Zero Node polyfills; clean ESM/CJS exports with bundled `allblue_wasm.wasm`.
+---
 
-## Quick Start
+## Browser Architecture
+
+```mermaid
+flowchart LR
+    UI["Browser App (HTTPS / localhost)"]
+    CH["WebALLBlueChannel (ALLBlueChannel)"]
+    WASM["WasmChannelEngine (Bundled allblue_wasm.wasm)"]
+    BLE["Web Bluetooth (navigator.bluetooth)"]
+    USB["WebUSB (navigator.usb)"]
+    SER["Web Serial (navigator.serial)"]
+
+    UI --> CH <--> WASM
+    CH --> BLE & USB & SER
+```
+
+---
+
+## Bundler-Friendly WASM Loading (`configureWasm`)
+
+`@allbluex/web` exposes its lightweight bundled WebAssembly state machine via the subpath export `"@allbluex/web/allblue_wasm.wasm"`. By default, `loadWasmRuntime()` fetches `"/allblue_wasm.wasm"` (or reads `globalThis.__ALLBLUE_WASM_SOURCE__`), using `WebAssembly.instantiateStreaming` with automatic `ArrayBuffer` fallback when a dev server omits `application/wasm`.
+
+Call `configureWasm(source)` once at startup with any `WasmSource` (`URL | string | Response | BufferSource | WebAssembly.Module | (() => Promise<...>)`):
+
+```ts
+import { ALLBlue, configureWasm } from "@allbluex/web";
+
+// Vite, Webpack 5, Rollup, Parcel, Rspack: emit & resolve hashed asset URL automatically
+configureWasm(new URL("@allbluex/web/allblue_wasm.wasm", import.meta.url));
+
+// Optional: eagerly instantiate before the first user click
+// await loadWasmRuntime();
+```
+
+---
+
+## User-Gesture Chooser Rules (`click` Handlers vs Granted Devices)
+
+Browsers enforce **transient user activation** when opening a permission chooser (`bluetooth.requestDevice`, `usb.requestDevice`, `serial.requestPort`):
+
+1. **First-time authorization (`ALLBlue.open` inside a user gesture)**: `ALLBlue.open(endpoint)` checks previously granted devices first (`getDevices()` / `getPorts()`). If no granted device matches, it automatically invokes the browser chooser — so initial `ALLBlue.open()` calls **must run inside a `click` / `pointerup` / `keydown` handler**.
+2. **Silent reconnect & inspection (`ALLBlue.devices` & `ALLBlue.discover`)**: `ALLBlue.devices()` queries already-granted browser devices without opening any UI prompt. `ALLBlue.discover()` yields granted devices immediately and streams live WebUSB / Web Serial `"connect"` hotplug events.
+
+```ts
+import { ALLBlue, NotFoundError, PermissionError } from "@allbluex/web";
+
+// Safe on page load (no user gesture required): inspect previously authorized devices
+const grantedUsb = await ALLBlue.devices({ transport: "usb" });
+
+// Initial chooser flow: wire directly to a DOM user gesture
+document.querySelector("#pair-usb")?.addEventListener("click", async () => {
+  try {
+    await using ch = await ALLBlue.open({
+      transport: "usb",
+      vid: 0x0fe6,
+      pid: 0x811e,
+    });
+    await ch.clearReadBuffer();
+    await ch.write(Uint8Array.of(0x10, 0x04, 0x01));
+    const reply = await ch.readExact(1, { timeoutMs: 2_000 });
+    console.log("USB status:", reply[0]);
+  } catch (err) {
+    if (err instanceof NotFoundError) {
+      console.info("User dismissed the WebUSB device chooser");
+    } else if (err instanceof PermissionError) {
+      console.error("Browser blocked WebUSB access:", err.message);
+    }
+  }
+});
+```
+
+---
+
+## BLE GATT `optionalServices` & `ivt-ff03` Credit Flow in Browsers
+
+Web Bluetooth forbids accessing any GATT service UUID that was not declared in `filters` or `optionalServices` during `requestDevice()`. `@allbluex/web` handles this automatically:
+
+- **Automatic `optionalServices` population**: Includes `IVT_SERVICE_UUID` (`0000ff00-...`), `FSC_SERVICE_UUID` (`49535343-...`), and any custom `endpoint.serviceUuid` (accepting 4-hex short forms like `"ff00"`, `"0xff00"`, or full 128-bit UUIDs).
+- **Strict CCCD activation order**: When a flow-control characteristic (`FF03` or custom `flowUuid`) is present, `@allbluex/web` subscribes to `flowChar.startNotifications()` **strictly before** `notifyChar.startNotifications()`, ensuring the peripheral's initial credit and `[0x02, mtu_lo, mtu_hi]` MTU announcement are captured by `WasmChannelEngine`.
+- **Automatic `Chunked` fallback**: If a peripheral exposes service `FF00` (`FF01` + `FF02`) without `FF03`, `"ivt-ff03"` gracefully falls back to `"chunked"` mode instead of stalling on zero credits.
 
 ```ts
 import { ALLBlue } from "@allbluex/web";
 
-const ch = await ALLBlue.open({ transport: "ble", writeMode: "ivtFf03" });
-await ch.write(payload);
+document.querySelector("#print-ble")?.addEventListener("click", async () => {
+  await using ch = await ALLBlue.open({
+    transport: "ble",
+    profile: "ivt-ff00",
+    writeMode: "ivt-ff03",
+  });
+
+  // Track A wire-tap runs concurrently without stealing bytes from readExact()
+  const reader = ch.watch().getReader();
+
+  await ch.clearReadBuffer();
+  await ch.write(new Uint8Array([0x1b, 0x40]));
+  const ack = await ch.readExact(4, { timeoutMs: 3_000 });
+
+  await reader.cancel();
+});
 ```
 
-## Architecture & Packet Flow
+### Web Serial Example
 
-```mermaid
-flowchart LR
-    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
-    TEE(("Broadcast<br/>Tee"))
-    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
-    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
-    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
+```ts
+import { ALLBlue } from "@allbluex/web";
 
-    HW -- "Inbound RX" --> TEE
-    TEE --> TA
-    TEE --> TB
-    TX -- "Framed TX" --> HW
+document.querySelector("#open-serial")?.addEventListener("click", async () => {
+  await using port = await ALLBlue.open({
+    transport: "serial",
+    vid: 0x0403, // Optional USB VID filter for navigator.serial.requestPort()
+    baudRate: 115_200,
+    dataBits: 8,
+    parity: "none",
+    stopBits: 1,
+    flowControl: "rts-cts", // Maps to Web Serial { flowControl: "hardware" }
+  });
+
+  await port.write(new TextEncoder().encode("AT+VER?\r\n"));
+  const line = await port.read(128, { timeoutMs: 1_500 });
+  console.log(new TextDecoder().decode(line));
+});
 ```
 
-## Supported Transports & Platforms
+---
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+## Exported API Summary
+
+`@allbluex/web` re-exports all contracts and error classes from [`@allbluex/core`](https://www.npmjs.com/package/@allbluex/core), plus:
+
+- **Entry & Channel**: `ALLBlue`, `WebALLBlueChannel` (`WebALLBlueChannel.create(adapter, options?)`), `WebTransportAdapter`, `WebTransportCallbacks`
+- **WASM Engine & Loader**: `configureWasm`, `loadWasmRuntime`, `resetWasmRuntime`, `WasmChannelEngine`, `WASM_ABI_VERSION`, `WasmSource`, `WasmRuntime`, `WasmExports`, `WasmWriteStep`
+- **BLE Profile UUID Constants**: `IVT_SERVICE_UUID`, `IVT_NOTIFY_UUID`, `IVT_WRITE_UUID`, `IVT_FLOW_UUID`, `FSC_SERVICE_UUID`, `FSC_WRITE_UUID`, `FSC_NOTIFY_UUID`, `FSC_COMBINED_UUID`
+
+---
 
 ## License
 

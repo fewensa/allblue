@@ -1,25 +1,46 @@
 ![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-# ALLBlue
+# ALLBlue (.NET)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![.NET 8.0+](https://img.shields.io/badge/.NET-8.0%2B%20%7C%20NativeAOT-512bd4.svg)](https://www.nuget.org/packages/ALLBlue)
 [![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-> **ALLBlue Marine Codename — The Legendary Sea (.NET 8+ NativeAOT)**: BLE, Bluetooth Classic, USB, and Serial unified behind `.NET 8+` `IAsyncDisposable` and `IAsyncEnumerable`.
+> **ALLBlue Marine Codename — The Legendary Sea (.NET 8+ NativeAOT)**: BLE, Bluetooth Classic, USB, and Serial unified behind `System.IO.Stream`, `IAsyncDisposable`, and `IAsyncEnumerable<T>`.
 
-NativeAOT-compatible C# / .NET 8+ SDK for BLE, Bluetooth Classic, USB, and Serial with bundled 7-RID native libraries.
+`ALLBlue` is the NativeAOT-compatible C# / `.NET 8+` SDK (`IsAotCompatible = true`) for **ALLBlue**. It uses source-generated `LibraryImport` P/Invoke and `[UnmanagedCallersOnly]` trampolines over a compact zero-Tokio native library with 7 bundled RIDs, zero-allocation `ReadOnlySpan<byte>` custom flow-control callbacks, and full `System.IO.Stream` compatibility (`StreamReader`, `StreamWriter`, `CopyToAsync`, and `System.IO.Pipelines`).
+
+---
+
+## Platform & Capability Support
+
+| Capability | Windows (`x64` / `arm64` / `x86`) | macOS (`universal2` / `arm64` / `x64`) | Linux (`x64` / `arm64` / `armv7`) |
+| :--- | :---: | :---: | :---: |
+| **Bundled NuGet RIDs (`NativeAOT`)** | ✅ | ✅ | ✅ |
+| **BLE (`GATT Central`)** | ✅ | ✅ | ✅ |
+| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ |
+| **Bluetooth Classic (`Apple MFi`)** | — | ✅ | — |
+| **USB (Driverless `UsbPrint` / `WinUSB` / `IOKit` / `usbfs`)** | ✅ | ✅ | ✅ |
+| **Serial (`COM` / `termios`)** | ✅ | ✅ | ✅ |
+| **`IvtFf03` & `CustomFlow` Flow Control** | ✅ | ✅ | ✅ |
+| **Broadcast-Tee (`WatchAsync` + `ReadExactAsync`)** | ✅ | ✅ | ✅ |
+| **Sync (`Stream`) + Async (`IAsyncDisposable`) APIs** | ✅ | ✅ | ✅ |
+
+---
 
 ## The Four Seas of ALLBlue
 
-Inspired by the legendary sea where creatures from all four oceans swim together, **ALLBlue** unifies four fundamentally different physical transports behind a single two-stage contract — protocol-specific addressing on `open(endpoint)`, followed by one identical bidirectional `ALLBlueChannel`:
+Inspired by the legendary sea where creatures from all four oceans swim together, `ALLBlue` unifies four physical hardware buses behind typed `Endpoint` records in `AllBlue.Endpoints` and one 11-member `ALLBlueChannel`:
 
-| Marine Codename | Hardware Bus | Physical Nature | Modular Packages |
+| Marine Codename | Hardware Bus | Endpoint Record | Physical & Protocol Highlights |
 | :--- | :--- | :--- | :--- |
-| **Flying Fish** | **BLE** *(GATT Central)* | Agile low-energy radio bursts, dynamic MTU slicing & `IvtFf03` credit surfing | `allblue-ble` · `allblue_ble` · `@allbluex/web` |
-| **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | Sustained "Blue-tooth" cruiser over RFCOMM sockets & Apple MFi `ExternalAccessory` | `allblue-classic` · `allblue_classic` |
-| **Remora** | **USB** *(Bulk / Vendor / Printer)* | Suction-pad plug-and-attach — driverless Windows `usbprint.sys` / `WinUSB` & WebUSB | `allblue-usb` · `allblue_usb` |
-| **Electric Eel** | **Serial** *(UART / CDC-ACM)* | Sinuous copper line firing 8-bit clean TX/RX square-wave pulses (`termios` / Win32 COM / Web Serial) | `allblue-serial` · `allblue_serial` |
-| **Anglerfish** *(Companion)* | **HID** *(Discrete Reports)* | Flashes framed `[Report ID + Payload]` packets in a standalone sibling library | `allblue-hid` · `allblue_hid` · `@allbluex/hid` · `ALLBlue.Hid` |
+| **Flying Fish** | **BLE** *(GATT Central)* | `BleEndpoint` | Dynamic MTU chunking, `WriteMode.IvtFf03` credit flow control, and zero-alloc `CustomFlowConfig` |
+| **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `ClassicEndpoint` | Sustained RFCOMM / SPP byte streams and Apple MFi `ExternalAccessory` protocols |
+| **Remora** | **USB** *(Bulk / Vendor / Printer)* | `UsbEndpoint` | Driverless Windows `UsbPrint` / `WinUsb` probing, macOS `IOKit`, Linux `usbfs`, and `Libusb` |
+| **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `SerialEndpoint` | 8-bit clean POSIX `termios` and Win32 overlapped COM ports with `RtsCts` / `XonXoff` flow control |
+| **Anglerfish** *(Sibling)* | **HID** *(Discrete Reports)* | [`ALLBlue.Hid`](https://www.nuget.org/packages/ALLBlue.Hid) | Standalone sibling NuGet package (`ALLBlueHidDevice`) for framed `Output`, `Input`, and `Feature` reports |
+
+---
 
 ## Installation
 
@@ -27,41 +48,169 @@ Inspired by the legendary sea where creatures from all four oceans swim together
 dotnet add package ALLBlue --version 0.1.0
 ```
 
-## Key Capabilities
+For discrete USB/Bluetooth HID report devices (`[ReportId + Data]`), install the standalone [`ALLBlue.Hid`](https://www.nuget.org/packages/ALLBlue.Hid) NuGet package.
 
-- Source-generated `LibraryImport` P/Invoke (`IsAotCompatible = true`) with bundled `win-*`, `linux-*`, and `osx` native libraries.
-- `WatchAsync(ct)` (`IAsyncEnumerable<byte[]>`) runs alongside `ReadExactAsync` without stealing bytes.
+### Bundled Native Runtime Identifiers (7 RIDs)
+
+The NuGet package ships stripped, zero-Tokio native `allblue` binaries under `runtimes/<rid>/native/` and works with `dotnet publish -p:PublishAot=true`:
+
+| OS | Bundled NuGet RIDs | Native OS Drivers |
+| :--- | :--- | :--- |
+| **Windows** | `win-x64`, `win-arm64`, `win-x86` | WinRT BLE, Winsock RFCOMM, `usbprint.sys` + WinUSB + `libusb`, Win32 Overlapped COM |
+| **Linux** (`glibc >= 2.17`) | `linux-x64`, `linux-arm64`, `linux-arm` | BlueZ D-Bus (BLE), BlueZ RFCOMM, `usbfs` + `libusb`, POSIX `termios` |
+| **macOS** (`11.0+`) | `osx` (`arm64` + `x86_64` universal2) | CoreBluetooth, IOBluetooth / MFi EA, IOKit + `libusb`, POSIX `termios` |
+
+---
+
+## Architecture & Broadcast-Tee `Stream` Model
+
+`ALLBlueChannel` subclasses `System.IO.Stream` and implements `IAsyncDisposable`. Inbound packets are split in native code so push streams (`WatchAsync`) and pull reads (`Read` / `ReadExactAsync`) never steal bytes from each other:
+
+```text
+Hardware Endpoint (BLE | Classic | USB | Serial)
+  |
+  +-- Inbound RX --> [ Native Broadcast-Tee ]
+  |                        |
+  |                        +--> Track A: ch.WatchAsync(ct) -> IAsyncEnumerable<ReadOnlyMemory<byte>>
+  |                        |             ch.WatchStateAsync(ct) -> IAsyncEnumerable<ConnectionState>
+  |                        |
+  |                        +--> Track B: ch.Read / ReadAsync / ReadExact / ReadExactAsync / TryRead
+  |                                      ch.ClearReadBuffer() clears Track B without affecting Track A
+  |
+  +-- Outbound TX <- [ WriteMode Engine ]
+                       Default (0) | SinglePacket (1) | Chunked (2) | IvtFf03 (3) | CustomFlow (1000)
+```
+
+---
 
 ## Quick Start
+
+### Async Discovery, `OpenAsync`, and Dual-Track `WatchAsync`
 
 ```csharp
 using AllBlue;
 using AllBlue.Endpoints;
 
-await using var ch = await ALLBlue.OpenAsync(new UsbEndpoint(0x0FE6, 0x811E), ct);
-await ch.WriteAsync(new byte[] { 0x10, 0x04, 0x01 }, WriteMode.Default, ct);
-byte[] ack = await ch.ReadExactAsync(4, TimeSpan.FromSeconds(2), ct);
+using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+CancellationToken ct = cts.Token;
+
+// 1. Snapshot attached USB devices matching a Vendor ID
+IReadOnlyList<ALLBlueDevice> usbPrinters = await ALLBlue.DevicesAsync(
+    Transport.Usb,
+    filter: d => d.Detail is DeviceDetail.UsbDetail { Vid: 0x0FE6 },
+    ct);
+
+// 2. Or stream live BLE advertisements; breaking out stops the native OS scan immediately
+await foreach (ALLBlueDevice dev in ALLBlue.DiscoverAsync(
+    Transport.Ble,
+    filter: d => d.Detail is DeviceDetail.BleDetail { Rssi: > -75 } && (d.Name?.StartsWith("PRT-") ?? false),
+    ct))
+{
+    await using ALLBlueChannel ch = await ALLBlue.OpenAsync(dev.ToEndpoint(), ct);
+    ch.ClearReadBuffer();
+    await ch.WriteAsync(new byte[] { 0x10, 0x04, 0x01 }, WriteMode.Default, ct);
+    byte[] ack = await ch.ReadExactAsync(length: 4, TimeSpan.FromSeconds(2), ct);
+    break;
+}
 ```
 
-## Architecture & Packet Flow
+### Standard `System.IO.Stream` Interop & Zero-Allocation `CustomFlowConfig`
 
-```text
-Inbound RX  ---> [ Broadcast-Tee ] ---> Track A: watch() / watchState() (independent push wire-taps)
-                        |
-                        +-------------> Track B: read() / readExact() / tryRead() / clearReadBuffer()
+```csharp
+using System.IO;
+using System.Text;
+using AllBlue;
+using AllBlue.Endpoints;
 
-Outbound TX <--- [   WriteMode   ] <--- Default (0) | SinglePacket (1) | Chunked (2) | IvtFf03 (3) | CustomFlow (1000)
+// Serial UART with StreamWriter / StreamReader over ALLBlueChannel
+await using (ALLBlueChannel uart = await ALLBlue.OpenAsync(
+    new SerialEndpoint("/dev/ttyUSB0", BaudRate: 115_200, FlowControl: SerialFlowControl.RtsCts), ct))
+{
+    using var writer = new StreamWriter(uart, Encoding.ASCII, leaveOpen: true) { NewLine = "\r\n" };
+    using var reader = new StreamReader(uart, Encoding.ASCII, leaveOpen: true);
+    await writer.WriteLineAsync("AT+VER?");
+    await writer.FlushAsync(ct);
+    string? version = await reader.ReadLineAsync(ct);
+}
+
+// BLE with custom GATT UUIDs and zero-allocation ReadOnlySpan<byte> flow-control parser
+var flow = new CustomFlowConfig(
+    InitialCredits: 8,
+    InitialMtu: 200,
+    ParsePacket: static packet => packet.Length >= 4 && packet[0] == 0xA5
+        ? new FlowDecision(CreditDelta: packet[1], NewMtu: packet[2] | (packet[3] << 8))
+        : default);
+
+await using (ALLBlueChannel ble = await ALLBlue.OpenAsync(
+    new BleEndpoint(
+        DeviceId: "DC:0D:30:11:22:33",
+        Profile: BleProfile.Custom,
+        ServiceUuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+        WriteUuid:   "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+        NotifyUuid:  "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+        FlowUuid:    "6e400004-b5a3-f393-e0a9-e50e24dcca9e",
+        WriteMode: WriteMode.CustomFlow,
+        CustomFlow: flow), ct))
+{
+    await ble.WriteAsync(firmwareBytes, WriteMode.CustomFlow, ct);
+}
 ```
 
-## Supported Transports & Platforms
+---
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+## API Reference Overview
+
+### Static Entrypoint (`AllBlue.ALLBlue`)
+
+| Method | Signature | Description |
+| :--- | :--- | :--- |
+| `Open` / `OpenAsync` | `Open(Endpoint) -> ALLBlueChannel`<br/>`OpenAsync(Endpoint, CancellationToken = default) -> ValueTask<ALLBlueChannel>` | Opens a bidirectional channel from `BleEndpoint`, `ClassicEndpoint`, `UsbEndpoint`, or `SerialEndpoint`. |
+| `Devices` / `DevicesAsync` | `Devices(Transport = Transport.All, Func<ALLBlueDevice, bool>? = null) -> IReadOnlyList<ALLBlueDevice>`<br/>`DevicesAsync(..., CancellationToken = default)` | Immediate hardware snapshot. Call `ALLBlueDevice.ToEndpoint()` to convert any entry into an `Endpoint`. |
+| `DiscoverAsync` | `DiscoverAsync(Transport = Transport.All, Func<ALLBlueDevice, bool>? = null, CancellationToken = default) -> IAsyncEnumerable<ALLBlueDevice>` | Live BLE / Classic / USB / Serial discovery stream; stops native scanning on `break` or cancellation. |
+
+### 11-Member `ALLBlueChannel` (`Stream`, `IAsyncDisposable`)
+
+| Member | Synchronous Overloads | Async Overloads (`ValueTask` / `IAsyncEnumerable`) |
+| :--- | :--- | :--- |
+| `State` | `ConnectionState State { get; }` | — |
+| `MaxPacketSize` | `int MaxPacketSize { get; }` | — |
+| `Write` | `Write(ReadOnlySpan<byte>, WriteMode)`<br/>`Write(byte[], WriteMode = Default)`<br/>`Write(ReadOnlyMemory<byte>, WriteMode = Default)` | `WriteAsync(ReadOnlyMemory<byte>, WriteMode, CancellationToken)`<br/>`WriteAsync(byte[], WriteMode = Default, CancellationToken)` |
+| `Read` | `Read(Span<byte>, TimeSpan) -> int`<br/>`Read(int maxBytes, TimeSpan) -> byte[]`<br/>`Stream.Read(Span<byte>) -> int` (EOF = `0`) | `ReadAsync(Memory<byte>, TimeSpan, CancellationToken) -> ValueTask<int>`<br/>`ReadAsync(int maxBytes, TimeSpan, CancellationToken) -> ValueTask<byte[]>` |
+| `ReadExact` | `ReadExact(Span<byte>, TimeSpan)`<br/>`ReadExact(int length, TimeSpan) -> byte[]` | `ReadExactAsync(Memory<byte>, TimeSpan, CancellationToken)`<br/>`ReadExactAsync(int length, TimeSpan, CancellationToken) -> ValueTask<byte[]>` |
+| `TryRead` | `TryRead(Span<byte>) -> int`<br/>`TryRead(int maxBytes = 4096) -> byte[]` | — |
+| `ClearReadBuffer` | `ClearReadBuffer()` | — |
+| `Watch` | — | `WatchAsync(CancellationToken = default) -> IAsyncEnumerable<ReadOnlyMemory<byte>>` |
+| `WatchState` | — | `WatchStateAsync(CancellationToken = default) -> IAsyncEnumerable<ConnectionState>` |
+| `SetCustomFlow` | `SetCustomFlow(CustomFlowConfig? flow)` | — |
+| `Close` / `Dispose` | `Close()` / `Dispose()` | `DisposeAsync() -> ValueTask` |
+
+### Endpoint Records (`AllBlue.Endpoints`)
+
+All endpoint records inherit `RingCapacity` (`nuint`) from `Endpoint`:
+
+- `BleEndpoint(string DeviceId, BleProfile Profile = BleProfile.Auto, string? ServiceUuid = null, string? WriteUuid = null, string? NotifyUuid = null, string? FlowUuid = null, bool? WriteWithResponse = null, WriteMode WriteMode = WriteMode.Default, nuint OverrideChunkSize = 0, CustomFlowConfig? CustomFlow = null, TimeSpan ConnectTimeout = default)`
+- `ClassicEndpoint(string DeviceId, string? SppUuid = null, string? MfiProtocol = null, bool Secure = true, TimeSpan ConnectTimeout = default)`
+- `UsbEndpoint(ushort Vid, ushort Pid, string? SerialNumber = null, int InterfaceNumber = -1, int InEndpoint = -1, int OutEndpoint = -1, UsbBackend Backend = UsbBackend.Auto, int AndroidFd = -1, TimeSpan OpenTimeout = default)`
+- `SerialEndpoint(string Path, uint BaudRate = 115200, byte DataBits = 8, SerialParity Parity = SerialParity.None, SerialStopBits StopBits = SerialStopBits.One, SerialFlowControl FlowControl = SerialFlowControl.None, int AndroidFd = -1, ushort Vid = 0, ushort Pid = 0)`
+
+### Exceptions (`AllBlue.Exceptions`)
+
+- `ALLBlueTimeoutException : TimeoutException` — thrown when `Read`, `ReadExact`, or `Open` exceeds its deadline (`ErrorCode.Timeout = -4`).
+- `ALLBlueException : IOException` — exposes `ErrorCode Code` (`InvalidArgument = -1`, `NotFound = -2`, `Permission = -3`, `Disconnected = -5`, `PacketTooBig = -6`, `Unsupported = -7`, `Busy = -8`, `Io = -9`, `Internal = -10`).
+
+---
+
+## Native Library Resolution & Environment Overrides
+
+`NativeLibrary.SetDllImportResolver` resolves `allblue` automatically from NuGet `runtimes/` assets or the verified cache, and honors these environment overrides:
+
+| Environment Variable | Behavior |
+| :--- | :--- |
+| `ALLBLUE_LIB_DIR` | Loads `allblue.dll` or `liballblue.so`/`.dylib` (or `*_ffi`) directly from this directory. |
+| `ALLBLUE_BUILD_FROM_SOURCE=1` | Builds `allblue-ffi` via Cargo (`--profile release-ffi`, using `ALLBLUE_SOURCE_DIR` or parent checkout). |
+| `ALLBLUE_CACHE_DIR` | Overrides the SHA-256 verified archive cache path. |
+| `ALLBLUE_MIRROR_URL` | Overrides `https://github.com/fewensa/allblue/releases/download` when fetching unbundled RIDs. |
+| `ALLBLUE_OFFLINE=1` | Disables network downloads; requires bundled RID binaries, `ALLBLUE_LIB_DIR`, source build, or warm cache. |
 
 ## License
 

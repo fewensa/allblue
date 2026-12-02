@@ -3,56 +3,276 @@
 # ALLBlue JVM & Android SDK
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Java 11+](https://img.shields.io/badge/JVM-Java%2011%2B%20%7C%20Kotlin%202.0-ed8b00.svg)](https://github.com/fewensa/allblue/tree/main/jvm)
+[![Android API 21+](https://img.shields.io/badge/Android-minSdk%2021%20%7C%204--ABI%20AAR-3ddc84.svg)](https://github.com/fewensa/allblue/releases)
 
-> **ALLBlue Marine Codename — The Legendary Sea (Java 11, Kotlin Flow & Android AAR)**: Zero-dependency Java 11 `AutoCloseable` & Kotlin `Flow` SDK across Desktop JNI and 4-ABI Android `.aar` archives.
+> **ALLBlue Marine Codename — The Legendary Sea (Java 11, Kotlin Coroutines/Flow & Android AAR)**: Zero-dependency Java 11 `AutoCloseable` + `CompletableFuture`, Kotlin `Flow` DSLs, and 4-ABI Android `.aar` bundles.
 
-Java 11+ & Kotlin SDK for Desktop (Linux, macOS, Windows) and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`).
+The `jvm/` and `platforms/android/` modules deliver **ALLBlue**'s compact zero-Tokio native engine across Desktop JVM (`linux`, `macos`, `windows`) and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, NDK r27 `0x4000` page-aligned for Android 15+). Every read and write operation provides 100% symmetric `byte[]`, `(byte[], int offset, int length)`, and `ByteBuffer` overloads (taking a zero-copy JNI fast path automatically when `buffer.isDirect()` is `true`).
 
-## Installation
+---
 
-```sh
-// Attach allblue-android-0.1.0.aar or desktop JNI jar from GitHub Releases
-```
+## Platform & Capability Support
 
-## Key Capabilities
+| Capability | Android (API 21+ 4-ABI AAR) | Windows (JNI) | macOS (JNI) | Linux (JNI) |
+| :--- | :---: | :---: | :---: | :---: |
+| **BLE** | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic (`Apple MFi`)** | — | — | ✅ | — |
+| **USB (`OTG` / `UsbPrint` / `WinUSB` / `IOKit` / `usbfs`)** | ✅ | ✅ | ✅ | ✅ |
+| **Serial (`USB-UART OTG` / `COM` / `termios`)** | ✅ | ✅ | ✅ | ✅ |
+| **HID (`allblue-hid` / `allblue-hid-android`)** | ✅ | ✅ | ✅ | ✅ |
+| **Broadcast-Tee (`watch` + `readExact`) & `IVT_FF03` / `CustomFlow`** | ✅ | ✅ | ✅ | ✅ |
+| **Java 11 `CompletableFuture`** | ✅ | ✅ | ✅ | ✅ |
+| **Kotlin `Flow` (`allblue-kotlin`)** | ✅ | ✅ | ✅ | ✅ |
 
-- Zero third-party runtime dependencies on Java (`AutoCloseable` + `CompletableFuture`) with idiomatic Kotlin `Flow` extensions.
+---
 
-## Quick Start
+## The Four Seas & Artifact Coordinates
+
+| Artifact (`group = io.allblue`) | Runtime Scope | Transports & Capabilities |
+| :--- | :--- | :--- |
+| `io.allblue:allblue-java` | Desktop Java 11+ *(zero 3rd-party deps)* | `ALLBlue` (`open`, `devices`, `discover`), `ALLBlueChannel`, `CompletableFuture`, `InputStream` / `OutputStream` |
+| `io.allblue:allblue-kotlin` | Desktop & Android Kotlin (`kotlinx-coroutines-core`) | `io.allblue.kotlin.ALLBlue`, `CoroutinesALLBlueChannel`, cold `Flow` streams, endpoint DSL builders, `ALLBlueHid` |
+| `io.allblue:allblue-hid` | Desktop Java 11+ *(standalone Anglerfish HID)* | `ALLBlueHidDevice` (`Output`, `Input`, and `Feature` reports with explicit `byte` report IDs) |
+| `io.allblue:allblue-android` | Android `minSdk 21` (`.aar`, 4 ABIs) | `ALLBlueAndroid` host init, runtime permission preflight, BLE GATT, Classic RFCOMM, USB OTG & USB-Serial |
+| `io.allblue:allblue-hid-android` | Android `minSdk 21` (`.aar`, 4 ABIs) | Standalone 4-ABI Android native `liballblue_hid.so` bundle (`io.allblue.hid.android`) |
+
+---
+
+## Installation (Gradle / Maven)
+
+### 1. Primary Repository — GitHub Packages Maven
+
+Configure `https://maven.pkg.github.com/fewensa/allblue` in `settings.gradle.kts` (or `pom.xml`):
 
 ```kotlin
-ALLBlue.open(UsbEndpoint(0x0FE6, 0x811E)).use { ch ->
-    ch.write(byteArrayOf(0x10, 0x04, 0x01))
-    val ack = ch.readExact(4, Duration.ofSeconds(2))
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven {
+            url = uri("https://maven.pkg.github.com/fewensa/allblue")
+            credentials {
+                username = providers.gradleProperty("gpr.user").orElse(System.getenv("GITHUB_ACTOR")).orNull
+                password = providers.gradleProperty("gpr.key").orElse(System.getenv("GITHUB_TOKEN")).orNull
+            }
+        }
+    }
 }
 ```
 
-## Architecture & Packet Flow
+```kotlin
+// Desktop JVM (build.gradle.kts)
+dependencies {
+    implementation("io.allblue:allblue-java:0.1.0")
+    implementation("io.allblue:allblue-kotlin:0.1.0") // optional Kotlin Coroutines & Flow facade
+    implementation("io.allblue:allblue-hid:0.1.0")    // optional standalone HID companion
+}
+
+// Android App / Library (build.gradle.kts)
+dependencies {
+    implementation("io.allblue:allblue-android:0.1.0")
+    implementation("io.allblue:allblue-kotlin:0.1.0")      // optional Kotlin Coroutines & Flow
+    implementation("io.allblue:allblue-hid-android:0.1.0") // optional standalone HID AAR
+}
+```
+
+### 2. Secondary Fallback — JitPack (Tokenless Public Resolver)
+
+When consuming without GitHub Packages credentials, resolve tagged releases (`v0.1.x`) from JitPack:
+
+```kotlin
+// settings.gradle.kts
+repositories {
+    google()
+    mavenCentral()
+    maven { url = uri("https://jitpack.io") }
+}
+
+// build.gradle.kts — com.github.fewensa.allblue:<artifact>:v0.1.x
+dependencies {
+    implementation("com.github.fewensa.allblue:allblue-java:v0.1.0")
+    implementation("com.github.fewensa.allblue:allblue-kotlin:v0.1.0")
+    implementation("com.github.fewensa.allblue:allblue-hid:v0.1.0")
+    // Android AARs:
+    // implementation("com.github.fewensa.allblue:allblue-android:v0.1.0")
+    // implementation("com.github.fewensa.allblue:allblue-hid-android:v0.1.0")
+}
+```
+
+### 3. Offline / Direct GitHub Release Archives
+
+Attach `allblue-v0.1.0-android-universal.aar` or `allblue-hid-v0.1.0-android-universal.aar` from [GitHub Releases](https://github.com/fewensa/allblue/releases) directly (`implementation(files("libs/allblue-v0.1.0-android-universal.aar"))`), or build desktop JARs from source via `./gradlew assemble`.
+
+---
+
+## Architecture & Broadcast-Tee Channel Flow
 
 ```mermaid
 flowchart LR
-    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
-    TEE(("Broadcast<br/>Tee"))
-    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
-    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
-    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
+    HW["Endpoint<br/>BleEndpoint · ClassicEndpoint<br/>UsbEndpoint · SerialEndpoint"]
+    TEE(("Native<br/>Broadcast-Tee"))
+    TA["Track A · Push Subscriptions & Flows<br/>Java: ch.watch(Consumer&lt;byte[]&gt;) / watchState(...)<br/>Kotlin: ch.watch(): Flow&lt;ByteArray&gt;"]
+    TB["Track B · Symmetric Pull Reads<br/>byte[] · slice (byte[], off, len) · Direct ByteBuffer<br/>clearReadBuffer() leaves Track A intact"]
+    TX["Outbound WriteMode<br/>DEFAULT (0) · SINGLE_PACKET (1) · CHUNKED (2)<br/>IVT_FF03 (3) · CUSTOM_FLOW (1000)"]
 
     HW -- "Inbound RX" --> TEE
     TEE --> TA
     TEE --> TB
-    TX -- "Framed TX" --> HW
+    TX -- "write / writeAsync" --> HW
 ```
 
-## Supported Transports & Platforms
+---
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+## Quick Start
+
+### Java 11 (`io.allblue.java.ALLBlue` & Zero-Copy Direct `ByteBuffer`)
+
+```java
+import io.allblue.core.*;
+import io.allblue.core.endpoint.*;
+import io.allblue.hid.*;
+import io.allblue.java.ALLBlue;
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.util.List;
+
+public final class PrinterDemo {
+    public static void printAndReadAck(byte[] payload) {
+        // 1. Snapshot attached USB devices matching Vendor ID 0x0FE6
+        List<ALLBlueDevice> devices = ALLBlue.devices(
+            Transport.USB,
+            d -> d.detail() instanceof UsbDetail u && u.vid() == 0x0FE6
+        );
+
+        // 2. Direct ByteBuffer automatically takes the zero-copy JNI fast path
+        ByteBuffer direct = ByteBuffer.allocateDirect(payload.length);
+        direct.put(payload).flip();
+
+        Endpoint ep = devices.isEmpty()
+            ? UsbEndpoint.builder(0x0FE6, 0x811E).backend(UsbEndpoint.Backend.AUTO).build()
+            : devices.get(0).toEndpoint();
+
+        try (ALLBlueChannel ch = ALLBlue.open(ep);
+             WatchSubscription tap = ch.watch(pkt -> System.out.println("RX " + pkt.length + " B"))) {
+            ch.clearReadBuffer();
+            ch.write(direct, WriteMode.DEFAULT);
+            byte[] ack = ch.readExact(4, Duration.ofSeconds(2));
+        }
+
+        // 3. Standalone HID reports (io.allblue.hid.ALLBlueHidDevice)
+        List<ALLBlueHidInfo> hidList = ALLBlueHidDevice.devices(i -> i.vid() == 0x05E0);
+        if (!hidList.isEmpty()) {
+            try (ALLBlueHidDevice hid = ALLBlueHidDevice.open(hidList.get(0))) {
+                hid.writeOutputReport((byte) 0x01, new byte[] { (byte) 0xA0, 0x01, 0x00 });
+                HidInputReport rep = hid.readInputReport(64, Duration.ofSeconds(2));
+            }
+        }
+    }
+}
+```
+
+### Kotlin Coroutines, Cold `Flow`, and Endpoint DSLs (`io.allblue.kotlin`)
+
+```kotlin
+import io.allblue.core.BleProfile
+import io.allblue.core.FlowDecision
+import io.allblue.core.Transport
+import io.allblue.core.WriteMode
+import io.allblue.kotlin.ALLBlue
+import io.allblue.kotlin.bleEndpoint
+import io.allblue.kotlin.use
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.flow.first
+
+suspend fun printOverBleKotlin(payload: ByteArray): ByteArray {
+    // Cancelling or taking `.first()` automatically closes the native OS scan via `awaitClose`
+    val found = ALLBlue.discover(Transport.BLE) { d ->
+        d.name()?.startsWith("PRT-") == true
+    }.first()
+
+    val endpoint = bleEndpoint(found.id()) {
+        profile = BleProfile.CUSTOM
+        serviceUuid = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+        writeUuid   = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+        notifyUuid  = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+        flowUuid    = "6e400004-b5a3-f393-e0a9-e50e24dcca9e"
+        writeMode   = WriteMode.CUSTOM_FLOW
+        customFlow(initialCredits = 8, initialMtu = 200) { pkt ->
+            if (pkt.size >= 4 && (pkt[0].toInt() and 0xFF) == 0xA5) {
+                FlowDecision(pkt[1].toInt() and 0xFF, (pkt[2].toInt() and 0xFF) or ((pkt[3].toInt() and 0xFF) shl 8))
+            } else {
+                FlowDecision.NO_CHANGE
+            }
+        }
+    }
+
+    return ALLBlue.open(endpoint).use { ch ->
+        ch.clearReadBuffer()
+        ch.write(payload, WriteMode.CUSTOM_FLOW)
+        ch.readExact(4, timeout = 3.seconds)
+    }
+}
+```
+
+### Android Initialization & Permission Preflight (`io.allblue.android.ALLBlueAndroid`)
+
+Call `ALLBlueAndroid.init(context)` once (e.g., in `Application.onCreate()` or `Activity.onCreate()`). It extracts and retains only `context.getApplicationContext()`, preventing `Activity` memory leaks while registering the BLE GATT, Classic RFCOMM, and USB Host OTG bridges:
+
+```java
+import android.content.Context;
+import io.allblue.android.ALLBlueAndroid;
+import io.allblue.android.ALLBlueAndroidHost.PermissionOperation;
+import io.allblue.android.ALLBlueAndroidHost.PermissionPreflightResult;
+import io.allblue.core.ALLBlueChannel;
+import io.allblue.core.WriteMode;
+import io.allblue.core.endpoint.BleEndpoint;
+
+public final class AndroidPrinterManager {
+    public static void setupAndOpen(Context context, String macAddress, byte[] data) {
+        // Safe to call multiple times; stores ApplicationContext only
+        ALLBlueAndroid.init(context);
+
+        // Structured preflight check (evaluates BLUETOOTH_SCAN / BLUETOOTH_CONNECT on API 31+
+        // or BLUETOOTH / BLUETOOTH_ADMIN / ACCESS_FINE_LOCATION on API 23-30)
+        PermissionPreflightResult check = ALLBlueAndroid.preflight(PermissionOperation.BLE_CONNECT);
+        if (!check.isGranted()) {
+            throw new IllegalStateException("Request permissions first: " + check.getMissingPermissions());
+        }
+
+        try (ALLBlueChannel ch = ALLBlueAndroid.open(
+                BleEndpoint.builder(macAddress).writeMode(WriteMode.IVT_FF03).build())) {
+            ch.write(data);
+        }
+    }
+}
+```
+
+For Android USB Host OTG peripherals, `ALLBlueAndroid` also exposes `usbDevices()`, `requestUsbPermission(UsbDevice, timeoutMillis)`, `openUsbDeviceFd(UsbDevice)`, and `closeUsbConnection(fd)`.
+
+---
+
+## API Reference Summary
+
+- **Entrypoints**: `io.allblue.java.ALLBlue` (Desktop Java), `io.allblue.android.ALLBlueAndroid` (Android), and `io.allblue.kotlin.ALLBlue` (Kotlin `suspend` + `Flow`), each exposing `open`, `devices`, and `discover`.
+- **11-Member `ALLBlueChannel` (`io.allblue.core`)**: `state()`, `maxPacketSize()`, symmetric `write` / `writeAsync`, `read` / `readAsync`, `readExact` / `readExactAsync`, `tryRead`, `clearReadBuffer()`, `watch(...)`, `watchState(...)`, `setCustomFlow(...)`, `close()`, plus Java stream adapters `asInputStream(Duration)` and `asOutputStream(WriteMode)`.
+- **Exceptions**: Unchecked `ALLBlueException` (`code()`) with typed subclasses `InvalidArgument (-1)`, `NotFound (-2)`, `Permission (-3)`, `Timeout (-4)`, `Disconnected (-5)`, `PacketTooBig (-6)`, `Unsupported (-7)`, `Busy (-8)`, `Io (-9)`, and `Internal (-10)`; `HidException` (`code()`) for `allblue-hid`.
+
+---
+
+## Desktop JNI Library Resolution & Environment Overrides
+
+On Desktop JVM (`linux-{x86_64-gnu,aarch64-gnu,armv7-gnueabihf}`, `macos-universal`, `windows-{x86_64,aarch64,i686}`), `NativeLibraryLoader` resolves `liballblue` and `liballblue_hid` automatically:
+
+| Property / Environment Variable | Behavior |
+| :--- | :--- |
+| `-Dallblue.lib.dir` / `ALLBLUE_LIB_DIR` | Loads `liballblue` / `liballblue_hid` (or `*_ffi`) directly from this directory. |
+| `ALLBLUE_BUILD_FROM_SOURCE=1` | Builds `allblue-ffi` / `allblue-hid-ffi` locally via Cargo (`--profile release-ffi`). |
+| `ALLBLUE_CACHE_DIR` | Overrides the SHA-256 verified desktop archive cache path. |
+| `ALLBLUE_MIRROR_URL` | Overrides `https://github.com/fewensa/allblue/releases/download`. |
+| `ALLBLUE_OFFLINE=1` | Disables network downloads; requires `ALLBLUE_LIB_DIR`, source build, or verified cache hit. |
 
 ## License
 

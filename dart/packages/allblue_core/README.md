@@ -3,51 +3,204 @@
 # allblue_core
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Pub Version](https://img.shields.io/badge/pub-v0.1.0-0a7ea4.svg)](https://pub.dev/packages/allblue_core)
+[![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
-> **ALLBlue Marine Codename — Ocean Core (Dart FFI & Native Assets)**: Core channel abstractions, worker-isolate FFI bridge, and SHA-256 verified `hook/build.dart` resolver.
+> **ALLBlue Marine Codename — Ocean Core (Dart FFI Runtime, Native Assets & Models)**: Zero-jank Worker-Isolate `dart:ffi` runtime, SHA-256 verified `hook/build.dart` binary resolver, unified channel/endpoint models, and hardware-free loopback harness for ALLBlue.
 
-Core Dart & Flutter runtime for ALLBlue. Install `allblue` for all transports, or combine `allblue_core` with individual transport plugins.
+`allblue_core` is the pure-Dart foundation of the ALLBlue byte-stream SDK (zero dependency on the `flutter` SDK). It binds the compact C11 `liballblue` engine on native platforms, defines the canonical `ALLBlue`, `ALLBlueChannel`, `ALLBlueDevice`, and `ALLBlueEndpoint` contracts, and provides `CustomLoopbackChannel` for deterministic CI testing without physical hardware.
 
-## Installation
+---
+
+## Platform & Capability Support
+
+| Capability | Android | iOS | macOS | Windows | Linux | Web |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| FFI Worker Isolate (`FfiALLBlueChannel`) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Native Assets `hook/build.dart` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| Web Runtime Registry (`ALLBlue.registerRuntime`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Broadcast-Tee `watch` + `readExact` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `CustomFlowConfig` / `FlowDecision` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `CustomLoopbackChannel` (`allblue_open_custom`) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+
+---
+
+## When to Install `allblue_core` Directly
+
+- **Protocol & Framing Libraries**: Depend only on `allblue_core` when authoring pure-Dart device drivers (printers, scales, industrial controllers, telemetry parsers) that accept an `ALLBlueChannel` without pulling in Flutter platform plugins.
+- **Single-Transport Flutter Apps**: Pair `allblue_core` with a single transport plugin — such as [`allblue_ble`](https://pub.dev/packages/allblue_ble), [`allblue_classic`](https://pub.dev/packages/allblue_classic), [`allblue_usb`](https://pub.dev/packages/allblue_usb), or [`allblue_serial`](https://pub.dev/packages/allblue_serial) — so unused Android/iOS manifest entries are never merged into your app.
+- **Pure-Dart CLI & Server Tools**: Use `allblue_core` directly on Windows, macOS, and Linux in `dart run` or `dart compile exe` binaries.
+- *(Want every transport + automatic Flutter Web WASM wiring in one dependency? Install [`allblue`](https://pub.dev/packages/allblue) instead. Need discrete HID reports? Install standalone [`allblue_hid`](https://pub.dev/packages/allblue_hid).)*
 
 ```sh
 dart pub add allblue_core
 ```
 
-## Key Capabilities
+---
 
-- 4-step SHA-256 verified Native Assets build hook (`hook/build.dart`).
-- Defines `ALLBlue`, `ALLBlueChannel`, `Endpoint` subclasses, `WriteMode`, `BleProfile`, and `CustomFlowConfig`.
+## Worker-Isolate & Doorbell FFI Architecture
 
-## Quick Start
+`allblue_core` eliminates UI-isolate blocking and cross-thread C-callback hazards by combining a dedicated background Worker Isolate with lock-free `NativeCallable` doorbells:
+
+```text
+  Caller / UI Isolate                       Native Engine (liballblue C11 ABI)
+  -------------------                       ----------------------------------
+  ALLBlue.open / write / readExact  ------> Worker Isolate (blocking C calls off-UI)
+                                                       |
+  ch.watch() (Stream<Uint8List>)    <------ NativeCallable.listener doorbell
+                                            + allblue_watcher_try_read (Track A queue)
+                                                       |
+  ALLBlue.discover()                <------ NativeCallable.listener doorbell
+                                            + allblue_discover_watcher_try_next
+                                            (cancel -> allblue_discover_watcher_close)
+                                                       |
+  CustomFlowConfig.parsePacket      <-----> NativeCallable.blocking on dedicated Isolate
+                                            (synchronous creditDelta & newMtu return)
+```
+
+---
+
+## Core Public API
+
+### 1. Entrypoint, Runtime & Unified Device Envelope
 
 ```dart
 import 'package:allblue_core/allblue_core.dart';
-import 'package:allblue_ble/allblue_ble.dart';
 
-ALLBlueBle.register();
+// Global 3-method entrypoint (+ runtime injection hook for Web or mock drivers)
+final List<ALLBlueDevice> list = await ALLBlue.devices(
+  transport: Transport.usb,
+  filter: (device) => device.detail is UsbDetail,
+);
+
+final Stream<ALLBlueDevice> live = ALLBlue.discover(
+  transport: Transport.all,
+  filter: (device) => device.name != null,
+  queueCapacity: 256,
+);
+
+// Every ALLBlueDevice carries id, name, transport, sealed detail, and toEndpoint()
+if (list.isNotEmpty) {
+  final ALLBlueEndpoint endpoint = list.first.toEndpoint();
+  final ALLBlueChannel ch = await ALLBlue.open(endpoint);
+  await ch.close();
+}
 ```
 
-## Architecture & Packet Flow
+| Model / Enum | Variants / Fields |
+| :--- | :--- |
+| `Transport` | `all (0)`, `ble (1)`, `classic (2)`, `usb (3)`, `serial (4)` |
+| `ConnectionState` | `connecting (0)`, `connected (1)`, `disconnecting (2)`, `disconnected (3)` |
+| `WriteMode` | `defaultMode (0)`, `singlePacket (1)`, `chunked (2)`, `ivtFf03 (3)`, `customFlow (1000)` |
+| `DeviceDetail` *(sealed)* | `BleDetail` (`rssi`, `connectable`, `serviceUuids`, `manufacturerData`) · `ClassicDetail` (`paired`, `rssi`, `sppUuids`, `mfiProtocols`) · `UsbDetail` (`vid`, `pid`, `serialNumber`, `interfaceNumber`) · `SerialDetail` (`path`, `vid`, `pid`, `serialNumber`) |
+| `ALLBlueEndpoint` *(sealed)* | `BleEndpoint` · `ClassicEndpoint` · `UsbEndpoint` · `SerialEndpoint` (all share `ringCapacity = 0`) |
+| `Options Enums` | `BleProfile` (`auto`, `ivtFf00`, `fscUart`, `custom`) · `UsbBackend` (`auto`, `usbPrint`, `winUsb`, `libusb`) · `SerialParity` (`none`, `odd`, `even`) · `SerialStopBits` (`one`, `two`) · `SerialFlowControl` (`none`, `rtsCts`, `xonXoff`) |
 
-```text
-Inbound RX  ---> [ Broadcast-Tee ] ---> Track A: watch() / watchState() (independent push wire-taps)
-                        |
-                        +-------------> Track B: read() / readExact() / tryRead() / clearReadBuffer()
+### 2. `ALLBlueChannel` & Pluggable `CustomFlowConfig`
 
-Outbound TX <--- [   WriteMode   ] <--- Default (0) | SinglePacket (1) | Chunked (2) | IvtFf03 (3) | CustomFlow (1000)
+```dart
+import 'dart:typed_data';
+import 'package:allblue_core/allblue_core.dart';
+
+Future<void> runProtocol(ALLBlueChannel ch, Uint8List frame) async {
+  // Install a custom flow-control parser (or pass null to uninstall)
+  await ch.setCustomFlow(CustomFlowConfig(
+    initialCredits: 4,
+    initialMtu: 180,
+    parsePacket: (Uint8List pkt) {
+      if (pkt.length >= 4 && pkt[0] == 0xA5) {
+        return FlowDecision(
+          creditDelta: pkt[1],
+          newMtu: pkt[2] | (pkt[3] << 8),
+        );
+      }
+      return const FlowDecision();
+    },
+  ));
+
+  // Track A push watcher never steals bytes from Track B readExact()
+  final sub = ch.watch(queueCapacity: 65536).listen((chunk) {});
+  final stateSub = ch.watchState().listen((ConnectionState s) {});
+
+  await ch.clearReadBuffer();
+  await ch.write(frame, mode: WriteMode.customFlow);
+  final reply = await ch.readExact(4, timeout: const Duration(seconds: 2));
+  final trailing = await ch.tryRead(maxBytes: 256);
+
+  await sub.cancel();
+  await stateSub.cancel();
+  await ch.close();
+  print('Reply: $reply, trailing: ${trailing.length} B');
+}
 ```
 
-## Supported Transports & Platforms
+### 3. Hardware-Free Testing (`CustomLoopbackChannel`)
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+On `dart:ffi` platforms, `CustomLoopbackChannel` opens a real native `allblue_channel_t` via `allblue_open_custom` so unit tests exercise genuine Rust ring buffers, Broadcast-Tee isolation, MTU slicing, backpressure, and `CustomFlow` credit accounting without hardware:
+
+```dart
+import 'dart:typed_data';
+import 'package:allblue_core/allblue_core.dart';
+
+Future<void> testLoopback() async {
+  final loop = await CustomLoopbackChannel.open(
+    maxPacketSize: 20,
+    ringCapacity: 65536,
+    writeMode: WriteMode.chunked,
+    echoWrites: false,
+    initialWriteReady: true,
+  );
+
+  final watched = <Uint8List>[];
+  final sub = loop.watch().listen(watched.add);
+
+  // Slice 50 bytes into [20, 20, 10] outbound packets automatically
+  await loop.write(Uint8List(50));
+  assert(loop.recordedWrites.length == 3);
+
+  // Inject inbound bytes and verify Track A + Track B both receive 100% of data
+  loop.pushData(Uint8List.fromList([0xDE, 0xAD, 0xBE, 0xEF]));
+  final exact = await loop.readExact(4);
+  assert(exact.length == 4 && watched.isNotEmpty);
+
+  await sub.cancel();
+  await loop.close();
+}
+```
+
+---
+
+## Sealed `ALLBlueException` Hierarchy
+
+All native `allblue_status_t` failures translate into exhaustive Dart 3 `sealed` exceptions:
+
+| C Status | `ErrorCode` | Typed Dart Exception |
+| :---: | :--- | :--- |
+| `-1` | `ErrorCode.invalidArg` | `ALLBlueInvalidArgException` |
+| `-2` | `ErrorCode.notFound` | `ALLBlueNotFoundException` |
+| `-3` | `ErrorCode.permission` | `ALLBluePermissionException` |
+| `-4` | `ErrorCode.timeout` | `ALLBlueTimeoutException` |
+| `-5` | `ErrorCode.disconnected` | `ALLBlueDisconnectedException` |
+| `-6` | `ErrorCode.packetTooBig` | `ALLBluePacketTooBigException` |
+| `-7` | `ErrorCode.unsupported` | `ALLBlueUnsupportedException` |
+| `-8` | `ErrorCode.busy` | `ALLBlueBusyException` |
+| `-9` | `ErrorCode.io` | `ALLBlueIoException` |
+| `-10` | `ErrorCode.internal` | `ALLBlueInternalException` |
+
+---
+
+## Native Assets Build Hook (`hook/build.dart`)
+
+`allblue_core` bundles `liballblue` automatically during `dart run`, `dart test`, and `flutter build` using a 4-step SHA-256 verified resolver (`NativeBinaryResolver`). Override behavior via environment variables or `--define=KEY=VALUE`:
+
+| Variable | Priority & Behavior |
+| :--- | :--- |
+| `ALLBLUE_LIB_DIR` | **Step 1**: Uses local `liballblue.so` / `liballblue.dylib` / `allblue.dll` from this directory directly. |
+| *(iOS XCFramework)* | **Step 1b**: Uses `LookupInProcess()` against `ALLBlue.xcframework` linked by Darwin CocoaPods / SwiftPM. |
+| `ALLBLUE_BUILD_FROM_SOURCE=1` | **Step 2**: Invokes `cargo build -p allblue-ffi --profile release-ffi` from a monorepo checkout. |
+| `ALLBLUE_CACHE_DIR` | **Step 3**: Overrides the local SHA-256 verified cache root (`~/.cache/allblue`, `~/Library/Caches/allblue`, or `%LOCALAPPDATA%\allblue\cache`). |
+| `ALLBLUE_MIRROR_URL` | **Step 4**: Overrides `https://github.com/fewensa/allblue/releases/download` when downloading pinned archives. |
+| `ALLBLUE_OFFLINE=1` | Disables network downloads; throws `OfflineCacheMissException` if Steps 1–3 do not resolve. |
 
 ## License
 

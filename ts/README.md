@@ -1,78 +1,180 @@
 ![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-# allbluex
+# ALLBlue TypeScript & JavaScript SDK (`ts/`)
 
+[![npm: allbluex](https://img.shields.io/npm/v/allbluex?label=allbluex&color=0a7ea4)](https://www.npmjs.com/package/allbluex)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933.svg)](https://nodejs.org/)
 
-> **ALLBlue Marine Codename — The Legendary Sea (Node.js & Browser Umbrella)**: Isomorphic TypeScript/JavaScript entry to BLE, Bluetooth Classic, USB, and Serial across Node.js and Browsers.
+> **The Four Seas in TypeScript & JavaScript**: Unified hardware byte-stream (`BLE`, `Bluetooth Classic`, `USB`, `Serial`) and standalone discrete `HID` SDKs across Node.js, Electron, and W3C Browsers.
 
-Unified TypeScript & JavaScript SDK resolving `@allbluex/node` (6-platform prebuilt N-API v8 addons) in Node.js and `@allbluex/web` (`37 KiB` WASM + Web Bluetooth/WebUSB/WebSerial) in browsers.
+`ts/` is the `pnpm` workspace housing all five publishable `npmjs.com` packages of the **ALLBlue** ecosystem — combining 6-platform prebuilt Node-API v8 addons (`@allbluex/node` & `@allbluex/hid`) with a lightweight bundled WebAssembly browser core (`@allbluex/web`) behind one shared TypeScript contract (`@allbluex/core`) and isomorphic umbrella entry (`allbluex`).
 
-## The Four Seas of ALLBlue
+---
 
-Inspired by the legendary sea where creatures from all four oceans swim together, **ALLBlue** unifies four fundamentally different physical transports behind a single two-stage contract — protocol-specific addressing on `open(endpoint)`, followed by one identical bidirectional `ALLBlueChannel`:
+## Platform & Capability Support
 
-| Marine Codename | Hardware Bus | Physical Nature | Modular Packages |
+| Capability | Windows (Node) | macOS (Node) | Linux (Node) | Browser (Web) |
+| :--- | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(SPP / MFi)* | ✅ | ✅ | ✅ | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | ✅ | ✅ | ✅ |
+| **Serial** *(UART / CDC-ACM)* | ✅ | ✅ | ✅ | ✅ |
+| `devices` / `discover` | ✅ | ✅ | ✅ | ✅ |
+| `open` / `await using` | ✅ | ✅ | ✅ | ✅ |
+| `write` (`default` / `chunked` / `ivt-ff03` / `custom-flow`) | ✅ | ✅ | ✅ | ✅ |
+| `read` / `readExact` / `tryRead` | ✅ | ✅ | ✅ | ✅ |
+| `watch` / `watchState` (`ReadableStream`) | ✅ | ✅ | ✅ | ✅ |
+| **Discrete HID Reports** *(`@allbluex/hid`)* | ✅ | ✅ | ✅ | ✅ |
+
+---
+
+## Workspace Package Map
+
+| Directory | npm Package | Marine Codename | Runtime & Role |
 | :--- | :--- | :--- | :--- |
-| **Flying Fish** | **BLE** *(GATT Central)* | Agile low-energy radio bursts, dynamic MTU slicing & `IvtFf03` credit surfing | `allblue-ble` · `allblue_ble` · `@allbluex/web` |
-| **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | Sustained "Blue-tooth" cruiser over RFCOMM sockets & Apple MFi `ExternalAccessory` | `allblue-classic` · `allblue_classic` |
-| **Remora** | **USB** *(Bulk / Vendor / Printer)* | Suction-pad plug-and-attach — driverless Windows `usbprint.sys` / `WinUSB` & WebUSB | `allblue-usb` · `allblue_usb` |
-| **Electric Eel** | **Serial** *(UART / CDC-ACM)* | Sinuous copper line firing 8-bit clean TX/RX square-wave pulses (`termios` / Win32 COM / Web Serial) | `allblue-serial` · `allblue_serial` |
-| **Anglerfish** *(Companion)* | **HID** *(Discrete Reports)* | Flashes framed `[Report ID + Payload]` packets in a standalone sibling library | `allblue-hid` · `allblue_hid` · `@allbluex/hid` · `ALLBlue.Hid` |
+| [`packages/allblue`](./packages/allblue/README.md) | [`allbluex`](https://www.npmjs.com/package/allbluex) | **The All Blue** *(Umbrella)* | Conditional exports routing `"node"` / `"default"` -> `@allbluex/node` and `"browser"` -> `@allbluex/web` |
+| [`packages/core`](./packages/core/README.md) | [`@allbluex/core`](https://www.npmjs.com/package/@allbluex/core) | **Ocean Chart** *(Contracts)* | Zero-dependency dual ESM + CJS interfaces (`ALLBlueChannel`, `Endpoint`, `ALLBlueDevice`, `ALLBlueError`) |
+| [`packages/node`](./packages/node/README.md) | [`@allbluex/node`](https://www.npmjs.com/package/@allbluex/node) | **Deep-Water Cruiser** *(Node)* | Prebuilt 6-OS N-API v8 addon (`allblue_node.node`) + SHA-256 verified `liballblue` resolver |
+| [`packages/web`](./packages/web/README.md) | [`@allbluex/web`](https://www.npmjs.com/package/@allbluex/web) | **Surface Current** *(Browser)* | Bundled `allblue_wasm.wasm` (`WasmChannelEngine`) + Web Bluetooth, WebUSB, and Web Serial |
+| [`packages/hid`](./packages/hid/README.md) | [`@allbluex/hid`](https://www.npmjs.com/package/@allbluex/hid) | **Anglerfish** *(Discrete HID)* | Standalone Output / Input / Feature report SDK for Node N-API v8 and Browser `navigator.hid` |
+
+```mermaid
+flowchart TD
+    UMB["allbluex (packages/allblue)"]
+    NODE["@allbluex/node (packages/node)"]
+    WEB["@allbluex/web (packages/web)"]
+    CORE["@allbluex/core (packages/core)"]
+    HID["@allbluex/hid (packages/hid · Zero Core Coupling)"]
+    FFI["liballblue (C11 ABI v1 · BLE / Classic / USB / Serial)"]
+    WASM["Bundled allblue_wasm.wasm + Web Bluetooth / WebUSB / Web Serial"]
+    HIDLIB["liballblue_hid (C11 ABI v1) / Browser WebHID"]
+
+    UMB -- "\"node\" / \"default\"" --> NODE
+    UMB -- "\"browser\"" --> WEB
+    NODE --> CORE
+    WEB --> CORE
+    NODE --> FFI
+    WEB --> WASM
+    HID --> HIDLIB
+```
+
+---
 
 ## Installation
 
 ```sh
+# Isomorphic byte-stream umbrella (Node.js + Browser)
 npm install allbluex
-# or
-pnpm add allbluex
+
+# Standalone discrete HID report companion (Node.js + Browser WebHID)
+npm install @allbluex/hid
 ```
 
-## Key Capabilities
-
-- Ships prebuilt Node-API v8 `.node` binaries for Linux (`x64`/`arm64`), macOS (`arm64`/`x64`), and Windows (`x64`/`arm64`) — no `node-gyp` or CMake needed.
-- Native `AsyncDisposable` (`await using`), Web `ReadableStream` wire-taps, and SLSA Provenance attestation.
+---
 
 ## Quick Start
+
+### 1. Byte-Stream I/O (`allbluex` — Node.js & Browser)
+
+Every `ALLBlueChannel` implements `AsyncDisposable` (`await using`) and splits inbound hardware data through a **Broadcast-Tee** so background `watch()` (`ReadableStream<Uint8Array>`) wire-taps and foreground `read()` / `readExact()` calls never steal bytes from one another:
 
 ```ts
 import { ALLBlue } from "allbluex";
 
-await using ch = await ALLBlue.open({
+// Snapshot attached USB devices matching a predicate filter
+const usbDevices = await ALLBlue.devices({
   transport: "usb",
-  vendorId: 0x0fe6,
-  productId: 0x811e,
+  filter: (d) => d.detail.kind === "usb" && d.detail.vid === 0x0fe6,
 });
+
+await using ch = await ALLBlue.open(
+  usbDevices[0]?.toEndpoint() ?? {
+    transport: "usb",
+    vid: 0x0fe6,
+    pid: 0x811e,
+    backend: "auto",
+  },
+);
+
+// Track A: Non-destructive push stream (never consumes Track B ring-buffer bytes)
+const tap = ch.watch().getReader();
+
+// Track B: Deterministic request-response framing
+await ch.clearReadBuffer();
 await ch.write(Uint8Array.of(0x10, 0x04, 0x01));
-const ack = await ch.readExact(1, { timeoutMs: 2000 });
+const ack = await ch.readExact(1, { timeoutMs: 2_000 });
+
+await tap.cancel();
 ```
 
-## Architecture & Packet Flow
+### 2. BLE Credit Flow Control & Browser Bundler WASM Configuration
 
-```mermaid
-flowchart LR
-    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
-    TEE(("Broadcast<br/>Tee"))
-    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
-    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
-    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
+```ts
+import { ALLBlue, configureWasm } from "allbluex";
 
-    HW -- "Inbound RX" --> TEE
-    TEE --> TA
-    TEE --> TB
-    TX -- "Framed TX" --> HW
+// In browser apps (Vite / Webpack / Rollup), register the bundled WASM module
+configureWasm(new URL("@allbluex/web/allblue_wasm.wasm", import.meta.url));
+
+// Inside a user-gesture handler in browsers (or anywhere in Node.js):
+async function printOverBle(payload: Uint8Array) {
+  await using ch = await ALLBlue.open({
+    transport: "ble",
+    profile: "ivt-ff00",
+    writeMode: "ivt-ff03", // Automatic FF03 credit + dynamic MTU negotiation
+  });
+  await ch.write(payload);
+}
 ```
 
-## Supported Transports & Platforms
+### 3. Discrete HID Reports (`@allbluex/hid`)
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+```ts
+import { ALLBlueHidDevice } from "@allbluex/hid";
+
+const list = await ALLBlueHidDevice.devices(
+  (info) => info.vid === 0x1209 && info.usagePage === 0xff00,
+);
+
+await using hid = await ALLBlueHidDevice.open(list[0]);
+await hid.sendFeatureReport(0x02, Uint8Array.of(0x01, 0x64, 0x00));
+await hid.clearReadBuffer();
+await hid.writeOutputReport(0x01, Uint8Array.of(0xa0, 0x01, 0x02, 0x03));
+const { reportId, data } = await hid.readInputReport(64, { timeoutMs: 2_000 });
+```
+
+---
+
+## Supported Transports & Host Backends
+
+| Transport | Windows (`@allbluex/node`) | macOS (`@allbluex/node`) | Linux (`@allbluex/node`) | Browser (`@allbluex/web` / `hid`) |
+| :--- | :---: | :---: | :---: | :---: |
+| **BLE** *(Flying Fish)* | WinRT `GattSession` | CoreBluetooth GCD | BlueZ D-Bus + Socket | Web Bluetooth |
+| **Bluetooth Classic** *(Sharktooth)* | Winsock RFCOMM | `IOBluetooth` / MFi EA | BlueZ `Profile1` / RFCOMM | — |
+| **USB** *(Remora)* | `UsbPrint` + `WinUSB` + `libusb` | `IOKit` + `libusb` | `usbfs` + `libusb` | WebUSB |
+| **Serial** *(Electric Eel)* | Win32 Overlapped `COM` | POSIX `termios` | POSIX `termios2` | Web Serial |
+| **HID** *(Anglerfish · `@allbluex/hid`)* | Win32 `HidD` + BT | `IOHIDManager` | `hidraw` / `uhid` | WebHID |
+
+---
+
+## Workspace Development & Verification
+
+From `/ts` inside an ALLBlue monorepo checkout (`Node.js >= 18`, `pnpm >= 10`):
+
+```sh
+pnpm install --frozen-lockfile
+
+# Build all 5 packages (compiles native libraries locally when ALLBLUE_BUILD_FROM_SOURCE=1)
+ALLBLUE_BUILD_FROM_SOURCE=1 pnpm build
+
+# Strict TypeScript type-checking across Node and DOM tsconfig targets
+pnpm typecheck
+
+# Run hardware-free loopback, WASM engine, WebHID, resolver, and prebuild tests
+ALLBLUE_BUILD_FROM_SOURCE=1 pnpm test
+```
+
+---
 
 ## License
 

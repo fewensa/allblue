@@ -3,60 +3,206 @@
 # allblue-core
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
+[![Safe Rust](https://img.shields.io/badge/unsafe-forbid-2da44e.svg)](https://github.com/fewensa/allblue/blob/main/rust/crates/allblue-core/src/lib.rs)
 
-> **ALLBlue Marine Codename — Ocean Core**: The calm, `#![forbid(unsafe_code)]` deep-water current powering every ALLBlue transport and flow-control mode.
+> **ALLBlue Marine Codename — Ocean Core**: The `#![forbid(unsafe_code)]`, OS-independent deep-water engine powering ALLBlue's Broadcast-Tee channel, dynamic MTU chunker, and credit-based flow control.
 
-Runtime-free Broadcast-Tee ring buffer, Condvar deadline synchronization, dynamic MTU chunker, IVT FF03 credit engine, and `CustomFlow = 1000` traits.
+`allblue-core` defines the transport traits (`RawDriver`, `InboundSink`, `DiscoveryBackend`, `DiscoverySink`), the dual-track `Channel` state machine, bounded `RingBuffer`, `WatchHub`, and `FlowGate` shared by every native ALLBlue transport and language binding.
 
-## Installation
+---
 
-```sh
-cargo add allblue-core
+## Platform & Capability Support
+
+| Capability | Android | iOS | macOS | Windows | Linux | Custom / Mock Bus |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `#![forbid(unsafe_code)]` Zero-OS `Channel` Engine | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Track B `RingBuffer` *(`read` / `read_exact` / `try_read` / `clear`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Track A `WatchHub` *(`watch` / `watch_state` / Callbacks / Doorbells)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Outbound `FlowGate` *(`SinglePacket` / `Chunked` / `IvtFf03` / `CustomFlow`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `AsyncChannel` & `futures_core::Stream` *(`feature = "async"`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `RawDriver` & `DiscoveryBackend` Pluggable Traits | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+---
+
+## When to Depend on `allblue-core` Directly
+
+- **Depend on `allblue-core`** when implementing a custom `RawDriver` or `DiscoveryBackend` (such as a simulated peripheral, TCP-bridged UART, or proprietary bus), or when sharing `ALLBlueDevice`, `WriteMode`, and `Error` types in transport-agnostic crates without linking any OS Bluetooth/USB/Serial libraries.
+- **Depend on [`allblue`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue)** when opening real BLE, Bluetooth Classic, USB, or Serial hardware.
+
+### Safety & Zero-Dependency Footprint
+
+- **`#![forbid(unsafe_code)]`**, `clippy::unwrap_used = "deny"`, and `clippy::expect_used = "deny"`.
+- **Zero external dependencies by default**: default builds depend exclusively on the Rust standard library (`std`).
+- **Zero Tokio**: optional `async` support adds only `futures-core` (`default-features = false`) and `atomic-waker`.
+
+---
+
+## Installation & Cargo Features
+
+```toml
+[dependencies]
+allblue-core = "0.1"
+
+# Optional executor-agnostic AsyncChannel and futures_core::Stream support:
+# allblue-core = { version = "0.1", features = ["async"] }
 ```
 
-## Key Capabilities
+| Feature | Default | Dependencies Added | Unlocks |
+| :--- | :---: | :--- | :--- |
+| *(none)* | Yes | *None (`std` only)* | `Channel`, `RingBuffer`, `WatchHub`, `FlowGate`, `Watcher` (`Iterator`), `RawDriver` |
+| `async` | No | `futures-core`, `atomic-waker` | `AsyncChannel` + `futures_core::Stream` on `Watcher`, `StateWatcher`, and `DeviceWatcher` |
 
-- 100% safe Rust (`#![forbid(unsafe_code)]`) with zero OS or async-runtime dependencies.
-- Deterministic dual-track packet splitting (Track A push wire-taps + Track B pull ring buffer).
-- Synchronous `CustomFlowConfig` hook for custom credit/MTU hardware protocols.
+---
 
-## Quick Start
+## Internal Architecture & Lock Discipline
 
-```rust
-use allblue_core::{CustomFlowConfig, WriteMode};
-
-ch.set_custom_flow(Some(CustomFlowConfig::new(|pkt: &[u8]| {
-    Ok((pkt.first().copied().unwrap_or(0) as i32, 0))
-})))?;
-ch.write(&frame, WriteMode::CustomFlow)?;
-```
-
-## Architecture & Packet Flow
+Inbound frames pushed via `InboundSink::push_data` fan out across two decoupled tracks, while outbound writes pass through a thread-reentrant `WriteGate`, credit/readiness `FlowGate`, and per-permit dynamic `next_chunk` slicer:
 
 ```mermaid
-flowchart LR
-    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
-    TEE(("Broadcast<br/>Tee"))
-    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
-    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
-    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
+flowchart TD
+    DRV["RawDriver + InboundSink<br/>(Transport Implementation)"]
+    HUB["WatchHub (Track A)<br/>Snapshot-and-release callback dispatch<br/>Zero allocation when active_watchers == 0"]
+    RING["RingBuffer (Track B)<br/>Default 64 KiB · DropOldest / Block / DropNewest<br/>Single-deadline Condvar waits"]
+    GATE["WriteGate -> FlowGate -> WritePermit<br/>Reserves OS readiness & IvtFf03 / CustomFlow credit<br/>Auto-refunds credit if dropped uncommitted"]
+    CHUNK["next_chunk()<br/>min(driver_mtu, override_chunk_size, peer_mtu)"]
 
-    HW -- "Inbound RX" --> TEE
-    TEE --> TA
-    TEE --> TB
-    TX -- "Framed TX" --> HW
+    DRV -- "push_data(&[u8])" --> HUB
+    DRV -- "push_data(&[u8])" --> RING
+    DRV -- "push_flow_control / notify_write_ready" --> GATE
+    GATE --> CHUNK -- "write_packet(&[u8])" --> DRV
 ```
 
-## Supported Transports & Platforms
+Key concurrency invariants enforced by `allblue-core`:
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+1. **Reentrant `WriteGate` & Lock-Free Driver Calls**: `WriteGate` tracks the owning `ThreadId` so synchronous driver callbacks can re-enter `Channel::write` on the same thread without deadlocking, while multi-threaded callers serialize cleanly per message. `FlowGate` releases its internal mutex before invoking `RawDriver::write_packet` or `FlowController::parse_flow_packet`.
+2. **Reentrant `WatchHub` Teardown**: `WatchHub` increments per-entry `in_flight` counters and drops its registry mutex before firing callbacks or doorbells. External `unwatch` / `close` calls drain in-flight callbacks synchronously, while self-cancellation inside an active callback unwinds without deadlocking.
+3. **RAII `WritePermit` Credit Safety**: `FlowGate::reserve` returns a `#[must_use] WritePermit`. If a slice is not committed via `WritePermit::write_packet`, `Drop` refunds the reserved credit only if the originating flow configuration has not been replaced.
+
+---
+
+## Exported API Reference
+
+| Category | Exported Symbols |
+| :--- | :--- |
+| **Channel & Config** | `Channel`, `ChannelConfig`, `AsyncChannel` *(feature `async`)* |
+| **Driver & Discovery Traits** | `RawDriver`, `InboundSink`, `DiscoveryBackend`, `DiscoverySink` |
+| **Buffering & Slicing** | `RingBuffer`, `OverflowPolicy` (`DropOldest`, `Block`, `DropNewest`), `DEFAULT_RING_CAPACITY` (`65536`), `next_chunk` |
+| **Flow Control** | `WriteMode` (`Default = 0`, `SinglePacket = 1`, `Chunked = 2`, `IvtFf03 = 3`, `CustomFlow = 1000`), `FlowController`, `FlowDecision`, `CustomFlowConfig`, `FlowGate`, `WritePermit` |
+| **Watchers & Lifecycle** | `WatchHub`, `Watcher`, `StateWatcher`, `DeviceWatcher`, `ConnectionState` (`Connecting = 0`, `Connected = 1`, `Disconnecting = 2`, `Disconnected = 3`), `AtomicStateCell` |
+| **Device Metadata** | `Transport` (`All = 0`, `Ble = 1`, `Classic = 2`, `Usb = 3`, `Serial = 4`), `ALLBlueDevice`, `DeviceDetail`, `BleDetail`, `ClassicDetail`, `UsbDetail`, `SerialDetail` |
+| **Errors** | `Error`, `ErrorCode` (`InvalidArg = -1` .. `Internal = -10`), `Result<T>` |
+
+---
+
+## Usage Examples
+
+### Implementing a Custom `RawDriver` with Broadcast-Tee Verification
+
+```rust
+use allblue_core::{
+    Channel, ChannelConfig, InboundSink, RawDriver, Result, Transport, WriteMode,
+};
+use std::{
+    any::Any,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+struct LoopbackDriver {
+    sink: Arc<dyn InboundSink>,
+    tx_log: Arc<Mutex<Vec<Vec<u8>>>>,
+}
+
+impl RawDriver for LoopbackDriver {
+    fn transport(&self) -> Option<Transport> {
+        None
+    }
+    fn max_packet_size(&self) -> usize {
+        64
+    }
+    fn is_write_ready(&self) -> bool {
+        true
+    }
+    fn write_packet(&self, packet: &[u8]) -> Result<usize> {
+        self.tx_log.lock().unwrap().push(packet.to_vec());
+        // Echo back into InboundSink -> fans out to both Track A and Track B
+        self.sink.push_data(packet);
+        Ok(packet.len())
+    }
+    fn close(&self) -> Result<()> {
+        Ok(())
+    }
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+}
+
+fn run_loopback() -> Result<()> {
+    let tx_log = Arc::new(Mutex::new(Vec::new()));
+    let log_clone = tx_log.clone();
+
+    let ch = Channel::open_with(ChannelConfig::default(), move |sink| {
+        Ok(Box::new(LoopbackDriver {
+            sink,
+            tx_log: log_clone,
+        }))
+    })?;
+
+    // Open Track A watcher before writing
+    let watcher = ch.watch();
+
+    // 150-byte payload is automatically sliced into [64, 64, 22] packets
+    let payload = vec![0x42u8; 150];
+    ch.write(&payload, WriteMode::Chunked)?;
+    assert_eq!(tx_log.lock().unwrap().len(), 3);
+
+    // Track B receives all 150 bytes via read_exact
+    let mut pulled = vec![0u8; 150];
+    ch.read_exact(&mut pulled, Duration::from_secs(1))?;
+    assert_eq!(pulled, payload);
+
+    // Track A independently buffered the exact same 150 bytes
+    let mut watched = vec![0u8; 150];
+    assert_eq!(watcher.try_read(&mut watched)?, 150);
+    assert_eq!(watched, payload);
+
+    ch.close()
+}
+```
+
+### Custom Flow-Control Protocol (`FlowController` + `CustomFlowConfig`)
+
+```rust
+use allblue_core::{
+    Channel, CustomFlowConfig, FlowController, FlowDecision, Result, WriteMode,
+};
+use std::sync::Arc;
+
+struct CreditFrameParser;
+
+impl FlowController for CreditFrameParser {
+    fn parse_flow_packet(&self, packet: &[u8]) -> FlowDecision {
+        match packet {
+            // 0xA5 <signed credit delta> <u16 LE peer MTU>
+            [0xA5, delta, lo, hi, ..] => FlowDecision {
+                credit_delta: i32::from(*delta as i8),
+                new_mtu: Some(u16::from_le_bytes([*lo, *hi]) as usize),
+            },
+            _ => FlowDecision::default(),
+        }
+    }
+}
+
+fn configure_flow(ch: &Channel) -> Result<()> {
+    ch.set_custom_flow(Some(CustomFlowConfig {
+        initial_credits: 2,
+        initial_mtu: Some(128),
+        controller: Arc::new(CreditFrameParser),
+    }))?;
+    ch.write(b"credit-paced payload", WriteMode::CustomFlow)
+}
+```
 
 ## License
 

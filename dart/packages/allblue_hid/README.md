@@ -3,21 +3,72 @@
 # allblue_hid
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Pub Version](https://img.shields.io/badge/pub-v0.1.0-0a7ea4.svg)](https://pub.dev/packages/allblue_hid)
+[![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
-> **ALLBlue Marine Codename — Anglerfish (Flutter Native & WebHID)**: Standalone discrete HID report SDK (`Output`, `Input`, `Feature`) across Desktop, Android, and Flutter Web (`navigator.hid`).
+> **ALLBlue Marine Codename — Anglerfish (Standalone Discrete HID Reports & WebHID)**: Flashes discrete framed `[Report ID + Payload]` `Output`, `Input`, and `Feature` reports across Windows, macOS, Linux, Android, and Flutter Web (`navigator.hid`) with zero dependency on `allblue_core`.
 
-Standalone Dart & Flutter HID package backed by `liballblue_hid` Native Assets and `dart:js_interop` WebHID.
+`allblue_hid` is the standalone Human Interface Device (HID) sibling package in the ALLBlue family. Unlike continuous byte streams (BLE UART, Classic SPP, USB Bulk, Serial), HID hardware exchanges **discrete packet-bounded reports** tied to a `reportId` (`0` for unnumbered reports, `1..255` for numbered reports). `allblue_hid` isolates discrete reports in a self-contained pure-Dart + Flutter Web package backed by compact `liballblue_hid` Native Assets on native platforms and `dart:js_interop` WebHID in the browser.
 
-## Installation
+---
+
+## Platform & Capability Support
+
+| Capability | Android | iOS | macOS | Windows | Linux | Web |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `devices` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `discover` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `open` / `openPath` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `writeOutputReport` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `readInputReport` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `sendFeatureReport` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `getFeatureReport` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `watchInputReports` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| `clearReadBuffer` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+
+---
+
+## Why `allblue_hid` Is Standalone
+
+- **Zero `allblue_core` or `flutter` SDK Dependency**: Depends solely on `ffi`, `hooks`, `code_assets`, and `meta` — usable in pure `dart run` / `dart compile exe` CLIs, Flutter mobile/desktop apps, and Flutter Web (zero WASM asset required; WebHID runs directly over `dart:js_interop`).
+- **Normalized `reportId` Framing Everywhere**: Callers always pass `reportId` (`0..255`) separately from `Uint8List` payload bytes. Platform quirks — such as Windows `HidD` mandatory `0x00` report-buffer prefixes, macOS `IOHIDDeviceSetReport` numbering differences, and WebHID `receiveFeatureReport` leading report-ID bytes — are normalized automatically.
+- **Discrete-Report Broadcast-Tee**: Inbound `HidInputReport` frames are fanned out to independent **Track A** `watchInputReports()` streams and a bounded **Track B** `readInputReport()` report queue (`256` reports, `DropOldest` overflow) without ever merging or splitting report boundaries.
 
 ```sh
 flutter pub add allblue_hid
+# Pure Dart CLI / desktop tool:
+dart pub add allblue_hid
 ```
 
-## Key Capabilities
+---
 
-- Explicit `reportId` handling (`0x00..=0xFF`), `watchInputReports()`, and `clearReadBuffer()`.
+## Architecture & Discrete Report Flow
+
+```text
+                       package:allblue_hid/allblue_hid.dart
+                                        |
+              +-------------------------+-------------------------+
+              | Native (dart:ffi)                                 | Browser (dart:js_interop)
+              v                                                   v
+  Worker Isolate + HidDoorbell                        WebALLBlueHidRuntime -> navigator.hid
+  hook/build.dart -> liballblue_hid                   (zero WASM download required!)
+  (Win32 HidD | IOHIDManager | hidraw | Android)      (WebALLBlueHidDevice)
+              |                                                   |
+              +-------------------------+-------------------------+
+                                        v
+                   ALLBlueHidDevice (reportId: 0..255 | payload)
+                                        |
+  Inbound Input Reports ---> [ Report Broadcast-Tee ] ---> Track A: watchInputReports()
+                                        |                  (Stream<HidInputReport>; zero stealing)
+                                        |
+                                        +----------------> Track B: readInputReport()
+                                                           (256-report queue; clearReadBuffer())
+
+  Outbound / Control    <--- writeOutputReport(reportId, payload)
+                        <--- sendFeatureReport(reportId, payload) / getFeatureReport(reportId)
+```
+
+---
 
 ## Quick Start
 
@@ -25,30 +76,112 @@ flutter pub add allblue_hid
 import 'dart:typed_data';
 import 'package:allblue_hid/allblue_hid.dart';
 
-final devs = await ALLBlueHidDevice.devices(const HidFilter(vendorId: 0x0483));
-final hid = await ALLBlueHidDevice.open(devs.first);
-await hid.writeOutputReport(0x02, Uint8List.fromList([0x00, 0x07]));
+Future<void> interactWithVendorHid() async {
+  // 1. Filter attached USB / Bluetooth / BLE HOGP HID devices by VID & Usage Page
+  final devices = await ALLBlueHidDevice.devices(
+    filter: (info) => info.vid == 0x1209 && info.usagePage == 0xFF00,
+  );
+
+  // Or stream live HID hotplug arrivals (canceling `.first` stops OS hotplug listener)
+  final target = devices.isNotEmpty
+      ? devices.first
+      : await ALLBlueHidDevice.discover(
+          filter: (info) => info.vid == 0x1209 && info.usagePage == 0xFF00,
+        ).first;
+
+  final hid = await ALLBlueHidDevice.open(target);
+
+  // 2. Track A push stream receives every discrete HidInputReport independently
+  final sub = hid.watchInputReports().listen((HidInputReport report) {
+    print('Watched Input Report #0x${report.reportId.toRadixString(16)}: '
+        '${report.data.length} B');
+  });
+
+  try {
+    // 3. Exchange Feature Reports (payload never includes a leading reportId byte)
+    await hid.sendFeatureReport(0x02, Uint8List.fromList([0x01, 0x64, 0x00]));
+    final featurePayload = await hid.getFeatureReport(0x02, maxLength: 64);
+    print('Feature #0x02 payload: $featurePayload');
+
+    // 4. Clear stale Track B reports, write Output Report, pull next Input Report
+    await hid.clearReadBuffer();
+    await hid.writeOutputReport(0x01, Uint8List.fromList([0xA0, 0x01, 0x02, 0x03]));
+
+    final (reportId, data) = await hid.readInputReport(
+      maxBytes: 64,
+      timeout: const Duration(seconds: 3),
+    );
+    print('Read Input Report #$reportId: $data');
+  } finally {
+    await sub.cancel();
+    await hid.close();
+  }
+}
 ```
 
-## Architecture & Packet Flow
+### Hardware-Free CI Testing (`CustomHidLoopbackDevice`)
 
-```text
-Inbound RX  ---> [ Broadcast-Tee ] ---> Track A: watch() / watchState() (independent push wire-taps)
-                        |
-                        +-------------> Track B: read() / readExact() / tryRead() / clearReadBuffer()
+On native `dart:ffi` targets, `CustomHidLoopbackDevice` opens a real `allblue_hid_device_t` via `allblue_hid_open_custom` so tests can verify `Output`, `Input`, and `Feature` report workflows without physical HID hardware:
 
-Outbound TX <--- [   WriteMode   ] <--- Default (0) | SinglePacket (1) | Chunked (2) | IvtFf03 (3) | CustomFlow (1000)
+```dart
+import 'dart:typed_data';
+import 'package:allblue_hid/allblue_hid.dart';
+
+Future<void> testHidLoopback() async {
+  final dev = await CustomHidLoopbackDevice.open(echoOutputToInput: true);
+  await dev.sendFeatureReport(0x01, Uint8List.fromList([0x10, 0x20]));
+  assert((await dev.getFeatureReport(0x01)).length == 2);
+
+  await dev.writeOutputReport(0x03, Uint8List.fromList([0xAA, 0xBB]));
+  final (id, payload) = await dev.readInputReport(maxBytes: 16);
+  assert(id == 0x03 && payload.length == 2);
+  await dev.close();
+}
 ```
 
-## Supported Transports & Platforms
+---
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+## Public API Reference
+
+### `ALLBlueHidDevice` Contract
+
+| Member | Signature | Description |
+| :--- | :--- | :--- |
+| `devices` | `static Future<List<ALLBlueHidInfo>> devices({HidDeviceFilter? filter})` | Immediate snapshot of attached HID devices matching `filter`. |
+| `discover` | `static Stream<ALLBlueHidInfo> discover({HidDeviceFilter? filter, int queueCapacity = 256})` | Live HID arrival stream; canceling stops native hotplug monitors. |
+| `open` | `static Future<ALLBlueHidDevice> open(ALLBlueHidInfo info)` | Opens a discovered `ALLBlueHidInfo` descriptor. |
+| `openPath` | `static Future<ALLBlueHidDevice> openPath(String deviceIdOrPath)` | Opens directly by OS device path or WebHID synthetic ID. |
+| `registerRuntime` | `static void registerRuntime(ALLBlueHidRuntime? runtime)` | Injects a custom or mock `ALLBlueHidRuntime`. |
+| `writeOutputReport` | `Future<int> writeOutputReport(int reportId, Uint8List payload)` | Sends an Output report (`0` = unnumbered, `1..255` = numbered); returns bytes written. |
+| `readInputReport` | `Future<(int reportId, Uint8List data)> readInputReport({int maxBytes = 64, Duration timeout = const Duration(seconds: 5)})` | **Track B**: Pops the next discrete Input report before `timeout`. |
+| `sendFeatureReport` | `Future<void> sendFeatureReport(int reportId, Uint8List payload)` | Sends a Feature report (`0..255`) with pure `payload` bytes. |
+| `getFeatureReport` | `Future<Uint8List> getFeatureReport(int reportId, {int maxLength = 64})` | Reads a Feature report payload stripped of any leading report-ID byte. |
+| `watchInputReports` | `Stream<HidInputReport> watchInputReports({int queueCapacity = 256})` | **Track A**: Independent Broadcast-Tee stream of `HidInputReport(reportId, data)`. |
+| `clearReadBuffer` | `Future<void> clearReadBuffer()` | **Track B**: Clears queued `readInputReport` items without disturbing `watchInputReports()`. |
+| `close` | `Future<void> close()` | Idempotently closes the HID handle and releases native/browser resources. |
+
+### `ALLBlueHidInfo`, `HidBusType` & Exceptions
+
+- **`ALLBlueHidInfo`**: `id`, `path`, `vid`, `pid`, `releaseNumber`, `usagePage`, `usage`, `busType` (`HidBusType`), `serialNumber`, `manufacturer`, `product`, `maxInputReportLen`, `maxOutputReportLen`, `maxFeatureReportLen`.
+- **`HidBusType`**: `unknown (0)`, `usb (1)`, `bluetooth (2)`, `bleHogp (3)`.
+- **Sealed `ALLBlueHidException`** (`HidErrorCode`): `ALLBlueHidInvalidArgException (-1)`, `ALLBlueHidNotFoundException (-2)`, `ALLBlueHidPermissionException (-3)`, `ALLBlueHidTimeoutException (-4)`, `ALLBlueHidDisconnectedException (-5)`, `ALLBlueHidPacketTooBigException (-6)`, `ALLBlueHidUnsupportedException (-7)`, `ALLBlueHidBusyException (-8)`, `ALLBlueHidIoException (-9)`, `ALLBlueHidInternalException (-10)`.
+
+---
+
+## Platform Setup, Permissions & Native Assets
+
+| Platform | Backend | Setup & Permission Notes |
+| :--- | :--- | :--- |
+| **Windows** | Win32 `HidD` + Bluetooth HID | Enumerates with `dwDesiredAccess = 0` so system-exclusive keyboards/mice still expose `usagePage`/`usage` cleanly; vendor HID collections (`0xFF00..0xFFFF`) open driverlessly out of the box. |
+| **macOS** | `IOHIDManager` (`CFRunLoop`) | Covers USB HID, Bluetooth Classic HID, and BLE HOGP HID. Vendor-defined usage pages (`0xFF00..0xFFFF`) require zero TCC Input Monitoring prompts. |
+| **Linux** | `/sys/class/hidraw` + `/dev/hidraw*` | Grant non-root access via `/etc/udev/rules.d/99-allblue-hid.rules`:<br>`KERNEL=="hidraw*", ATTRS{idVendor}=="1209", MODE="0660", GROUP="plugdev"` |
+| **Android** | USB HID (`usbfs` `0x03`) + `HidHost` | Request USB OTG permission for direct USB HID peripherals; Bluetooth HID devices pair via system Settings. |
+| **iOS** | — | Not supported — iOS does not expose generic HID report devices to third-party apps (use [`allblue_ble`](https://pub.dev/packages/allblue_ble) GATT or [`allblue_classic`](https://pub.dev/packages/allblue_classic) MFi). |
+| **Flutter Web** | `navigator.hid` (`WebALLBlueHidRuntime`) | Works out of the box over `https://` or `http://localhost` in Chromium browsers. Call `navigator.hid.requestDevice({ filters: [...] })` from a user gesture once so granted devices appear in `ALLBlueHidDevice.devices()` (note browser blocklist on top-level keyboard/FIDO collections). |
+
+### Native Binary Resolution (`allblue_hid/hook/build.dart`)
+
+Resolves `liballblue_hid` (`allblue_hid_bindings`) in 4 steps via environment variables or `--define=KEY=VALUE`: `ALLBLUE_LIB_DIR` -> `ALLBLUE_BUILD_FROM_SOURCE=1` (`cargo build -p allblue-hid-ffi --profile release-ffi`) -> `ALLBLUE_CACHE_DIR` -> SHA-256 verified `ALLBLUE_MIRROR_URL` download (honoring `ALLBLUE_OFFLINE=1`).
 
 ## License
 

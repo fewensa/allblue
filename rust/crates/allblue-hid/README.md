@@ -3,67 +3,176 @@
 # allblue-hid
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
+[![Safe Rust](https://img.shields.io/badge/unsafe-forbid-2da44e.svg)](https://github.com/fewensa/allblue/blob/main/rust/crates/allblue-hid/src/lib.rs)
 
-> **ALLBlue Marine Codename — Anglerfish (Standalone HID)**: Flashes discrete `[Report ID + Payload]` signals in its own standalone crate without muddying byte-stream channels.
+> **ALLBlue Marine Codename — Anglerfish (Standalone Discrete HID)**: Flashes discrete `[report_id + payload]` Input, Output, and Feature reports in an independent `#![forbid(unsafe_code)]` crate without coalescing packet boundaries into byte streams.
 
-Standalone `#![forbid(unsafe_code)]` cross-platform USB & Bluetooth HID report SDK (`Output`, `Input`, and `Feature` reports).
+`allblue-hid` is ALLBlue's standalone Human Interface Device crate for USB HID, Bluetooth Classic HID, and BLE HOGP peripherals across Windows, macOS, Linux, and Android.
+
+---
+
+## Platform & Capability Support
+
+| Capability | Android | iOS | macOS | Windows | Linux |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `ALLBlueHidDevice::devices` & `discover` | ✅ | — | ✅ | ✅ | ✅ |
+| `ALLBlueHidDevice::open` *(USB / Bluetooth / BLE HOGP)* | ✅ | — | ✅ | ✅ | ✅ |
+| `write_output_report` *(Normalized `report_id`)* | ✅ | — | ✅ | ✅ | ✅ |
+| `read_input_report` & `clear_read_buffer` *(Track B)* | ✅ | — | ✅ | ✅ | ✅ |
+| `send_feature_report` & `get_feature_report` | ✅ | — | ✅ | ✅ | ✅ |
+| `watch_input_reports` *(Track A `Iterator` + `Stream`)* | ✅ | — | ✅ | ✅ | ✅ |
+| `ALLBlueHidDevice::open_custom` *(Virtual / Custom Driver)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+---
+
+## Why `allblue-hid` Is Strictly Decoupled from `allblue-core`
+
+- **Preserved Packet Boundaries**: HID devices exchange discrete, fixed-schema `Input`, `Output`, and `Feature` reports keyed by a `report_id: u8` (`0x00` when unnumbered, `0x01..=0xFF` when numbered). Merging them into a continuous byte ring buffer would destroy framing boundaries.
+- **Zero `allblue-core` & Zero Tokio Dependency**: CI enforces that `allblue-hid` never depends on `allblue-core` or `tokio`. It shares only low-level OS handle wrappers from [`allblue-pal`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-pal) and `futures-core` (`Stream` support on `HidWatcher`).
+- **`#![forbid(unsafe_code)]`**: 100% safe Rust across the entire crate (`unwrap_used = "deny"`, `expect_used = "deny"`).
+
+---
 
 ## Installation
 
-```sh
-cargo add allblue-hid
+```toml
+[dependencies]
+allblue-hid = "0.1"
 ```
 
-## Key Capabilities
+---
 
-- Explicit `report_id` parameter (`0x00` for unnumbered, `0x01..=0xFF` for numbered) across Win32 HidD, macOS IOHIDManager, Linux hidraw/uhid, and Android.
+## OS HID Backends & Normalized `report_id` Contract
 
-## Quick Start
+Across every operating system — matching W3C WebHID — callers **always** pass `report_id: u8` (`0x00` if the HID report descriptor omits `0x85` Report ID tags, `0x01..=0xFF` otherwise) separately from pure payload bytes, and `ALLBlueHidInfo.max_*_report_len` always reports pure payload length excluding any report ID prefix:
 
-```rust
-use std::time::Duration;
-use allblue_hid::{ALLBlueHidDevice, HidFilter};
+| Target OS | Backend Implementation | Enumeration & Framing Normalization |
+| :--- | :--- | :--- |
+| **Windows** | Win32 `HidD` + `HidP` (`windows_hid`) | Enumerates `HidD_GetHidGuid` with `dwDesiredAccess = 0` so system-locked keyboards/mice still yield `UsagePage`, `Usage`, and `HidP_GetCaps` lengths; automatically pads/strips `byte[0]` (`report_id`) |
+| **macOS** | `IOHIDManager` (`macos_iohid`) | Covers USB HID, Bluetooth Classic HID, and BLE HOGP on a dedicated background `CFRunLoop`, normalizing `report_id == 0` vs numbered `IOHIDDeviceSetReport` prefixes |
+| **Linux** | `/sys/class/hidraw` + `/dev/hidraw*` (`linux_hidraw`) | Rootless sysfs + binary HID report descriptor parser (`UsagePage`, `Usage`, numbered flag, max report bytes) paired with `poll`, `read`/`write`, and `HIDIOCSFEATURE` / `HIDIOCGFEATURE` |
+| **Android** | USB HID Interrupt & Control URBs (`android_hid`) | Claims `0x03` HID interfaces over a granted USB file descriptor (`SET_REPORT` / `GET_REPORT` control transfers + Interrupt IN/OUT) |
+| **All Targets** | `ALLBlueHidDevice::open_custom` | Attaches any custom `HidTransport` implementation and returns `(ALLBlueHidDevice, HidInputSink)` for deterministic testing |
 
-let devs = ALLBlueHidDevice::devices(Some(HidFilter { vendor_id: Some(0x0483), ..Default::default() }))?;
-let hid = ALLBlueHidDevice::open(&devs[0])?;
-hid.write_output_report(0x02, &[0x00, 0x07])?;
-let rep = hid.read_input_report(64, Duration::from_secs(1))?;
-```
+---
 
-## Architecture & Packet Flow
+## Dual-Track Discrete Report Queues
+
+Just like `ALLBlueChannel`, `ALLBlueHidDevice` splits arriving `Input` reports through a **Broadcast-Tee** so background `watch_input_reports()` subscribers never steal reports from `read_input_report()`:
 
 ```mermaid
-flowchart TD
-    SDK["10 Peer Top-Level Language SDKs<br/>rust/ · c/ · dart/ · go/ · python/ · ts/ · jvm/ · zig/ · dotnet/ · swift/"]
-    FFI["allblue-ffi (C11 ABI v1) & allblue-wasm (37 KiB Browser Core)"]
-    HIDFFI["allblue-hid-ffi (C11 ABI v1)"]
-    BLE["allblue-ble<br/>(Flying Fish · BLE)"]
-    CLS["allblue-classic<br/>(Sharktooth · SPP/MFi)"]
-    USB["allblue-usb<br/>(Remora · Bulk/UsbPrint)"]
-    SER["allblue-serial<br/>(Electric Eel · UART)"]
-    HID["allblue-hid (#![forbid(unsafe)])<br/>(Anglerfish · Output / Input / Feature)"]
-    CORE["allblue-core (#![forbid(unsafe_code)])<br/>Zero-Tokio Broadcast-Tee Engine & Pluggable Flow Control"]
-    PAL["allblue-pal · OS-Native Drivers & W3C Browser Bridges<br/>WinRT · Winsock · UsbPrint/WinUSB · CoreBluetooth · MFi EA · BlueZ · usbfs · termios · JNI · Web APIs"]
+flowchart LR
+    DEV["OS HID Backend or HidInputSink::input(id, payload)"]
+    TEE(("Discrete Report<br/>Broadcast-Tee"))
+    TA["Track A · watch_input_reports()<br/>HidReportWatcher (Iterator + Stream)<br/>Yields HidReport { report_id, payload }"]
+    TB["Track B · 256-Report DropOldest Queue<br/>read_input_report(&mut buf, timeout)<br/>clear_read_buffer() leaves Track A intact"]
 
-    SDK --> FFI
-    SDK --> HIDFFI
-    FFI --> BLE & CLS & USB & SER
-    HIDFFI --> HID
-    BLE & CLS & USB & SER --> CORE
-    CORE --> PAL
-    HID --> PAL
+    DEV --> TEE
+    TEE --> TA
+    TEE --> TB
 ```
 
-## Supported Transports & Platforms
+---
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+## Exported API Summary
+
+- **Device & Discovery**:
+  - `ALLBlueHidDevice::devices(filter: Option<impl Fn(&ALLBlueHidInfo) -> bool>) -> HidResult<Vec<ALLBlueHidInfo>>`
+  - `ALLBlueHidDevice::discover(filter: Option<impl Fn(&ALLBlueHidInfo) -> bool + Send + 'static>) -> HidResult<HidDeviceWatcher>`
+  - `ALLBlueHidDevice::open(info: &ALLBlueHidInfo) -> HidResult<Self>`
+  - `ALLBlueHidDevice::open_custom(driver: Arc<dyn HidTransport>) -> (Self, HidInputSink)`
+- **Report I/O & Watchers**:
+  - `write_output_report(&self, report_id: u8, data: &[u8]) -> HidResult<usize>`
+  - `read_input_report(&self, buf: &mut [u8], timeout: Option<Duration>) -> HidResult<(u8, usize)>`
+  - `clear_read_buffer(&self) -> HidResult<()>`
+  - `send_feature_report(&self, report_id: u8, data: &[u8]) -> HidResult<()>`
+  - `get_feature_report(&self, report_id: u8, buf: &mut [u8]) -> HidResult<usize>`
+  - `watch_input_reports(&self) -> HidReportWatcher` *(`Iterator<Item = HidReport>` + `futures_core::Stream`)*
+  - `close(&self) -> HidResult<()>`
+- **Metadata & Errors**: `ALLBlueHidInfo`, `HidBusType` (`Unknown`, `Usb`, `Bluetooth`, `BleHogp`), `HidReport` (`report_id: u8`, `payload: Arc<[u8]>`), `HidWatcher<T>`, `HidReportWatcher`, `HidDeviceWatcher`, `HidTransport`, `HidInputSink`, `HidError`, `HidErrorCode`, `HidResult<T>`.
+
+---
+
+## Usage Examples
+
+### Filtering Vendor-Defined HID Collections & Exchanging Reports
+
+```rust
+use allblue_hid::{ALLBlueHidDevice, ALLBlueHidInfo, HidResult};
+use std::time::Duration;
+
+fn exchange_vendor_reports() -> HidResult<()> {
+    // Match vendor ID 0x1209 on vendor-defined Usage Page 0xFF00
+    let matches = ALLBlueHidDevice::devices(Some(|d: &ALLBlueHidInfo| {
+        d.vid == 0x1209 && d.usage_page == 0xFF00
+    }))?;
+    let Some(info) = matches.first() else {
+        return Ok(());
+    };
+
+    let hid = ALLBlueHidDevice::open(info)?;
+
+    // Track A: background Input report watcher (Iterator + futures_core::Stream)
+    let mut watcher = hid.watch_input_reports();
+    std::thread::spawn(move || {
+        for report in &mut watcher {
+            let _ = (report.report_id, report.payload.len());
+        }
+    });
+
+    // Feature report round-trip (Report ID = 0x02)
+    hid.send_feature_report(0x02, &[0x01, 0x64, 0x00])?;
+    let mut feature_buf = vec![0u8; info.max_feature_report_len.max(64)];
+    let _feat_len = hid.get_feature_report(0x02, &mut feature_buf)?;
+
+    // Output report + Track B Input report read (Report ID = 0x01)
+    hid.clear_read_buffer()?;
+    hid.write_output_report(0x01, &[0xA0, 0x01, 0x02, 0x03])?;
+
+    let mut input_buf = vec![0u8; info.max_input_report_len.max(64)];
+    let (_report_id, _len) = hid.read_input_report(&mut input_buf, Some(Duration::from_secs(2)))?;
+
+    hid.close()
+}
+```
+
+### Hardware-Free Testing with `ALLBlueHidDevice::open_custom`
+
+```rust
+use allblue_hid::{ALLBlueHidDevice, HidResult, HidTransport};
+use std::{sync::Arc, time::Duration};
+
+struct MockHid;
+
+impl HidTransport for MockHid {
+    fn output(&self, _id: u8, data: &[u8]) -> HidResult<usize> {
+        Ok(data.len())
+    }
+    fn send_feature(&self, _id: u8, _data: &[u8]) -> HidResult<()> {
+        Ok(())
+    }
+    fn get_feature(&self, _id: u8, buf: &mut [u8]) -> HidResult<usize> {
+        buf[0] = 0x7F;
+        Ok(1)
+    }
+}
+
+fn test_custom_hid() -> HidResult<()> {
+    let (dev, sink) = ALLBlueHidDevice::open_custom(Arc::new(MockHid));
+    let mut watcher = dev.watch_input_reports();
+
+    sink.input(0x05, &[0x11, 0x22, 0x33])?;
+
+    let mut buf = [0u8; 8];
+    let (id, len) = dev.read_input_report(&mut buf, Some(Duration::from_millis(50)))?;
+    assert_eq!((id, &buf[..len]), (0x05, &[0x11, 0x22, 0x33][..]));
+
+    let watched = watcher.next().unwrap();
+    assert_eq!((watched.report_id, &*watched.payload), (0x05, &[0x11, 0x22, 0x33][..]));
+    dev.close()
+}
+```
 
 ## License
 

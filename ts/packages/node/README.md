@@ -2,57 +2,193 @@
 
 # @allbluex/node
 
+[![npm](https://img.shields.io/npm/v/@allbluex/node?color=0a7ea4)](https://www.npmjs.com/package/@allbluex/node)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Node-API](https://img.shields.io/badge/Node--API-v8%20Prebuilt-339933.svg)](https://nodejs.org/api/n-api.html)
 
-> **ALLBlue Marine Codename — Deep-Water Cruiser (Node.js N-API v8)**: Native BLE, Classic SPP, USB, and Serial runtime for Node.js 18+ and Electron.
+> **ALLBlue Marine Codename — Deep-Water Cruiser (Node.js & Electron Native Runtime)**: Direct OS-native access to *Flying Fish* (BLE), *Sharktooth* (Classic SPP / MFi), *Remora* (USB), and *Electric Eel* (Serial) over ABI-stable Node-API v8.
 
-Node.js native transport runtime for ALLBlue with bundled 6-platform N-API v8 prebuilds and SHA-256 verified `liballblue` resolution.
+`@allbluex/node` is the native desktop and server runtime for **ALLBlue** targeting **Node.js >= 18** and **Electron** main/utility processes. It bundles precompiled `allblue_node.node` N-API v8 addons for all 6 major OS/CPU targets — requiring **zero `node-gyp`, Python, CMake, or C compiler** at install time — and pairs them with a SHA-256 verified resolver for the compact `liballblue` C11 dynamic library.
+
+---
+
+## Platform & Capability Support
+
+| Capability | Windows (`x64` / `arm64`) | macOS (`arm64` / `x64`) | Linux (`x64` / `arm64`) |
+| :--- | :---: | :---: | :---: |
+| Bundled N-API v8 Prebuild (`allblue_node.node`) | ✅ | ✅ | ✅ |
+| **BLE** *(WinRT / CoreBluetooth / BlueZ)* | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(SPP RFCOMM / macOS MFi)* | ✅ | ✅ | ✅ |
+| **USB** *(Driverless `UsbPrint` / `WinUSB` / `IOKit` / `usbfs` / `libusb`)* | ✅ | ✅ | ✅ |
+| **Serial** *(Overlapped `COM` / POSIX `termios`)* | ✅ | ✅ | ✅ |
+| `ivt-ff03` & `custom-flow` Credit Negotiation | ✅ | ✅ | ✅ |
+| `watch` (`ReadableStream`) + `readExact` Broadcast-Tee | ✅ | ✅ | ✅ |
+
+---
 
 ## Installation
 
 ```sh
 npm install @allbluex/node
+# or
+pnpm add @allbluex/node
 ```
 
-## Key Capabilities
+> Building an isomorphic library that runs in both Node.js and browsers? Install [`allbluex`](https://www.npmjs.com/package/allbluex) instead. For discrete HID reports (`Output` / `Input` / `Feature`), install [`@allbluex/hid`](https://www.npmjs.com/package/@allbluex/hid).
 
-- Includes prebuilt `allblue_node.node` for `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, `win32-x64`, and `win32-arm64`.
+---
 
-## Quick Start
+## Native Architecture & 6-Platform N-API v8 Prebuilds
+
+```mermaid
+flowchart TD
+    JS["Node.js 18+ / Electron Process (ESM & CJS)"]
+    ADDON["Bundled N-API v8 Prebuild (prebuilds/<platform>-<arch>/allblue_node.node)"]
+    RES["4-Step SHA-256 Verified Resolver (liballblue.so / .dylib / allblue.dll)"]
+    BLE["WinRT / CoreBluetooth / BlueZ BLE"]
+    CLS["Winsock / IOBluetooth / BlueZ RFCOMM"]
+    USB["UsbPrint + WinUSB + IOKit + usbfs + libusb"]
+    SER["Win32 Overlapped COM / POSIX termios"]
+
+    JS --> ADDON --> RES
+    RES --> BLE & CLS & USB & SER
+```
+
+### Bundled N-API v8 Targets & OS Transport Drivers
+
+| Prebuild Directory | Release Archive Target | BLE | Classic SPP | USB | Serial |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `prebuilds/win32-x64` | `windows-x86_64` | WinRT `GattSession` | Winsock2 RFCOMM | `UsbPrint` -> `WinUSB` -> `libusb` | Win32 Overlapped `COM` |
+| `prebuilds/win32-arm64` | `windows-aarch64` | WinRT `GattSession` | Winsock2 RFCOMM | `UsbPrint` -> `WinUSB` -> `libusb` | Win32 Overlapped `COM` |
+| `prebuilds/darwin-arm64` | `macos-universal` | CoreBluetooth GCD | `IOBluetooth` / MFi EA | `IOKit` + `libusb` | POSIX `termios` (`IOSSIOSPEED`) |
+| `prebuilds/darwin-x64` | `macos-universal` | CoreBluetooth GCD | `IOBluetooth` / MFi EA | `IOKit` + `libusb` | POSIX `termios` (`IOSSIOSPEED`) |
+| `prebuilds/linux-x64` | `linux-x86_64-gnu` | BlueZ D-Bus + Socket | BlueZ `Profile1` / RFCOMM | `usbfs` + `libusb` | POSIX `termios2` (`BOTHER`) |
+| `prebuilds/linux-arm64` | `linux-aarch64-gnu` | BlueZ D-Bus + Socket | BlueZ `Profile1` / RFCOMM | `usbfs` + `libusb` | POSIX `termios2` (`BOTHER`) |
+
+Because `allblue_node.node` targets stable **Node-API v8**, the exact same `.node` binary loads cleanly across Node.js 18, 20, 22, 24+ and Electron without `electron-rebuild`.
+
+---
+
+## 4-Step `liballblue` Binary Resolver & `ALLBLUE_*` Environment Variables
+
+During `postinstall` (and lazily on first `ALLBlue` call if skipped via `--ignore-scripts`), `@allbluex/node` resolves `liballblue` in four deterministic steps:
+
+1. **`ALLBLUE_LIB_DIR` Override**: Loads `liballblue.so` / `liballblue.dylib` / `allblue.dll` (or `liballblue_ffi.*` / `allblue_ffi.dll`) directly from the given directory — ideal for air-gapped containers, Nix/distro packaging, and CI.
+2. **`ALLBLUE_BUILD_FROM_SOURCE=1`**: Runs an offline local `cargo build -p allblue-ffi --offline --profile release-ffi` inside an ALLBlue monorepo checkout (honouring `CARGO_TARGET_DIR`).
+3. **Verified Local Cache Hit**: Checks `ALLBLUE_CACHE_DIR` against its `.complete` SHA-256 marker (`~/.cache/allblue` on Linux, `~/Library/Caches/allblue` on macOS, `%LOCALAPPDATA%\allblue\cache` on Windows).
+4. **Locked SHA-256 Pinned Release Download**: Acquires an OS file lock (`addon().lock(fd)`) so parallel `pnpm` / worker processes never race, downloads the version-matched release archive, verifies its SHA-256 against locked pins, extracts to a staging folder, `fsync`s `.complete`, and atomically renames into place.
+
+| Environment Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `ALLBLUE_LIB_DIR` | *(unset)* | Directory containing a pre-provisioned `liballblue` shared library |
+| `ALLBLUE_BUILD_FROM_SOURCE` | *(unset)* | Set to `1` or `true` to compile `allblue-ffi` locally via Cargo (`--offline`) |
+| `ALLBLUE_CACHE_DIR` | OS cache dir | Custom root directory for cached & verified native libraries |
+| `ALLBLUE_MIRROR_URL` | GitHub Releases | Custom artifact mirror base URL (`<MIRROR>/v<version>/<asset>`) |
+| `ALLBLUE_OFFLINE` | *(unset)* | Set to `1` to forbid network downloads and fail fast on cache miss |
+
+---
+
+## Node.js Usage Examples
+
+### 1. Cross-Transport Snapshot & Live Hotplug / Radio Discovery
 
 ```ts
 import { ALLBlue } from "@allbluex/node";
 
-await using ch = await ALLBlue.open({ transport: "serial", path: "/dev/ttyUSB0", baudRate: 115200 });
-await ch.write(Uint8Array.of(0x41, 0x54, 0x0d));
+// Immediate snapshot across all OS transports ("all" | "ble" | "classic" | "usb" | "serial")
+const pairedClassic = await ALLBlue.devices({
+  transport: "classic",
+  filter: (d) => d.detail.kind === "classic" && d.detail.paired,
+});
+
+// Continuous BLE scan + USB/Serial hotplug stream with AbortSignal timeout
+for await (const dev of ALLBlue.discover({
+  transport: "ble",
+  signal: AbortSignal.timeout(10_000),
+  filter: (d) => d.detail.kind === "ble" && d.detail.rssi > -75,
+})) {
+  console.log("Found BLE peripheral:", dev.id, dev.name);
+  await using ch = await ALLBlue.open(dev.toEndpoint());
+  await ch.write(Uint8Array.of(0x1b, 0x40));
+  break; // Exiting the loop immediately stops the native OS scan
+}
 ```
 
-## Architecture & Packet Flow
+### 2. Driverless Windows USB (`backend: "auto" | "usbprint" | "winusb" | "libusb"`)
 
-```mermaid
-flowchart LR
-    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
-    TEE(("Broadcast<br/>Tee"))
-    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
-    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
-    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
+On Windows, `backend: "auto"` probes the native inbox `usbprint.sys` bidirectional `FILE_FLAG_OVERLAPPED` pipe first, then `WinUSB`, then `libusb` — communicating with USB printers and vendor bulk devices **without replacing system printer drivers**:
 
-    HW -- "Inbound RX" --> TEE
-    TEE --> TA
-    TEE --> TB
-    TX -- "Framed TX" --> HW
+```ts
+import { ALLBlue } from "@allbluex/node";
+
+await using usb = await ALLBlue.open({
+  transport: "usb",
+  vid: 0x0fe6,
+  pid: 0x811e,
+  backend: "auto",
+  openTimeoutMs: 5_000,
+});
+
+await usb.clearReadBuffer();
+await usb.write(Uint8Array.of(0x10, 0x04, 0x01));
+const status = await usb.readExact(1, { timeoutMs: 2_000 });
 ```
 
-## Supported Transports & Platforms
+### 3. Bluetooth Classic SPP RFCOMM & UART Serial with Broadcast-Tee
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+```ts
+import { ALLBlue } from "@allbluex/node";
+
+// Bluetooth Classic SPP RFCOMM
+await using spp = await ALLBlue.open({
+  transport: "classic",
+  deviceId: "AA:BB:CC:DD:EE:FF",
+  sppUuid: "00001101-0000-1000-8000-00805f9b34fb",
+  secure: true,
+});
+await spp.write(new TextEncoder().encode("CLS\r\n"));
+
+// Serial / UART with simultaneous Track A watch() wire-tap & Track B readExact()
+await using uart = await ALLBlue.open({
+  transport: "serial",
+  path: process.platform === "win32" ? "COM3" : "/dev/ttyUSB0",
+  baudRate: 921_600,
+  dataBits: 8,
+  parity: "none",
+  stopBits: 1,
+  flowControl: "rts-cts",
+});
+
+const reader = uart.watch().getReader(); // Track A never steals bytes from Track B
+await uart.clearReadBuffer();
+await uart.write(Uint8Array.of(0x02, 0x50, 0x49, 0x4e, 0x47, 0x03));
+const pong = await uart.readExact(6, { timeoutMs: 1_000 });
+await reader.cancel();
+```
+
+### 4. Hardware-Free Deterministic Testing (`openCustomLoopback`)
+
+`@allbluex/node` exports `openCustomLoopback()`, backed by `allblue_open_custom` in `liballblue`, so integration suites can exercise `NodeALLBlueChannel` framing, `watch()`, and `readExact()` in headless CI without physical hardware:
+
+```ts
+import { openCustomLoopback } from "@allbluex/node";
+
+await using loopback = await openCustomLoopback();
+await loopback.write(Uint8Array.of(1, 2, 3, 4), { mode: "chunked" });
+const echoed = await loopback.readExact(4, { timeoutMs: 1_000 });
+```
+
+---
+
+## Exported API Summary
+
+`@allbluex/node` re-exports every type, constant, and error class from [`@allbluex/core`](https://www.npmjs.com/package/@allbluex/core), plus:
+
+- `ALLBlue: ALLBlueNamespace` (`open`, `devices`, `discover`)
+- `NodeALLBlueChannel` (`implements ALLBlueChannel` & `AsyncDisposable`)
+- `openCustomLoopback(): Promise<NodeALLBlueChannel>`
+
+---
 
 ## License
 

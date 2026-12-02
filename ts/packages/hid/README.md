@@ -2,66 +2,181 @@
 
 # @allbluex/hid
 
+[![npm](https://img.shields.io/npm/v/@allbluex/hid?color=0a7ea4)](https://www.npmjs.com/package/@allbluex/hid)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Node & WebHID](https://img.shields.io/badge/Runtime-Node%20N--API%20v8%20%7C%20Browser%20WebHID-0969da.svg)](https://www.npmjs.com/package/@allbluex/hid)
 
-> **ALLBlue Marine Codename — Anglerfish (Node.js N-API + Browser WebHID)**: Standalone discrete HID report SDK across Node.js native HID and Browser `navigator.hid`.
+> **ALLBlue Marine Codename — Anglerfish (Standalone Discrete HID Companion)**: Flashes framed `[Report ID + Payload]` packets across USB HID, Bluetooth HID, and Browser `WebHID` without ever mixing discrete reports into byte-stream ring buffers.
 
-Standalone TypeScript/JavaScript HID package with 6-platform N-API v8 prebuilds and WebHID conditional exports.
+`@allbluex/hid` is the standalone Human Interface Device (HID) package in the **ALLBlue** family, built for barcode scanners, FIDO/security tokens, industrial pendants, POS peripherals, and custom `0xFF00` vendor HID interfaces. It has **zero dependency on `@allbluex/core`**, preserving strict discrete report boundaries across **Node.js >= 18 / Electron** (6-platform prebuilt N-API v8 addons + compact `liballblue_hid`) and **Chromium Browsers** (`navigator.hid` WebHID).
+
+---
+
+## Platform & Capability Support
+
+| Capability | Windows (Node) | macOS (Node) | Linux (Node) | Browser (WebHID) |
+| :--- | :---: | :---: | :---: | :---: |
+| `ALLBlueHidDevice.devices` | ✅ | ✅ | ✅ | ✅ |
+| `ALLBlueHidDevice.discover` | ✅ | ✅ | ✅ | ✅ |
+| `ALLBlueHidDevice.open` / `await using` | ✅ | ✅ | ✅ | ✅ |
+| `writeOutputReport` (`0x00..=0xFF`) | ✅ | ✅ | ✅ | ✅ |
+| `readInputReport` (`{ reportId, data }`) | ✅ | ✅ | ✅ | ✅ |
+| `sendFeatureReport` (`0x00..=0xFF`) | ✅ | ✅ | ✅ | ✅ |
+| `getFeatureReport` (`0x00..=0xFF`) | ✅ | ✅ | ✅ | ✅ |
+| `watchInputReports` (`ReadableStream`) | ✅ | ✅ | ✅ | ✅ |
+| `clearReadBuffer` | ✅ | ✅ | ✅ | ✅ |
+
+> Browser `WebHID` (`navigator.hid`) is supported in desktop Chromium browsers (Chrome, Edge, Opera) over a Secure Context (`https://` or `http://localhost`).
+
+---
 
 ## Installation
 
 ```sh
 npm install @allbluex/hid
+# or
+pnpm add @allbluex/hid
 ```
 
-## Key Capabilities
+---
 
-- Explicit `reportId` (`0x00..=0xFF`) across `writeOutputReport`, `readInputReport`, `sendFeatureReport`, `getFeatureReport`, and `watchInputReports`.
+## Conditional Exports: Node.js N-API vs Browser WebHID
 
-## Quick Start
+```mermaid
+flowchart LR
+    IMP["import { ALLBlueHidDevice } from '@allbluex/hid'"]
+    COND{"Exports Condition"}
+    NODE["Node.js / Electron (node / default)"]
+    WEB["Browser / '@allbluex/hid/web' (browser)"]
+    OS["Win32 HidD · macOS IOHIDManager · Linux hidraw"]
+    WHID["W3C WebHID (navigator.hid)"]
+
+    IMP --> COND
+    COND -- "\"node\" / \"default\"" --> NODE --> OS
+    COND -- "\"browser\" or ./web" --> WEB --> WHID
+```
+
+| Import Specifier / Condition | Underlying Engine | Bundled / Resolved Assets |
+| :--- | :--- | :--- |
+| `"@allbluex/hid"` (`"node"` / `"default"`) | Native C11 N-API v8 (`allblue_hid_node.node`) | Prebuilds for `linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, `win32-x64`, `win32-arm64` + SHA-256 verified `liballblue_hid` |
+| `"@allbluex/hid"` (`"browser"`) or `"@allbluex/hid/web"` | Pure W3C `navigator.hid` | Zero native binaries, zero WASM overhead, zero Node polyfills |
+
+In Node.js, `liballblue_hid` uses the same 4-step SHA-256 verified resolver and environment overrides as `@allbluex/node` (`ALLBLUE_LIB_DIR`, `ALLBLUE_BUILD_FROM_SOURCE=1`, `ALLBLUE_CACHE_DIR`, `ALLBLUE_MIRROR_URL`, `ALLBLUE_OFFLINE=1`).
+
+---
+
+## Explicit `reportId` (`0x00..=0xFF`) Normalization
+
+Traditional OS HID APIs disagree on whether callers must prepend a leading `0x00` byte for unnumbered reports or strip `reportId` from returned Feature buffers. `@allbluex/hid` enforces one uniform rule across Windows, macOS, Linux, and WebHID:
+
+- **Always pass `reportId` (`0..255`) separately from `payload: Uint8Array`**.
+- Pass `reportId = 0x00` when the device's HID Report Descriptor does not declare numbered Report IDs; pass `0x01..0xFF` when numbered Report IDs are used.
+- `payload` (on write/send) and `report.data` / `Uint8Array` (on read/get) **always contain pure report payload bytes** without a redundant Report ID prefix byte.
+
+---
+
+## `ALLBlueHidDevice` API & Broadcast-Tee Report Queues
+
+Like `ALLBlueChannel`, `ALLBlueHidDevice` implements `AsyncDisposable` (`await using`) and splits inbound Input Reports through a **discrete Broadcast-Tee** so `watchInputReports()` (Track A) never steals reports from `readInputReport()` (Track B, 256-report queue):
+
+| Member | Signature | Description |
+| :--- | :--- | :--- |
+| `devices` | `ALLBlueHidDevice.devices(filterOrOptions?) => Promise<ALLBlueHidInfo[]>` | Snapshot attached (Node) or granted (WebHID) HID interfaces matching an optional `HidDeviceFilter` |
+| `discover` | `ALLBlueHidDevice.discover(filterOrOptions?) => ReadableStream<ALLBlueHidInfo>` | Live arrival stream + initial snapshot; cancelling stops native hotplug monitoring |
+| `open` | `ALLBlueHidDevice.open(target, options?) => Promise<ALLBlueHidDevice>` | Opens an `ALLBlueHidInfo` or path/id string (invokes `navigator.hid.requestDevice` in browsers if needed) |
+| `writeOutputReport` | `hid.writeOutputReport(reportId, payload, options?) => Promise<number>` | Sends an Output Report (`0x00..=0xFF`) and resolves with bytes written |
+| `readInputReport` | `hid.readInputReport(maxBytes?, options?) => Promise<HidInputReport>` | Pulls the next `{ reportId, data }` from Track B (default `maxBytes = 64`, `timeoutMs = 5000`) |
+| `clearReadBuffer` | `hid.clearReadBuffer() => Promise<void>` | Clears buffered Track B Input Reports without affecting `watchInputReports()` |
+| `sendFeatureReport` | `hid.sendFeatureReport(reportId, payload, options?) => Promise<void>` | Sends a Feature Report (`SET_REPORT` / `HidD_SetFeature` / `HIDIOCSFEATURE`) |
+| `getFeatureReport` | `hid.getFeatureReport(reportId, maxLength?, options?) => Promise<Uint8Array>` | Reads a normalized Feature Report payload (default `maxLength = 64`) |
+| `watchInputReports` | `hid.watchInputReports(options?) => ReadableStream<HidInputReport>` | Non-destructive Track A `ReadableStream<{ reportId, data }>` |
+| `close` | `hid.close() => Promise<void>` / `[Symbol.asyncDispose]()` | Closes the OS handle or `HIDDevice` and terminates active watchers |
+
+### `ALLBlueHidInfo` & Filter Types
+
+```ts
+export type HidBusType = "unknown" | "usb" | "bluetooth" | "ble-hogp";
+
+export interface ALLBlueHidInfo {
+  readonly id: string;
+  readonly path: string;
+  readonly vid: number;
+  readonly pid: number;
+  readonly releaseNumber: number;
+  readonly usagePage: number;
+  readonly usage: number;
+  readonly busType: HidBusType;
+  readonly serialNumber: string | null;
+  readonly manufacturer: string | null;
+  readonly product: string | null;
+  readonly maxInputReportLen: number;
+  readonly maxOutputReportLen: number;
+  readonly maxFeatureReportLen: number;
+}
+
+export type HidDeviceFilter = (info: ALLBlueHidInfo) => boolean;
+```
+
+---
+
+## Usage Examples
+
+### Node.js — Vendor HID Discovery, Feature & Output/Input Reports
 
 ```ts
 import { ALLBlueHidDevice } from "@allbluex/hid";
 
-const [info] = await ALLBlueHidDevice.devices({ vendorId: 0x0483 });
-await using hid = await ALLBlueHidDevice.open(info);
-await hid.writeOutputReport(0x02, Uint8Array.of(0x00, 0x07));
+// 1. Filter by VID and vendor-defined Usage Page (0xFF00)
+const devices = await ALLBlueHidDevice.devices(
+  (d) => d.vid === 0x1209 && d.usagePage === 0xff00,
+);
+
+await using hid = await ALLBlueHidDevice.open(devices[0]);
+
+// 2. Track A background Input Report observer (never steals from readInputReport)
+const abort = new AbortController();
+const monitor = (async () => {
+  for await (const report of hid.watchInputReports({ signal: abort.signal })) {
+    console.log(`Observed report #0x${report.reportId.toString(16)}:`, report.data);
+  }
+})();
+
+// 3. Feature report configuration (Report ID 0x02)
+await hid.sendFeatureReport(0x02, Uint8Array.of(0x01, 0x64, 0x00));
+const featureCfg = await hid.getFeatureReport(0x02, 64);
+
+// 4. Deterministic Track B request-response (Report ID 0x01)
+await hid.clearReadBuffer();
+await hid.writeOutputReport(0x01, Uint8Array.of(0xa0, 0x01, 0x02, 0x03));
+const { reportId, data } = await hid.readInputReport(64, { timeoutMs: 2_000 });
+
+abort.abort();
+await monitor.catch(() => {});
 ```
 
-## Architecture & Packet Flow
+### Browser WebHID — User-Gesture Device Chooser
 
-```mermaid
-flowchart TD
-    SDK["10 Peer Top-Level Language SDKs<br/>rust/ · c/ · dart/ · go/ · python/ · ts/ · jvm/ · zig/ · dotnet/ · swift/"]
-    FFI["allblue-ffi (C11 ABI v1) & allblue-wasm (37 KiB Browser Core)"]
-    HIDFFI["allblue-hid-ffi (C11 ABI v1)"]
-    BLE["allblue-ble<br/>(Flying Fish · BLE)"]
-    CLS["allblue-classic<br/>(Sharktooth · SPP/MFi)"]
-    USB["allblue-usb<br/>(Remora · Bulk/UsbPrint)"]
-    SER["allblue-serial<br/>(Electric Eel · UART)"]
-    HID["allblue-hid (#![forbid(unsafe)])<br/>(Anglerfish · Output / Input / Feature)"]
-    CORE["allblue-core (#![forbid(unsafe_code)])<br/>Zero-Tokio Broadcast-Tee Engine & Pluggable Flow Control"]
-    PAL["allblue-pal · OS-Native Drivers & W3C Browser Bridges<br/>WinRT · Winsock · UsbPrint/WinUSB · CoreBluetooth · MFi EA · BlueZ · usbfs · termios · JNI · Web APIs"]
+When `ALLBlueHidDevice.open()` cannot find an already-granted `HIDDevice`, it calls `navigator.hid.requestDevice({ filters })` using `options.filters` (must run inside a user gesture such as `click`):
 
-    SDK --> FFI
-    SDK --> HIDFFI
-    FFI --> BLE & CLS & USB & SER
-    HIDFFI --> HID
-    BLE & CLS & USB & SER --> CORE
-    CORE --> PAL
-    HID --> PAL
+```ts
+import { ALLBlueHidDevice } from "@allbluex/hid";
+
+document.querySelector("#connect-hid")?.addEventListener("click", async () => {
+  await using hid = await ALLBlueHidDevice.open("vendor-token", {
+    filters: [{ vendorId: 0x1209, usagePage: 0xff00 }],
+  });
+
+  await hid.writeOutputReport(0x00, Uint8Array.of(0x11, 0x22)); // Unnumbered report (0x00)
+  const reply = await hid.readInputReport(64, { timeoutMs: 3_000 });
+  console.log("WebHID input:", reply.reportId, reply.data);
+});
 ```
 
-## Supported Transports & Platforms
+### Typed Errors & Headless Loopback
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+All failures throw subclasses of `ALLBlueHidError` (`status` `-1`..`-10`): `HidInvalidArgumentError`, `HidNotFoundError`, `HidPermissionError`, `HidTimeoutError`, `HidDisconnectedError`, `HidPacketTooBigError`, `HidUnsupportedError`, `HidBusyError`, `HidIoError`, and `HidInternalError`. In Node.js tests, call `openCustomHidLoopback()` (or `ALLBlueHidDevice.openCustomLoopback()`) to test discrete report flows without physical hardware.
+
+---
 
 ## License
 

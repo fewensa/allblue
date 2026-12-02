@@ -27,7 +27,7 @@ if git show-ref --verify --quiet "refs/tags/$VERSION"; then
   exit 0
 fi
 if ! git diff --cached --quiet; then
-  git -c user.name='ALLBlue Releases' -c user.email='releases@users.noreply.github.com' commit -m "Release $VERSION"
+  git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "Release $VERSION"
 fi
 git tag "$VERSION"
 git push --atomic origin main "refs/tags/$VERSION"
