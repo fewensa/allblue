@@ -3,7 +3,7 @@
 # allblue
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.0-0a7ea4.svg)](https://pub.dev/packages/allblue)
+[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — The Legendary Sea (Dart & Flutter Umbrella SDK)**: Where all four seas of hardware byte-stream I/O — BLE, Bluetooth Classic (SPP / MFi), USB, and Serial/UART — converge behind one unified channel across Android, iOS, macOS, Windows, Linux, and Flutter Web.

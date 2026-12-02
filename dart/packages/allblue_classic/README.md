@@ -3,7 +3,7 @@
 # allblue_classic
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.0-0a7ea4.svg)](https://pub.dev/packages/allblue_classic)
+[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_classic)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Sharktooth (Bluetooth Classic SPP & Apple MFi)**: Sustained high-throughput Bluetooth Classic RFCOMM Serial Port Profile (`SPP 0x1101`) sockets and iOS/macOS Apple MFi `ExternalAccessory` (`EASession`) byte streams.

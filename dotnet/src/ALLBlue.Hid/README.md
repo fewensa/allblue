@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![.NET 8.0+](https://img.shields.io/badge/.NET-8.0%2B%20%7C%20NativeAOT-512bd4.svg)](https://www.nuget.org/packages/ALLBlue.Hid)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Version](https://img.shields.io/badge/version-0.1.1-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
 > **ALLBlue Marine Codename — Anglerfish (.NET 8+ Standalone HID)**: NativeAOT-compatible discrete `[ReportId + Data]` USB, Bluetooth, and BLE HOGP HID report SDK for `.NET 8+` with zero dependency on `ALLBlue`.
 
@@ -43,7 +43,7 @@
 ## Installation
 
 ```sh
-dotnet add package ALLBlue.Hid --version 0.1.0
+dotnet add package ALLBlue.Hid --version 0.1.1
 ```
 
 ### Bundled Native Runtime Identifiers (7 RIDs)
