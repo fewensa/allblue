@@ -108,9 +108,10 @@ def stage_dart_archive(path, pkg):
         for line in lines:
             if not line.startswith("    | "):
                 break
-            member = Path(line[6:])
+            member = (path / line[6:]).resolve()
+            relative = member.relative_to(path.resolve())
             if member.is_file():
-                archive.add(member, arcname=member.relative_to(path), recursive=False)
+                archive.add(member, arcname=relative, recursive=False)
     with tarfile.open(target) as archive:
         dart_archive(archive, pkg)
 
