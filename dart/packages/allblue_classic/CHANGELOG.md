@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Update the Bluetooth Classic transport to use `allblue_core` 0.2.0.
+
 ## 0.1.1
 
 - Cross-platform packaging, compatibility, packet watcher, and documentation updates.

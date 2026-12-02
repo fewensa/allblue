@@ -1,6 +1,6 @@
 {
   "name": "@allbluex/node",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Native ALLBlue byte-stream transports for Node.js",
   "repository": {
     "type": "git",

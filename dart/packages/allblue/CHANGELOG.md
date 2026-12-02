@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Update all transport dependencies and the core SDK to 0.2.0.
+
 ## 0.1.1
 
 - Cross-platform packaging, compatibility, packet watcher, and documentation updates.

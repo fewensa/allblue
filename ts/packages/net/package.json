@@ -1,6 +1,6 @@
 {
   "name": "@allbluex/net",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Native TCP and UDP channels, network discovery, and hotspot association",
   "repository": {
     "type": "git",
