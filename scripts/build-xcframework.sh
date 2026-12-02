@@ -107,6 +107,7 @@ PY
 }
 
 if ! "$layout"; then
+    rustup target add "${targets[@]}"
     ffi_packages=()
     for pkg in "${packages[@]}"; do
         header="$root/c/include/allblue/${pkg//-/_}.h"

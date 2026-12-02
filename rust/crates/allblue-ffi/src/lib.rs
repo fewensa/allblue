@@ -14,6 +14,3 @@ mod watch;
 #[cfg(test)]
 #[path = "../tests/unit/device_ownership.rs"]
 mod device_ownership;
-
-#[cfg(all(target_vendor = "apple", not(panic = "unwind")))]
-mod personality;

@@ -134,6 +134,19 @@ else
         fi
         xcrun ld "${link[@]}"
     fi
+    # Some standard libraries supply the personality themselves. Only link the fallback
+    # after inspecting the partial link so LTO can never see two competing definitions.
+    xcrun nm -uj "$tmp/api.o" > "$tmp/undefined"
+    if grep -Fxq '_rust_eh_personality' "$tmp/undefined"; then
+        case "$target" in
+            *-apple-*) rust_target=$target ;;
+            *) rust_target="${arch/arm64/aarch64}-apple-darwin" ;;
+        esac
+        source="$root/rust/crates/${stem//_/-}-ffi/src/personality.rs"
+        rustc --target "$rust_target" --crate-type lib --emit=obj -C panic=abort -C opt-level=z \
+            "$source" -o "$tmp/personality.o"
+        xcrun ld "${link[@]}" "$tmp/personality.o"
+    fi
     # Inspect the native object before packaging. Older symbol readers may try
     # to decode embedded bitcode even when the native symbol table is present.
     xcrun otool -l "$tmp/api.o" > "$tmp/load-commands"

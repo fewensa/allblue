@@ -1,3 +1,6 @@
-// Compact unwind records in the Apple system crates still reference this in abort builds.
+//! Standalone fallback object for Apple static archives with unresolved compact-unwind records.
+#![no_std]
+
+#[cfg(target_vendor = "apple")]
 #[no_mangle]
 extern "C" fn rust_eh_personality() {}
