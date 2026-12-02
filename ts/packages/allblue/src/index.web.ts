@@ -1,4 +1,4 @@
-export * from "@allblue/core";
+export * from "@allbluex/core";
 export {
   ALLBlue,
   WebALLBlueChannel,
@@ -7,7 +7,7 @@ export {
   configureWasm,
   loadWasmRuntime,
   resetWasmRuntime,
-} from "@allblue/web";
+} from "@allbluex/web";
 export type {
   WasmExports,
   WasmRuntime,
@@ -15,4 +15,4 @@ export type {
   WasmWriteStep,
   WebTransportAdapter,
   WebTransportCallbacks,
-} from "@allblue/web";
+} from "@allbluex/web";

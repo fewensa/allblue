@@ -331,13 +331,14 @@ def manifests(dist):
 
 def sdk_pins(root, manifest):
     expected = [
-        "c/cmake/ALLBlueHashes.cmake", "dart/packages/allblue_core/hook/native_hashes.dart",
+        "c/cmake/ALLBlueHashes.cmake", "dart/packages/allblue_core/lib/src/hook/native_hashes.dart",
         "go/internal/nativefetch/hashes.go", "python/allblue/src/allblue/_native_hashes.py",
         "ts/packages/node/src/native_hashes.ts",
         "jvm/allblue-jni/src/main/resources/io/allblue/native-hashes.properties", "zig/build.zig.zon",
         "dotnet/eng/NativeArtifactHashes.props", "swift/Package.swift",
     ]
-    optional = ["dart/packages/allblue_hid/hook/native_hashes.dart",
+    assert (resolver.ROOT / "Package.swift").read_bytes() == (resolver.ROOT / "swift/Package.swift").read_bytes()
+    optional = ["dart/packages/allblue_hid/lib/src/hook/native_hashes.dart",
                 "python/allblue-hid/src/allblue_hid/_native_hashes.py",
                 "ts/packages/hid/src/native_hashes.ts", "dotnet/src/ALLBlue/Resolver/NativeHashes.g.cs"]
     args = ["--repo-root", root, "--manifest", manifest]
@@ -353,9 +354,10 @@ def sdk_pins(root, manifest):
     cli(script, *args)
     assert all((root / name).is_file() for name in expected)
     assert not any((root / name).exists() for name in optional)
+    expected.append("Package.swift")
     cli(script, *args, "--create-missing")
     cli(script, *args, "--check")
-    for name in ["swift/Package.swift", "zig/build.zig.zon"]:
+    for name in ["Package.swift", "swift/Package.swift", "zig/build.zig.zon"]:
         with (root / name).open("a") as out:
             out.write("// Preserve SDK declarations outside the generated block.\n")
     digests = json.loads(manifest.read_bytes())["packages"]
@@ -372,7 +374,7 @@ def sdk_pins(root, manifest):
         cli(script, *args)
         assert path.read_bytes() == before
     cli(script, *args, "--check")
-    print("SDK pins: all nine SDKs and four companion files passed read-only drift and repair checks.")
+    print("SDK pins: SDK and companion files passed read-only drift and repair checks.")
 
 
 def release_promotion(repo, dist_dir):
@@ -424,13 +426,14 @@ def release_promotion(repo, dist_dir):
     cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION)
     cli(script, "--repo-root", repo, "--check-populated", "--version", "0.2.0", error="Incomplete SDK hash pins")
 
-    swift_pkg = repo / "swift/Package.swift"
-    original_swift = swift_pkg.read_text(encoding="utf-8")
     manifest = json.loads((dist_dir / "manifest.json").read_bytes())
     xcf_hash = manifest["packages"]["allblue"]["targets"]["apple-xcframework"]["sha256"]
-    swift_pkg.write_text(original_swift.replace(xcf_hash, "0" * 64), encoding="utf-8")
-    cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION, error="swift/Package.swift")
-    swift_pkg.write_text(original_swift, encoding="utf-8")
+    for name in ("Package.swift", "swift/Package.swift"):
+        swift_pkg = repo / name
+        original = swift_pkg.read_text(encoding="utf-8")
+        swift_pkg.write_text(original.replace(xcf_hash, "0" * 64), encoding="utf-8")
+        cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION, error=name)
+        swift_pkg.write_text(original, encoding="utf-8")
     cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION)
 
     (repo / "README.md").write_text("# ALLBlue\nRelease v0.1.0\n", encoding="utf-8")

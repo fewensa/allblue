@@ -1,5 +1,6 @@
 [package]
 name = "allblue-wasm"
+description = "WebAssembly channel engine for ALLBlue browser transports"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

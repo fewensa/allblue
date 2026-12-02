@@ -1,4 +1,4 @@
-import { transports, type ALLBlueNamespace, type ALLBlueDevice } from "@allblue/core";
+import { transports, type ALLBlueNamespace, type ALLBlueDevice } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
 import { NodeALLBlueChannel } from "./channel.js";
 import { nativeEndpoint } from "./endpoint.js";

@@ -1,6 +1,15 @@
 {
-  "name": "@allblue/node",
+  "name": "@allbluex/node",
   "version": "0.1.0",
+  "description": "Native ALLBlue byte-stream transports for Node.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fewensa/allblue.git",
+    "directory": "ts/packages/node"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=18"
@@ -25,6 +34,7 @@
     "build/*.d.ts",
     "build/*.d.mts",
     "build/*.node",
+    "prebuilds",
     "scripts/install.cjs"
   ],
   "scripts": {
@@ -34,7 +44,7 @@
     "test": "node --expose-gc --test test/*.test.mjs"
   },
   "dependencies": {
-    "@allblue/core": "workspace:*",
+    "@allbluex/core": "workspace:*",
     "tar": "^7.5.24",
     "yauzl": "^3.4.0"
   },

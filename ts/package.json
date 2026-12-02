@@ -6,7 +6,7 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test && node --test test/prebuilds.test.mjs"
   },
   "devDependencies": {
     "typescript": "5.9.3",

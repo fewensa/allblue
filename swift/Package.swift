@@ -5,10 +5,13 @@ import PackageDescription
 let environment = ProcessInfo.processInfo.environment
 let local = environment["ALLBLUE_BUILD_FROM_SOURCE"] == "1" || environment["ALLBLUE_LIB_DIR"] != nil
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let releaseFfiDirectory = root.appendingPathComponent("../rust/target/release-ffi").standardized.path
+let atRepositoryRoot = FileManager.default.fileExists(atPath: root.appendingPathComponent("swift/Sources").path)
+let sdkPath = atRepositoryRoot ? "swift/" : ""
+let repoPath = atRepositoryRoot ? "" : "../"
+let releaseFfiDirectory = root.appendingPathComponent(repoPath + "rust/target/release-ffi").standardized.path
 let defaultLibraryDirectory = FileManager.default.fileExists(atPath: releaseFfiDirectory)
     ? releaseFfiDirectory
-    : root.appendingPathComponent("../rust/target/release").standardized.path
+    : root.appendingPathComponent(repoPath + "rust/target/release").standardized.path
 let libraryDirectory = environment["ALLBLUE_LIB_DIR"] ?? defaultLibraryDirectory
 
 let releaseTargets: [Target] = [
@@ -25,7 +28,7 @@ func binary(_ name: String) -> Target {
           let source = pin.url.flatMap(URL.init(string:)), let checksum = pin.checksum else {
         // Development checkouts can use the bundles produced by build-xcframework.sh
         // before the first release has populated the hash block.
-        return .binaryTarget(name: node, path: "../dist/" + name + ".xcframework")
+        return .binaryTarget(name: node, path: repoPath + "dist/" + name + ".xcframework")
     }
     let url = environment["ALLBLUE_MIRROR_URL"].flatMap(URL.init(string:)).map {
         $0.appendingPathComponent(source.deletingLastPathComponent().lastPathComponent)
@@ -60,9 +63,9 @@ func targets(_ name: String, library: String) -> [Target] {
     }
     let bridge = "C" + name
     return [
-        .target(name: bridge, dependencies: dependencies, linkerSettings: settings),
-        .target(name: name, dependencies: [.target(name: bridge)], resources: [.copy("PrivacyInfo.xcprivacy")]),
-        .testTarget(name: name + "Tests", dependencies: [.target(name: name), .target(name: bridge)])
+        .target(name: bridge, dependencies: dependencies, path: sdkPath + "Sources/" + bridge, linkerSettings: settings),
+        .target(name: name, dependencies: [.target(name: bridge)], path: sdkPath + "Sources/" + name, resources: [.copy("PrivacyInfo.xcprivacy")]),
+        .testTarget(name: name + "Tests", dependencies: [.target(name: name), .target(name: bridge)], path: sdkPath + "Tests/" + name + "Tests")
     ]
 }
 

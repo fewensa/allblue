@@ -1,12 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:allblue_hid/src/hook/archive_extract.dart';
+import 'package:allblue_hid/src/hook/resolver.dart';
+import 'package:allblue_hid/src/hook/sha256.dart';
 import 'package:code_assets/code_assets.dart';
 import 'package:test/test.dart';
-
-import '../hook/archive_extract.dart';
-import '../hook/resolver.dart';
-import '../hook/sha256.dart';
 
 void main() {
   group('allblue_hid Native Assets resolver', () {

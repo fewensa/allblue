@@ -17,13 +17,13 @@ importers:
 
   packages/allblue:
     dependencies:
-      '@allblue/core':
+      '@allbluex/core':
         specifier: workspace:*
         version: link:../core
-      '@allblue/node':
+      '@allbluex/node':
         specifier: workspace:*
         version: link:../node
-      '@allblue/web':
+      '@allbluex/web':
         specifier: workspace:*
         version: link:../web
 
@@ -44,7 +44,7 @@ importers:
 
   packages/node:
     dependencies:
-      '@allblue/core':
+      '@allbluex/core':
         specifier: workspace:*
         version: link:../core
       tar:
@@ -60,7 +60,7 @@ importers:
 
   packages/web:
     dependencies:
-      '@allblue/core':
+      '@allbluex/core':
         specifier: workspace:*
         version: link:../core
 

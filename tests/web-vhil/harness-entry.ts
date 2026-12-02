@@ -6,10 +6,10 @@ export {
   configureWasm,
   loadWasmRuntime,
   resetWasmRuntime,
-} from "allblue";
+} from "allbluex";
 export {
   ALLBlueHidDevice,
   HidPacketTooBigError,
   HidTimeoutError,
   normalizeFeatureReportPayload,
-} from "@allblue/hid";
+} from "@allbluex/hid";

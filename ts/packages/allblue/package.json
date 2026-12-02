@@ -1,6 +1,15 @@
 {
-  "name": "allblue",
+  "name": "allbluex",
   "version": "0.1.0",
+  "description": "ALLBlue byte-stream SDK for Node.js and browsers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fewensa/allblue.git",
+    "directory": "ts/packages/allblue"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=18"
@@ -49,8 +58,8 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.web.json --noEmit"
   },
   "dependencies": {
-    "@allblue/core": "workspace:*",
-    "@allblue/node": "workspace:*",
-    "@allblue/web": "workspace:*"
+    "@allbluex/core": "workspace:*",
+    "@allbluex/node": "workspace:*",
+    "@allbluex/web": "workspace:*"
   }
 }

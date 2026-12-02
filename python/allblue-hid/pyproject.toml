@@ -11,6 +11,9 @@ license = "MIT"
 requires-python = ">=3.9"
 dependencies = ["cffi>=1.16"]
 
+[project.urls]
+Repository = "https://github.com/fewensa/allblue"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/allblue_hid"]
 

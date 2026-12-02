@@ -1,4 +1,4 @@
-export * from "@allblue/core";
+export * from "@allbluex/core";
 export { ALLBlue } from "./web_entry.js";
 export { WebALLBlueChannel } from "./web_channel.js";
 export {

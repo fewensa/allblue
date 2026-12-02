@@ -13,15 +13,16 @@ from allblue_resolver import ROOT, VERSION, asset_name
 # Each optional package owns its copy; the shared registries carry both packages.
 OUTPUTS = (
     ("c", "c/cmake/ALLBlueHashes.cmake", None),
-    ("dart", "dart/packages/allblue_core/hook/native_hashes.dart", "allblue"),
+    ("dart", "dart/packages/allblue_core/lib/src/hook/native_hashes.dart", "allblue"),
     ("go", "go/internal/nativefetch/hashes.go", None),
     ("python", "python/allblue/src/allblue/_native_hashes.py", "allblue"),
     ("ts", "ts/packages/node/src/native_hashes.ts", "allblue"),
     ("jvm", "jvm/allblue-jni/src/main/resources/io/allblue/native-hashes.properties", None),
     ("zig", "zig/build.zig.zon", None),
     ("dotnet", "dotnet/eng/NativeArtifactHashes.props", None),
+    ("", "Package.swift", None),
     ("swift", "swift/Package.swift", None),
-    ("dart/packages/allblue_hid", "dart/packages/allblue_hid/hook/native_hashes.dart", "allblue-hid"),
+    ("dart/packages/allblue_hid", "dart/packages/allblue_hid/lib/src/hook/native_hashes.dart", "allblue-hid"),
     ("python/allblue-hid", "python/allblue-hid/src/allblue_hid/_native_hashes.py", "allblue-hid"),
     ("ts/packages/hid", "ts/packages/hid/src/native_hashes.ts", "allblue-hid"),
     ("dotnet/src/ALLBlue/Resolver", "dotnet/src/ALLBlue/Resolver/NativeHashes.g.cs", None),
@@ -109,7 +110,7 @@ def synchronize(args):
     updates = {}
     for owner, name, pkg in OUTPUTS:
         path = args.repo_root / name
-        if not (args.create_missing or (args.repo_root / owner).is_dir() or path.is_file()):
+        if not (args.create_missing or (owner and (args.repo_root / owner).is_dir()) or path.is_file()):
             continue
         selected = [row for row in rows if pkg is None or row[2] == pkg]
         result = render(path, selected, manifest["base_download_url"].rstrip("/")).encode()

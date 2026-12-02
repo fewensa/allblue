@@ -9,7 +9,7 @@ import {
   PermissionError,
   TimeoutError,
   UnsupportedError,
-} from "@allblue/core";
+} from "@allbluex/core";
 
 export interface WebBluetoothCharacteristicProperties {
   readonly write?: boolean;

@@ -84,8 +84,8 @@ All ten SDKs live as peer top-level directories, implement the locked 3-method `
 | **C / C++** | [`c/`](c/) | Pure C11 `allblue.h` / `allblue_hid.h` + header-only C++17 RAII `allblue.hpp` / `allblue_hid.hpp` | CMake / `pkg-config` / Release archives |
 | **Dart / Flutter** | [`dart/`](dart/) | `Stream<Uint8List>` + `Future` (`dart:ffi` Native Assets & Web), `allblue_hid` | pub.dev (`allblue`, `allblue_*`, `allblue_hid`) |
 | **Go** | [`go/`](go/) | Standard `io.ReadWriteCloser` + `context.Context` + deadlines, `go/hid` | `github.com/fewensa/allblue/go` |
-| **Python** | [`python/`](python/) | Sync `with` + `asyncio` (`open_async`) unified watchers, `allblue-hid` | PyPI (`allblue`, `allblue-hid`, ABI3 wheels) |
-| **TypeScript / JS** | [`ts/`](ts/) | `AsyncDisposable` (`await using`), Web streams, Node-API v8 + Browser Web, `@allblue/hid` | npm (`allblue`, `@allblue/*`) |
+| **Python** | [`python/`](python/) | Sync `with` + `asyncio` (`open_async`) unified watchers, `allblue-hid` | PyPI (`allblue`, `allblue-hid`, platform wheels) |
+| **TypeScript / JS** | [`ts/`](ts/) | `AsyncDisposable` (`await using`), Web streams, Node-API v8 + Browser Web, `@allbluex/hid` | npm (`allbluex`, `@allbluex/*`) |
 | **Java / Kotlin** | [`jvm/`](jvm/) | Zero-dep Java 11 `AutoCloseable` (`.jar` / Android `.aar`) + Kotlin `Flow`, `allblue-hid` | Maven Central (`io.allblue:*`) |
 | **Zig** | [`zig/`](zig/) | Zig 0.14 error unions, `reader()`/`writer()`, explicit allocators, `allblue_hid` module | `build.zig.zon` |
 | **C# / .NET** | [`dotnet/`](dotnet/) | `.NET 8+` `LibraryImport`, `IAsyncDisposable`, `IAsyncEnumerable`, `ALLBlue.Hid` | NuGet (`ALLBlue`, `ALLBlue.Hid`) |
@@ -170,7 +170,7 @@ with allblue.open(BleEndpoint("AA:BB:CC:DD:EE:FF", write_mode=WriteMode.IVT_FF03
 ### TypeScript (`ts/`)
 
 ```ts
-import { ALLBlue } from "allblue";
+import { ALLBlue } from "allbluex";
 
 await using ch = await ALLBlue.open({
   transport: "ble",
@@ -279,12 +279,12 @@ Release operator hash-pin workflow before pushing a release tag (`vX.Y.Z`):
 # 1. Trigger a dry-run release build on main to generate verified release-dist artifacts
 gh workflow run release.yml --ref main -f dry_run=true
 
-# 2. Download release-dist, verify manifest/checksums, and sync all 13 SDK hash-pin files
+# 2. Download release-dist, verify manifest/checksums, and sync all 14 SDK hash-pin files
 python3 scripts/prepare-release.py --run-id <run-id>
 # (or: just prepare-release <run-id>)
 
 # 3. Commit only the synced SDK hash-pin manifests to main
-git add c/ dart/ go/ python/ ts/ jvm/ zig/ dotnet/ swift/
+git add Package.swift c/ dart/ go/ python/ ts/ jvm/ zig/ dotnet/ swift/
 git commit -m "chore(release): sync SDK SHA-256 pins for vX.Y.Z"
 
 # 4. Push the pure SemVer release tag (auto-promotes verified dry-run artifacts;

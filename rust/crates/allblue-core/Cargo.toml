@@ -1,5 +1,6 @@
 [package]
 name = "allblue-core"
+description = "Channel, device, and transport interfaces for ALLBlue"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

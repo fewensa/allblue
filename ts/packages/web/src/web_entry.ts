@@ -6,7 +6,7 @@ import {
   type DeviceOptions,
   type Endpoint,
   type SignalOptions,
-} from "@allblue/core";
+} from "@allbluex/core";
 import { listWebBleDevices, openWebBle } from "./ble_web.js";
 import { listWebSerialDevices, openWebSerial, serialPortToALLBlueDevice } from "./serial_web.js";
 import { listWebUsbDevices, openWebUsb, usbDeviceToALLBlueDevice } from "./usb_web.js";

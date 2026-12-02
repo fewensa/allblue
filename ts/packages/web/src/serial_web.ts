@@ -5,7 +5,7 @@ import {
   type ALLBlueDevice,
   type SerialEndpoint,
   type WriteMode,
-} from "@allblue/core";
+} from "@allbluex/core";
 import {
   WebALLBlueChannel,
   type WebTransportAdapter,
