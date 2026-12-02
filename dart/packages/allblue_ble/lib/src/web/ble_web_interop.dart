@@ -9,6 +9,8 @@ import '../ble_transport.dart';
 import '../wasm/ble_wasm_abi.dart';
 import 'ble_web_driver.dart';
 
+part 'ble_web_chooser.dart';
+
 @JS('WebAssembly')
 external _JsWebAssembly get _webAssembly;
 
@@ -275,6 +277,7 @@ extension type _JsNavigator._(JSObject _) implements JSObject {
 
 extension type _JsBluetooth._(JSObject _) implements JSObject {
   external JSPromise<JSArray<_JsBluetoothDevice>>? getDevices();
+  external JSPromise<_JsBluetoothDevice> requestDevice(JSObject options);
 }
 
 extension type _JsBluetoothDevice._(JSObject _) implements JSObject {
@@ -323,7 +326,6 @@ Uint8List _viewBytes(JSDataView view) {
 }
 
 final class _BrowserBleHostAdapter implements BleWebHostAdapter {
-  final Map<String, _JsBluetoothDevice> _known = <String, _JsBluetoothDevice>{};
 
   _JsBluetooth _requireBluetooth() {
     final bt = _navigator?.bluetooth;
@@ -346,10 +348,8 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
       return const <ALLBlueDevice>[];
     }
     final jsDevices = (await promise.toDart).toDart;
-    _known.clear();
     final out = <ALLBlueDevice>[];
     for (final dev in jsDevices) {
-      _known[dev.id] = dev;
       out.add(
         ALLBlueDevice(
           id: dev.id,
@@ -364,16 +364,7 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
 
   @override
   Future<BleWebGattAdapter> connect(BleEndpoint endpoint) async {
-    var device = _known[endpoint.deviceId];
-    if (device == null) {
-      await getDevices();
-      device = _known[endpoint.deviceId];
-    }
-    if (device == null) {
-      throw ALLBlueNotFoundException(
-        'Web Bluetooth device not found: ${endpoint.deviceId}',
-      );
-    }
+    final device = await _chooseDevice(_requireBluetooth(), endpoint);
     final gatt = device.gatt;
     if (gatt == null) {
       throw const ALLBlueUnsupportedException(

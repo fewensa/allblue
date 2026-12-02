@@ -1,0 +1,147 @@
+import 'dart:js_interop';
+import 'dart:typed_data';
+
+import 'package:allblue_ble/allblue_ble.dart';
+import 'package:allblue_core/allblue_core.dart' as core show ALLBlue;
+import 'package:allblue_core/allblue_core.dart' hide ALLBlue;
+import 'package:allblue_serial/allblue_serial.dart';
+import 'package:allblue_usb/allblue_usb.dart';
+
+import 'web_composite_runtime.dart';
+
+@JS('fetch')
+external JSPromise<_Response> _fetch(String url);
+
+extension type _Response(JSObject _) implements JSObject {
+  external bool get ok;
+  external int get status;
+  external JSPromise<JSArrayBuffer> arrayBuffer();
+}
+
+@JS('navigator')
+external _Navigator get _navigator;
+
+extension type _Navigator(JSObject _) implements JSObject {
+  external JSObject? get bluetooth;
+  external JSObject? get usb;
+  external JSObject? get serial;
+}
+
+const _asset = 'assets/packages/allblue/wasm/allblue_wasm.wasm';
+
+abstract final class ALLBlueWeb {
+  static ALLBlueRuntime _default = _create();
+
+  /// Uses supplied module bytes or lazily fetches [wasmSource] on first use.
+  static void configure({
+    Uint8List? wasmModule,
+    String wasmSource = _asset,
+    BleWebHostAdapter? bleHost,
+    UsbWebHostAdapter? usbHost,
+    SerialWebHostAdapter? serialHost,
+  }) {
+    _default = _create(
+        wasmModule: wasmModule,
+        wasmSource: wasmSource,
+        bleHost: bleHost,
+        usbHost: usbHost,
+        serialHost: serialHost);
+    ALLBlue._install();
+  }
+
+  static ALLBlueRuntime _create({
+    Uint8List? wasmModule,
+    String wasmSource = _asset,
+    BleWebHostAdapter? bleHost,
+    UsbWebHostAdapter? usbHost,
+    SerialWebHostAdapter? serialHost,
+  }) {
+    Future<Uint8List>? pending;
+    Future<Uint8List> fetch() async {
+      try {
+        var response = await _fetch(wasmSource).toDart;
+        if (response.status == 404 && wasmSource == _asset) {
+          // Standalone Dart web builds serve package assets below packages/.
+          response =
+              await _fetch('packages/allblue/wasm/allblue_wasm.wasm').toDart;
+        }
+        if (!response.ok) {
+          throw ALLBlueIoException(
+              'WASM request failed (HTTP ${response.status})');
+        }
+        return (await response.arrayBuffer().toDart).toDart.asUint8List();
+      } catch (_) {
+        pending = null;
+        rethrow;
+      }
+    }
+
+    Future<Uint8List> bytes() =>
+        wasmModule != null ? Future.value(wasmModule) : pending ??= fetch();
+    return CompositeWebRuntime(
+      ble: () async {
+        if (bleHost == null && _navigator.bluetooth == null) {
+          throw const ALLBlueUnsupportedException(
+              'Web Bluetooth is unavailable');
+        }
+        final wasm = await loadBleWasmAbi(await bytes());
+        return bleHost == null
+            ? createBrowserBleWebDriver(wasm)
+            : BleWebDriver(wasm: wasm, host: bleHost);
+      },
+      usb: () async {
+        if (usbHost == null && _navigator.usb == null) {
+          throw const ALLBlueUnsupportedException('WebUSB is unavailable');
+        }
+        final wasm = await loadUsbWasmAbi(await bytes());
+        return usbHost == null
+            ? createBrowserUsbWebDriver(wasm)
+            : UsbWebDriver(wasm: wasm, host: usbHost);
+      },
+      serial: () async {
+        if (serialHost == null && _navigator.serial == null) {
+          throw const ALLBlueUnsupportedException('Web Serial is unavailable');
+        }
+        final wasm = await loadSerialWasmAbi(await bytes());
+        return serialHost == null
+            ? createBrowserSerialWebDriver(wasm)
+            : SerialWebDriver(wasm: wasm, host: serialHost);
+      },
+    );
+  }
+}
+
+abstract final class ALLBlue {
+  static ALLBlueRuntime? _override;
+  static bool _installed = false;
+
+  static void _install() {
+    core.ALLBlue.registerRuntime(_override ?? ALLBlueWeb._default);
+    _installed = true;
+  }
+
+  static void registerRuntime(ALLBlueRuntime? runtime) {
+    _override = runtime;
+    _install();
+  }
+
+  static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) {
+    if (!_installed) _install();
+    return core.ALLBlue.open(endpoint);
+  }
+
+  static Future<List<ALLBlueDevice>> devices(
+      {Transport transport = Transport.all, DeviceFilter? filter}) {
+    if (!_installed) _install();
+    return core.ALLBlue.devices(transport: transport, filter: filter);
+  }
+
+  static Stream<ALLBlueDevice> discover(
+      {Transport transport = Transport.all,
+      DeviceFilter? filter,
+      int queueCapacity = 256}) {
+    if (!_installed) _install();
+    return core.ALLBlue.discover(
+        transport: transport, filter: filter, queueCapacity: queueCapacity);
+  }
+}
