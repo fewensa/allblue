@@ -51,8 +51,8 @@ pub const Channel = struct {
         return subscriptions.watchState(self.raw, ctx, cb);
     }
 
-    pub fn setCustomFlow(self: *Channel, flow: *const CustomFlowConfig) Error!void {
-        try errors.check(c.allblue_channel_set_custom_flow(self.raw, &flow.raw));
+    pub fn setCustomFlow(self: *Channel, flow: ?*const CustomFlowConfig) Error!void {
+        try errors.check(c.allblue_channel_set_custom_flow(self.raw, if (flow) |config| &config.raw else null));
     }
 
     /// Cancel watches and finish concurrent operations before releasing the channel.

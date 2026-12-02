@@ -30,6 +30,14 @@ class HidReportsTest {
             assertEquals(2, dev.readInputReport(0, Duration.ZERO).reportId());
         }
     }
+    @Test void clearDiscardsQueuedInput() {
+        try (ALLBlueHidDevice dev = ALLBlueHidDevice.loopback()) {
+            dev.writeOutputReport((byte)1, new byte[]{1});
+            dev.clearReadBuffer();
+            dev.writeOutputReport((byte)2, new byte[]{2});
+            assertEquals(2, dev.readInputReport(1, Duration.ZERO).reportId());
+        }
+    }
     @Test void snapshotsDiscoveryAndRepeatedClose() {
         assertTrue(ALLBlueHidDevice.devices(info -> false).isEmpty());
         try (HidSubscription sub = ALLBlueHidDevice.discover(info -> false, info -> fail())) { sub.cancel(); }

@@ -218,6 +218,7 @@ void main() {
         );
         expect(found, hasLength(1));
 
+        var parsed = 0;
         final ch = await ALLBlueBle.open(
           BleEndpoint(
             deviceId: dev.id,
@@ -230,6 +231,7 @@ void main() {
               initialCredits: 2,
               initialMtu: 10,
               parsePacket: (Uint8List pkt) {
+                parsed++;
                 if (pkt.length >= 4 && pkt[0] == 0xA5) {
                   return FlowDecision(
                     creditDelta: pkt[1],
@@ -260,6 +262,12 @@ void main() {
             adapter.sentFrames.map((f) => f.length).toList(),
             [10, 10, 15, 15],
           );
+
+          expect(parsed, 1);
+          await ch.setCustomFlow(null);
+          adapter.emitFlow(Uint8List.fromList([0xA5, 1, 15, 0]));
+          await Future<void>.delayed(Duration.zero);
+          expect(parsed, 1);
 
           // Inbound notification flows into Track B & Track A.
           final reply = Uint8List.fromList([0x4F, 0x4B]);

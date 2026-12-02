@@ -156,6 +156,9 @@ test "IVT FF03 and custom parsers control credits and packet sizes" {
     };
     try pending.result;
     try t.expect(stalled);
+    try t.expect(sdk.ALLBlueChannel == sdk.Channel);
+    try ch.setCustomFlow(null);
+    d.flow(&.{ 0xa5, 4 });
     try t.expectEqual(@as(usize, 2), parser.calls);
     try t.expectEqualSlices(usize, &.{ 128, 128, 128, 128 }, d.lengths[2..d.packets]);
 }

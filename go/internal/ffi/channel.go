@@ -12,6 +12,7 @@ package ffi
 #cgo windows,386 LDFLAGS: -L${SRCDIR}/lib/windows_386
 #cgo windows,arm64 LDFLAGS: -L${SRCDIR}/lib/windows_arm64
 #cgo LDFLAGS: -lallblue
+#cgo linux LDFLAGS: -ldbus-1
 #cgo darwin LDFLAGS: -lobjc -framework Foundation -framework CoreFoundation -framework CoreBluetooth -framework IOBluetooth -framework IOKit -framework ExternalAccessory
 #include "bridge.h"
 */
@@ -79,16 +80,23 @@ func (c *Channel) Free() {
 }
 
 func (c *Channel) SetFlow(config model.CustomFlowConfig) error {
-	if config.ParsePacket == nil {
+	if config.ParsePacket == nil && (config.InitialCredits != 0 || config.InitialMTU != 0) {
 		return model.ErrInvalidArg
 	}
 	c.flowMu.Lock()
 	defer c.flowMu.Unlock()
-	h := cgo.NewHandle(config.ParsePacket)
-	flow := C.flow_config(C.uint32_t(config.InitialCredits), C.uint32_t(config.InitialMTU), C.uintptr_t(h))
-	err := call(func() C.allblue_status_t { return C.allblue_channel_set_custom_flow(c.ptr, &flow) })
+	var h cgo.Handle
+	var flow *C.allblue_custom_flow_t
+	if config.ParsePacket != nil {
+		h = cgo.NewHandle(config.ParsePacket)
+		value := C.flow_config(C.uint32_t(config.InitialCredits), C.uint32_t(config.InitialMTU), C.uintptr_t(h))
+		flow = &value
+	}
+	err := call(func() C.allblue_status_t { return C.allblue_channel_set_custom_flow(c.ptr, flow) })
 	if err != nil {
-		h.Delete()
+		if h != 0 {
+			h.Delete()
+		}
 		return err
 	}
 	if c.flow != 0 {

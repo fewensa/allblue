@@ -14,6 +14,7 @@
 #endif
 
 using namespace allblue;
+static_assert(std::is_same_v<ALLBlueChannel, Channel>);
 using namespace std::chrono_literals;
 
 template<class T> constexpr bool move_only =

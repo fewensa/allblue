@@ -7,3 +7,7 @@
 #include "detail/watch.hpp"
 #include "detail/channel.hpp"
 #include "detail/discovery.hpp"
+
+namespace allblue {
+using ALLBlueChannel = Channel;
+}

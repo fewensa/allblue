@@ -259,24 +259,24 @@ final class FfiALLBlueChannel implements ALLBlueChannel, Finalizable {
   }
 
   @override
-  Future<void> setCustomFlow(CustomFlowConfig flow) async {
+  Future<void> setCustomFlow(CustomFlowConfig? config) async {
     final ch = _requireOpen();
     final lib = AllblueNativeLibrary.instance;
-    final nextBridge = CustomFlowBridge(flow);
-    final flowStruct = nextBridge.allocStruct();
+    final next = config == null ? null : CustomFlowBridge(config);
+    Pointer<AllblueCustomFlow> flow = nullptr;
     try {
-      final status = lib.bindings.channelSetCustomFlow(ch, flowStruct);
-      if (status != 0) {
-        nextBridge.close();
-        lib.checkStatus(status);
-      }
-      // Rust already drained the prior parser before channelSetCustomFlow returned.
-      final previous = _customFlow;
-      _customFlow = nextBridge;
-      previous?.close();
+      flow = next?.allocStruct() ?? nullptr;
+      lib.checkStatus(lib.bindings.channelSetCustomFlow(ch, flow));
+    } catch (_) {
+      next?.close();
+      rethrow;
     } finally {
-      calloc.free(flowStruct);
+      if (flow != nullptr) calloc.free(flow);
     }
+    // A successful replacement or uninstall has drained the previous callback.
+    final previous = _customFlow;
+    _customFlow = next;
+    previous?.close();
   }
 
   @override

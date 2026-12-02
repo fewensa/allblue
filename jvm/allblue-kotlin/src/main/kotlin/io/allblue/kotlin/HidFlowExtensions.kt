@@ -40,6 +40,11 @@ suspend fun ALLBlueHidDevice.readInputReport(
     return withContext(dispatcher) { readInputReport(capacity, javaTimeout) }
 }
 
+/** Discards buffered input reports on [dispatcher]. */
+suspend fun ALLBlueHidDevice.clearReadBufferAsync(dispatcher: CoroutineDispatcher = Dispatchers.IO) {
+    withContext(dispatcher) { clearReadBuffer() }
+}
+
 /** Suspends while writing a HID output report on [dispatcher]. */
 suspend fun ALLBlueHidDevice.writeOutputReportAsync(
     id: Byte,

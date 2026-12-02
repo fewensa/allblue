@@ -18,6 +18,7 @@ pub const CustomFlowConfig = @import("flow.zig").CustomFlowConfig;
 pub const FlowDecision = @import("flow.zig").FlowDecision;
 pub const WatchSubscription = @import("watch.zig").WatchSubscription;
 pub const Channel = @import("channel.zig").Channel;
+pub const ALLBlueChannel = Channel;
 pub const ALLBlueDevice = @import("device.zig").ALLBlueDevice;
 pub const DeviceDetail = @import("device.zig").DeviceDetail;
 pub const BleDetail = @import("device.zig").BleDetail;

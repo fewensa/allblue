@@ -6,6 +6,29 @@ import 'package:test/test.dart';
 
 void main() {
   group('CustomLoopbackChannel (allblue_open_custom FFI)', () {
+    test('null uninstalls the FFI parser and leaves the channel usable',
+        () async {
+      final ch = await CustomLoopbackChannel.open();
+      addTearDown(ch.close);
+      var calls = 0;
+      final config = CustomFlowConfig(parsePacket: (_) {
+        calls++;
+        return const FlowDecision(creditDelta: 1);
+      });
+      final frame = Uint8List.fromList([42]);
+      await ch.setCustomFlow(config);
+      ch.pushFlowControl(frame);
+      expect(calls, 1);
+      await ch.setCustomFlow(null);
+      ch.pushFlowControl(frame);
+      expect(calls, 1);
+      await ch.setCustomFlow(config);
+      ch.pushFlowControl(frame);
+      expect(calls, 2);
+      await ch.write(frame, mode: WriteMode.customFlow);
+      expect(ch.recordedWrites.single, frame);
+    });
+
     test('exercises all 11 channel members in echo loopback mode', () async {
       final ch = await CustomLoopbackChannel.open(
         maxPacketSize: 64,

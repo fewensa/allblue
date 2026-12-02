@@ -165,6 +165,10 @@ pub const ALLBlueHidDevice = struct {
         return n;
     }
 
+    pub fn clearReadBuffer(self: *ALLBlueHidDevice) Error!void {
+        try check(c.allblue_hid_clear_read_buffer(self.raw));
+    }
+
     pub fn readInputReport(self: ALLBlueHidDevice, buf: []u8, timeout_ms: i64) Error!InputReport {
         var report: InputReport = undefined;
         try check(c.allblue_hid_read_input_report(self.raw, &report.report_id, buf.ptr, buf.len, timeout_ms, &report.len));

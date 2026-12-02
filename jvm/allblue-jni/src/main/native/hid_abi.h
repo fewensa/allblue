@@ -10,6 +10,7 @@ typedef struct {
     allblue_hid_status_t (*input_sink_disconnect)(allblue_hid_input_sink_t *sink);
     void (*input_sink_free)(allblue_hid_input_sink_t *sink);
     allblue_hid_status_t (*open)(const char *device_id_or_path, allblue_hid_device_t **out_dev);
+    allblue_hid_status_t (*clear_read_buffer)(allblue_hid_device_t *dev);
     allblue_hid_status_t (*close)(allblue_hid_device_t *dev);
     void (*free)(allblue_hid_device_t *dev);
     allblue_hid_status_t (*write_output_report)(allblue_hid_device_t *dev, uint8_t report_id, const uint8_t *payload, size_t len, size_t *out_written);
@@ -32,6 +33,7 @@ extern hid_api hid;
     X(input_sink_disconnect) \
     X(input_sink_free) \
     X(open) \
+    X(clear_read_buffer) \
     X(close) \
     X(free) \
     X(write_output_report) \

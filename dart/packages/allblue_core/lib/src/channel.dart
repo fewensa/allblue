@@ -44,8 +44,8 @@ abstract interface class ALLBlueChannel {
   /// Streams [ConnectionState] lifecycle transitions.
   Stream<ConnectionState> watchState();
 
-  /// Installs or replaces the channel's [WriteMode.customFlow] (`1000`) parser.
-  Future<void> setCustomFlow(CustomFlowConfig flow);
+  /// Installs a [WriteMode.customFlow] parser, or uninstalls it when [config] is null.
+  Future<void> setCustomFlow(CustomFlowConfig? config);
 
   /// Closes the channel and releases all underlying native resources.
   Future<void> close();

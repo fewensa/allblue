@@ -23,6 +23,12 @@ public final class ALLBlueHidDevice: @unchecked Sendable {
         }
     }
 
+    public func clearReadBuffer() throws {
+        let handle = try native.acquire()
+        defer { withExtendedLifetime(handle) {} }
+        try check(allblue_hid_clear_read_buffer(handle.pointer))
+    }
+
     public func writeOutputReport(reportId: UInt8, data: Data) async throws {
         try await offload { [self] in
             let handle = try native.acquire()

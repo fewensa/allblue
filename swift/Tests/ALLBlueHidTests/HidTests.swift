@@ -75,6 +75,16 @@ final class HidTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(reports, [0, 2, 255].map { HidInputReport(reportId: $0, data: Data([0, $0])) })
     }
 
+    func testClearDiscardsQueuedInput() async throws {
+        let device = try Driver().open()
+        defer { device.close() }
+        try await device.writeOutputReport(reportId: 1, data: Data([1]))
+        try device.clearReadBuffer()
+        try await device.writeOutputReport(reportId: 2, data: Data([2]))
+        let report = try await device.readInputReport(timeout: 0)
+        XCTAssertEqual(report, HidInputReport(reportId: 2, data: Data([2])))
+    }
+
     func testEmptyReportAndCloseWakesReader() async throws {
         let device = try Driver().open()
         try await device.writeOutputReport(reportId: 2, data: Data())

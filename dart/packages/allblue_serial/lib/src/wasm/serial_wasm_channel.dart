@@ -322,14 +322,18 @@ final class SerialWasmChannel implements ALLBlueChannel {
   Stream<ConnectionState> watchState() => _stateController.stream;
 
   @override
-  Future<void> setCustomFlow(CustomFlowConfig flow) async {
+  Future<void> setCustomFlow(CustomFlowConfig? config) async {
     _requireOpen();
-    _customFlow = flow;
-    _wasm.allblueWasmConfigureCustomFlow(
-      _engine,
-      flow.initialCredits,
-      flow.initialMtu,
-    );
+    if (config == null) {
+      _wasm.allblueWasmClearCustomFlow(_engine);
+    } else {
+      _wasm.allblueWasmConfigureCustomFlow(
+        _engine,
+        config.initialCredits,
+        config.initialMtu,
+      );
+    }
+    _customFlow = config;
     _wakeAll(_writeWaiters);
   }
 

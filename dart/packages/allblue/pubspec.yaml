@@ -16,6 +16,10 @@ dependencies:
   allblue_serial: ^0.1.0
   allblue_usb: ^0.1.0
 
+flutter:
+  assets:
+    - packages/allblue/wasm/allblue_wasm.wasm
+
 dev_dependencies:
   lints: ^6.0.0
   test: ^1.25.15
