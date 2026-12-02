@@ -4,6 +4,8 @@
 -keep class io.allblue.android.ALLBlueAndroidHost$* { *; }
 -keep class io.allblue.android.ALLBlueBleBridge { *; }
 -keep class io.allblue.android.ALLBlueClassicBridge { *; }
+-keep class io.allblue.android.ALLBlueNetBridge { *; }
+-keep class io.allblue.android.ALLBlueWifiHotspotBridge { *; }
 -keep class io.allblue.android.ALLBlueUsbBridge { *; }
 -keep class io.allblue.android.ALLBlueUsbBridge$* { *; }
 -keep class io.allblue.android.BleGattSession { *; }

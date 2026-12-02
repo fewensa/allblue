@@ -1,54 +1,128 @@
-use allblue_core::{ALLBlueDevice,DeviceDetail,DiscoverySink,Error,NetProtocol};
-use allblue_net::{NetDiscoveryConfig,NetDiscoveryProvider,NetworkBinding,UdpProbeSpec,UdpProbeTarget};
-use std::{net::{IpAddr,Ipv4Addr,TcpListener,UdpSocket},sync::{Arc,mpsc},time::Duration};
+use allblue_core::{ALLBlueDevice, DeviceDetail, DiscoverySink, Error, NetProtocol};
+use allblue_net::{
+    NetDiscoveryConfig, NetDiscoveryProvider, NetworkBinding, UdpProbeSpec, UdpProbeTarget,
+};
+use std::{
+    net::{IpAddr, Ipv4Addr, TcpListener, UdpSocket},
+    sync::{mpsc, Arc},
+    time::Duration,
+};
 
-struct Sink(mpsc::Sender<Result<ALLBlueDevice,Error>>);
-impl DiscoverySink for Sink{
-    fn push_device(&self,d:ALLBlueDevice){let _=self.0.send(Ok(d));}
-    fn report_error(&self,e:Error){let _=self.0.send(Err(e));}
-}
-const TIME:Duration=Duration::from_secs(3);
-fn config()->NetDiscoveryConfig{
-    NetDiscoveryConfig{bind:Some(NetworkBinding{local_ip:Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),..Default::default()}),..Default::default()}
-}
-#[test]
-fn parameterized_discovery()->Result<(),Box<dyn std::error::Error>>{
-    let peer=UdpSocket::bind((Ipv4Addr::LOCALHOST,0))?;peer.set_read_timeout(Some(TIME))?;
-    let tcp=TcpListener::bind((Ipv4Addr::LOCALHOST,0))?;
-    let mut cfg=config();cfg.tcp_candidates.push(("127.0.0.1".into(),tcp.local_addr()?.port()));
-    cfg.udp_probes.push(UdpProbeSpec{port:peer.local_addr()?.port(),payload:b"app-query".to_vec(),
-        target:UdpProbeTarget::Unicast("127.0.0.1".into()),interval:TIME,response_port:None});
-    let(tx,rx)=mpsc::channel();
-    let session=NetDiscoveryProvider::start(cfg,Arc::new(Sink(tx)))?;
-    let mut b=[0;32];let(n,addr)=peer.recv_from(&mut b)?;assert_eq!(&b[..n],b"app-query");peer.send_to(b"\0binary\xff",addr)?;
-    let(mut stream,mut datagram)=(false,false);
-    for _ in 0..2{
-        let d=rx.recv_timeout(TIME)??;
-        let DeviceDetail::Net(n)=d.detail else{panic!("missing network detail")};
-        assert!(n.interface_index.is_some());assert_eq!(n.host,"127.0.0.1");
-        match n.protocol{NetProtocol::Tcp=>{stream=true;assert_eq!(n.port,tcp.local_addr()?.port())},NetProtocol::Udp=>{datagram=true;assert_eq!(n.raw_probe_response,b"\0binary\xff")}}
+struct Sink(mpsc::Sender<Result<ALLBlueDevice, Error>>);
+impl DiscoverySink for Sink {
+    fn push_device(&self, d: ALLBlueDevice) {
+        let _ = self.0.send(Ok(d));
     }
-    assert!(stream&&datagram);session.stop();Ok(())
+    fn report_error(&self, e: Error) {
+        let _ = self.0.send(Err(e));
+    }
 }
-fn name(value:&str)->Vec<u8>{let mut b=Vec::new();for label in value.split('.') {b.push(label.len() as u8);b.extend(label.bytes())}b.push(0);b}
-fn record(buf:&mut Vec<u8>,name:&[u8],kind:u16,body:&[u8]){
-    buf.extend(name);buf.extend(kind.to_be_bytes());buf.extend(1u16.to_be_bytes());buf.extend(60u32.to_be_bytes());buf.extend((body.len() as u16).to_be_bytes());buf.extend(body);
+const TIME: Duration = Duration::from_secs(3);
+fn config() -> NetDiscoveryConfig {
+    NetDiscoveryConfig {
+        bind: Some(NetworkBinding {
+            local_ip: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
 }
 #[test]
-fn dns_sd_resolves_compressed_ptr_srv_txt_address()->Result<(),Box<dyn std::error::Error>>{
-    let peer=UdpSocket::bind((Ipv4Addr::LOCALHOST,0))?;peer.set_read_timeout(Some(TIME))?;
-    let mut cfg=config();cfg.mdns_service_types.push("_example._tcp".into());cfg.mdns_destination=Some(peer.local_addr()?);
-    let(tx,rx)=mpsc::channel();let session=NetDiscoveryProvider::start(cfg,Arc::new(Sink(tx)))?;
-    let mut buf=[0;512];let(n,from)=peer.recv_from(&mut buf)?;
-    assert_eq!(&buf[12..n-4],name("_example._tcp.local"));
-    let mut reply=buf[..n].to_vec();reply[2]=0x84;reply[7]=4;
-    let mut instance=vec![4,b'd',b'e',b'm',b'o'];instance.extend([0xc0,12]);
-    let owner=name("demo._example._tcp.local");let host=name("device.local");
-    record(&mut reply,&[0xc0,12],12,&instance);
-    let mut srv=vec![0;4];srv.extend(peer.local_addr()?.port().to_be_bytes());srv.extend(&host);record(&mut reply,&owner,33,&srv);
-    record(&mut reply,&owner,16,&[4,b'i',b'd',b'=',0xff]);record(&mut reply,&host,1,&[127,0,0,1]);
-    peer.send_to(&reply,from)?;
-    let d=rx.recv_timeout(TIME)??;let DeviceDetail::Net(n)=d.detail else{panic!("missing DNS-SD detail")};
-    assert_eq!(n.hostname.as_deref(),Some("device.local"));assert_eq!(n.service_type.as_deref(),Some("_example._tcp"));assert_eq!(n.port,peer.local_addr()?.port());
-    assert_eq!(n.txt_records,vec![("id".into(),vec![0xff])]);session.stop();Ok(())
+fn parameterized_discovery() -> Result<(), Box<dyn std::error::Error>> {
+    let peer = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    peer.set_read_timeout(Some(TIME))?;
+    let tcp = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let mut cfg = config();
+    cfg.tcp_candidates
+        .push(("127.0.0.1".into(), tcp.local_addr()?.port()));
+    cfg.udp_probes.push(UdpProbeSpec {
+        port: peer.local_addr()?.port(),
+        payload: b"app-query".to_vec(),
+        target: UdpProbeTarget::Unicast("127.0.0.1".into()),
+        interval: TIME,
+        response_port: None,
+    });
+    let (tx, rx) = mpsc::channel();
+    let session = NetDiscoveryProvider::start(cfg, Arc::new(Sink(tx)))?;
+    let mut b = [0; 32];
+    let (n, addr) = peer.recv_from(&mut b)?;
+    assert_eq!(&b[..n], b"app-query");
+    peer.send_to(b"\0binary\xff", addr)?;
+    let (mut stream, mut datagram) = (false, false);
+    for _ in 0..2 {
+        let d = rx.recv_timeout(TIME)??;
+        let DeviceDetail::Net(n) = d.detail else {
+            panic!("missing network detail")
+        };
+        assert!(n.interface_index.is_some());
+        assert_eq!(n.host, "127.0.0.1");
+        match n.protocol {
+            NetProtocol::Tcp => {
+                stream = true;
+                assert_eq!(n.port, tcp.local_addr()?.port())
+            }
+            NetProtocol::Udp => {
+                datagram = true;
+                assert_eq!(n.raw_probe_response, b"\0binary\xff")
+            }
+        }
+    }
+    assert!(stream && datagram);
+    session.stop();
+    Ok(())
+}
+fn name(value: &str) -> Vec<u8> {
+    let mut b = Vec::new();
+    for label in value.split('.') {
+        b.push(label.len() as u8);
+        b.extend(label.bytes())
+    }
+    b.push(0);
+    b
+}
+fn record(buf: &mut Vec<u8>, name: &[u8], kind: u16, body: &[u8]) {
+    buf.extend(name);
+    buf.extend(kind.to_be_bytes());
+    buf.extend(1u16.to_be_bytes());
+    buf.extend(60u32.to_be_bytes());
+    buf.extend((body.len() as u16).to_be_bytes());
+    buf.extend(body);
+}
+#[test]
+fn dns_sd_resolves_compressed_ptr_srv_txt_address() -> Result<(), Box<dyn std::error::Error>> {
+    let peer = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    peer.set_read_timeout(Some(TIME))?;
+    let mut cfg = config();
+    cfg.mdns_service_types.push("_example._tcp".into());
+    cfg.mdns_destination = Some(peer.local_addr()?);
+    let (tx, rx) = mpsc::channel();
+    let session = NetDiscoveryProvider::start(cfg, Arc::new(Sink(tx)))?;
+    let mut buf = [0; 512];
+    let (n, from) = peer.recv_from(&mut buf)?;
+    assert_eq!(&buf[12..n - 4], name("_example._tcp.local"));
+    let mut reply = buf[..n].to_vec();
+    reply[2] = 0x84;
+    reply[7] = 4;
+    let mut instance = vec![4, b'd', b'e', b'm', b'o'];
+    instance.extend([0xc0, 12]);
+    let owner = name("demo._example._tcp.local");
+    let host = name("device.local");
+    record(&mut reply, &[0xc0, 12], 12, &instance);
+    let mut srv = vec![0; 4];
+    srv.extend(peer.local_addr()?.port().to_be_bytes());
+    srv.extend(&host);
+    record(&mut reply, &owner, 33, &srv);
+    record(&mut reply, &owner, 16, &[4, b'i', b'd', b'=', 0xff]);
+    record(&mut reply, &host, 1, &[127, 0, 0, 1]);
+    peer.send_to(&reply, from)?;
+    let d = rx.recv_timeout(TIME)??;
+    let DeviceDetail::Net(n) = d.detail else {
+        panic!("missing DNS-SD detail")
+    };
+    assert_eq!(n.hostname.as_deref(), Some("device.local"));
+    assert_eq!(n.service_type.as_deref(), Some("_example._tcp"));
+    assert_eq!(n.port, peer.local_addr()?.port());
+    assert_eq!(n.txt_records, vec![("id".into(), vec![0xff])]);
+    session.stop();
+    Ok(())
 }

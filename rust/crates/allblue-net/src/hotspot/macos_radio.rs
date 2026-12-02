@@ -45,7 +45,8 @@ fn security(o: &AnyObject) -> Option<WifiSecurity> {
     None
 }
 pub(crate) fn scan(_: Duration) -> Result<Vec<WifiAccessPoint>> {
-    Ok(networks(&iface()?)?
+    let iface = iface()?;
+    Ok(networks(&iface)?
         .iter()
         .filter_map(|n| {
             Some(WifiAccessPoint {

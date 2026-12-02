@@ -1,8 +1,7 @@
 use crate::NetworkBinding;
-use std::{
-    io,
-    net::{IpAddr, Ipv4Addr},
-};
+#[cfg(not(target_os = "android"))]
+use std::io;
+use std::net::{IpAddr, Ipv4Addr};
 
 #[derive(Clone, Debug)]
 pub struct Interface {
@@ -22,12 +21,14 @@ impl Interface {
                 .is_none_or(|ip| self.binding.local_ip == Some(ip))
     }
 }
+#[cfg(not(target_os = "android"))]
 pub(crate) fn selected(b: &NetworkBinding, v4: bool) -> io::Result<Interface> {
     active()?
         .into_iter()
         .find(|i| i.matches(b) && i.binding.local_ip.is_some_and(|ip| ip.is_ipv4() == v4))
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No address on requested interface"))
 }
+#[cfg(not(target_os = "android"))]
 fn broadcast(ip: IpAddr, prefix: u8) -> Option<Ipv4Addr> {
     match ip {
         IpAddr::V4(v) if prefix < 31 => {
@@ -36,7 +37,10 @@ fn broadcast(ip: IpAddr, prefix: u8) -> Option<Ipv4Addr> {
         _ => None,
     }
 }
-#[cfg(unix)]
+#[cfg(target_os = "android")]
+#[path = "android_interfaces.rs"]
+mod platform;
+#[cfg(all(unix, not(target_os = "android")))]
 #[path = "unix_interfaces.rs"]
 mod platform;
 #[cfg(windows)]

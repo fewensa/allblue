@@ -71,6 +71,10 @@ fn snapshot_filters_each_enabled_transport_and_preserves_endpoints() -> Result<(
             ),
             #[cfg(feature = "serial")]
             crate::Endpoint::Serial(ep) => assert_eq!(ep.path, d.id),
+            #[cfg(feature = "net")]
+            crate::Endpoint::Tcp(_) | crate::Endpoint::Udp(_) => {
+                panic!("Unexpected network endpoint")
+            }
             crate::Endpoint::Custom(_) => panic!("Unexpected custom endpoint"),
         }
     }

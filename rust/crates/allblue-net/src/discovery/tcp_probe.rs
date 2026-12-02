@@ -2,7 +2,8 @@ use super::{
     interfaces::Interface,
     provider::{detail, Scan},
 };
-use crate::{socket_sys, NetProtocol, TcpEndpoint};
+use crate::{socket_sys, NetProtocol};
+use socket2::Type;
 use std::{
     io,
     net::ToSocketAddrs,
@@ -46,11 +47,12 @@ pub(super) fn start(
                         if !scan.running() {
                             return;
                         }
-                        let mut ep = TcpEndpoint::new(addr.ip().to_string(), addr.port());
-                        ep.bind = Some(link.binding.clone());
-                        ep.connect_timeout = Duration::from_millis(500);
-                        ep.keepalive = None;
-                        if socket_sys::tcp(&ep).is_ok() {
+                        let probe =
+                            socket_sys::socket(addr, Type::STREAM, Some(&link.binding), None)
+                                .and_then(|s| {
+                                    s.connect_timeout(&addr.into(), Duration::from_millis(500))
+                                });
+                        if probe.is_ok() {
                             scan.emit(detail(addr, NetProtocol::Tcp, &link.binding));
                         }
                     }

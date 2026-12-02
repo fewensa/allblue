@@ -26,7 +26,12 @@ pub fn register(env: &Env) -> Result<()> {
     NET.install(
         env,
         c"io/allblue/android/ALLBlueNetBridge",
-        &[(c"acquireLocks", c"()I"), (c"releaseLocks", c"()V")],
+        &[
+            (c"acquireLocks", c"()I"),
+            (c"releaseLocks", c"()V"),
+            (c"interfaces", c"()[Ljava/lang/String;"),
+            (c"bindSocket", c"(JI)I"),
+        ],
     )
     .map_err(err)
 }
@@ -50,6 +55,39 @@ fn rows(reply: Reply) -> Result<Vec<String>> {
     } else {
         Err(err("Invalid network bridge reply"))
     }
+}
+pub(crate) fn interfaces() -> Result<Vec<String>> {
+    let env = NET.attach().map_err(err)?;
+    // SAFETY: method 2 has no arguments and returns a string array.
+    rows(unsafe { env.invoke(2, &[], Return::Strings) }.map_err(err)?)
+}
+pub(crate) fn bind_socket(handle: u64, fd: i32) -> std::io::Result<()> {
+    let bind = || -> Result<()> {
+        let env = NET.attach().map_err(err)?;
+        // SAFETY: method 3 takes a network handle and a live borrowed socket fd.
+        match unsafe {
+            env.invoke(
+                3,
+                &[jvalue { j: handle as i64 }, jvalue { i: fd }],
+                Return::Int,
+            )
+        }
+        .map_err(err)?
+        {
+            Reply::Int(n) => status(n),
+            _ => Err(err("Invalid network bind reply")),
+        }
+    };
+    bind().map_err(|e| {
+        std::io::Error::new(
+            match e.code() {
+                ErrorCode::Permission => std::io::ErrorKind::PermissionDenied,
+                ErrorCode::Unsupported => std::io::ErrorKind::Unsupported,
+                _ => std::io::ErrorKind::Other,
+            },
+            e,
+        )
+    })
 }
 pub(crate) struct Locks(bool);
 pub(crate) fn locks(needed: bool) -> Result<Locks> {

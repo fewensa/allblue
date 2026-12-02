@@ -1,61 +1,14 @@
-use super::{types::info, *};
-use crate::{socket_sys::error, NetworkBinding};
+use super::*;
+use crate::NetworkBinding;
+#[path = "linux_command.rs"]
+mod command;
 use allblue_core::{Error, ErrorCode, Result};
+use command::nm;
 use std::{
-    io::Write,
-    process::{Command, Stdio},
     sync::atomic::{AtomicU64, Ordering},
     time::Duration,
 };
 
-fn nm(args: &[&str], timeout: Duration, secret: Option<&str>) -> Result<String> {
-    let mut cmd = Command::new("nmcli");
-    cmd.env("LC_ALL", "C")
-        .args([
-            "--wait",
-            &timeout.as_secs().max(1).to_string(),
-            "--terse",
-            "--escape",
-            "no",
-        ])
-        .args(args)
-        .stdin(if secret.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            Error::new(ErrorCode::Unsupported, "NetworkManager client unavailable")
-        } else {
-            error(e)
-        }
-    })?;
-    if let Some(s) = secret {
-        if let Some(mut input) = child.stdin.take() {
-            if let Err(e) = writeln!(input, "802-11-wireless-security.psk:{s}") {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(error(e));
-            }
-        }
-    }
-    let output = child.wait_with_output().map_err(error)?;
-    if !output.status.success() {
-        let message = String::from_utf8_lossy(&output.stderr);
-        let code = if output.status.code() == Some(3) {
-            ErrorCode::Timeout
-        } else if message.contains("authorized") || message.contains("permission") {
-            ErrorCode::Permission
-        } else {
-            ErrorCode::Io
-        };
-        return Err(Error::new(code, message.trim()));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
 pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
     let rows = nm(
         &[
@@ -91,6 +44,31 @@ pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
         })
         .collect())
 }
+fn link_info(ssid: String, name: &str) -> Result<WifiHotspotInfo> {
+    let mut details = types::info(
+        ssid,
+        NetworkBinding {
+            interface_name: Some(name.into()),
+            ..Default::default()
+        },
+    )?;
+    if details.gateway_ip.is_none() {
+        // A never-default profile keeps the DHCP router outside the route table.
+        let lease = nm(
+            &["--get-values", "DHCP4.OPTION", "device", "show", name],
+            Duration::from_secs(5),
+            None,
+        )?;
+        details.gateway_ip = lease.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            if key.trim() != "routers" {
+                return None;
+            }
+            value.split_ascii_whitespace().next()?.parse().ok()
+        });
+    }
+    Ok(details)
+}
 pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
     let rows = nm(
         &[
@@ -107,14 +85,7 @@ pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
     )?;
     for row in rows.lines() {
         if let Some((name, ssid)) = row.strip_prefix("*:").and_then(|r| r.split_once(':')) {
-            return info(
-                ssid.into(),
-                NetworkBinding {
-                    interface_name: Some(name.into()),
-                    ..Default::default()
-                },
-            )
-            .map(Some);
+            return link_info(ssid.into(), name).map(Some);
         }
     }
     Ok(None)
@@ -149,6 +120,10 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         &profile,
         "ssid",
         &ssid,
+        "ipv4.never-default",
+        "yes",
+        "ipv6.never-default",
+        "yes",
         "connection.autoconnect",
         "no",
     ];
@@ -188,13 +163,7 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             cfg.timeout,
             None,
         )?;
-        info(
-            ssid,
-            NetworkBinding {
-                interface_name: Some(name.trim().into()),
-                ..Default::default()
-            },
-        )
+        link_info(ssid, name.trim())
     };
     match activate() {
         Ok(details) => Ok(WifiHotspotSession::new(details, move || {

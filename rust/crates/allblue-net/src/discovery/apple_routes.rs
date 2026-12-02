@@ -3,6 +3,30 @@ use std::{
     net::{IpAddr, Ipv4Addr},
     ptr,
 };
+// NET_RT_DUMP uses the Darwin net/route.h message layout on both platforms.
+// libc exposes the header and flag only on macOS.
+#[cfg(target_os = "macos")]
+use libc::{rt_msghdr as RouteHeader, RTF_GATEWAY};
+#[cfg(target_os = "ios")]
+const RTF_GATEWAY: i32 = 0x2;
+#[cfg(target_os = "ios")]
+#[repr(C)]
+struct RouteHeader {
+    rtm_msglen: u16,
+    version: u8,
+    kind: u8,
+    rtm_index: u16,
+    rtm_flags: i32,
+    rtm_addrs: i32,
+    pid: i32,
+    sequence: i32,
+    errno: i32,
+    usage: i32,
+    inits: u32,
+    // Darwin rt_metrics consists of fourteen 32-bit words.
+    metrics: [u32; 14],
+}
+
 pub(crate) fn gateway(index: u32) -> io::Result<Option<IpAddr>> {
     let mut mib = [
         libc::CTL_NET,
@@ -43,15 +67,15 @@ pub(crate) fn gateway(index: u32) -> io::Result<Option<IpAddr>> {
         return Err(io::Error::last_os_error());
     }
     let mut data = &bytes[..size];
-    while data.len() >= size_of::<libc::rt_msghdr>() {
+    while data.len() >= size_of::<RouteHeader>() {
         // SAFETY: the full header fits and is read without alignment requirements.
-        let h = unsafe { data.as_ptr().cast::<libc::rt_msghdr>().read_unaligned() };
+        let h = unsafe { data.as_ptr().cast::<RouteHeader>().read_unaligned() };
         let len = h.rtm_msglen as usize;
-        if len < size_of::<libc::rt_msghdr>() || len > data.len() {
+        if len < size_of::<RouteHeader>() || len > data.len() {
             break;
         }
-        if u32::from(h.rtm_index) == index && h.rtm_flags & libc::RTF_GATEWAY != 0 {
-            let mut addrs = &data[size_of::<libc::rt_msghdr>()..len];
+        if u32::from(h.rtm_index) == index && h.rtm_flags & RTF_GATEWAY != 0 {
+            let mut addrs = &data[size_of::<RouteHeader>()..len];
             let mut default = false;
             for bit in 0..8 {
                 if h.rtm_addrs & (1 << bit) == 0 {

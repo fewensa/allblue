@@ -109,9 +109,7 @@ impl WifiHotspot {
         match (cfg.security, cfg.passphrase.as_deref()) {
             (WifiSecurity::Open, None) => (),
             (WifiSecurity::Wpa2Personal | WifiSecurity::Wpa3Personal, Some(s))
-                if (8..=63).contains(&s.len()) && !s.contains(['\n', '\r', '\0']) =>
-            {
-            }
+                if (8..=63).contains(&s.len()) && !s.contains(['\n', '\r', '\0']) => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::InvalidArg,

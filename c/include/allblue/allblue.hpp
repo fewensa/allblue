@@ -7,6 +7,7 @@
 #include "detail/watch.hpp"
 #include "detail/channel.hpp"
 #include "detail/discovery.hpp"
+#include "detail/wifi_hotspot.hpp"
 
 namespace allblue {
 using ALLBlueChannel = Channel;

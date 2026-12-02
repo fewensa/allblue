@@ -54,14 +54,7 @@ pub(crate) fn socket(
         #[cfg(target_os = "android")]
         if let Some(handle) = b.android_network_handle {
             use std::os::fd::AsRawFd;
-            #[link(name = "android")]
-            extern "C" {
-                fn android_setsocknetwork(network: u64, fd: i32) -> i32;
-            }
-            // SAFETY: the socket is live and the handle comes from the selected Network.
-            if unsafe { android_setsocknetwork(handle, s.as_raw_fd()) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
+            crate::hotspot::android::bind_socket(handle, s.as_raw_fd())?;
         }
         #[cfg(unix)]
         {
@@ -86,7 +79,7 @@ pub(crate) fn socket(
                     // SAFETY: if_indextoname succeeded above.
                     let name = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
                     #[cfg(target_os = "android")]
-                    let use_device = b.android_network_handle.is_none();
+                    let use_device = b.android_network_handle.is_none() && local.is_none();
                     #[cfg(not(target_os = "android"))]
                     let use_device = true;
                     if use_device {

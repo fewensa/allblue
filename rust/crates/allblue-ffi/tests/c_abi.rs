@@ -30,6 +30,7 @@ fn c11_loopback() {
         ("usb", cfg!(feature = "usb")),
         ("libusb", cfg!(feature = "libusb")),
         ("serial", cfg!(feature = "serial")),
+        ("net", cfg!(feature = "net")),
     ]
     .into_iter()
     .filter_map(|(name, on)| on.then_some(name))
