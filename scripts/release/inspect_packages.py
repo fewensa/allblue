@@ -1,0 +1,104 @@
+"""Inspect final package payloads, including native data and target architectures."""
+import json
+from pathlib import Path
+import struct
+import tarfile
+import zipfile
+
+from catalog import (ADDONS, DESKTOP, NPM, NUGET, PACKAGES, PLATFORMS, SUFFIXES,
+                     asset_name, layout, member, require, sha256)
+
+
+def exact(actual, expected, what):
+    actual, expected = sorted(actual), sorted(expected)
+    require(actual == expected, f"{what}: missing {set(expected)-set(actual)}, extra or duplicate {set(actual)-set(expected)}")
+
+
+def assets(version):
+    return {asset_name(pkg, version, target): (pkg, target) for pkg in PACKAGES
+            for target in SUFFIXES if (pkg, target) != ("allblue-hid", "wasm32")}
+
+
+def release_dist(dist, version):
+    expected = assets(version)
+    exact((p.name for p in dist.iterdir()), [*expected, "manifest.json", "SHA256SUMS.txt"], "Release files")
+    doc = json.loads((dist / "manifest.json").read_bytes())
+    require((doc["schema_version"], doc["version"], doc["tag"]) == (1, version, "v" + version), "Wrong manifest")
+    exact(doc["packages"], PACKAGES, "Manifest packages")
+    sums = {}
+    for pkg, info in doc["packages"].items():
+        targets = info["targets"]
+        exact(targets, (t for p, t in expected.values() if p == pkg), pkg)
+        for target, row in targets.items():
+            name = asset_name(pkg, version, target)
+            path = dist / name
+            digest = sha256(path)
+            require((name, path.stat().st_size, digest) == (row["asset"], row["size_bytes"], row["sha256"]),
+                    f"Manifest integrity mismatch: {name}")
+            sums[name] = digest
+    exact((dist / "SHA256SUMS.txt").read_text().splitlines(),
+          (f"{digest}  {name}" for name, digest in sums.items()), "SHA256SUMS.txt")
+    return doc
+
+
+def addon(data, platform):
+    system, arch = platform.split("-")
+    arm = arch == "arm64"
+    if system == "linux":
+        valid = data.startswith(b"\x7fELF\x02\x01") and struct.unpack_from("<HH", data, 16) == (3, 183 if arm else 62)
+    elif system == "darwin":
+        valid = data.startswith(b"\xcf\xfa\xed\xfe") and struct.unpack_from("<I", data, 4)[0] == (0x100000c if arm else 0x1000007)
+    else:
+        offset, = struct.unpack_from("<I", data, 60)
+        valid = data.startswith(b"MZ") and data[offset:offset+4] == b"PE\0\0" and struct.unpack_from("<H", data, offset+4)[0] == (0xaa64 if arm else 0x8664)
+    require(valid, f"Wrong Node addon architecture: {platform}")
+
+
+def prebuilds(directory):
+    expected = [Path(pkg, platform, name) for pkg, name in ADDONS.items() for platform in PLATFORMS]
+    exact((p.relative_to(directory) for p in directory.rglob("*") if p.is_file()), expected, "Node prebuilds")
+    for path in expected:
+        addon((directory / path).read_bytes(), path.parts[1])
+
+
+def npm_tarball(path, name, version, dist, nodes=None):
+    pkg = next(key for key, value in NPM.items() if value == name)
+    with tarfile.open(path) as archive:
+        manifest = archive.extractfile("package/package.json").read()
+        doc = json.loads(manifest)
+        require((doc["name"], doc["version"]) == (name, version) and b"workspace:*" not in manifest,
+                f"Invalid npm manifest: {name}")
+        for platform in PLATFORMS if pkg in ADDONS else ():
+            file = Path(platform, ADDONS[pkg])
+            data = archive.extractfile("package/prebuilds/" + file.as_posix()).read()
+            addon(data, platform)
+            if nodes is not None:
+                require(data == (nodes / pkg / file).read_bytes(), f"Addon mismatch: {file}")
+        if pkg == "web":
+            _, wasm = member(dist, "allblue", version, "wasm32")
+            require(archive.extractfile("package/build/allblue_wasm.wasm").read() == wasm, "WASM mismatch")
+
+
+def wheels(directory, pkg, version, dist):
+    stem = pkg.replace("-", "_")
+    prefix = f"{stem}-{version}"
+    sdist = prefix + ".tar.gz"
+    exact((p.name for p in directory.iterdir()), [sdist, *(f"{prefix}-py3-none-{tag}.whl" for tag, _ in DESKTOP.values())], pkg)
+    with tarfile.open(directory / sdist) as archive:
+        require(f"Version: {version}" in archive.extractfile(f"{prefix}/PKG-INFO").read().decode().splitlines(), sdist)
+    for target, (tag, _) in DESKTOP.items():
+        name, data = member(dist, pkg, version, target)
+        with zipfile.ZipFile(directory / f"{prefix}-py3-none-{tag}.whl") as archive:
+            require(f"Tag: py3-none-{tag}" in archive.read(f"{prefix}.dist-info/WHEEL").decode().splitlines(), tag)
+            require(archive.read(f"{stem}/_libs/{name}") == data, f"Wrong wheel payload: {pkg} {tag}")
+
+
+def nuget(path, pkg, version, dist):
+    from xml.etree import ElementTree
+    with zipfile.ZipFile(path) as archive:
+        spec = ElementTree.fromstring(archive.read(NUGET[pkg] + ".nuspec"))
+        for key, value in (("id", NUGET[pkg]), ("version", version)):
+            require(spec.findtext("{*}metadata/{*}" + key) == value, f"Wrong NuGet {key}")
+        for target, (_, rid) in DESKTOP.items():
+            name, data = member(dist, pkg, version, target)
+            require(archive.read(f"runtimes/{rid}/native/{name}") == data, f"Wrong NuGet payload: {pkg} {rid}")

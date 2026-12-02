@@ -1,0 +1,105 @@
+"""Read back published registry metadata and verify downloadable payloads."""
+import base64
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+from catalog import CRATES, DART, NPM, NUGET, PACKAGES, fetch, metadata, require
+from inspect_packages import assets, exact, npm_tarball, nuget, release_dist, wheels
+
+
+def document(url):
+    return json.loads(fetch(url))
+
+
+def checked_file(directory, name, url, digest=None):
+    data = fetch(url)
+    if digest is not None:
+        require(hashlib.sha256(data).hexdigest() == digest, f"SHA-256 mismatch: {name}")
+    path = directory / name
+    path.write_bytes(data)
+    return path
+
+
+def github(dist, version):
+    tag = "v" + version
+    release = document(f"https://api.github.com/repos/fewensa/allblue/releases/tags/{tag}")
+    require(release["tag_name"] == tag and release["draft"] is False, "Release tag or visibility mismatch")
+    exact((e["name"] for e in release["assets"]), [*assets(version), "manifest.json", "SHA256SUMS.txt"], tag)
+    for entry in release["assets"]:
+        digest = entry.get("digest") or ""
+        expected = digest.removeprefix("sha256:") if digest.startswith("sha256:") else None
+        checked_file(dist, entry["name"], entry["browser_download_url"], expected)
+    release_dist(dist, version)
+
+
+def crate(pkg, version):
+    row = metadata("crates", pkg, version)
+    require(row and row["name"] == pkg and not row["yanked"], f"Missing or yanked: {pkg}")
+    data = fetch(f"https://static.crates.io/crates/{pkg}/{pkg}-{version}.crate")
+    require(hashlib.sha256(data).hexdigest() == row["cksum"], f"Checksum mismatch: {pkg}")
+
+
+def dart(pkg, version):
+    row = document(f"https://pub.dev/api/packages/{pkg}")["latest"]
+    require(row["version"] == version and not row.get("retracted") and row["pubspec"]["name"] == pkg, pkg)
+    require(hashlib.sha256(fetch(row["archive_url"])).hexdigest() == row["archive_sha256"], pkg)
+
+
+def npm(pkg, version, dist, temp):
+    row = metadata("npm", pkg, version)
+    require(row and row["name"] == pkg and row["version"] == version and not row.get("deprecated"), pkg)
+    require("workspace:*" not in json.dumps(row), f"Unresolved dependency: {pkg}")
+    record = row["dist"]
+    attest = document(record["attestations"]["url"])
+    require(any(a["predicateType"].startswith("https://slsa.dev/provenance/") for a in attest["attestations"]),
+            f"No SLSA provenance: {pkg}")
+    data = fetch(record["tarball"])
+    integrity = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+    require(record["integrity"] == integrity, f"Integrity mismatch: {pkg}")
+    path = temp / (pkg.split("/")[-1] + ".tgz")
+    path.write_bytes(data)
+    npm_tarball(path, pkg, version, dist)
+
+
+def pypi(pkg, version, dist, temp):
+    doc = document(f"https://pypi.org/pypi/{pkg}/{version}/json")
+    require(doc["info"]["name"] == pkg and doc["info"]["version"] == version and not doc["info"]["yanked"], pkg)
+    directory = temp / ("pypi-" + pkg)
+    directory.mkdir(exist_ok=True)
+    for row in doc["urls"]:
+        name = row["filename"]
+        require(name == Path(name).name and not row["yanked"], f"Invalid distribution: {name}")
+        checked_file(directory, name, row["url"], row["digests"]["sha256"])
+    wheels(directory, pkg, version, dist)
+
+
+def dotnet(pkg, version, dist, temp):
+    name = NUGET[pkg].lower()
+    base = f"https://api.nuget.org/v3-flatcontainer/{name}"
+    require(version in document(base + "/index.json")["versions"], name)
+    reg = document(f"https://api.nuget.org/v3/registration5-gz-semver2/{name}/{version}.json")
+    require(reg["listed"], f"Unlisted: {name}")
+    path = temp / f"{name}.{version}.nupkg"
+    path.write_bytes(fetch(f"{base}/{version}/{path.name}"))
+    nuget(path, pkg, version, dist)
+
+
+def go_swift(version, dist):
+    tag = "v" + version
+    info = document(f"https://proxy.golang.org/github.com/fewensa/allblue/go/@v/{tag}.info")
+    require(info["Version"] == tag, "Go proxy version mismatch")
+    root = "https://github.com/fewensa/allblue"
+    tags = ["refs/tags/" + prefix + tag for prefix in ("", "go/")]
+    output = subprocess.check_output(["git", "ls-remote", root, *tags, *(t+"^{}" for t in tags)], text=True, timeout=30)
+    refs = dict(line.split()[::-1] for line in output.splitlines())
+    commits = [refs.get(t+"^{}", refs[t]) for t in tags]
+    require(commits[0] == commits[1], "Go tag does not point to release commit")
+    swift = fetch(f"https://raw.githubusercontent.com/fewensa/allblue/{commits[0]}/Package.swift").decode()
+    doc = json.loads((dist / "manifest.json").read_text())
+    for pkg in PACKAGES:
+        import re
+        row = doc["packages"][pkg]["targets"]["apple-xcframework"]
+        pattern = rf'url:\s*"[^"]*/{re.escape(row["asset"])}",\s*checksum:\s*"{row["sha256"]}"'
+        require(re.search(pattern, swift), f"Swift checksum mismatch: {pkg}")
