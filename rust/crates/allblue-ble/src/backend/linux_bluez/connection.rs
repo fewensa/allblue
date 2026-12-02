@@ -21,7 +21,9 @@ struct Resources {
     monitor: Option<bus::Listener>,
     fallback: BTreeMap<String, bus::Listener>,
     readers: BTreeMap<String, JoinHandle<()>>,
-    writers: BTreeMap<String, Option<Arc<Writer>>>,
+    // A profile normally writes to one characteristic. Keep negative acquisition
+    // results as well, so unsupported sockets fall back without another bus call.
+    writers: Vec<(String, Option<Arc<Writer>>)>,
     active_writer: Option<Arc<Writer>>,
 }
 
@@ -214,19 +216,20 @@ impl BleConnection for GattConnection {
         if mode == "command" {
             let mut handles = lock(&self.handles);
             self.link.revision()?;
-            let writer = if let Some(cached) = handles.writers.get(path) {
-                cached.clone()
-            } else {
-                let proxy = self.bus.proxy(path);
-                let writer = acquire(&proxy, "AcquireWrite")?
-                    .map(|(fd, mtu)| {
-                        self.link.update_mtu(mtu);
-                        Writer::new(fd, self.link.clone()).map(Arc::new)
-                    })
-                    .transpose()?;
-                handles.writers.insert(path.to_owned(), writer.clone());
-                writer
-            };
+            let writer =
+                if let Some((_, cached)) = handles.writers.iter().find(|(key, _)| key == path) {
+                    cached.clone()
+                } else {
+                    let proxy = self.bus.proxy(path);
+                    let writer = acquire(&proxy, "AcquireWrite")?
+                        .map(|(fd, mtu)| {
+                            self.link.update_mtu(mtu);
+                            Writer::new(fd, self.link.clone()).map(Arc::new)
+                        })
+                        .transpose()?;
+                    handles.writers.push((path.to_owned(), writer.clone()));
+                    writer
+                };
             handles.active_writer.clone_from(&writer);
             drop(handles);
             if let Some(writer) = writer {
@@ -237,7 +240,11 @@ impl BleConnection for GattConnection {
             let previous = {
                 let mut handles = lock(&self.handles);
                 handles.active_writer = None;
-                handles.writers.remove(path).flatten()
+                handles
+                    .writers
+                    .iter()
+                    .position(|(key, _)| key == path)
+                    .and_then(|i| handles.writers.swap_remove(i).1)
             };
             if let Some(writer) = previous {
                 writer.release();
