@@ -1,14 +1,14 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue)
+[![Pub Version](https://img.shields.io/badge/pub-v0.2.0-0a7ea4.svg)](https://pub.dev/packages/allblue)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
-> **ALLBlue Marine Codename — The Legendary Sea (Dart & Flutter Umbrella SDK)**: Where all four seas of hardware byte-stream I/O — BLE, Bluetooth Classic (SPP / MFi), USB, and Serial/UART — converge behind one unified channel across Android, iOS, macOS, Windows, Linux, and Flutter Web.
-
-`allblue` is the full-stack umbrella package for the ALLBlue Dart and Flutter ecosystem. It re-exports [`allblue_core`](https://pub.dev/packages/allblue_core) alongside all four byte-stream transport plugins, bundles the lightweight `allblue_wasm.wasm` WebAssembly state machine asset, and automatically installs `CompositeWebRuntime` on Flutter Web.
+`allblue` is the full-stack umbrella package for the ALLBlue Dart and Flutter ecosystem. It re-exports [`allblue_core`](https://pub.dev/packages/allblue_core) alongside all five transport plugins, bundles the lightweight `allblue_wasm.wasm` WebAssembly state machine asset, and automatically installs `CompositeWebRuntime` on Flutter Web.
 
 ---
 
@@ -16,19 +16,17 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux | Web |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic** *(SPP)* | ✅ | — | ✅ | ✅ | ✅ | — |
-| **Bluetooth Classic** *(Apple MFi)* | — | ✅ | ✅ | — | — | — |
-| **USB** *(Bulk / Vendor / Printer)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| **Serial** *(UART / USB-Serial)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `devices` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `discover` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `open` / `close` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `write` (`defaultMode` / `chunked` / `singlePacket`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `write` (`ivtFf03` / `customFlow`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `read` / `readExact` / `tryRead` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `watch` / `watchState` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `clearReadBuffer` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ | — |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | ✅ | — | — | — |
+| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ | — |
+| **HID** *(Standalone `allblue-hid` / WebHID)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+
+HID report I/O uses the standalone companion.
 
 ---
 
@@ -44,6 +42,8 @@ ALLBlue splits its `pub.dev` footprint into modular packages so single-transport
 | [`allblue_classic`](https://pub.dev/packages/allblue_classic) | **Sharktooth** | Bluetooth Classic RFCOMM SPP and Apple MFi `ExternalAccessory` apps on native platforms. |
 | [`allblue_usb`](https://pub.dev/packages/allblue_usb) | **Remora** | Driverless Windows `UsbPrint`/`WinUSB`, macOS/Linux USB, Android OTG, and WebUSB apps without Bluetooth permissions. |
 | [`allblue_serial`](https://pub.dev/packages/allblue_serial) | **Electric Eel** | Desktop TTY/COM, rootless Android USB-UART, and Web Serial apps without Bluetooth permissions. |
+| [`allblue_net`](https://pub.dev/packages/allblue_net) | **Dolphin** | Raw TCP/UDP, parameterized UDP/mDNS discovery and device hotspot association. |
+| [`allblue_flutter`](https://pub.dev/packages/allblue_flutter) | Android host plugin | Add to Flutter Android apps to supply application context and foreground activity. |
 | [`allblue_hid`](https://pub.dev/packages/allblue_hid) | **Anglerfish** | **Standalone** discrete HID `Output` / `Input` / `Feature` report SDK (zero dependency on `allblue_core`). |
 
 ---
@@ -62,7 +62,7 @@ dart pub add allblue
 
 ## Architecture & Broadcast-Tee Data Flow
 
-Every transport resolves its physical parameters once at `ALLBlue.open(endpoint)` and returns the same 11-member `ALLBlueChannel`. Inbound bytes split across an isolated **Broadcast-Tee** so background `watch()` wire-taps and foreground `readExact()` command-response exchanges never steal bytes from each other:
+Every transport resolves its physical parameters once at `ALLBlue.open(endpoint)` and returns the same `ALLBlueChannel`. Inbound bytes split across an isolated **Broadcast-Tee** so background `watch()` wire-taps and foreground `readExact()` command-response exchanges never steal bytes from each other:
 
 ```text
                     package:allblue/allblue.dart
@@ -72,13 +72,13 @@ Every transport resolves its physical parameters once at `ALLBlue.open(endpoint)
           v                                             v
   Worker Isolate + Doorbell Queues             ALLBlueWeb -> CompositeWebRuntime
   hook/build.dart -> liballblue                packages/allblue/wasm/allblue_wasm.wasm
-  (BLE | Classic | USB | Serial)               (Web Bluetooth | WebUSB | Web Serial)
+  (BLE | Classic | USB | Serial | Net)         (Web Bluetooth | WebUSB | Web Serial)
           |                                             |
           +----------------------+----------------------+
                                  v
-                  Unified 11-Member ALLBlueChannel
+                  Unified ALLBlueChannel
                                  |
-  Inbound RX ---> [ Broadcast-Tee ] ---> Track A: watch() / watchState()
+  Inbound RX ---> [ Broadcast-Tee ] ---> Track A: watch() for bytes / watchPackets() for packets
                          |               (independent push streams; zero byte-stealing)
                          |
                          +-------------> Track B: read() / readExact() / tryRead()
@@ -239,6 +239,7 @@ Browser hardware APIs (`navigator.bluetooth`, `navigator.usb`, `navigator.serial
 | **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | `IOBluetooth` / EA | BlueZ RFCOMM | `ExternalAccessory` | `BluetoothSocket` | — |
 | **USB** *(Bulk / Vendor / Printer)* | `UsbPrint` + `WinUSB` + `libusb` | `IOKit` + `libusb` | `usbfs` + `libusb` | — | USB Host (OTG FD) | WebUSB |
 | **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX `termios` | POSIX `termios` | — | USB-Serial OTG | Web Serial |
+| **Net** *(TCP / UDP)* | Winsock | BSD sockets | Linux sockets | BSD sockets | Android sockets | — |
 | **HID** *(Standalone [`allblue_hid`](https://pub.dev/packages/allblue_hid))* | Win32 `HidD` + BT | `IOHIDManager` | `hidraw` / `uhid` | — | `HidHost` + USB | WebHID |
 
 ### Platform Permissions Checklist

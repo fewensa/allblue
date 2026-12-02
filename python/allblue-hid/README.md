@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-hid
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20%7C%20PyPy-3776ab.svg)](https://pypi.org/project/allblue-hid/)
@@ -14,24 +16,15 @@
 
 ## Platform & Capability Support
 
-| Capability | Windows (`x64` / `arm64` / `x86`) | macOS (`universal2` / `arm64` / `x64`) | Linux (`x64` / `arm64` / `armv7`) |
+| Capability | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: |
-| **Prebuilt Wheels (`py3-none-<platform>`)** | ✅ | ✅ | ✅ |
-| **`devices(filter)` Snapshot Enumeration** | ✅ | ✅ | ✅ |
-| **`discover(filter)` Hotplug (`for` & `async for`)** | ✅ | ✅ | ✅ |
-| **`open(info)` Context Manager (`with`)** | ✅ | ✅ | ✅ |
-| **`write_output_report(report_id, payload)`** | ✅ | ✅ | ✅ |
-| **`read_input_report(max_length, timeout)`** | ✅ | ✅ | ✅ |
-| **`send_feature_report(report_id, payload)`** | ✅ | ✅ | ✅ |
-| **`get_feature_report(report_id, max_length)`** | ✅ | ✅ | ✅ |
-| **`watch_input_reports()` (`for` & `async for`)** | ✅ | ✅ | ✅ |
-| **`clear_read_buffer()`** | ✅ | ✅ | ✅ |
+| **HID** *(Discrete HID reports)* | ✅ | ✅ | ✅ |
 
 ---
 
 ## Why a Standalone Anglerfish Package?
 
-| Characteristic | `allblue-hid` (Anglerfish · Discrete HID) | [`allblue`](https://pypi.org/project/allblue/) (Four Seas · Byte Streams) |
+| Characteristic | `allblue-hid` (Anglerfish · Discrete HID) | [`allblue`](https://pypi.org/project/allblue/) (Transport channels) |
 | :--- | :--- | :--- |
 | **Framing Model** | Exact report boundaries with explicit `report_id: int` (`0x00..0xFF`) | Continuous byte stream (`read`, `read_exact`, `WriteMode`) |
 | **Report Channels** | `write_output_report`, `read_input_report`, `send_feature_report`, `get_feature_report` | Bidirectional TX/RX stream with pluggable flow control |

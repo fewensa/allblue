@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # github.com/fewensa/allblue/go
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Go Reference](https://pkg.go.dev/badge/github.com/fewensa/allblue/go.svg)](https://pkg.go.dev/github.com/fewensa/allblue/go)
@@ -14,17 +16,19 @@
 
 ## Platform & Capability Support
 
-| Capability | Windows | macOS | Linux | Android (NDK) | iOS (XCFramework) |
+| Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Prebuilt Static Staging (`allblue-setup`)** | ✅ | ✅ | ✅ | — | — |
-| **BLE** | ✅ | ✅ | ✅ | — | — |
-| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ | — | — |
-| **Bluetooth Classic (`MFi`)** | — | ✅ | — | — | — |
-| **USB** | ✅ | ✅ | ✅ | — | — |
-| **Serial** | ✅ | ✅ | ✅ | — | — |
-| **HID (Standalone `go/hid`)** | ✅ | ✅ | ✅ | — | — |
-| **`Watch` + `ReadExact` (Broadcast-Tee)** | ✅ | ✅ | ✅ | — | — |
-| **`WriteIvtFF03` / `CustomFlow`** | ✅ | ✅ | ✅ | — | — |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ |
+| **HID** *(Standalone `allblue-hid`)* | ✅ | — | ✅ | ✅ | ✅ |
+
+HID report I/O uses the standalone companion.
 
 ## Network channels and discovery
 
@@ -37,7 +41,7 @@ the OS-reported gateway and binding in `Info`. Call `Close()` to release it.
 
 ---
 
-## The Four Seas & Companion Subpackages
+## Companion Subpackages
 
 | Marine Codename | Hardware Bus | Go Import Path | Purpose |
 | :--- | :--- | :--- | :--- |
@@ -46,6 +50,7 @@ the OS-reported gateway and binding in `Info`. Call `Close()` to release it.
 | **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `github.com/fewensa/allblue/go/classic` | `classic.Endpoint` (`DeviceID`, `SPPUUID`, `MFiProtocol`, `Secure`) |
 | **Remora** | **USB** *(Bulk / Vendor / Printer)* | `github.com/fewensa/allblue/go/usb` | `usb.Endpoint` (`VID`, `PID`, `BackendAuto`, `BackendUsbPrint`, `BackendWinUSB`, `BackendLibusb`) |
 | **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `github.com/fewensa/allblue/go/serial` | `serial.Endpoint` (`Path`, `BaudRate`, `DataBits`, `Parity`, `StopBits`, `FlowControl`) |
+| **Dolphin** | **Net** | `github.com/fewensa/allblue/go/net` | Raw TCP/UDP and parameterized UDP/mDNS discovery |
 | **Anglerfish** *(HID)* | **HID** *(Discrete Reports)* | `github.com/fewensa/allblue/go/hid` | Standalone report I/O (`hid.Devices`, `hid.Discover`, `hid.Open`, `*hid.Device`) |
 
 ---
@@ -55,14 +60,14 @@ the OS-reported gateway and binding in `Info`. Call `Close()` to release it.
 Add the Go module to your `go.mod`:
 
 ```sh
-go get github.com/fewensa/allblue/go@v0.1.1
+go get github.com/fewensa/allblue/go@v0.2.0
 ```
 
 Because Go's module cache (`$GOMODCACHE`) is read-only, `cmd/allblue-setup` downloads, SHA-256 verifies, and stages the slim static libraries (`liballblue.a` and `liballblue_hid.a`) into a writable directory for `cgo`:
 
 ```sh
 # 1. Stage SHA-256 verified static archives for the current GOOS/GOARCH
-go run github.com/fewensa/allblue/go/cmd/allblue-setup@v0.1.1 -out ./third_party/allblue
+go run github.com/fewensa/allblue/go/cmd/allblue-setup@v0.2.0 -out ./third_party/allblue
 
 # 2. Build or test with CGO_LDFLAGS pointing at the staged directory
 CGO_LDFLAGS="-L$(pwd)/third_party/allblue" go build ./...
@@ -86,11 +91,12 @@ CGO_LDFLAGS="-L$(pwd)/third_party/allblue" go build ./...
 Inbound hardware packets fan out in native code before entering Go. Push channels (`ch.Watch(ctx)`) and `io.Reader` pulls (`ch.Read`, `ch.ReadExact`, `bufio.Reader`) read from independent queues and never steal bytes from one another:
 
 ```text
-Hardware Endpoint (ble.Endpoint | classic.Endpoint | usb.Endpoint | serial.Endpoint)
+Hardware Endpoint (ble.Endpoint | classic.Endpoint | usb.Endpoint | serial.Endpoint | net.TcpEndpoint | net.UdpEndpoint)
   |
   +-- Inbound RX --> [ Native Broadcast-Tee ]
   |                        |
   |                        +--> Track A: ch.Watch(ctx) <-chan []byte
+  |                        |             ch.WatchPackets(ctx) <-chan Packet
   |                        |             ch.WatchState(ctx) <-chan ConnectionState
   |                        |
   |                        +--> Track B: ch.Read(p) / ch.ReadExact(p) / ch.TryRead(p)

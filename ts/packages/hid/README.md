@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # @allbluex/hid
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![npm](https://img.shields.io/npm/v/@allbluex/hid?color=0a7ea4)](https://www.npmjs.com/package/@allbluex/hid)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
@@ -14,17 +16,9 @@
 
 ## Platform & Capability Support
 
-| Capability | Windows (Node) | macOS (Node) | Linux (Node) | Browser (WebHID) |
+| Capability | macOS | Windows | Linux | Web |
 | :--- | :---: | :---: | :---: | :---: |
-| `ALLBlueHidDevice.devices` | ✅ | ✅ | ✅ | ✅ |
-| `ALLBlueHidDevice.discover` | ✅ | ✅ | ✅ | ✅ |
-| `ALLBlueHidDevice.open` / `await using` | ✅ | ✅ | ✅ | ✅ |
-| `writeOutputReport` (`0x00..=0xFF`) | ✅ | ✅ | ✅ | ✅ |
-| `readInputReport` (`{ reportId, data }`) | ✅ | ✅ | ✅ | ✅ |
-| `sendFeatureReport` (`0x00..=0xFF`) | ✅ | ✅ | ✅ | ✅ |
-| `getFeatureReport` (`0x00..=0xFF`) | ✅ | ✅ | ✅ | ✅ |
-| `watchInputReports` (`ReadableStream`) | ✅ | ✅ | ✅ | ✅ |
-| `clearReadBuffer` | ✅ | ✅ | ✅ | ✅ |
+| **HID** *(Discrete HID reports / WebHID)* | ✅ | ✅ | ✅ | ✅ |
 
 > Browser `WebHID` (`navigator.hid`) is supported in desktop Chromium browsers (Chrome, Edge, Opera) over a Secure Context (`https://` or `http://localhost`).
 
@@ -52,8 +46,8 @@ flowchart LR
     WHID["W3C WebHID (navigator.hid)"]
 
     IMP --> COND
-    COND -- "\"node\" / \"default\"" --> NODE --> OS
-    COND -- "\"browser\" or ./web" --> WEB --> WHID
+    COND -- "node / default" --> NODE --> OS
+    COND -- "browser or ./web" --> WEB --> WHID
 ```
 
 | Import Specifier / Condition | Underlying Engine | Bundled / Resolved Assets |

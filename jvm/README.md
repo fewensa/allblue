@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # ALLBlue JVM & Android SDK
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Java 8+](https://img.shields.io/badge/JVM-Java%208%2B%20%7C%20Kotlin%202.0-ed8b00.svg)](https://github.com/fewensa/allblue/tree/main/jvm)
@@ -14,23 +16,23 @@ The `jvm/` and `platforms/android/` modules deliver **ALLBlue**'s compact zero-T
 
 ## Platform & Capability Support
 
-| Capability | Android (API 21+ 4-ABI AAR) | Windows (JNI) | macOS (JNI) | Linux (JNI) |
+| Capability | Android | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: |
-| **BLE** | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic (`Apple MFi`)** | — | — | ✅ | — |
-| **USB (`OTG` / `UsbPrint` / `WinUSB` / `IOKit` / `usbfs`)** | ✅ | ✅ | ✅ | ✅ |
-| **Serial (`USB-UART OTG` / `COM` / `termios`)** | ✅ | ✅ | ✅ | ✅ |
-| **TCP / UDP channels and UDP / mDNS / TCP discovery** | ✅ | ✅ | ✅ | ✅ |
-| **WifiHotspot scan and association** | ✅ (association on API 29+) | ✅ | ✅ | ✅ |
-| **HID (`allblue-hid` / `allblue-hid-android`)** | ✅ | ✅ | ✅ | ✅ |
-| **Broadcast-Tee (`watch` + `readExact`) & `IVT_FF03` / `CustomFlow`** | ✅ | ✅ | ✅ | ✅ |
-| **Java 8 `CompletableFuture`** | ✅ | ✅ | ✅ | ✅ |
-| **Kotlin `Flow` (`allblue-kotlin`)** | ✅ | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | ✅ | ✅ | ✅ |
+| **HID** *(Standalone `allblue-hid`)* | ✅ | ✅ | ✅ | ✅ |
+
+HID report I/O uses the standalone companion. Android hotspot association requires API 29 or later.
 
 ---
 
-## The Four Seas & Artifact Coordinates
+## Artifact Coordinates
 
 | Artifact (`group = io.allblue`) | Runtime Scope | Transports & Capabilities |
 | :--- | :--- | :--- |
@@ -46,7 +48,7 @@ The `jvm/` and `platforms/android/` modules deliver **ALLBlue**'s compact zero-T
 
 ### 1. Primary Repository — GitHub Packages Maven
 
-Configure `https://maven.pkg.github.com/fewensa/allblue` in `settings.gradle.kts` (or `pom.xml`):
+For the `0.2.0` release, use a GitHub username and a token with package read access. Configure `https://maven.pkg.github.com/fewensa/allblue` in `settings.gradle.kts` (or `pom.xml`):
 
 ```kotlin
 // settings.gradle.kts
@@ -57,8 +59,8 @@ dependencyResolutionManagement {
         maven {
             url = uri("https://maven.pkg.github.com/fewensa/allblue")
             credentials {
-                username = providers.gradleProperty("gpr.user").orElse(System.getenv("GITHUB_ACTOR")).orNull
-                password = providers.gradleProperty("gpr.key").orElse(System.getenv("GITHUB_TOKEN")).orNull
+                username = providers.gradleProperty("gpr.user").orElse(providers.environmentVariable("GITHUB_ACTOR")).orNull
+                password = providers.gradleProperty("gpr.key").orElse(providers.environmentVariable("GITHUB_TOKEN")).orNull
             }
         }
     }
@@ -68,22 +70,22 @@ dependencyResolutionManagement {
 ```kotlin
 // Desktop JVM (build.gradle.kts)
 dependencies {
-    implementation("io.allblue:allblue-java:0.1.1")
-    implementation("io.allblue:allblue-kotlin:0.1.1") // optional Kotlin Coroutines & Flow facade
-    implementation("io.allblue:allblue-hid:0.1.1")    // optional standalone HID companion
+    implementation("io.allblue:allblue-java:0.2.0")
+    implementation("io.allblue:allblue-kotlin:0.2.0") // optional Kotlin Coroutines & Flow facade
+    implementation("io.allblue:allblue-hid:0.2.0")    // optional standalone HID companion
 }
 
 // Android App / Library (build.gradle.kts)
 dependencies {
-    implementation("io.allblue:allblue-android:0.1.1")
-    implementation("io.allblue:allblue-kotlin:0.1.1")      // optional Kotlin Coroutines & Flow
-    implementation("io.allblue:allblue-hid-android:0.1.1") // optional standalone HID AAR
+    implementation("io.allblue:allblue-android:0.2.0")
+    implementation("io.allblue:allblue-kotlin:0.2.0")      // optional Kotlin Coroutines & Flow
+    implementation("io.allblue:allblue-hid-android:0.2.0") // optional standalone HID AAR
 }
 ```
 
 ### 2. Secondary Fallback — JitPack (Tokenless Public Resolver)
 
-When consuming without GitHub Packages credentials, resolve tagged releases (`v0.1.x`) from JitPack:
+When consuming without GitHub Packages credentials, resolve tagged releases (`v0.2.0`) from JitPack:
 
 ```kotlin
 // settings.gradle.kts
@@ -93,20 +95,20 @@ repositories {
     maven { url = uri("https://jitpack.io") }
 }
 
-// build.gradle.kts — com.github.fewensa.allblue:<artifact>:v0.1.x
+// build.gradle.kts — com.github.fewensa.allblue:<artifact>:v0.2.0
 dependencies {
-    implementation("com.github.fewensa.allblue:allblue-java:v0.1.1")
-    implementation("com.github.fewensa.allblue:allblue-kotlin:v0.1.1")
-    implementation("com.github.fewensa.allblue:allblue-hid:v0.1.1")
+    implementation("com.github.fewensa.allblue:allblue-java:v0.2.0")
+    implementation("com.github.fewensa.allblue:allblue-kotlin:v0.2.0")
+    implementation("com.github.fewensa.allblue:allblue-hid:v0.2.0")
     // Android AARs:
-    // implementation("com.github.fewensa.allblue:allblue-android:v0.1.1")
-    // implementation("com.github.fewensa.allblue:allblue-hid-android:v0.1.1")
+    // implementation("com.github.fewensa.allblue:allblue-android:v0.2.0")
+    // implementation("com.github.fewensa.allblue:allblue-hid-android:v0.2.0")
 }
 ```
 
 ### 3. Offline / Direct GitHub Release Archives
 
-Attach `allblue-v0.1.1-android-universal.aar` or `allblue-hid-v0.1.1-android-universal.aar` from [GitHub Releases](https://github.com/fewensa/allblue/releases) directly (`implementation(files("libs/allblue-v0.1.1-android-universal.aar"))`), or build desktop JARs from source via `./gradlew assemble`.
+Attach `allblue-v0.2.0-android-universal.aar` or `allblue-hid-v0.2.0-android-universal.aar` from [GitHub Releases](https://github.com/fewensa/allblue/releases) directly (`implementation(files("libs/allblue-v0.2.0-android-universal.aar"))`), or build desktop JARs from source via `./gradlew assemble`.
 
 ---
 
@@ -114,13 +116,14 @@ Attach `allblue-v0.1.1-android-universal.aar` or `allblue-hid-v0.1.1-android-uni
 
 ```mermaid
 flowchart LR
-    HW["Endpoint<br/>BleEndpoint · ClassicEndpoint<br/>UsbEndpoint · SerialEndpoint"]
+    HW["Endpoint<br/>BleEndpoint · ClassicEndpoint<br/>UsbEndpoint · SerialEndpoint · TcpEndpoint · UdpEndpoint"]
     TEE(("Native<br/>Broadcast-Tee"))
     TA["Track A · Push Subscriptions & Flows<br/>Java: ch.watch(Consumer&lt;byte[]&gt;) / watchState(...)<br/>Kotlin: ch.watch(): Flow&lt;ByteArray&gt;"]
     TB["Track B · Symmetric Pull Reads<br/>byte[] · slice (byte[], off, len) · Direct ByteBuffer<br/>clearReadBuffer() leaves Track A intact"]
     TX["Outbound WriteMode<br/>DEFAULT (0) · SINGLE_PACKET (1) · CHUNKED (2)<br/>IVT_FF03 (3) · CUSTOM_FLOW (1000)"]
 
     HW -- "Inbound RX" --> TEE
+    TEE --> PACKETS["Packet boundaries · watchPackets"]
     TEE --> TA
     TEE --> TB
     TX -- "write / writeAsync" --> HW
@@ -259,7 +262,7 @@ For Android USB Host OTG peripherals, `ALLBlueAndroid` also exposes `usbDevices(
 ## API Reference Summary
 
 - **Entrypoints**: `io.allblue.java.ALLBlue` (Desktop Java), `io.allblue.android.ALLBlueAndroid` (Android), and `io.allblue.kotlin.ALLBlue` (Kotlin `suspend` + `Flow`), each exposing `open`, `devices`, and `discover`.
-- **11-Member `ALLBlueChannel` (`io.allblue.core`)**: `state()`, `maxPacketSize()`, symmetric `write` / `writeAsync`, `read` / `readAsync`, `readExact` / `readExactAsync`, `tryRead`, `clearReadBuffer()`, `watch(...)`, `watchState(...)`, `setCustomFlow(...)`, `close()`, plus Java stream adapters `asInputStream(Duration)` and `asOutputStream(WriteMode)`.
+- **`ALLBlueChannel` (`io.allblue.core`)**: `state()`, `maxPacketSize()`, symmetric `write` / `writeAsync`, `read` / `readAsync`, `readExact` / `readExactAsync`, `tryRead`, `clearReadBuffer()`, `watch(...)`, `watchState(...)`, `setCustomFlow(...)`, `close()`, plus Java stream adapters `asInputStream(Duration)` and `asOutputStream(WriteMode)`.
 - **Exceptions**: Unchecked `ALLBlueException` (`code()`) with typed subclasses `InvalidArgument (-1)`, `NotFound (-2)`, `Permission (-3)`, `Timeout (-4)`, `Disconnected (-5)`, `PacketTooBig (-6)`, `Unsupported (-7)`, `Busy (-8)`, `Io (-9)`, and `Internal (-10)`; `HidException` (`code()`) for `allblue-hid`.
 
 ---

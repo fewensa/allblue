@@ -1,10 +1,12 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # ALLBlue.Hid (.NET)
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![.NET 8.0+](https://img.shields.io/badge/.NET-8.0%2B%20%7C%20NativeAOT-512bd4.svg)](https://www.nuget.org/packages/ALLBlue.Hid)
-[![Version](https://img.shields.io/badge/version-0.1.1-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Version](https://img.shields.io/badge/version-0.2.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
 > **ALLBlue Marine Codename — Anglerfish (.NET 8+ Standalone HID)**: NativeAOT-compatible discrete `[ReportId + Data]` USB, Bluetooth, and BLE HOGP HID report SDK for `.NET 8+` with zero dependency on `ALLBlue`.
 
@@ -14,24 +16,15 @@
 
 ## Platform & Capability Support
 
-| Capability | Windows (`x64` / `arm64` / `x86`) | macOS (`universal2` / `arm64` / `x64`) | Linux (`x64` / `arm64` / `armv7`) |
+| Capability | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: |
-| **Bundled NuGet RIDs (`NativeAOT`)** | ✅ | ✅ | ✅ |
-| **`Devices(filter)` Snapshot Enumeration** | ✅ | ✅ | ✅ |
-| **`DiscoverAsync(filter, ct)` (`IAsyncEnumerable`)** | ✅ | ✅ | ✅ |
-| **`Open` / `OpenAsync` (`IAsyncDisposable`)** | ✅ | ✅ | ✅ |
-| **`WriteOutputReportAsync(reportId, payload, ct)`** | ✅ | ✅ | ✅ |
-| **`ReadInputReportAsync(maxBytes, timeout, ct)`** | ✅ | ✅ | ✅ |
-| **`SendFeatureReportAsync(reportId, payload, ct)`** | ✅ | ✅ | ✅ |
-| **`GetFeatureReportAsync(reportId, maxBytes, ct)`** | ✅ | ✅ | ✅ |
-| **`WatchInputReportsAsync(ct)` (`IAsyncEnumerable`)** | ✅ | ✅ | ✅ |
-| **`ClearReadBuffer()`** | ✅ | ✅ | ✅ |
+| **HID** *(Discrete HID reports)* | ✅ | ✅ | ✅ |
 
 ---
 
 ## Why `ALLBlue.Hid` Is Standalone
 
-| Characteristic | `ALLBlue.Hid` (Anglerfish · Discrete Reports) | [`ALLBlue`](https://www.nuget.org/packages/ALLBlue) (Four Seas · Byte Streams) |
+| Characteristic | `ALLBlue.Hid` (Anglerfish · Discrete Reports) | [`ALLBlue`](https://www.nuget.org/packages/ALLBlue) (Transport channels) |
 | :--- | :--- | :--- |
 | **I/O Abstraction** | `ALLBlueHidDevice` (`HidInputReport(byte ReportId, byte[] Data)`) | `ALLBlueChannel : System.IO.Stream` |
 | **Operations** | `WriteOutputReportAsync`, `ReadInputReportAsync`, `SendFeatureReportAsync`, `GetFeatureReportAsync` | `WriteAsync`, `ReadAsync`, `ReadExactAsync`, `WriteMode` |
@@ -43,7 +36,7 @@
 ## Installation
 
 ```sh
-dotnet add package ALLBlue.Hid --version 0.1.1
+dotnet add package ALLBlue.Hid --version 0.2.0
 ```
 
 ### Bundled Native Runtime Identifiers (7 RIDs)

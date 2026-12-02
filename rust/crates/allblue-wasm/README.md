@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-wasm
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
@@ -14,14 +16,13 @@
 
 ## Platform & Capability Support
 
-| Capability | Web (`wasm32`) | Android | iOS | macOS | Windows | Linux |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Linear-Memory C-ABI Exports *(`allblue_wasm_*`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Safe Rust `WasmChannelEngine` *(`rlib` for Host Tests)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Broadcast-Tee Track A Watchers & Track B Ring | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Write-Slice Stepper *(`SinglePacket` / `Chunked`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Credit & Peer-MTU Ledger *(`IvtFf03` & `CustomFlow`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Direct OS Hardware Syscalls *(Delegated to W3C Host APIs)* | — | — | — | — | — | — |
+| Capability | Web |
+| :--- | :---: |
+| **BLE** *(GATT Central / Web Bluetooth)* | ✅ |
+| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ |
+| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ |
+
+The browser host connects the hardware. The WebAssembly module handles buffering and flow control.
 
 ---
 

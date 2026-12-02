@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # ALLBlue & ALLBlueHid (Swift 6)
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Swift 6.0](https://img.shields.io/badge/Swift-6.0%20Strict%20Concurrency-f05138.svg)](https://github.com/fewensa/allblue-swift)
@@ -14,23 +16,23 @@
 
 ## Platform & Capability Support
 
-| Capability | iOS 13+ | macOS 10.15+ | Linux |
+| Capability | iOS | macOS | Linux |
 | :--- | :---: | :---: | :---: |
-| **`ALLBlue` — BLE** | ✅ | ✅ | ✅ |
-| **`ALLBlue` — Classic MFi** | ✅ | ✅ | — |
-| **`ALLBlue` — Classic SPP** | — | ✅ | ✅ |
-| **`ALLBlue` — USB** | — | ✅ | ✅ |
-| **`ALLBlue` — Serial** | — | ✅ | ✅ |
-| **TCP / UDP channels and UDP / mDNS / TCP discovery** | ✅ | ✅ | ✅ |
-| **WifiHotspot association and current link** | ✅ | ✅ | ✅ |
-| **WifiHotspot access-point scan** | — | ✅ | ✅ |
-| **`ALLBlue` — `AsyncThrowingStream` `watch` + `readExact`** | ✅ | ✅ | ✅ |
-| **`ALLBlue` — `ivtFf03` / `CustomFlow`** | ✅ | ✅ | ✅ |
-| **`ALLBlueHid` — `Output` / `Input` / `Feature` Reports** | — | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | — | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | ✅ | ✅ | — |
+| **USB** *(Bulk / Vendor / Printer)* | — | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | — | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | — | ✅ | ✅ |
+| **HID** *(Standalone `allblue-hid`)* | — | ✅ | ✅ |
+
+HID report I/O uses the standalone companion.
 
 ---
 
-## The Four Seas & `ALLBlueHid` Products
+## `ALLBlueHid` Products
 
 | Marine Codename | Hardware Bus | SwiftPM Product | Native OS Drivers |
 | :--- | :--- | :---: | :--- |
@@ -38,6 +40,7 @@
 | **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `ALLBlue` | iOS/macOS `ExternalAccessory` (MFi) · macOS `IOBluetooth` · Linux BlueZ RFCOMM |
 | **Remora** | **USB** *(Bulk / Vendor / Printer)* | `ALLBlue` | macOS `IOKit` + `libusb` · Linux `usbfs` + `libusb` |
 | **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `ALLBlue` | macOS & Linux POSIX `termios` |
+| **Dolphin** | **Net** | `ALLBlue` | Raw TCP/UDP and parameterized UDP/mDNS discovery |
 | **Anglerfish** *(Sibling)* | **HID** *(Discrete Reports)* | `ALLBlueHid` | macOS `IOHIDManager` · Linux `hidraw` / `uhid` |
 
 ---
@@ -48,7 +51,7 @@ Add `allblue-swift` to your `Package.swift` or Xcode **Package Dependencies** an
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fewensa/allblue-swift.git", from: "0.1.1"),
+    .package(url: "https://github.com/fewensa/allblue-swift.git", from: "0.2.0"),
 ],
 targets: [
     .target(
@@ -76,13 +79,14 @@ Inbound frames are fanned out in native code before reaching Swift's structured 
 
 ```mermaid
 flowchart LR
-    HW["ALLBlueEndpoint<br/>.ble · .classic · .usb · .serial"]
+    HW["ALLBlueEndpoint<br/>.ble · .classic · .usb · .serial · .tcp · .udp"]
     TEE(("Native<br/>Broadcast-Tee"))
     TA["Track A · Async Streams<br/>ch.watch() -> AsyncThrowingStream&lt;Data, Error&gt;<br/>ch.watchState() -> AsyncStream&lt;ConnectionState&gt;"]
     TB["Track B · Pull Ring Buffer<br/>await ch.read() · await ch.readExact() · ch.tryRead()<br/>ch.clearReadBuffer() leaves Track A intact"]
     TX["Outbound WriteMode<br/>.default (0) · .singlePacket (1) · .chunked (2)<br/>.ivtFf03 (3) · .customFlow (1000)"]
 
     HW -- "Inbound RX" --> TEE
+    TEE --> PACKETS["Packet boundaries · watchPackets"]
     TEE --> TA
     TEE --> TB
     TX -- "await ch.write(data, mode:)" --> HW

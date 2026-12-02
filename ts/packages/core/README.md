@@ -1,12 +1,14 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # @allbluex/core
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![npm](https://img.shields.io/npm/v/@allbluex/core?color=0a7ea4)](https://www.npmjs.com/package/@allbluex/core)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-2ea44f.svg)](https://www.npmjs.com/package/@allbluex/core)
 
-> **ALLBlue Marine Codename — Ocean Chart (Zero-Dependency Contracts)**: Pure ESM + CommonJS TypeScript interfaces, endpoint discriminated unions, flow-control descriptors, and typed `ALLBlueError` classes shared across all four byte-stream seas.
+> **ALLBlue Marine Codename — Ocean Chart (Zero-Dependency Contracts)**: Pure ESM + CommonJS TypeScript interfaces, endpoint discriminated unions, flow-control descriptors, and typed `ALLBlueError` classes shared across all five seas.
 
 `@allbluex/core` is the runtime-agnostic contract package for the **ALLBlue** TypeScript ecosystem. It ships dual ESM (`.mjs` / `.d.mts`) and CommonJS (`.js` / `.d.ts`) builds with **zero runtime dependencies**, zero native binaries, and zero DOM/Node globals — making it ideal for protocol drivers, framing codecs, and test harnesses that accept an `ALLBlueChannel` without coupling to [`@allbluex/node`](https://www.npmjs.com/package/@allbluex/node) or [`@allbluex/web`](https://www.npmjs.com/package/@allbluex/web).
 
@@ -14,13 +16,18 @@
 
 ## Platform & Capability Support
 
-| Contract Surface | Node.js 18+ | Chromium / Edge / Opera | Electron | Deno / Bun | ESM (`.mjs`) | CommonJS (`.js` / `.cjs`) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `ALLBlueNamespace` & `ALLBlueChannel` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `Endpoint` & `ALLBlueDevice` Unions | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `writeModes` / `bleProfiles` / `transports` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `CustomFlowConfig` & `FlowDecision` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `ALLBlueError` Hierarchy & `errorFromStatus` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Capability | macOS | Windows | Linux | Web | MiniApp |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | ✅ | ✅ | — | — |
+| **Bluetooth Classic** *(Apple MFi ExternalAccessory)* | ✅ | — | — | — | — |
+| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | ✅ | ✅ | ✅ | — |
+| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | ✅ | ✅ | ✅ | — |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | — | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | — | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | ✅ | ✅ | — | ✅ |
+
+The matrix shows the transports available through compatible drivers using these shared contracts. Install the driver for the target platform.
 
 ---
 
@@ -45,6 +52,8 @@ flowchart TD
     UMB["allbluex (Isomorphic Conditional Entry)"]
 
     LIB -- "types & errors only" --> CORE
+    MINI["@allbluex/miniapp · BLE, TCP/UDP and hotspot"] --> CORE
+    NET["@allbluex/net"] --> NODE
     NODE -- "implements" --> CORE
     WEB -- "implements" --> CORE
     UMB --> NODE
@@ -57,7 +66,7 @@ flowchart TD
 
 ### `ALLBlueNamespace` & `ALLBlueChannel`
 
-Every byte-stream runtime exposes the 3-method `ALLBlueNamespace` (`open`, `devices`, `discover`) and the 11-member `ALLBlueChannel` (`AsyncDisposable` + WHATWG `ReadableStream` / `WritableStream`):
+Every byte-stream runtime exposes the 3-method `ALLBlueNamespace` (`open`, `devices`, `discover`) and the `ALLBlueChannel` (`AsyncDisposable` + WHATWG `ReadableStream` / `WritableStream`):
 
 ```ts
 export type ConnectionState = "connecting" | "connected" | "disconnecting" | "disconnected";
@@ -98,9 +107,9 @@ export interface ALLBlueNamespace {
 
 ## Discriminated Unions: `Endpoint` & `ALLBlueDevice`
 
-### `Endpoint` (`BleEndpoint | ClassicEndpoint | UsbEndpoint | SerialEndpoint`)
+### `Endpoint` (`BleEndpoint | ClassicEndpoint | UsbEndpoint | SerialEndpoint | TcpEndpoint | UdpEndpoint`)
 
-All four physical transports share `ringCapacity?: number` (inbound Track B ring buffer size in bytes; `0` or omitted uses the engine default `65536`) and discriminate on `transport`:
+Hardware endpoints share `ringCapacity?: number` (inbound Track B ring buffer size in bytes; `0` or omitted uses the engine default `65536`) and discriminate on `transport`:
 
 | Variant | `transport` | Required Fields | Optional Configuration Properties |
 | :--- | :--- | :--- | :--- |
@@ -108,13 +117,15 @@ All four physical transports share `ringCapacity?: number` (inbound Track B ring
 | `ClassicEndpoint` | `"classic"` | `deviceId: string` | `sppUuid`, `mfiProtocol`, `secure` (`boolean`), `connectTimeoutMs`, `ringCapacity` |
 | `UsbEndpoint` | `"usb"` | `vid: number`, `pid: number` | `serialNumber`, `interfaceNumber`, `inEndpoint`, `outEndpoint`, `backend` (`"auto" \| "usbprint" \| "winusb" \| "libusb"`), `androidFd`, `openTimeoutMs`, `ringCapacity` |
 | `SerialEndpoint` | `"serial"` | — | `path`, `baudRate`, `dataBits` (`5 \| 6 \| 7 \| 8`), `parity` (`"none" \| "odd" \| "even"`), `stopBits` (`1 \| 2`), `flowControl` (`"none" \| "rts-cts" \| "xon-xoff"`), `androidFd`, `vid`, `pid`, `ringCapacity` |
+| `TcpEndpoint` | `"net"` | `protocol: "tcp"`, `host`, `port` | Interface binding, connect timeout, keepalive and socket buffer sizes |
+| `UdpEndpoint` | `"net"` | `protocol: "udp"`, `remoteHost`, `remotePort` | Local port, binding, broadcast, multicast group and datagram size limit |
 
 ### `ALLBlueDevice` & `DeviceDetail`
 
 `devices()` and `discover()` yield `ALLBlueDevice` envelopes whose `detail` union narrows on `detail.kind` and whose `.toEndpoint()` helper produces a ready-to-open `Endpoint`:
 
 ```ts
-export const transports = { all: 0, ble: 1, classic: 2, usb: 3, serial: 4 } as const;
+export const transports = { all: 0, ble: 1, classic: 2, usb: 3, serial: 4, net: 5 } as const;
 export type Transport = keyof typeof transports;
 
 export type DeviceDetail =
@@ -147,7 +158,7 @@ export interface ALLBlueDevice {
 | :--- | :--- | :--- |
 | `writeModes` | `WriteMode` | `default: 0`, `"single-packet": 1`, `chunked: 2`, `"ivt-ff03": 3`, `"custom-flow": 1000` |
 | `bleProfiles` | `BleProfile` | `auto: 0`, `"ivt-ff00": 1`, `"fsc-uart": 2`, `custom: 1000` |
-| `transports` | `Transport` | `all: 0`, `ble: 1`, `classic: 2`, `usb: 3`, `serial: 4` |
+| `transports` | `Transport` | `all: 0`, `ble: 1`, `classic: 2`, `usb: 3`, `serial: 4`, `net: 5` |
 
 ```ts
 export interface FlowDecision {

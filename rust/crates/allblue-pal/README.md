@@ -1,13 +1,15 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-pal
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
 
 > **ALLBlue Marine Codename — Deep-Sea Reef Foundation**: Auditable platform-abstraction primitives isolating OS handles, interruptible kernel waits, Objective-C autorelease scopes, and raw JNI vtables so upper crates remain `#![forbid(unsafe_code)]`.
 
-`allblue-pal` is the internal platform interop crate shared by `allblue-ble`, `allblue-classic`, `allblue-usb`, `allblue-serial`, `allblue-hid`, and `allblue-ffi`.
+`allblue-pal` is the internal platform interop crate shared by `allblue-ble`, `allblue-classic`, `allblue-usb`, `allblue-serial`, `allblue-net`, `allblue-hid`, and `allblue-ffi`.
 
 ---
 
@@ -15,12 +17,10 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Unix `OwnedFd` / `BorrowedDeviceFd` / `WakePipe` / `poll` | ✅ | ✅ | ✅ | — | ✅ |
-| Win32 `OwnedHandle` / `Win32OverlappedStream` / `CancelToken` | — | — | — | ✅ | — |
-| Apple Objective-C `RetainedObjcPtr` & `AutoreleaseScope` | — | ✅ | ✅ | — | — |
-| Native HID Collection Primitives *(`IOHIDManager` / `HidD` / `hidraw`)* | — | — | ✅ | ✅ | ✅ |
-| BlueZ D-Bus Property Decoders *(`feature = "dbus"`)* | — | — | — | — | ✅ |
-| Raw JNI Bridge Cache *(`JavaVmSlot` / `AttachGuard`)* | ✅ | — | ✅ | ✅ | ✅ |
+| USB HID collections | — | — | ✅ | ✅ | ✅ |
+| Bluetooth discovery via BlueZ | — | — | — | — | ✅ |
+
+This platform layer supplies OS primitives to the transport drivers.
 
 ---
 
@@ -43,7 +43,7 @@
 
 ```toml
 [dependencies]
-allblue-pal = "0.1"
+allblue-pal = "0.2"
 ```
 
 | Feature / Target Dependency | Default | Scope | Description |
@@ -57,7 +57,7 @@ allblue-pal = "0.1"
 
 ```mermaid
 flowchart TD
-    UPPER["Upper Crates<br/>allblue-{ble,classic,usb,serial,hid,ffi}"]
+    UPPER["Upper Crates<br/>allblue-{ble,classic,usb,serial,net,hid,ffi}"]
     PAL["allblue-pal (PalError)"]
     UNIX["unix (#[cfg(unix)])<br/>OwnedFd · BorrowedDeviceFd · WakePipe<br/>poll_fd_interruptible · linux hidraw"]
     WIN["windows (#[cfg(windows)])<br/>OwnedHandle · OverlappedEvent · CancelToken<br/>Win32OverlappedStream · DuplexNamedPipePair · hid"]

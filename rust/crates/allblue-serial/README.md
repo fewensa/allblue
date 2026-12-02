@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-serial
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
@@ -15,13 +17,7 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| Native OS TTY / COM Port *(`termios` / Win32 `COM`)* | — | — | ✅ | ✅ | ✅ |
-| Custom Baud Rates *(`BOTHER` / `IOSSIOSPEED` / `DCB` / Divisors)* | ✅ | — | ✅ | ✅ | ✅ |
-| Hardware (`RTS/CTS`) & Software (`XON/XOFF`) Flow Control | ✅ | — | ✅ | ✅ | ✅ |
-| `DTR` / `RTS` Output Control Lines *(`set_dtr` / `set_rts`)* | ✅ | — | ✅ | ✅ | ✅ |
-| `CTS` / `DSR` / `DCD` / `RI` Input Status Lines | — | — | ✅ | ✅ | ✅ |
-| Rootless USB-Serial OTG *(`CDC-ACM` / `FTDI` / `CP210x` / `CH340`)* | ✅ | — | — | — | ✅ |
-| Native Port Enumeration & Hotplug *(`devices` / `discover`)* | — | — | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | — | ✅ | ✅ | ✅ |
 
 ---
 
@@ -42,7 +38,7 @@
 
 ```toml
 [dependencies]
-allblue-serial = "0.1"
+allblue-serial = "0.2"
 ```
 
 ---

@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-ffi
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
@@ -16,14 +18,14 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| C11 Shared & Static Library *(`liballblue` / `allblue.h`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `allblue_open_ble` *(BLE GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `allblue_open_classic` *(RFCOMM SPP / Apple MFi)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `allblue_open_usb` *(Bulk / Vendor / Printer / OTG FD)* | ✅ | — | ✅ | ✅ | ✅ |
-| `allblue_open_serial` *(TTY / COM / USB-Serial OTG)* | ✅ | — | ✅ | ✅ | ✅ |
-| `allblue_open_custom` *(Custom Driver Vtable)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `allblue_devices` / `allblue_discover` & Doorbell Watchers | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `JNI_OnLoad` Host Bridge Registration | ✅ | — | — | — | — |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi ExternalAccessory)* | — | ✅ | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ |
 
 ---
 
@@ -71,13 +73,14 @@ cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --profile release-ffi
 
 ```mermaid
 flowchart LR
-    OPEN["allblue_open_{ble,classic,usb,serial,custom}"]
+    OPEN["allblue_open_{ble,classic,usb,serial,tcp,udp,custom}"]
     CH["allblue_channel_t*"]
     TB["Track B Pull API<br/>allblue_channel_read / read_exact<br/>try_read / clear_read_buffer"]
     TACB["Track A Callback API<br/>allblue_channel_watch / watch_state<br/>allblue_channel_unwatch (drains externally)"]
     TADB["Track A Doorbell Queue<br/>allblue_watcher_open(on_readable)<br/>allblue_watcher_try_read / close"]
 
     OPEN --> CH
+    CH --> PACKETS["allblue_channel_watch_packets · packet boundaries"]
     CH --> TB
     CH --> TACB
     CH --> TADB

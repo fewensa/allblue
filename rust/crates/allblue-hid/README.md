@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-hid
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
@@ -16,13 +18,7 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `ALLBlueHidDevice::devices` & `discover` | ✅ | — | ✅ | ✅ | ✅ |
-| `ALLBlueHidDevice::open` *(USB / Bluetooth / BLE HOGP)* | ✅ | — | ✅ | ✅ | ✅ |
-| `write_output_report` *(Normalized `report_id`)* | ✅ | — | ✅ | ✅ | ✅ |
-| `read_input_report` & `clear_read_buffer` *(Track B)* | ✅ | — | ✅ | ✅ | ✅ |
-| `send_feature_report` & `get_feature_report` | ✅ | — | ✅ | ✅ | ✅ |
-| `watch_input_reports` *(Track A `Iterator` + `Stream`)* | ✅ | — | ✅ | ✅ | ✅ |
-| `ALLBlueHidDevice::open_custom` *(Virtual / Custom Driver)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **HID** *(Discrete HID reports)* | ✅ | — | ✅ | ✅ | ✅ |
 
 ---
 
@@ -38,7 +34,7 @@
 
 ```toml
 [dependencies]
-allblue-hid = "0.1"
+allblue-hid = "0.2"
 ```
 
 ---

@@ -1,9 +1,11 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue_usb
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_usb)
+[![Pub Version](https://img.shields.io/badge/pub-v0.2.0-0a7ea4.svg)](https://pub.dev/packages/allblue_usb)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Remora (Driverless Desktop USB, Android OTG & WebUSB)**: Suction-pad plug-and-attach USB Bulk, Vendor-class, and Printer-class I/O across Windows (`UsbPrint` + `WinUSB` + `libusb`), macOS (`IOKit`), Linux (`usbfs`), Android USB Host OTG, and Flutter Web (`navigator.usb`).
@@ -16,13 +18,7 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux | Web |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Driverless `UsbPrint` (`usbprint.sys`) | — | — | — | ✅ | — | — |
-| USB Bulk / Vendor Transfer | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| Android OTG Permission & FD Handoff | ✅ | — | — | — | — | — |
-| WebUSB (`navigator.usb` + WASM) | — | — | — | — | — | ✅ |
-| `devices` / `discover` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `open` / `close` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `watch` + `readExact` (Broadcast-Tee) | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
 
 ---
 

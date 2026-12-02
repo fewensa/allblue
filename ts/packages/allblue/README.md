@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allbluex
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![npm](https://img.shields.io/npm/v/allbluex?color=0a7ea4)](https://www.npmjs.com/package/allbluex)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
@@ -8,23 +10,25 @@
 
 > **ALLBlue Marine Codename — The All Blue (Isomorphic Umbrella)**: Where *Flying Fish* (BLE), *Sharktooth* (Bluetooth Classic), *Remora* (USB), and *Electric Eel* (Serial) converge behind one TypeScript & JavaScript entry point across Node.js and modern browsers.
 
-`allbluex` is the isomorphic umbrella SDK for **ALLBlue**. Through `package.json` conditional exports, importing `"allbluex"` resolves automatically to [`@allbluex/node`](https://www.npmjs.com/package/@allbluex/node) (6-platform prebuilt N-API v8 addons + compact OS-native C11 drivers) in Node.js/Electron and [`@allbluex/web`](https://www.npmjs.com/package/@allbluex/web) (lightweight bundled WebAssembly engine `allblue_wasm.wasm` + Web Bluetooth, WebUSB, and Web Serial) in browsers — while exposing one identical `ALLBlue` namespace and 11-member `ALLBlueChannel`.
+`allbluex` is the isomorphic umbrella SDK for **ALLBlue**. Through `package.json` conditional exports, importing `"allbluex"` resolves automatically to [`@allbluex/node`](https://www.npmjs.com/package/@allbluex/node) (6-platform prebuilt N-API v8 addons + compact OS-native C11 drivers) in Node.js/Electron and [`@allbluex/web`](https://www.npmjs.com/package/@allbluex/web) (lightweight bundled WebAssembly engine `allblue_wasm.wasm` + Web Bluetooth, WebUSB, and Web Serial) in browsers — while exposing one identical `ALLBlue` namespace and `ALLBlueChannel`.
 
 ---
 
 ## Platform & Capability Support
 
-| Capability | Windows (Node) | macOS (Node) | Linux (Node) | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic** *(SPP / MFi)* | ✅ | ✅ | ✅ | — |
-| **USB** *(Bulk / Vendor / Printer)* | ✅ | ✅ | ✅ | ✅ |
-| **Serial** *(UART / CDC-ACM)* | ✅ | ✅ | ✅ | ✅ |
-| `devices` / `discover` | ✅ | ✅ | ✅ | ✅ |
-| `open` / `await using` | ✅ | ✅ | ✅ | ✅ |
-| `write` (`default` / `chunked` / `ivt-ff03` / `custom-flow`) | ✅ | ✅ | ✅ | ✅ |
-| `read` / `readExact` / `tryRead` | ✅ | ✅ | ✅ | ✅ |
-| `watch` / `watchState` (`ReadableStream`) | ✅ | ✅ | ✅ | ✅ |
+| Capability | macOS | Windows | Linux | Web | MiniApp |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | ✅ | ✅ | — | — |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | ✅ | — | — | — | — |
+| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | ✅ | ✅ | ✅ | — |
+| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | ✅ | ✅ | ✅ | — |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | — | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | — | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | ✅ | ✅ | — | ✅ |
+| **HID** *(Standalone `allblue-hid` / WebHID)* | ✅ | ✅ | ✅ | ✅ | — |
+
+MiniApp network discovery supports UDP probes and TCP candidates. MiniApp Wi-Fi scans require an Android host. Browser hardware access depends on the APIs exposed by the browser. HID report I/O uses the standalone companion.
 
 > Browser transport support requires a Secure Context (`https://` or `http://localhost`) in Chromium-based browsers; see [`@allbluex/web`](https://www.npmjs.com/package/@allbluex/web) for per-browser details.
 
@@ -44,7 +48,7 @@ pnpm add allbluex
 
 ## Conditional Export Resolution
 
-Mini-program apps use the explicit `allbluex/miniapp` subpath for both ESM and CommonJS. It resolves directly to the pure TypeScript BLE runtime for WeChat, UniApp, and Taro. [Mini-program guide](https://github.com/fewensa/allblue/tree/main/ts/packages/miniapp)
+Mini-program apps use the explicit `allbluex/miniapp` subpath for both ESM and CommonJS. It resolves directly to the pure TypeScript BLE, raw TCP/UDP and Wi-Fi hotspot runtime for WeChat, UniApp, and Taro. [Mini-program guide](https://github.com/fewensa/allblue/tree/main/ts/packages/miniapp)
 
 ```mermaid
 flowchart LR
@@ -56,9 +60,11 @@ flowchart LR
     NAPI["6-OS Prebuilt N-API v8 + liballblue"]
     WASM["Bundled allblue_wasm.wasm + W3C Web APIs"]
 
+    APP -- "./miniapp" --> MINI["@allbluex/miniapp · BLE + TCP/UDP + Wi-Fi hotspot<br/>WeChat / UniApp / Taro"] --> CORE
+    NET["@allbluex/net (Dolphin)"] --> NODE
     APP --> COND
-    COND -- "\"node\" / \"default\"" --> NODE
-    COND -- "\"browser\"" --> WEB
+    COND -- "node / default" --> NODE
+    COND -- "browser" --> WEB
     NODE --> CORE
     WEB --> CORE
     NODE --> NAPI
@@ -155,9 +161,9 @@ Every `ALLBlueChannel` splits inbound bytes across two isolated tracks so backgr
 
 ```mermaid
 flowchart LR
-    HW["Hardware Endpoint (BLE / Classic / USB / Serial)"]
+    HW["Hardware Endpoint (BLE / Classic / USB / Serial / Net)"]
     TEE(("Broadcast-Tee"))
-    TA["Track A: watch() -> ReadableStream<Uint8Array>"]
+    TA["Track A: watch() for bytes / watchPackets() for packet boundaries"]
     TB["Track B: RingBuffer -> read() / readExact() / tryRead()"]
     TX["Outbound WriteMode -> default / single-packet / chunked / ivt-ff03 / custom-flow"]
 
@@ -248,7 +254,8 @@ await ch.write(new Uint8Array(64 * 1024), { mode: "custom-flow" });
 | [`@allbluex/core`](https://www.npmjs.com/package/@allbluex/core) | **Ocean Chart** *(Contracts)* | Zero-dependency protocol parsers & libraries typing against `ALLBlueChannel` |
 | [`@allbluex/node`](https://www.npmjs.com/package/@allbluex/node) | **Deep-Water Cruiser** *(Node N-API)* | Server, CLI, kiosk, or Electron main-process apps that do not need browser bundles |
 | [`@allbluex/web`](https://www.npmjs.com/package/@allbluex/web) | **Surface Current** *(Browser WASM)* | Pure frontend SPAs/PWAs targeting Web Bluetooth, WebUSB, and Web Serial |
-| [`@allbluex/miniapp`](https://www.npmjs.com/package/@allbluex/miniapp) | **Mini-program BLE** | WeChat, UniApp, and Taro apps using host Bluetooth APIs |
+| [`@allbluex/net`](https://www.npmjs.com/package/@allbluex/net) | **Dolphin** | Node.js TCP/UDP, discovery and Wi-Fi hotspot association |
+| [`@allbluex/miniapp`](https://www.npmjs.com/package/@allbluex/miniapp) | **Mini-program transport** | WeChat, UniApp, and Taro apps using host BLE, raw TCP/UDP and Wi-Fi hotspot APIs |
 | [`@allbluex/hid`](https://www.npmjs.com/package/@allbluex/hid) | **Anglerfish** *(Discrete HID)* | Standalone Output / Input / Feature report I/O for Node.js N-API and Browser WebHID |
 
 ---

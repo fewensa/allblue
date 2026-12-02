@@ -1,10 +1,12 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # ALLBlue Zig SDK (`allblue` & `allblue_hid`)
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Zig 0.14.1+](https://img.shields.io/badge/Zig-0.14.1%2B-f7a41d.svg)](https://github.com/fewensa/allblue/tree/main/zig)
-[![Version](https://img.shields.io/badge/version-0.1.1-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Version](https://img.shields.io/badge/version-0.2.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
 > **ALLBlue Marine Codename — The Legendary Sea (Zig 0.14+)**: Explicit allocator discipline, zero-heap-allocation channel I/O, `comptime`-specialized C trampolines, and `std.io.GenericReader` / `GenericWriter` over BLE, Classic, USB, Serial, and HID.
 
@@ -14,17 +16,19 @@ The `zig/` package (`minimum_zig_version = "0.14.1"`) wraps **ALLBlue**'s compac
 
 ## Platform & Capability Support
 
-| Capability | Windows | macOS | Linux | Android (NDK) | iOS (XCFramework) |
+| Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Auto-Fetched Release Archive (`build.zig.zon`)** | ✅ | ✅ | ✅ | — | — |
-| **BLE** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ | ✅ | — |
-| **Bluetooth Classic (`MFi`)** | — | ✅ | — | — | ✅ |
-| **USB** | ✅ | ✅ | ✅ | ✅ | — |
-| **Serial** | ✅ | ✅ | ✅ | ✅ | — |
-| **HID (Standalone `allblue_hid`)** | ✅ | ✅ | ✅ | ✅ | — |
-| **`watch` + `readExact` (Broadcast-Tee)** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **`ivt_ff03` / `CustomFlow`** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ |
+| **HID** *(Standalone `allblue-hid`)* | ✅ | — | ✅ | ✅ | ✅ |
+
+HID report I/O uses the standalone companion.
 
 *Cross-compiled Android NDK and Apple `XCFramework` targets link via `-Dallblue-lib-dir=<dir>`.*
 
@@ -45,7 +49,7 @@ until `close()`, including the gateway and per-socket binding.
 
 ---
 
-## The Four Seas & Exported Zig Modules
+## Exported Zig Modules
 
 | Marine Codename | Hardware Bus | Zig Module | Endpoint / Type |
 | :--- | :--- | :---: | :--- |
@@ -53,6 +57,7 @@ until `close()`, including the gateway and per-socket binding.
 | **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `allblue` | `Endpoint{ .classic = ClassicEndpoint{ ... } }` |
 | **Remora** | **USB** *(Bulk / Vendor / Printer)* | `allblue` | `Endpoint{ .usb = UsbEndpoint{ ... } }` |
 | **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `allblue` | `Endpoint{ .serial = SerialEndpoint{ ... } }` |
+| **Dolphin** | **Net** | `allblue` | `.tcp` and `.udp` endpoints for Ethernet and Wi-Fi |
 | **Anglerfish** *(HID)* | **HID** *(Discrete Reports)* | `allblue_hid` | `ALLBlueHidDevice` (`ALLBlueHidInfo`, `InputReport`) |
 
 ---
@@ -64,7 +69,7 @@ until `close()`, including the gateway and per-socket binding.
 Fetch a tagged release archive or point `.path` at `zig/` inside an ALLBlue checkout:
 
 ```sh
-zig fetch --save https://github.com/fewensa/allblue/archive/refs/tags/v0.1.1.tar.gz
+zig fetch --save https://github.com/fewensa/allblue/archive/refs/tags/v0.2.0.tar.gz
 ```
 
 Or in `build.zig.zon` next to a local checkout / extracted archive:
@@ -106,13 +111,14 @@ exe.root_module.addImport("allblue_hid", allblue_dep.module("allblue_hid"));
 
 ```mermaid
 flowchart LR
-    HW["allblue.Endpoint<br/>.ble · .classic · .usb · .serial"]
+    HW["allblue.Endpoint<br/>.ble · .classic · .usb · .serial · .tcp · .udp"]
     TEE(("Native<br/>Broadcast-Tee"))
     TA["Track A · Zero-Alloc comptime Callbacks<br/>ch.watch(&ctx, Fn) -> WatchSubscription<br/>ch.watchState(&ctx, Fn) -> WatchSubscription"]
     TB["Track B · Caller-Buffer Pull Reads<br/>ch.read / readExact / tryRead / reader()<br/>ch.clearReadBuffer() leaves Track A intact"]
     TX["WriteMode & writer()<br/>.default (0) · .single_packet (1) · .chunked (2)<br/>.ivt_ff03 (3) · .custom_flow (1000)"]
 
     HW -- "Inbound RX" --> TEE
+    TEE --> PACKETS["Packet boundaries · watchPackets"]
     TEE --> TA
     TEE --> TB
     TX -- "ch.write(bytes, mode)" --> HW

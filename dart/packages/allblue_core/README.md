@@ -1,9 +1,11 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue_core
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_core)
+[![Pub Version](https://img.shields.io/badge/pub-v0.2.0-0a7ea4.svg)](https://pub.dev/packages/allblue_core)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Ocean Core (Dart FFI Runtime, Native Assets & Models)**: Zero-jank Worker-Isolate `dart:ffi` runtime, SHA-256 verified `hook/build.dart` binary resolver, unified channel/endpoint models, and hardware-free loopback harness for ALLBlue.
@@ -16,12 +18,16 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux | Web |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| FFI Worker Isolate (`FfiALLBlueChannel`) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| Native Assets `hook/build.dart` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| Web Runtime Registry (`ALLBlue.registerRuntime`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Broadcast-Tee `watch` + `readExact` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `CustomFlowConfig` / `FlowDecision` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `CustomLoopbackChannel` (`allblue_open_custom`) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ | — |
+| **Bluetooth Classic** *(Apple MFi ExternalAccessory)* | — | ✅ | ✅ | — | — | — |
+| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ | — |
+
+The matrix shows the transports available through compatible drivers using these shared contracts. Install the driver for the target platform.
 
 ---
 
