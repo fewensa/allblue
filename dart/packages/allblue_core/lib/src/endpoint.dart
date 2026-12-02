@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import 'net.dart';
 import 'options.dart';
 import 'transport.dart';
 import 'write_mode.dart';
@@ -204,4 +205,47 @@ final class SerialEndpoint extends ALLBlueEndpoint {
 
   @override
   Transport get transport => Transport.serial;
+}
+
+sealed class NetEndpoint extends ALLBlueEndpoint {
+  const NetEndpoint({this.bind});
+  final NetworkBinding? bind;
+  @override
+  Transport get transport => Transport.net;
+}
+
+final class TcpEndpoint extends NetEndpoint {
+  const TcpEndpoint(
+      {required this.host,
+      required this.port,
+      super.bind,
+      this.connectTimeout = const Duration(seconds: 5),
+      this.nodelay = true,
+      this.keepalive = const TcpKeepalive(),
+      this.recvBufferSize,
+      this.sendBufferSize});
+  final String host;
+  final int port;
+  final Duration connectTimeout;
+  final bool nodelay;
+  final TcpKeepalive? keepalive;
+  final int? recvBufferSize;
+  final int? sendBufferSize;
+}
+
+final class UdpEndpoint extends NetEndpoint {
+  const UdpEndpoint(
+      {required this.remoteHost,
+      required this.remotePort,
+      super.bind,
+      this.localPort,
+      this.broadcast = false,
+      this.multicastGroup,
+      this.maxDatagramSize = 1472});
+  final String remoteHost;
+  final int remotePort;
+  final int? localPort;
+  final bool broadcast;
+  final String? multicastGroup;
+  final int maxDatagramSize;
 }

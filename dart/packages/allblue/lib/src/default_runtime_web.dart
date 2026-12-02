@@ -139,9 +139,10 @@ abstract final class ALLBlue {
   static Stream<ALLBlueDevice> discover(
       {Transport transport = Transport.all,
       DeviceFilter? filter,
+      NetDiscoveryOptions? net,
       int queueCapacity = 256}) {
     if (!_installed) _install();
     return core.ALLBlue.discover(
-        transport: transport, filter: filter, queueCapacity: queueCapacity);
+        transport: transport, filter: filter, queueCapacity: queueCapacity, net: net);
   }
 }

@@ -13,6 +13,7 @@ dependencies:
   allblue_ble: ^0.1.1
   allblue_classic: ^0.1.1
   allblue_core: ^0.1.1
+  allblue_net: ^0.1.1
   allblue_serial: ^0.1.1
   allblue_usb: ^0.1.1
 

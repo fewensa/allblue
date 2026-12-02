@@ -25,7 +25,7 @@ void main(List<String> args) async {
     await CBuilder.library(
       name: 'allblue_packet_port',
       assetName: 'packet_port',
-      sources: ['src/packet_port.c'],
+      sources: ['src/packet_port.c', 'src/net_port.c'],
       includes: [dartBin.parent.uri.resolve('include/').toFilePath()],
     ).run(input: input, output: output);
 
@@ -88,7 +88,11 @@ void main(List<String> args) async {
           'CoreBluetooth',
           '-framework',
           'Security',
-          if (sdk == 'macosx') ...['-framework', 'IOBluetooth'],
+          if (sdk == 'macosx') ...[
+            '-framework', 'IOBluetooth', '-framework', 'CoreWLAN',
+          ] else ...[
+            '-framework', 'NetworkExtension', '-framework', 'SystemConfiguration',
+          ],
           '-framework',
           'ExternalAccessory',
           if (sdk == 'macosx') ...['-framework', 'IOKit'],

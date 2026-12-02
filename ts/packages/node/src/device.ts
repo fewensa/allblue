@@ -4,7 +4,7 @@ export interface RawDevice {
   vid: number; pid: number; interfaceNumber: number; serialNumber: string | null;
   connectable: number; paired: number; rssi: number; services: string[]; companyId: number; data: Uint8Array;
 }
-function detailOf(d: RawDevice): DeviceDetail {
+function detailOf(d: RawDevice): Exclude<DeviceDetail, {kind: "net"}> {
   const serial = d.serialNumber === null ? {} : { serialNumber: d.serialNumber };
   switch (d.transport) {
     case 1: return { kind: "ble", rssi: d.rssi, connectable: !!d.connectable,

@@ -1,11 +1,13 @@
 #include "common.h"
 
-enum { DATA, STATE, DISCOVER, PACKET };
+enum { DATA, STATE, DISCOVER, PACKET, NET };
 typedef struct {
     int kind;
     int32_t state;
     size_t length;
     allblue_device_t *device;
+    Arena arena;
+    allblue_net_detail_t *net;
     const char *service, *characteristic;
     uint8_t data[];
 } Event;
@@ -40,10 +42,12 @@ static void deliver(napi_env env, napi_value fn, void *ctx, void *data) {
             }
         }
         else if (e->kind == STATE) arg = integer(env, e->state);
+        else if (e->kind == NET) arg = net_value(env, e->net);
         else arg = device_value(env, e->device);
         napi_get_undefined(env, &receiver);
         if (arg) napi_call_function(env, receiver, fn, 1, &arg, NULL);
     }
+    arena_free(&e->arena);
     drop_device(e->device);
     free(e);
 }
@@ -91,6 +95,14 @@ static void on_device(const allblue_device_t *device, void *ctx) {
     if (e->device) post(ctx, e);
     else free(e);
 }
+static void on_net(const allblue_net_detail_t *detail, void *ctx) {
+    Event *e = calloc(1, sizeof(*e));
+    if (!e) return;
+    e->kind = NET;
+    e->net = copy_net(&e->arena, detail);
+    if (e->net) post(ctx, e);
+    else deliver(NULL, NULL, NULL, e);
+}
 static void drain(Watch *w) {
     if (w->active) {
         if (w->discovery) w->api.allblue_discover_stop(w->discovery);
@@ -126,14 +138,18 @@ static void finalize(napi_env env, void *data, void *hint) {
 napi_value observe(napi_env env, napi_callback_info info) {
     napi_value args[4], label, token;
     void *ctx;
-    int64_t kind, option;
-    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], DATA, PACKET, &kind) ||
-        !number(env, args[2], 0, UINT32_MAX, &option)) return NULL;
+    int64_t kind, option = 0;
+    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], DATA, NET, &kind) ||
+        (kind != NET && !number(env, args[2], 0, UINT32_MAX, &option))) return NULL;
     Binding *b = ctx;
     if (!b->loaded) return fail(env, "Library not loaded");
+    if (kind == NET && !b->api.allblue_discover_net) {
+        napi_throw(env, js_error(env, ALLBLUE_ERR_UNSUPPORTED, "Native library lacks network discovery"));
+        return NULL;
+    }
     if (kind == PACKET && !b->api.allblue_channel_watch_packets) return fail(env,"Native library does not support packet watchers");
     Channel *c = NULL;
-    if (kind != DISCOVER) {
+    if (kind != DISCOVER && kind != NET) {
         c = channel_arg(env, args[1]);
         if (!c) return NULL;
         if (c->closing) { napi_throw(env, js_error(env, -5, "Channel closed")); return NULL; }
@@ -161,6 +177,7 @@ napi_value observe(napi_env env, napi_callback_info info) {
     if (kind == DATA) status = w->api.allblue_channel_watch(c->raw, on_data, w, &w->id);
     else if (kind == PACKET) status = w->api.allblue_channel_watch_packets(c->raw, on_packet, w, &w->id);
     else if (kind == STATE) status = w->api.allblue_channel_watch_state(c->raw, on_state, w, &w->id);
+    else if (kind == NET) status = start_net(env, &w->api, args[2], on_net, w, &w->discovery);
     else status = w->api.allblue_discover((int32_t)option, NULL, on_device, w, &w->discovery);
     if (status) {
         napi_value error = js_error(env, status, w->api.allblue_last_error_message());

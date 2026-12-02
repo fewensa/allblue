@@ -31,7 +31,7 @@ export interface WebTransportAdapter {
   readonly defaultWriteMode: WriteMode;
   readonly overrideChunkSize?: number | undefined;
   start(callbacks: WebTransportCallbacks): Promise<void>;
-  requestRead?(): void;
+  requestRead?(length: number): void;
   sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
@@ -329,7 +329,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       if (remaining <= 0) {
         throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
       }
-      this.requestRead();
+      this.requestRead(maxBytes);
       const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
       if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
         throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
@@ -363,7 +363,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       if (remaining <= 0) {
         throw new TimeoutError(`readExact(${length}) timed out after ${timeoutMs} ms`);
       }
-      this.requestRead();
+      this.requestRead(length - filled);
       const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
       if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
         throw new TimeoutError(`readExact(${length}) timed out after ${timeoutMs} ms`);
@@ -372,13 +372,13 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     return output;
   }
 
-  private requestRead(): void {
+  private requestRead(length: number): void {
     if (this.readError) {
       const error = this.readError;
       this.readError = undefined;
       throw error;
     }
-    this.adapter.requestRead?.();
+    this.adapter.requestRead?.(length);
   }
 
   async tryRead(maxBytes = 65536): Promise<Uint8Array> {
@@ -386,7 +386,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       throw new InvalidArgumentError("maxBytes must be a non-negative safe integer");
     }
     const bytes = this.engine.tryRead(maxBytes);
-    if (maxBytes && !bytes.length && this.currentState === "connected") this.requestRead();
+    if (maxBytes && !bytes.length && this.currentState === "connected") this.requestRead(maxBytes);
     return bytes;
   }
 

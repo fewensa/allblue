@@ -23,6 +23,9 @@ importers:
       '@allbluex/miniapp':
         specifier: workspace:*
         version: link:../miniapp
+      '@allbluex/net':
+        specifier: workspace:*
+        version: link:../net
       '@allbluex/node':
         specifier: workspace:*
         version: link:../node
@@ -50,6 +53,15 @@ importers:
       '@allbluex/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/net:
+    dependencies:
+      '@allbluex/core':
+        specifier: workspace:*
+        version: link:../core
+      '@allbluex/node':
+        specifier: workspace:*
+        version: link:../node
 
   packages/node:
     dependencies:

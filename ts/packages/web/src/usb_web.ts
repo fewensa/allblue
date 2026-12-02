@@ -138,16 +138,17 @@ class WebUsbAdapter implements WebTransportAdapter {
     if (!this.pullMode) this.requestRead();
   }
 
-  requestRead(): void {
+  requestRead(length?: number): void {
     const endpoint = this.pipe.inEndpoint;
     if (this.reading || this.closed || !endpoint || !this.callbacks) return;
     this.reading = true;
-    void this.readTransfer(endpoint, this.callbacks);
+    const size = this.pullMode && length !== undefined ? length : Math.max(endpoint.packetSize || 64, 512);
+    void this.readTransfer(endpoint, this.callbacks, size);
   }
 
-  private async readTransfer(endpoint: WebUsbEndpoint, callbacks: WebTransportCallbacks): Promise<void> {
+  private async readTransfer(endpoint: WebUsbEndpoint, callbacks: WebTransportCallbacks, length: number): Promise<void> {
     try {
-      const result = await this.device.transferIn(endpoint.endpointNumber, Math.max(endpoint.packetSize || 64, 512));
+      const result = await this.device.transferIn(endpoint.endpointNumber, length);
       if (this.closed) return;
       if (result.status !== "ok") {
         if (result.status === "stall") {

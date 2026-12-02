@@ -16,6 +16,7 @@ static void execute(napi_env env, void *data) {
     Job *j = data;
     allblue_channel_t *ch = j->channel ? j->channel->raw : NULL;
     switch (j->op) {
+    case WIFI_SCAN: case WIFI_CURRENT: case WIFI_CONNECT: case WIFI_CLOSE: execute_radio(j); break;
     case OPEN: case LOOPBACK: j->status = open_channel(j); break;
     case DEVICES:
         j->status = j->api.allblue_devices(j->mode, NULL, NULL, &j->devices, &j->count);
@@ -60,6 +61,8 @@ static void discard(napi_env env, Job *j) {
     }
     if (j->devices) j->api.allblue_devices_free(j->devices, j->count);
     for (size_t i = 0; i < sizeof(j->strings)/sizeof(*j->strings); ++i) free(j->strings[i]);
+    arena_free(&j->arena);
+    if (j->radio.session) j->api.allblue_wifi_session_close(j->radio.session);
     free(j->bytes);
     if (j->work) napi_delete_async_work(env, j->work);
     free(j);
@@ -83,6 +86,8 @@ static void complete(napi_env env, napi_status status, void *data) {
             if (attach_channel(env, j->channel, &value)) {
                 j->channel = NULL;
             } else value = NULL;
+        } else if (j->op >= WIFI_SCAN) {
+            value = radio_value(env, j);
         } else if (j->op == DEVICES) {
             napi_create_array_with_length(env, j->count, &value);
             for (size_t i = 0; i < j->count; ++i)
@@ -97,8 +102,9 @@ static void complete(napi_env env, napi_status status, void *data) {
 }
 static int prepare(napi_env env, Job *j, napi_value *args) {
     int64_t n;
+    if (j->op >= WIFI_SCAN) return prepare_radio(env, j, args[2]);
     if (j->op == DEVICES) {
-        if (!number(env, args[2], 0, 4, &n)) return 0;
+        if (!number(env, args[2], 0, 5, &n)) return 0;
         j->mode = (int32_t)n;
         return 1;
     }
@@ -146,7 +152,7 @@ napi_value run_job(napi_env env, napi_callback_info info) {
     napi_value args[4], label, promise;
     void *ctx;
     int64_t op;
-    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], OPEN, CLOSE, &op)) return NULL;
+    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], OPEN, WIFI_CLOSE, &op)) return NULL;
     Binding *b = ctx;
     if (!b->loaded) return fail(env, "Library not loaded");
     Job *j = calloc(1, sizeof(*j));

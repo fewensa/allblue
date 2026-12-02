@@ -75,7 +75,7 @@ function namespace(config: () => MiniAppConfig) {
   function find(options?: DeviceOptions) {
     const settings = config();
     const api = host(settings);
-    return options?.transport === "net" ? discoverNet(api, options) : discover(api, settings, options);
+    return options?.transport === "net" ? discoverNet(api, { ...options, transport: "net" }) : discover(api, settings, options);
   }
   return {
     open: open,

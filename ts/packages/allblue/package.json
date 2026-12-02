@@ -58,6 +58,16 @@
         "types": "./build/miniapp.d.ts",
         "default": "./build/miniapp.js"
       }
+    },
+    "./net": {
+      "import": {
+        "types": "./build/net.d.mts",
+        "default": "./build/net.mjs"
+      },
+      "require": {
+        "types": "./build/net.d.ts",
+        "default": "./build/net.js"
+      }
     }
   },
   "files": [
@@ -71,6 +81,7 @@
     "@allbluex/core": "workspace:*",
     "@allbluex/node": "workspace:*",
     "@allbluex/web": "workspace:*",
-    "@allbluex/miniapp": "workspace:*"
+    "@allbluex/miniapp": "workspace:*",
+    "@allbluex/net": "workspace:*"
   }
 }

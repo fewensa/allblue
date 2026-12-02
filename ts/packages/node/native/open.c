@@ -3,8 +3,9 @@
 int parse_endpoint(napi_env env, Job *j, napi_value obj) {
     int64_t value;
     size_t strings = 0;
-    if (!number(env, property(env, obj, "transport"), 1, 4, &value)) return 0;
+    if (!number(env, property(env, obj, "transport"), 1, 5, &value)) return 0;
     j->mode = (int32_t)value;
+    if (j->mode == ALLBLUE_TRANSPORT_NET) return parse_net(env, j, obj);
 #define FIELD(member, key, low, high, fallback) do { \
     napi_value v = property(env, obj, key); value = fallback; \
     if (v && !number(env, v, low, high, &value)) return 0; \
@@ -128,6 +129,8 @@ int open_channel(Job *j) {
     case ALLBLUE_TRANSPORT_BLE: return j->api.allblue_open_ble(&j->endpoint.ble, out);
     case ALLBLUE_TRANSPORT_CLASSIC: return j->api.allblue_open_classic(&j->endpoint.classic, out);
     case ALLBLUE_TRANSPORT_USB: return j->api.allblue_open_usb(&j->endpoint.usb, out);
+    case ALLBLUE_TRANSPORT_NET: return j->udp ? j->api.allblue_open_udp(&j->endpoint.udp, out)
+                                              : j->api.allblue_open_tcp(&j->endpoint.tcp, out);
     default: return j->api.allblue_open_serial(&j->endpoint.serial, out);
     }
 }

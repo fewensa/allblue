@@ -13,7 +13,10 @@ enum Transport {
   usb(3),
 
   /// Serial / UART transport.
-  serial(4);
+  serial(4),
+
+  /// TCP and UDP sockets.
+  net(5);
 
   const Transport(this.code);
 
@@ -28,6 +31,7 @@ enum Transport {
       2 => Transport.classic,
       3 => Transport.usb,
       4 => Transport.serial,
+      5 => Transport.net,
       _ => throw ArgumentError.value(code, 'code', 'Unknown ALLBlue transport'),
     };
   }

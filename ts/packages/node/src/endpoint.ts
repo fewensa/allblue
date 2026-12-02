@@ -5,6 +5,9 @@ export function nativeFlow(flow: CustomFlowConfig) {
 export function nativeEndpoint(e: Endpoint) {
   const transport = transports[e.transport];
   switch (e.transport) {
+    case "net": return e.protocol === "tcp" ? { ...e, transport, udp: 0,
+      ...e.keepalive, enableNagle: +(e.nodelay === false), disableKeepalive: +(e.keepalive === null) }
+      : { ...e, transport, udp: 1, broadcast: +(e.broadcast ?? false) };
     case "ble": return { ...e, transport, ivtFallbackOnCreditTimeout: +(e.ivtFallbackOnCreditTimeout ?? false), writeWithResponse: e.writeWithResponse === undefined ? -1 : +e.writeWithResponse,
       writeMode: writeModes[e.writeMode ?? "default"], profile: bleProfiles[e.profile ?? "auto"],
       customFlow: e.customFlow && nativeFlow(e.customFlow) };

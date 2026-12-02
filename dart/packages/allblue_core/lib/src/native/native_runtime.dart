@@ -6,6 +6,7 @@ import '../transport.dart';
 import 'custom_flow_bridge.dart';
 import 'ffi_channel.dart';
 import 'library_loader.dart';
+import 'net_open.dart';
 import 'watcher_doorbell.dart';
 import 'worker_isolate.dart';
 
@@ -22,6 +23,8 @@ final class NativeALLBlueRuntime implements ALLBlueRuntime {
     AllblueNativeLibrary.instance;
 
     switch (endpoint) {
+      case NetEndpoint():
+        return FfiALLBlueChannel.fromAddress(await openNet(endpoint));
       case BleEndpoint():
         CustomFlowBridge? flowBridge;
         if (endpoint.customFlow != null) {
