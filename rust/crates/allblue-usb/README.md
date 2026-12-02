@@ -1,0 +1,174 @@
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+
+# allblue-usb
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
+
+> **ALLBlue Marine Codename — Remora (USB Bulk, Vendor & Printer)**: Latches directly onto any USB host — including inbox Windows `usbprint.sys` printer queues — with zero kernel driver replacement.
+
+`allblue-usb` is the cross-platform USB Bulk, Vendor (`0xFF`), IEEE-1284 Printer (`0x07`), and CDC-Data (`0x0A`) transport crate for ALLBlue across Windows, Linux, macOS, and Android USB Host (OTG).
+
+---
+
+## Platform & Capability Support
+
+| Capability | Android | iOS | macOS | Windows | Linux |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Driverless `UsbPrint` *(`usbprint.sys` + IEEE-1284 Device ID)* | — | — | — | ✅ | — |
+| Native Bulk I/O *(`WinUSB` / `usbfs` / `IOKit`)* | — | — | ✅ | ✅ | ✅ |
+| USB Host Raw FD Handoff *(`android_fd`)* | ✅ | — | — | — | ✅ |
+| Optional `libusb` Backend *(`feature = "libusb"`)* | — | — | ✅ | ✅ | ✅ |
+| Native Rust `devices()` & Hotplug `discover()` | — | — | ✅ | ✅ | ✅ |
+| `open_usb` + Broadcast-Tee `watch` & `read_exact` | ✅ | — | ✅ | ✅ | ✅ |
+
+---
+
+## When to Depend on `allblue-usb` Directly
+
+- **Depend on [`allblue`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue)** for multi-transport applications using `ALLBlue::open`, `ALLBlue::devices`, and `ALLBlue::discover`.
+- **Depend on `allblue-usb` directly** when building USB-only tools, calling `open_usb(endpoint)` without Bluetooth/Serial dependencies, testing against `MockUsbBackend`, or inspecting Bulk interface selection with `backend::select_endpoints`.
+
+### Safety & Runtime Guarantees
+
+- `config.rs`, `discovery.rs`, `driver.rs`, and `windows_auto.rs` enforce **`#![forbid(unsafe_code)]`**.
+- Low-level Win32 `SetupAPI` / `usbprint.sys` and Linux/Android `usbfs` modules enforce `unsafe_op_in_unsafe_fn = "deny"`, `clippy::undocumented_unsafe_blocks = "deny"`, `clippy::unwrap_used = "deny"`, and `clippy::expect_used = "deny"`.
+- **Zero Tokio**: desktop async URB submission uses `nusb` + `futures-lite` on dedicated worker threads; Windows `UsbPrint` uses `Win32OverlappedStream` (`CancelIoEx` + blocking `GetOverlappedResult` DMA teardown).
+
+---
+
+## Installation & Cargo Features
+
+```toml
+[dependencies]
+allblue-usb = "0.1"
+
+# Optional libusb-1.0 compatibility backend (libusbK / UsbDk filter environments):
+# allblue-usb = { version = "0.1", features = ["libusb"] }
+```
+
+| Feature | Default | Dependencies Added | Description |
+| :--- | :---: | :--- | :--- |
+| *(none)* | Yes | Pure Rust (`nusb` on desktop) | Windows `UsbPrint` + `WinUSB`, Linux `usbfs`, macOS `IOKit`, and Android `usbfs` FD handoff with zero C library dependencies |
+| `libusb` | No | `rusb` (`0.9`) | Enables `UsbBackend::Libusb` and adds `libusb` as Stage 3 of `UsbBackend::Auto` on Windows |
+
+---
+
+## Windows Driverless Triple-Probe & Cross-Platform Dispatch
+
+Calling `open_usb(endpoint)` with `UsbBackend::Auto` on Windows automatically probes three driver stacks in order — preserving inbox Windows print queues while supporting custom vendor interfaces:
+
+```mermaid
+flowchart TD
+    OPEN["open_usb(UsbEndpoint)"]
+    AFD{"android_fd.is_some()?<br/>(Android / Linux)"}
+    URB["backend::android_fd<br/>dup(fd) + USBDEVFS_SUBMITURB"]
+    WIN{"Target OS?"}
+    P1["1. WindowsUsbPrintDriver<br/>GUID_DEVINTERFACE_USBPRINT<br/>SetupAPI + CfgMgr32 + OVERLAPPED"]
+    P2["2. NativeUsbBackend (nusb)<br/>Native WinUSB Bulk IN/OUT URBs"]
+    P3["3. LibusbBackend (feature = 'libusb')<br/>libusb-1.0 / libusbK / UsbDk"]
+    DIAG["Aggregated Diagnostics<br/>Detects usbser.sys COM binding,<br/>permission errors, or absent hardware"]
+    NUSB["NativeUsbBackend (nusb)<br/>Linux usbfs (auto-detach kernel driver)<br/>macOS IOKit"]
+
+    OPEN --> AFD
+    AFD -- "Yes" --> URB
+    AFD -- "No" --> WIN
+    WIN -- "Windows (Auto)" --> P1
+    P1 -- "Not UsbPrint" --> P2
+    P2 -- "Not WinUSB" --> P3
+    P3 -- "Failed" --> DIAG
+    WIN -- "Linux / macOS (Auto)" --> NUSB
+```
+
+### Automatic Bulk Interface Ranking (`select_endpoints`)
+
+When `interface_number`, `in_endpoint` (`0x81..=0x8F`), or `out_endpoint` (`0x01..=0x0F`) are left as `None`, `select_endpoints` ranks candidate interfaces deterministically:
+1. Class `0x07` *(IEEE-1284 Printer)*
+2. Class `0xFF` *(Vendor-Specific)*
+3. Class `0x0A` *(CDC-Data)*
+4. Other bulk interfaces *(skipping Audio `0x01`, HID `0x03`, and Mass Storage `0x08` unless `interface_number` is explicitly specified)*.
+
+---
+
+## OS Backend Matrix
+
+| Target OS | `UsbBackend::Auto` | `UsbBackend::UsbPrint` | `UsbBackend::WinUsb` | `UsbBackend::Libusb` | `android_fd: Some(fd)` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Windows** | `UsbPrint` -> `WinUsb` -> `Libusb` | Inbox `usbprint.sys` | Native `WinUSB` (`nusb`) | `rusb` *(feature `libusb`)* | — |
+| **Linux** | Direct `usbfs` (`nusb`) | — | Direct `usbfs` (`nusb`) | `rusb` *(feature `libusb`)* | `usbfs` raw FD |
+| **macOS** | `IOKit` (`nusb`) | — | `IOKit` (`nusb`) | `rusb` *(feature `libusb`)* | — |
+| **Android** | — | — | — | — | `UsbDeviceConnection.getFileDescriptor()` |
+
+---
+
+## Exported API Summary
+
+- **Connection & Config**: `open_usb(UsbEndpoint) -> Result<Channel>`, `UsbEndpoint::default_for(vid, pid)` (fields: `vid`, `pid`, `serial_number`, `interface_number`, `in_endpoint`, `out_endpoint`, `backend`, `android_fd`, `open_timeout`, `channel`), `UsbBackend` (`Auto = 0`, `UsbPrint = 1`, `WinUsb = 2`, `Libusb = 3`), `UsbDetail`.
+- **Driver & Traits**: `UsbChannelDriver::open(&dyn UsbTransportBackend, UsbEndpoint)`, `UsbTransportBackend`, `UsbConnection`.
+- **Discovery**: `devices(&dyn UsbTransportBackend, Option<DeviceFilter>)`, `discover(&dyn UsbTransportBackend, Option<DeviceFilter>)`, `UsbDeviceExt::to_endpoint`, `DeviceFilter`.
+- **Backend Helpers (`allblue_usb::backend`)**: `select_endpoints`, `BulkEndpoints`, `UsbInterface`, `NativeUsbBackend`, `LibusbBackend`, `MockUsbBackend`, `WindowsAutoBackend` *(Windows)*, `WindowsUsbPrintDriver` *(Windows)*, `android_fd` *(Linux/Android)*.
+
+---
+
+## Usage Examples
+
+### Driverless `open_usb` (`UsbBackend::Auto`) and Explicit Backend Pinning
+
+```rust
+use allblue_core::{Result, WriteMode};
+use allblue_usb::{open_usb, UsbBackend, UsbEndpoint};
+use std::time::Duration;
+
+fn query_printer() -> Result<()> {
+    // Probes UsbPrint -> WinUSB -> libusb on Windows; usbfs / IOKit on Linux / macOS
+    let ch = open_usb(UsbEndpoint::default_for(0x0FE6, 0x811E))?;
+    ch.clear_read_buffer();
+    ch.write(b"\x10\x04\x01", WriteMode::Default)?;
+
+    let mut status = [0u8; 1];
+    ch.read_exact(&mut status, Duration::from_secs(2))?;
+    ch.close()
+}
+
+fn open_explicit_interface() -> Result<allblue_core::Channel> {
+    let mut ep = UsbEndpoint::default_for(0x1209, 0x0001);
+    ep.backend = UsbBackend::WinUsb;
+    ep.interface_number = Some(0);
+    ep.in_endpoint = Some(0x81);
+    ep.out_endpoint = Some(0x01);
+    ep.serial_number = Some("SN-2026-01".into());
+    open_usb(ep)
+}
+```
+
+### Android USB Host (`UsbManager`) File-Descriptor Handoff
+
+```rust
+use allblue_core::Result;
+use allblue_usb::{open_usb, UsbEndpoint};
+
+fn open_from_android_usb_manager(vid: u16, pid: u16, granted_fd: i32) -> Result<allblue_core::Channel> {
+    let mut ep = UsbEndpoint::default_for(vid, pid);
+    ep.android_fd = Some(granted_fd);
+    open_usb(ep)
+}
+```
+
+### Live USB Hotplug Discovery
+
+```rust
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn watch_usb_arrivals() -> allblue_core::Result<()> {
+    use allblue_usb::{backend::NativeUsbBackend, discover, UsbDeviceExt};
+
+    for dev in discover(&NativeUsbBackend, None)? {
+        let _ep = dev.to_endpoint()?;
+        break; // Dropping DeviceWatcher stops the background PnP / hotplug worker
+    }
+    Ok(())
+}
+```
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

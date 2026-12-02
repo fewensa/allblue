@@ -1,65 +1,304 @@
-# ALLBlue Go SDK
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-The Go 1.22 module provides byte streams for BLE, Bluetooth Classic, USB, and serial. Import `github.com/fewensa/allblue/go/hid` for HID reports. Each package links its own native library. Building requires cgo and a C compiler.
+# github.com/fewensa/allblue/go
 
-## Native setup
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Go Reference](https://pkg.go.dev/badge/github.com/fewensa/allblue/go.svg)](https://pkg.go.dev/github.com/fewensa/allblue/go)
+[![Go 1.22+](https://img.shields.io/badge/Go-1.22%2B-00add8.svg)](https://github.com/fewensa/allblue/tree/main/go)
 
-From the checkout's `go/` directory, stage both host static libraries with:
+> **ALLBlue Marine Codename — The Legendary Sea (Go `io.ReadWriteCloser`)**: BLE, Bluetooth Classic, USB, Serial, and standalone HID for Go `1.22+` with `context.Context`, `SetDeadline`, and SHA-256 verified static `cgo` staging.
+
+`github.com/fewensa/allblue/go` is the idiomatic Go SDK for **ALLBlue**, linking a compact zero-Tokio native core. The root `allblue` package exposes three global functions — `Open`, `Devices`, and `Discover` — and a concurrency-safe `*Channel` that implements `io.ReadWriteCloser` alongside `net.Conn`-style `SetDeadline` / `SetReadDeadline` / `SetWriteDeadline` (`os.ErrDeadlineExceeded`). Discrete HID report hardware lives in the companion `github.com/fewensa/allblue/go/hid` subpackage.
+
+---
+
+## Platform & Capability Support
+
+| Capability | Windows | macOS | Linux | Android (NDK) | iOS (XCFramework) |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Prebuilt Static Staging (`allblue-setup`)** | ✅ | ✅ | ✅ | — | — |
+| **BLE** | ✅ | ✅ | ✅ | — | — |
+| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ | — | — |
+| **Bluetooth Classic (`MFi`)** | — | ✅ | — | — | — |
+| **USB** | ✅ | ✅ | ✅ | — | — |
+| **Serial** | ✅ | ✅ | ✅ | — | — |
+| **HID (Standalone `go/hid`)** | ✅ | ✅ | ✅ | — | — |
+| **`Watch` + `ReadExact` (Broadcast-Tee)** | ✅ | ✅ | ✅ | — | — |
+| **`WriteIvtFF03` / `CustomFlow`** | ✅ | ✅ | ✅ | — | — |
+
+---
+
+## The Four Seas & Companion Subpackages
+
+| Marine Codename | Hardware Bus | Go Import Path | Purpose |
+| :--- | :--- | :--- | :--- |
+| *Core Stream Hub* | Unified Streams | `github.com/fewensa/allblue/go` | `Open`, `Devices`, `Discover`, `*Channel`, `WriteMode`, `CustomFlowConfig`, errors |
+| **Flying Fish** | **BLE** *(GATT Central)* | `github.com/fewensa/allblue/go/ble` | `ble.Endpoint`, `Profile` (`ProfileAuto`, `ProfileIvtFF00`, `ProfileFscUART`, `ProfileCustom`) |
+| **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `github.com/fewensa/allblue/go/classic` | `classic.Endpoint` (`DeviceID`, `SPPUUID`, `MFiProtocol`, `Secure`) |
+| **Remora** | **USB** *(Bulk / Vendor / Printer)* | `github.com/fewensa/allblue/go/usb` | `usb.Endpoint` (`VID`, `PID`, `BackendAuto`, `BackendUsbPrint`, `BackendWinUSB`, `BackendLibusb`) |
+| **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `github.com/fewensa/allblue/go/serial` | `serial.Endpoint` (`Path`, `BaudRate`, `DataBits`, `Parity`, `StopBits`, `FlowControl`) |
+| **Anglerfish** *(HID)* | **HID** *(Discrete Reports)* | `github.com/fewensa/allblue/go/hid` | Standalone report I/O (`hid.Devices`, `hid.Discover`, `hid.Open`, `*hid.Device`) |
+
+---
+
+## Installation & `allblue-setup` Native Library Staging
+
+Add the Go module to your `go.mod`:
 
 ```sh
-ALLBLUE_BUILD_FROM_SOURCE=1 go generate .
-go test ./...
+go get github.com/fewensa/allblue/go@v0.1.0
 ```
 
-Source mode uses Cargo's offline cache, the `release-ffi` profile, and four build jobs. Populate the Rust dependency cache first with `cargo fetch --manifest-path ../rust/Cargo.toml`. Linux and macOS source builds also use the repository's static-library slimming script.
-
-The setup command checks these sources in order:
-
-1. `ALLBLUE_LIB_DIR` containing the two release static libraries.
-2. `ALLBLUE_BUILD_FROM_SOURCE=1` or `true` for a local checkout.
-3. The verified host cache under `ALLBLUE_CACHE_DIR` or the platform user cache.
-4. The SDK's SHA-256-pinned release archive, downloaded from GitHub or `ALLBLUE_MIRROR_URL`. Set `ALLBLUE_OFFLINE=1` to require a verified cache hit.
-
-Before release pins are published, use a local library directory or source mode. For an application outside this checkout, install the libraries to a writable directory and pass that path to cgo:
+Because Go's module cache (`$GOMODCACHE`) is read-only, `cmd/allblue-setup` downloads, SHA-256 verifies, and stages the slim static libraries (`liballblue.a` and `liballblue_hid.a`) into a writable directory for `cgo`:
 
 ```sh
-go run github.com/fewensa/allblue/go/cmd/allblue-setup -out "$PWD/native"
-CGO_LDFLAGS="-L$PWD/native" go build ./...
+# 1. Stage SHA-256 verified static archives for the current GOOS/GOARCH
+go run github.com/fewensa/allblue/go/cmd/allblue-setup@v0.1.0 -out ./third_party/allblue
+
+# 2. Build or test with CGO_LDFLAGS pointing at the staged directory
+CGO_LDFLAGS="-L$(pwd)/third_party/allblue" go build ./...
 ```
 
-The module carries ABI v1 headers. The linker accepts `liballblue` and `liballblue_hid`. When using shared libraries, configure the platform runtime library path as well.
+- **Linux System Dependency**: BlueZ BLE links against `libdbus-1` (`apt install libdbus-1-dev` / `dnf install dbus-devel`).
+- **Repository Checkouts**: Inside the `go/` directory of an ALLBlue checkout, `go generate ./...` stages directly into `internal/ffi/lib/<GOOS>_<GOARCH>`, so `go test -race ./...` works without setting `CGO_LDFLAGS`.
 
-## Serial stream
+### Prebuilt Static Archive Coverage
+
+| `GOOS` | `GOARCH` | Verified Release Archive | Native OS Drivers |
+| :--- | :--- | :--- | :--- |
+| `linux` | `amd64`, `arm64`, `arm` | `linux-{x86_64-gnu,aarch64-gnu,armv7-gnueabihf}.tar.gz` | BlueZ D-Bus, BlueZ RFCOMM, `usbfs` / `libusb`, `termios`, `hidraw` |
+| `darwin` | `arm64`, `amd64` | `macos-universal.tar.gz` | CoreBluetooth, IOBluetooth / MFi EA, IOKit / `libusb`, `termios`, `IOHIDManager` |
+| `windows` | `amd64`, `arm64`, `386` | `windows-{x86_64,aarch64,i686}.zip` | WinRT BLE, Winsock RFCOMM, `usbprint.sys` + WinUSB + `libusb`, Win32 COM & HidD |
+
+---
+
+## Architecture & Broadcast-Tee Channel Flow
+
+Inbound hardware packets fan out in native code before entering Go. Push channels (`ch.Watch(ctx)`) and `io.Reader` pulls (`ch.Read`, `ch.ReadExact`, `bufio.Reader`) read from independent queues and never steal bytes from one another:
+
+```text
+Hardware Endpoint (ble.Endpoint | classic.Endpoint | usb.Endpoint | serial.Endpoint)
+  |
+  +-- Inbound RX --> [ Native Broadcast-Tee ]
+  |                        |
+  |                        +--> Track A: ch.Watch(ctx) <-chan []byte
+  |                        |             ch.WatchState(ctx) <-chan ConnectionState
+  |                        |
+  |                        +--> Track B: ch.Read(p) / ch.ReadExact(p) / ch.TryRead(p)
+  |                                      ch.ClearReadBuffer() flushes Track B only
+  |
+  +-- Outbound TX <- ch.Write(p) / ch.WriteWithMode(p, mode)
+                       WriteDefault (0) | WriteSinglePacket (1) | WriteChunked (2)
+                       WriteIvtFF03 (3) | WriteCustomFlow (1000)
+```
+
+---
+
+## Quick Start
+
+### Discovery, `Open`, `bufio.Reader`, and Deadlines
 
 ```go
-ch, err := allblue.Open(ctx, serial.Endpoint{Path: "/dev/ttyUSB0", BaudRate: 115200})
-if err != nil {
-    return err
-}
-defer ch.Close()
+package main
 
-packets := ch.Watch(ctx)
-go func() {
-    for packet := range packets {
-        log.Printf("received %x", packet)
-    }
-}()
+import (
+	"bufio"
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"time"
 
-if err := ch.SetDeadline(time.Now().Add(time.Second)); err != nil {
-    return err
+	"github.com/fewensa/allblue/go"
+	"github.com/fewensa/allblue/go/serial"
+	"github.com/fewensa/allblue/go/usb"
+)
+
+func run(ctx context.Context, payload []byte) error {
+	// 1. Live BLE discovery — cancelling scanCtx stops the underlying OS Bluetooth scan
+	scanCtx, stopScan := context.WithTimeout(ctx, 3*time.Second)
+	defer stopScan()
+	devCh, err := allblue.Discover(scanCtx, allblue.TransportBle, func(d allblue.ALLBlueDevice) bool {
+		return strings.HasPrefix(d.Name, "PRT-")
+	})
+	if err == nil {
+		for dev := range devCh {
+			ep, _ := dev.ToEndpoint()
+			_ = ep
+			stopScan()
+		}
+	}
+
+	// 2. USB Bulk / Printer write (auto-probes usbprint.sys -> WinUSB -> libusb on Windows)
+	uCh, err := allblue.Open(ctx, usb.Endpoint{
+		VID:     0x0FE6,
+		PID:     0x811E,
+		Backend: usb.BackendAuto,
+	})
+	if err != nil {
+		return err
+	}
+	defer uCh.Close()
+	if _, err := uCh.Write(payload); err != nil {
+		return err
+	}
+
+	// 3. Serial UART with standard library bufio.Reader + SetReadDeadline
+	sCh, err := allblue.Open(ctx, serial.Endpoint{
+		Path:        "/dev/ttyUSB0",
+		BaudRate:    115200,
+		DataBits:    8,
+		Parity:      serial.ParityNone,
+		StopBits:    1,
+		FlowControl: serial.FlowRTSCTS,
+	})
+	if err != nil {
+		return err
+	}
+	defer sCh.Close()
+
+	_ = sCh.ClearReadBuffer()
+	_, _ = sCh.Write([]byte("AT+VER?\r\n"))
+	_ = sCh.SetReadDeadline(time.Now().Add(2 * time.Second))
+
+	line, err := bufio.NewReader(sCh).ReadString('\n')
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		return err
+	}
+	_ = line
+	return nil
 }
-if _, err := ch.Write([]byte("AT\r\n")); err != nil {
-    return err
-}
-reply, err := bufio.NewReader(ch).ReadString('\n')
 ```
 
-`Watch` and `WatchState` have independent 64-item buffers. They drop new events when full. Reading and clearing the byte stream leaves those subscriptions intact. Cancel the context to stop discovery or unsubscribe. Channel close wakes readers and drains callbacks. A drained disconnected reader returns `io.EOF`.
+### BLE Flow Control (`WriteIvtFF03` & `CustomFlowConfig`)
 
-An expired deadline returns an error matching `os.ErrDeadlineExceeded`. Expiring a write already inside the native driver closes the channel to interrupt it. An already expired deadline prevents a new write. The ABI does not report a partial write count on failure.
+```go
+package main
 
-For a custom BLE flow, supply `ble.Endpoint.CustomFlow` when opening directly in `allblue.WriteCustomFlow` mode, or call `SetCustomFlow` before the first custom-mode write. The parser runs synchronously on the driver thread. Keep it short and return the credit and MTU updates directly. Avoid blocking on channel operations inside the parser.
+import (
+	"context"
+	"encoding/binary"
 
-## HID reports
+	"github.com/fewensa/allblue/go"
+	"github.com/fewensa/allblue/go/ble"
+)
 
-`hid.Devices(filter)` and `hid.Discover(ctx, filter)` yield `hid.Info` values for `hid.Open`. Pass the report ID separately from the payload to output and feature calls. `ReadInputReport` returns the ID and byte count. `WatchInputReports` receives an independent copy. A zero read timeout polls and a negative timeout waits until input or close.
+func sendWithCustomFlow(ctx context.Context, payload []byte) error {
+	ch, err := allblue.Open(ctx, ble.Endpoint{
+		DeviceID:          "AA:BB:CC:DD:EE:FF",
+		Profile:           ble.ProfileCustom,
+		ServiceUUID:       "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+		WriteUUID:         "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+		NotifyUUID:        "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+		FlowUUID:          "6e400004-b5a3-f393-e0a9-e50e24dcca9e",
+		WriteWithResponse: ble.WriteWithoutResponse,
+		WriteMode:         allblue.WriteCustomFlow,
+	})
+	if err != nil {
+		return err
+	}
+	defer ch.Close()
+
+	err = ch.SetCustomFlow(allblue.CustomFlowConfig{
+		InitialCredits: 4,
+		InitialMTU:     180,
+		ParsePacket: func(pkt []byte) allblue.FlowDecision {
+			if len(pkt) >= 4 && pkt[0] == 0xA5 {
+				return allblue.FlowDecision{
+					CreditDelta: int32(pkt[1]),
+					NewMTU:      int32(binary.LittleEndian.Uint16(pkt[2:4])),
+				}
+			}
+			return allblue.FlowDecision{}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	return ch.WriteWithMode(payload, allblue.WriteCustomFlow)
+}
+```
+
+### Discrete HID Reports (`github.com/fewensa/allblue/go/hid`)
+
+```go
+package main
+
+import (
+	"context"
+	"time"
+
+	"github.com/fewensa/allblue/go/hid"
+)
+
+func runHid(ctx context.Context) error {
+	list, err := hid.Devices(func(i hid.Info) bool {
+		return i.VID == 0x05E0 && i.UsagePage == 0xFF00
+	})
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	dev, err := hid.Open(list[0])
+	if err != nil {
+		return err
+	}
+	defer dev.Close()
+
+	watchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	reports := dev.WatchInputReports(watchCtx)
+	_ = reports
+
+	if err := dev.SendFeatureReport(0x02, []byte{0x01, 0x05}); err != nil {
+		return err
+	}
+	feat := make([]byte, 64)
+	_, _ = dev.GetFeatureReport(0x02, feat)
+
+	_, _ = dev.WriteOutputReport(0x01, []byte{0xA0, 0x01, 0x00})
+	inBuf := make([]byte, 64)
+	reportID, n, err := dev.ReadInputReport(inBuf, 2*time.Second)
+	_, _ = reportID, n
+	return err
+}
+```
+
+---
+
+## API Reference Overview
+
+### Global Functions & `*Channel` (`ALLBlueChannel`)
+
+| Function / Method | Signature | Semantics |
+| :--- | :--- | :--- |
+| `allblue.Open` | `(ctx context.Context, ep Endpoint) (*Channel, error)` | Opens channel; `ctx` deadline bounds connect/open timeout and cancels cleanly. |
+| `allblue.Devices` | `(t Transport, filter func(ALLBlueDevice) bool) ([]ALLBlueDevice, error)` | Returns a filtered hardware snapshot; `d.ToEndpoint()` builds an `Endpoint`. |
+| `allblue.Discover` | `(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool) (<-chan ALLBlueDevice, error)` | Streams live discoveries until `ctx` is canceled. |
+| `(*Channel).State` / `MaxPacketSize` | `State() ConnectionState` · `MaxPacketSize() int` | Current connection state (`StateConnecting`..`StateDisconnected`) and packet size. |
+| `(*Channel).Write` / `WriteWithMode` | `Write(p []byte) (int, error)` · `WriteWithMode(p []byte, mode WriteMode) error` | Sends `p`; returns `io.ErrClosedPipe` when closed or `ErrTimeout` on write deadline. |
+| `(*Channel).Read` / `ReadExact` / `TryRead` | `Read(p []byte) (int, error)` · `ReadExact(p []byte) error` · `TryRead(p []byte) (int, error)` | `Read` maps disconnect to `io.EOF`; `ReadExact` uses `io.ReadFull`; `TryRead` never blocks. |
+| `(*Channel).ClearReadBuffer` | `() error` | Flushes Track B pull buffer without affecting `Watch(ctx)`. |
+| `(*Channel).Watch` / `WatchState` | `Watch(ctx) <-chan []byte` · `WatchState(ctx) <-chan ConnectionState` | Independent Track A subscriptions closed automatically on disconnect or `ctx.Done()`. |
+| `(*Channel).SetCustomFlow` | `(config CustomFlowConfig) error` | Installs, replaces, or clears (`ParsePacket: nil`) custom flow control. |
+| `(*Channel).SetDeadline` | `SetDeadline(t)` · `SetReadDeadline(t)` · `SetWriteDeadline(t) error` | Dynamic deadlines that wake in-flight reads and writes (`ErrTimeout == os.ErrDeadlineExceeded`). |
+| `(*Channel).Close` | `() error` | Safe concurrent close; wakes blocked goroutines and releases native handles once. |
+
+### Error Sentinels (`errors.Is`)
+
+Native failures return `*allblue.Error{Code, OSError, Message}`, which unwraps to standard sentinels: `ErrInvalidArg`, `ErrNotFound`, `ErrPermission`, `ErrTimeout` (`os.ErrDeadlineExceeded`), `ErrDisconnected`, `ErrPacketTooBig`, `ErrUnsupported`, and `ErrBusy`.
+
+---
+
+## Resolver Environment Variables (`cmd/allblue-setup`)
+
+| Environment Variable | Behavior |
+| :--- | :--- |
+| `ALLBLUE_LIB_DIR` | Stages `liballblue.a` / `liballblue_hid.a` (or `*_static.lib` on Windows) from this directory. |
+| `ALLBLUE_BUILD_FROM_SOURCE=1` | Builds `allblue-ffi` and `allblue-hid-ffi` from `-root` via Cargo (`--profile release-ffi`). |
+| `ALLBLUE_CACHE_DIR` | Overrides the SHA-256 verified archive cache directory. |
+| `ALLBLUE_MIRROR_URL` | Overrides `https://github.com/fewensa/allblue/releases/download`. |
+| `ALLBLUE_OFFLINE=1` | Requires `ALLBLUE_LIB_DIR`, source build, or a verified local cache hit. |
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

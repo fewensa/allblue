@@ -1,61 +1,258 @@
-# ALLBlue for Swift
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-The package provides two Swift 6 libraries for iOS 14+, macOS 12+, and Linux. Import `ALLBlue` for BLE, Classic, USB, and serial channels. Import `ALLBlueHid` independently for discrete HID reports. Both products include their privacy manifest.
+# ALLBlue & ALLBlueHid (Swift 6)
 
-## Local build
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Swift 6.0](https://img.shields.io/badge/Swift-6.0%20Strict%20Concurrency-f05138.svg)](https://github.com/fewensa/allblue-swift)
+[![Platforms](https://img.shields.io/badge/Platforms-iOS%2014%2B%20%7C%20macOS%2012%2B%20%7C%20Linux-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-From the repository root, build the native libraries and run the Swift tests:
+> **ALLBlue Marine Codename — The Legendary Sea (Apple & Linux SwiftPM)**: Swift 6 `Sendable` `async/await` & `AsyncThrowingStream` SDK with SHA-256 pinned 5-slice Apple `XCFramework` bundles and `PrivacyInfo.xcprivacy`.
 
-```sh
-export CARGO_BUILD_JOBS=4
-cargo build --manifest-path rust/Cargo.toml --release -p allblue-ffi -p allblue-hid-ffi
-ALLBLUE_BUILD_FROM_SOURCE=1 swift test --package-path swift
-```
+**ALLBlue for Swift** (`https://github.com/fewensa/allblue-swift.git`) delivers strict-concurrency-clean (`-strict-concurrency=complete`) Swift 6 bindings over **ALLBlue**'s compact zero-Tokio native library. It ships two independent SwiftPM library products in one package — `ALLBlue` for unified byte streams and `ALLBlueHid` for discrete HID report devices — backed by prebuilt 5-slice Apple `XCFramework`s on iOS 14+ and macOS 12+, plus native shared/static linking on Linux.
 
-Set `ALLBLUE_LIB_DIR` to an absolute library directory to use a different build. Either variable selects the local C targets, which import the repository's public headers. The linker accepts both packaged names (`liballblue` and `liballblue_hid`) and Cargo output names (with the `_ffi` suffix). Keep this directory available to the dynamic loader when using shared libraries.
+---
 
-## Apple binaries
+## Platform & Capability Support
 
-Add the binary distribution to your Swift package dependencies:
+| Capability | iOS 14+ | macOS 12+ | Linux |
+| :--- | :---: | :---: | :---: |
+| **`ALLBlue` — BLE** | ✅ | ✅ | ✅ |
+| **`ALLBlue` — Classic MFi** | ✅ | ✅ | — |
+| **`ALLBlue` — Classic SPP** | — | ✅ | ✅ |
+| **`ALLBlue` — USB** | — | ✅ | ✅ |
+| **`ALLBlue` — Serial** | — | ✅ | ✅ |
+| **`ALLBlue` — `AsyncThrowingStream` `watch` + `readExact`** | ✅ | ✅ | ✅ |
+| **`ALLBlue` — `ivtFf03` / `CustomFlow`** | ✅ | ✅ | ✅ |
+| **`ALLBlueHid` — `Output` / `Input` / `Feature` Reports** | — | ✅ | ✅ |
+
+---
+
+## The Four Seas & `ALLBlueHid` Products
+
+| Marine Codename | Hardware Bus | SwiftPM Product | Native OS Drivers |
+| :--- | :--- | :---: | :--- |
+| **Flying Fish** | **BLE** *(GATT Central)* | `ALLBlue` | Apple `CoreBluetooth` · Linux BlueZ D-Bus |
+| **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `ALLBlue` | iOS/macOS `ExternalAccessory` (MFi) · macOS `IOBluetooth` · Linux BlueZ RFCOMM |
+| **Remora** | **USB** *(Bulk / Vendor / Printer)* | `ALLBlue` | macOS `IOKit` + `libusb` · Linux `usbfs` + `libusb` |
+| **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `ALLBlue` | macOS & Linux POSIX `termios` |
+| **Anglerfish** *(Sibling)* | **HID** *(Discrete Reports)* | `ALLBlueHid` | macOS `IOHIDManager` · Linux `hidraw` / `uhid` |
+
+---
+
+## Installation (Swift Package Manager)
+
+Add `allblue-swift` to your `Package.swift` or Xcode **Package Dependencies** and attach `ALLBlue`, `ALLBlueHid`, or both to your target:
 
 ```swift
-.package(url: "https://github.com/fewensa/allblue-swift", from: "0.1.0")
+dependencies: [
+    .package(url: "https://github.com/fewensa/allblue-swift.git", from: "0.1.0"),
+],
+targets: [
+    .target(
+        name: "MyHardwareApp",
+        dependencies: [
+            .product(name: "ALLBlue", package: "allblue-swift"),
+            .product(name: "ALLBlueHid", package: "allblue-swift"), // optional standalone HID product
+        ]
+    ),
+]
 ```
 
-Select the `ALLBlue` or `ALLBlueHid` product. Pushing the main repository release tag with `git tag vX.Y.Z && git push origin vX.Y.Z` publishes the matching binary package.
+### Apple Platform `Info.plist` Requirements
 
-## Channels
+Both `ALLBlue` and `ALLBlueHid` embed App Store `PrivacyInfo.xcprivacy` manifests automatically. Declare the standard Apple hardware usage keys in your app's `Info.plist` for the transports you open:
+
+- **BLE (`CoreBluetooth`) / macOS Classic**: `NSBluetoothAlwaysUsageDescription`
+- **iOS / macOS MFi (`ExternalAccessory`)**: `UISupportedExternalAccessoryProtocols` (listing each protocol string such as `"com.vendor.datapath"`)
+
+---
+
+## Architecture & Broadcast-Tee Concurrency
+
+Inbound frames are fanned out in native code before reaching Swift's structured concurrency runtime. `ch.watch()` (`AsyncThrowingStream<Data, Error>`) and `ch.read()` / `ch.readExact()` never steal bytes from one another, and cancelling a `Task` or breaking out of `for try await` immediately triggers `onTermination` to stop native scans or watcher callbacks:
+
+```mermaid
+flowchart LR
+    HW["ALLBlueEndpoint<br/>.ble · .classic · .usb · .serial"]
+    TEE(("Native<br/>Broadcast-Tee"))
+    TA["Track A · Async Streams<br/>ch.watch() -> AsyncThrowingStream&lt;Data, Error&gt;<br/>ch.watchState() -> AsyncStream&lt;ConnectionState&gt;"]
+    TB["Track B · Pull Ring Buffer<br/>await ch.read() · await ch.readExact() · ch.tryRead()<br/>ch.clearReadBuffer() leaves Track A intact"]
+    TX["Outbound WriteMode<br/>.default (0) · .singlePacket (1) · .chunked (2)<br/>.ivtFf03 (3) · .customFlow (1000)"]
+
+    HW -- "Inbound RX" --> TEE
+    TEE --> TA
+    TEE --> TB
+    TX -- "await ch.write(data, mode:)" --> HW
+```
+
+---
+
+## Quick Start
+
+### Discovery, `ALLBlue.open`, and Dual-Track `watch()`
 
 ```swift
 import ALLBlue
 import Foundation
 
-func exchange(path: String) async throws -> Data {
-    let channel = try await ALLBlue.open(.serial(path: path))
-    defer { channel.close() }
+func printOverBle(payload: Data) async throws {
+    // 1. Live BLE discovery — breaking out of the loop cancels the OS CoreBluetooth/BlueZ scan
+    var discoveredEndpoint: ALLBlueEndpoint?
+    for try await device in ALLBlue.discover(
+        transport: .ble,
+        filter: { $0.name?.hasPrefix("PRT-") == true }
+    ) {
+        discoveredEndpoint = device.toEndpoint()
+        break
+    }
 
-    async let reply = channel.readExact(length: 2, timeout: 1)
-    try await channel.write(Data([0x41, 0x0D]))
-    return try await reply
+    // 2. Open with built-in IVT FF03 credit & dynamic MTU flow control
+    let ch = try await ALLBlue.open(
+        discoveredEndpoint ?? .ble(
+            deviceId: "AA:BB:CC:DD:EE:FF",
+            profile: .ivtFf00,
+            writeMode: .ivtFf03
+        )
+    )
+    defer { ch.close() }
+
+    // 3. Observe inbound packets on Track A without stealing from Track B `readExact`
+    let tap = Task {
+        for try await chunk in ch.watch() {
+            print("Wiretap observed \(chunk.count) bytes")
+            break
+        }
+    }
+    defer { tap.cancel() }
+
+    try ch.clearReadBuffer()
+    try await ch.write(payload, mode: .ivtFf03)
+    let ack = try await ch.readExact(length: 4, timeout: 3.0)
+    print("Printer ACK: \(ack as NSData)")
 }
 ```
 
-Use `ALLBlue.devices(transport:filter:)` for a snapshot or iterate `ALLBlue.discover(transport:filter:)` for live discovery. A device's `toEndpoint()` preserves the identifiers needed to open it. Timeouts use seconds. Each `watch(queueCapacity:)` receives an independent copy of incoming packets. Its bounded buffer drops the oldest packet on overflow. Direct reads and `clearReadBuffer()` operate on a separate byte queue. Cancel the consuming task to detach a watcher or stop a scan.
+### Custom BLE Flow Control, Apple MFi, macOS USB, and Serial
 
-For user-defined flow control, install a `CustomFlowConfig` and write with `.customFlow`. The synchronous parser receives one flow packet and returns the credit delta and new MTU (zero keeps the current MTU). Pass `nil` to clear the parser.
+```swift
+import ALLBlue
+import Foundation
 
-## HID reports
+func configureEndpoints(payload: Data) async throws {
+    // Custom GATT UUIDs + @Sendable CustomFlowConfig parser
+    let customFlow = CustomFlowConfig(initialCredits: 8, initialMtu: 200) { pkt in
+        guard pkt.count >= 4, pkt[0] == 0xA5 else { return FlowDecision() }
+        let mtu = Int32(pkt[2]) | (Int32(pkt[3]) << 8)
+        return FlowDecision(creditDelta: Int32(pkt[1]), newMtu: mtu)
+    }
+
+    let ble = try await ALLBlue.open(
+        .ble(
+            deviceId: "AA:BB:CC:DD:EE:FF",
+            profile: .custom,
+            serviceUuid: "6E400001-B5A3-F393-E0A9-E50E24DCCA9E",
+            writeUuid:   "6E400002-B5A3-F393-E0A9-E50E24DCCA9E",
+            notifyUuid:  "6E400003-B5A3-F393-E0A9-E50E24DCCA9E",
+            flowUuid:    "6E400004-B5A3-F393-E0A9-E50E24DCCA9E",
+            writeWithResponse: false,
+            writeMode: .customFlow,
+            customFlow: customFlow
+        )
+    )
+    defer { ble.close() }
+    try await ble.write(payload, mode: .customFlow)
+
+    // iOS / macOS Apple MFi ExternalAccessory
+    let mfi = try await ALLBlue.open(
+        .classic(deviceId: "00112233-4455-6677-8899-AABBCCDDEEFF", mfiProtocol: "com.vendor.datapath")
+    )
+    defer { mfi.close() }
+    try await mfi.write(payload)
+
+    #if os(macOS) || os(Linux)
+    // USB & Serial UART on macOS / Linux
+    let usb = try await ALLBlue.open(.usb(vid: 0x0FE6, pid: 0x811E, backend: .auto))
+    defer { usb.close() }
+    try await usb.write(payload)
+
+    let uart = try await ALLBlue.open(
+        .serial(path: "/dev/cu.usbserial-1410", baudRate: 115_200, flowControl: .rtsCts)
+    )
+    defer { uart.close() }
+    try await uart.write(Data("AT+VER?\r\n".utf8))
+    #endif
+}
+```
+
+### Standalone Discrete HID Reports (`import ALLBlueHid`)
 
 ```swift
 import ALLBlueHid
 import Foundation
 
-func exchangeReport(with info: ALLBlueHidInfo) async throws -> HidInputReport {
-    let device = try await ALLBlueHidDevice.open(info)
-    defer { device.close() }
-    try await device.writeOutputReport(reportId: 2, data: Data([0, 7]))
-    return try await device.readInputReport(maxBytes: 64)
+func readHidScanner() async throws {
+    let devices = try await ALLBlueHidDevice.devices { info in
+        info.vid == 0x05E0 && info.usagePage == 0xFF00
+    }
+    guard let first = devices.first else { return }
+
+    let hid = try await ALLBlueHidDevice.open(first)
+    defer { hid.close() }
+
+    try hid.clearReadBuffer()
+    try await hid.sendFeatureReport(reportId: 0x02, data: Data([0x01, 0x05, 0x00, 0x00]))
+    let feature = try await hid.getFeatureReport(reportId: 0x02, maxBytes: 64)
+    _ = feature
+
+    try await hid.writeOutputReport(reportId: 0x01, data: Data([0xA0, 0x01, 0x00]))
+    let report = try await hid.readInputReport(maxBytes: 64, timeout: 2.0)
+    print("HID report 0x\(String(report.reportId, radix: 16)): \(report.data.count) bytes")
 }
 ```
 
-Obtain devices with `ALLBlueHidDevice.devices(filter:)` or `discover(filter:)`. Supply the report ID separately from its payload, including ID zero for unnumbered reports. Feature reports use the same convention. A short input buffer leaves the complete report queued for a larger read.
+---
+
+## API Reference Overview
+
+### `ALLBlue` & `ALLBlueChannel`
+
+- **Discovery & Open**:
+  - `ALLBlue.open(_ endpoint: ALLBlueEndpoint) async throws -> ALLBlueChannel`
+  - `ALLBlue.devices(transport: Transport = .all, filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil) async throws -> [ALLBlueDevice]`
+  - `ALLBlue.discover(transport: Transport = .all, filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil) -> AsyncThrowingStream<ALLBlueDevice, Error>`
+- **`ALLBlueChannel` (11 Unified Members)**:
+  - `state: ConnectionState` · `maxPacketSize: Int`
+  - `write(_ data: Data, mode: WriteMode = .default) async throws`
+  - `read(maxBytes: Int = 4096, timeout: TimeInterval = 2) async throws -> Data`
+  - `readExact(length: Int, timeout: TimeInterval = 2) async throws -> Data`
+  - `tryRead(maxBytes: Int = 4096) throws -> Data` · `clearReadBuffer() throws`
+  - `watch(queueCapacity: Int = 256) -> AsyncThrowingStream<Data, Error>`
+  - `watchState() -> AsyncStream<ConnectionState>`
+  - `setCustomFlow(_ config: CustomFlowConfig?) throws`
+  - `close()` (idempotent; also invoked automatically in `deinit`)
+- **Errors**: `ALLBlueError` (`LocalizedError`, `Sendable`) with `code: ALLBlueError.Code` (`.invalidArgument`, `.notFound`, `.permission`, `.timeout`, `.disconnected`, `.packetTooBig`, `.unsupported`, `.busy`, `.io`, `.internalError`) and `message: String`.
+
+### `ALLBlueHid` (`ALLBlueHidDevice`)
+
+- `ALLBlueHidDevice.devices(filter:) async throws -> [ALLBlueHidInfo]`
+- `ALLBlueHidDevice.discover(filter:) -> AsyncThrowingStream<ALLBlueHidInfo, Error>`
+- `ALLBlueHidDevice.open(_ info: ALLBlueHidInfo) async throws -> ALLBlueHidDevice`
+- `writeOutputReport(reportId: UInt8, data: Data) async throws` · `readInputReport(maxBytes: Int = 4096, timeout: TimeInterval = 2) async throws -> HidInputReport`
+- `sendFeatureReport(reportId: UInt8, data: Data) async throws` · `getFeatureReport(reportId: UInt8, maxBytes: Int = 4096) async throws -> Data`
+- `watchInputReports(queueCapacity: Int = 256) -> AsyncThrowingStream<HidInputReport, Error>` · `clearReadBuffer() throws` · `close()`
+
+---
+
+## Local Source Builds, Linux Linking & Mirror Overrides
+
+On Apple platforms, `allblue-swift` downloads SHA-256 verified 5-slice `XCFramework` bundles (`ios-arm64`, `ios-arm64_x86_64-simulator`, `ios-arm64_x86_64-maccatalyst`, `macos-arm64_x86_64`) automatically. For Linux builds, local development checkouts, or enterprise mirrors, `Package.swift` honors:
+
+| Environment Variable | Behavior |
+| :--- | :--- |
+| `ALLBLUE_LIB_DIR` | Switches SwiftPM from binary `XCFramework` targets to local `-L` / `-rpath` linking against `liballblue` & `liballblue_hid` (required on Linux). |
+| `ALLBLUE_BUILD_FROM_SOURCE=1` | Links against `rust/target/release-ffi` (or `ALLBLUE_LIB_DIR`) inside an ALLBlue source checkout. |
+| `ALLBLUE_MIRROR_URL` | Rewrites binary `XCFramework` download URLs while preserving SwiftPM SHA-256 checksum verification. |
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

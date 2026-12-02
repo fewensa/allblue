@@ -1,0 +1,170 @@
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+
+# allblue-ble
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
+
+> **ALLBlue Marine Codename — Flying Fish (BLE GATT Central)**: Skims across low-energy radio waves in agile bursts with dynamic `ATT_MTU - 3` slicing, OS write-queue backpressure, and `IvtFf03` credit flow.
+
+`allblue-ble` is the cross-platform Bluetooth Low Energy GATT Central driver crate for ALLBlue, unifying peripheral scanning, GATT service/characteristic resolution, CCCD subscription ordering, and dynamic PDU pacing across Windows, macOS, iOS, Linux, and Android.
+
+---
+
+## Platform & Capability Support
+
+| Capability | Android | iOS | macOS | Windows | Linux |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `devices` & Live `discover` *(`DeviceWatcher`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `BleChannelDriver::open` / `close` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `BleProfile` *(`Auto` / `IvtFf00` / `FscUart` / `Custom`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `WriteMode::IvtFf03` Credit Flow & Auto `Chunked` Fallback | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Dynamic `ATT_MTU - 3` Slicing & OS Write Backpressure | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `negotiated_mtu()` & `read_rssi()` Inspection | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Broadcast-Tee `watch` + `read_exact` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| `MacExtractor` Manufacturer Payload Parsing | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+---
+
+## When to Depend on `allblue-ble` Directly
+
+- **Depend on [`allblue`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue)** for standard application code using `ALLBlue::open`, `ALLBlue::devices`, and `ALLBlue::discover`.
+- **Depend on `allblue-ble` directly** when building BLE-only tools, testing GATT state machines against `MockBleBackend` or a custom `BleBackend`, inspecting `resolve_gatt_profile` directly, or extracting hardware MAC addresses from manufacturer payloads via `MacExtractor`.
+
+### Safety & Runtime Guarantees
+
+- `#![forbid(unsafe_code)]` across `config`, `discovery`, `driver`, `mac_parser`, `profile_resolver`, and `backend::linux_bluez` (and crate-wide on Windows and Linux).
+- `#![deny(unsafe_code)]` at the crate root with `unsafe_op_in_unsafe_fn = "deny"`, `clippy::undocumented_unsafe_blocks = "deny"`, and `clippy::unwrap_used = "deny"` where Apple `objc2` and Android JNI bridges interface with the OS.
+- **Zero Tokio**: blocking D-Bus `poll` + `WakePipe` on Linux, dedicated serial GCD queue on Apple, WinRT event handlers on Windows, and a single-in-flight GATT queue on Android.
+
+---
+
+## Installation & Cargo Features
+
+```toml
+[dependencies]
+allblue-ble = "0.1"
+
+# Enable futures_core::Stream on DeviceWatcher and Channel watchers:
+# allblue-ble = { version = "0.1", features = ["async"] }
+```
+
+| Feature | Default | Description |
+| :--- | :---: | :--- |
+| *(none)* | Yes | Synchronous `BleChannelDriver`, `devices`, `discover` (`Iterator`), `resolve_gatt_profile`, and `MacExtractor` |
+| `async` | No | Forwards `allblue-core/async` so `DeviceWatcher`, `Watcher`, and `StateWatcher` implement `futures_core::Stream` |
+
+---
+
+## OS GATT Backends (`allblue_ble::backend`)
+
+| Target OS | Backend Type | Native Mechanism & Backpressure Strategy |
+| :--- | :--- | :--- |
+| **Windows 10/11** | `WindowsWinrtBackend` | `BluetoothLEAdvertisementWatcher` scan-response merging, `GattSession` (`MaintainConnection = true`) with live `MaxPduSizeChanged` tracking, and `BluetoothCacheMode::Uncached` discovery |
+| **macOS & iOS** | `AppleCbBackend` | `CBCentralManager` on a dedicated serial GCD queue (`io.allblue.ble`); tracks `canSendWriteWithoutResponse` + `peripheralIsReadyToSendWriteWithoutResponse:` with zero-CPU `Condvar` sleep |
+| **Linux** | `LinuxBluezBackend` | Synchronous BlueZ D-Bus client with `AcquireWrite` / `AcquireNotify` kernel `SOCK_SEQPACKET` fast path and automatic `WriteValue` / `StartNotify` fallback |
+| **Android** | `AndroidJniBackend` | `io.allblue.android.ALLBlueBleBridge` (`TRANSPORT_LE`, `requestMtu(517)`, strict single-in-flight `GattOp` queue, API 33+ `writeCharacteristic` overload, deterministic `gatt.close()`) |
+| **All Targets** | `MockBleBackend` | Deterministic in-memory GATT peripheral for CI testing of MTU changes, credit starvation, and link loss |
+
+---
+
+## GATT Profile Resolution & CCCD Ordering
+
+`resolve_gatt_profile` matches discovered services against `BleProfile` (`3..=999` reserved for future built-ins) and enforces race-free CCCD (`0x2902`) subscription order in `BleChannelDriver::open`:
+
+```mermaid
+flowchart LR
+    CONN["backend.connect()"]
+    RES["resolve_gatt_profile()<br/>Auto (0) · IvtFf00 (1)<br/>FscUart (2) · Custom (1000)"]
+    FLOW["1. Subscribe flow_uuid CCCD<br/>-> InboundSink::push_flow_control<br/>(Captures initial credit & MTU burst)"]
+    DATA["2. Subscribe notify_uuid CCCD<br/>-> InboundSink::push_data"]
+    CH["Connected allblue_core::Channel<br/>max_packet_size = (MTU - 3).clamp(20, 512)"]
+
+    CONN --> RES --> FLOW --> DATA --> CH
+```
+
+| `BleProfile` | Discriminant | Service / Characteristic Resolution Rules |
+| :--- | :---: | :--- |
+| `BleProfile::Auto` | `0` | Probes `0xFF00` -> `FscUart` (`49535343-fe7d-4ae5-8fa9-9fafd205e455`) -> Nordic NUS (`6e400001-b5a3-f393-e0a9-e50e24dcca9e`) -> first non-system (`!0x1800/0x1801/0x180a/0x180f`) writable + notifiable service |
+| `BleProfile::IvtFf00` | `1` | Service `0xFF00`, notify `0xFF01`, write-without-response `0xFF02`, optional flow `0xFF03`. Selects `WriteMode::IvtFf03` when `0xFF03` exists, and **automatically falls back to `WriteMode::Chunked`** when `0xFF03` is absent |
+| `BleProfile::FscUart` | `2` | Service `49535343-fe7d-4ae5-8fa9-9fafd205e455` (`RX ...9bb3` + `TX ...9616`, or legacy single bidirectional characteristic `...a60318`) |
+| `BleProfile::Custom` | `1000` | Matches caller's `CustomProfile { service_uuid, write_uuid, notify_uuid, flow_uuid, write_property }` (rejecting identical `flow_uuid` and `notify_uuid`) |
+
+---
+
+## Exported API Summary
+
+- **Endpoint & UUIDs**: `BleEndpoint::new(device_id)`, `BleProfile`, `CustomProfile`, `Uuid` (`Uuid::assigned(u32)` and `FromStr` for 4-, 8-, or 36-char hex UUIDs), `WritePropertyMode` (`Auto`, `WithoutResponse`, `WithResponse`), `BleDetail`.
+- **Driver & Traits**: `BleChannelDriver` (`open`, `profile`, `negotiated_mtu`, `read_rssi`), `BleBackend`, `BleConnection`, `NotificationHandler`, `backend::default_backend()`, `backend::MockBleBackend`.
+- **Discovery & MAC Extraction**: `devices(&dyn BleBackend, Option<DeviceFilter>)`, `discover(&dyn BleBackend, Option<DeviceFilter>)`, `Advertisement`, `BleDeviceExt::to_endpoint`, `DeviceFilter`, `ScanSink`, `MacAddress`, `MacExtractor` (`StandardBigEndian`, `ReversedLittleEndian`, `PrefixFiltered`, `Custom`).
+- **Profile Resolver**: `resolve_gatt_profile`, `DiscoveredService`, `Characteristic`, `ResolvedProfile`.
+
+---
+
+## Usage Examples
+
+### Opening a Native BLE Channel with `BleProfile::IvtFf00` & Querying RSSI
+
+```rust
+#[cfg(any(target_os = "linux", windows, target_vendor = "apple", target_os = "android"))]
+fn send_ble_job(device_id: &str, payload: &[u8]) -> allblue_core::Result<()> {
+    use allblue_ble::{backend::default_backend, BleChannelDriver, BleEndpoint, BleProfile};
+    use allblue_core::WriteMode;
+    use std::time::Duration;
+
+    let backend = default_backend();
+    let mut ep = BleEndpoint::new(device_id);
+    ep.profile = BleProfile::IvtFf00;
+    ep.connect_timeout = Duration::from_secs(10);
+
+    // Automatically uses WriteMode::IvtFf03 if 0xFF03 is present, or Chunked if absent
+    let ch = BleChannelDriver::open(&backend, ep)?;
+
+    if let Some(ble) = ch.driver_as::<BleChannelDriver>() {
+        let _mtu = ble.negotiated_mtu();
+        let _rssi = ble.read_rssi().ok();
+    }
+
+    ch.write(payload, WriteMode::Default)?;
+    ch.close()
+}
+```
+
+### Custom GATT Service UUIDs (`BleProfile::Custom`)
+
+```rust
+use allblue_ble::{BleEndpoint, BleProfile, CustomProfile, Uuid, WritePropertyMode};
+
+fn build_nus_endpoint(device_id: &str) -> allblue_core::Result<BleEndpoint> {
+    let mut ep = BleEndpoint::new(device_id);
+    ep.profile = BleProfile::Custom;
+    ep.custom_profile = Some(CustomProfile {
+        service_uuid: "6e400001-b5a3-f393-e0a9-e50e24dcca9e".parse::<Uuid>()?,
+        write_uuid: "6e400002-b5a3-f393-e0a9-e50e24dcca9e".parse::<Uuid>()?,
+        notify_uuid: Some("6e400003-b5a3-f393-e0a9-e50e24dcca9e".parse::<Uuid>()?),
+        flow_uuid: None,
+        write_property: WritePropertyMode::WithoutResponse,
+    });
+    Ok(ep)
+}
+```
+
+### Parsing Hardware MAC Addresses from Manufacturer Data (Apple CoreBluetooth)
+
+On macOS and iOS where `CBPeripheral.identifier` masks the radio `BD_ADDR`, `MacExtractor` recovers embedded MAC bytes from `BleDetail.manufacturer_data`:
+
+```rust
+use allblue_ble::{BleDetail, MacAddress, MacExtractor};
+
+fn extract_embedded_mac(name: Option<&str>, detail: &BleDetail) -> Option<MacAddress> {
+    let extractor = MacExtractor::ReversedLittleEndian { offset: 0 };
+    detail
+        .manufacturer_data
+        .iter()
+        .find_map(|(company_id, bytes)| extractor.extract(name, *company_id, bytes))
+}
+```
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

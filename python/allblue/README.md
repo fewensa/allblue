@@ -1,42 +1,282 @@
-# ALLBlue
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-Open a BLE, Bluetooth Classic, USB, or serial endpoint as a byte stream.
-Platform wheels include the native library. Python 3.9 or later and cffi
-are required.
+# allblue
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20%7C%20PyPy-3776ab.svg)](https://pypi.org/project/allblue/)
+[![Typed: PEP 561](https://img.shields.io/badge/Typing-PEP%20561%20Strict-0a7ea4.svg)](https://github.com/fewensa/allblue/tree/main/python/allblue)
+
+> **ALLBlue Marine Codename — The Legendary Sea (Python Sync & `asyncio`)**: BLE, Bluetooth Classic, USB, and Serial unified in one typed Python `3.9+` interface with 7-platform ABI wheels.
+
+`allblue` is the official Python byte-stream SDK for **ALLBlue**. Built on ABI-mode `cffi` (`py3-none-<platform>` wheels compatible across CPython `3.9`–`3.14+` and PyPy without recompilation) over a compact zero-Tokio native library, it pairs synchronous `with` context managers and `asyncio` (`open_async`) with zero-copy `memoryview` writes and non-stealing Broadcast-Tee watchers.
+
+---
+
+## Platform & Capability Support
+
+| Capability | Windows (`x64` / `arm64` / `x86`) | macOS (`universal2` / `arm64` / `x64`) | Linux (`x64` / `arm64` / `armv7`) |
+| :--- | :---: | :---: | :---: |
+| **Prebuilt Wheels (`py3-none-<platform>`)** | ✅ | ✅ | ✅ |
+| **BLE (`GATT Central`)** | ✅ | ✅ | ✅ |
+| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ |
+| **Bluetooth Classic (`Apple MFi`)** | — | ✅ | — |
+| **USB (Driverless `UsbPrint` / `WinUSB` / `IOKit` / `usbfs`)** | ✅ | ✅ | ✅ |
+| **Serial (`COM` / `termios`)** | ✅ | ✅ | ✅ |
+| **`IVT_FF03` & `CustomFlow` Flow Control** | ✅ | ✅ | ✅ |
+| **Broadcast-Tee (`watch` + `read_exact`)** | ✅ | ✅ | ✅ |
+| **Sync (`with`) + `asyncio` (`open_async`) APIs** | ✅ | ✅ | ✅ |
+
+---
+
+## The Four Seas of ALLBlue
+
+Inspired by the legendary sea where creatures from all four oceans swim together, `allblue` unifies four physical hardware buses behind protocol-specific endpoint dataclasses on `open(endpoint)`, followed by one identical 11-member `Channel` / `AsyncChannel`:
+
+| Marine Codename | Hardware Bus | Endpoint Dataclass | Physical & Protocol Highlights |
+| :--- | :--- | :--- | :--- |
+| **Flying Fish** | **BLE** *(GATT Central)* | `BleEndpoint` | Dynamic MTU chunking, `IVT_FF03` credit flow control, and custom `CustomFlowConfig` parsers |
+| **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `ClassicEndpoint` | Sustained RFCOMM / SPP byte streams and Apple MFi `ExternalAccessory` sessions |
+| **Remora** | **USB** *(Bulk / Vendor / Printer)* | `UsbEndpoint` | Driverless Windows `USBPRINT` / `WINUSB` probing, macOS `IOKit`, Linux `usbfs`, and `LIBUSB` |
+| **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `SerialEndpoint` | 8-bit clean POSIX `termios` and Win32 overlapped COM I/O with `RTS_CTS` / `XON_XOFF` flow control |
+| **Anglerfish** *(Sibling)* | **HID** *(Discrete Reports)* | [`allblue-hid`](https://pypi.org/project/allblue-hid/) | Standalone sibling PyPI package (`ALLBlueHidDevice`) for framed `Output`, `Input`, and `Feature` reports |
+
+---
+
+## Installation
+
+```sh
+pip install allblue
+# or with uv
+uv add allblue
+```
+
+For discrete USB/Bluetooth HID report devices (`[report_id + payload]`), install the standalone [`allblue-hid`](https://pypi.org/project/allblue-hid/) package alongside or independently of `allblue`.
+
+### Prebuilt Wheel Matrix (`py3-none-<platform>`)
+
+Every wheel bundles a stripped, zero-Tokio native `liballblue` shared library and works across all supported Python 3 minor versions:
+
+| OS | Architecture | Wheel Platform Tag | Native Backends |
+| :--- | :--- | :--- | :--- |
+| **Linux** (`glibc >= 2.17`) | `x86_64`, `aarch64`, `armv7l` | `manylinux2014_{x86_64,aarch64,armv7l}` | BlueZ D-Bus (BLE), BlueZ RFCOMM, `usbfs` / `libusb`, `termios` |
+| **macOS** (`11.0+`) | Universal (`arm64` + `x86_64`) | `macosx_11_0_universal2` | CoreBluetooth, IOBluetooth / MFi EA, IOKit / `libusb`, `termios` |
+| **Windows** | `x64`, `ARM64`, `x86` | `win_amd64`, `win_arm64`, `win32` | WinRT BLE, Winsock RFCOMM, `usbprint.sys` + WinUSB + `libusb`, Win32 COM |
+
+---
+
+## Architecture & Broadcast-Tee Data Flow
+
+Inbound bytes arriving from hardware are split inside the native core before crossing into Python. Push iterators (`ch.watch()`) and pull readers (`ch.read()` / `ch.read_exact()`) operate on independent queues and never steal bytes from each other:
+
+```text
+Hardware Endpoint (BLE | Classic | USB | Serial)
+  |
+  +-- Inbound RX --> [ Native Broadcast-Tee ]
+  |                        |
+  |                        +--> Track A: ch.watch() / ch.watch_state()
+  |                        |      Dual sync `for` & async `async for` Watcher (256-slot inbox)
+  |                        |
+  |                        +--> Track B: ch.read() / ch.read_exact() / ch.try_read()
+  |                               ch.clear_read_buffer() flushes Track B without touching Track A
+  |
+  +-- Outbound TX <- [ WriteMode Framing Engine ]
+                       DEFAULT (0) | SINGLE_PACKET (1) | CHUNKED (2) | IVT_FF03 (3) | CUSTOM_FLOW (1000)
+```
+
+---
+
+## Quick Start
+
+### Synchronous Context Manager (`allblue.open`)
 
 ```python
 import allblue
+from allblue import Transport, UsbDetail, UsbEndpoint, WriteMode
 
-with allblue.open(allblue.SerialEndpoint("/dev/ttyUSB0")) as channel:
-    channel.write(b"ping")
-    reply = channel.read_exact(4, timeout=2.0)
+# 1. Enumerate attached USB hardware with a typed Python predicate
+printers = allblue.devices(
+    Transport.USB,
+    filter=lambda d: isinstance(d.detail, UsbDetail) and d.detail.vid == 0x0FE6,
+)
+
+# 2. Open directly from a discovered device (or construct UsbEndpoint(vid=0x0FE6, pid=0x811E))
+with allblue.open(printers[0].to_endpoint()) as ch:
+    ch.clear_read_buffer()
+    # Zero-copy write accepts bytes, bytearray, or memoryview
+    ch.write(b"\x10\x04\x01", mode=WriteMode.DEFAULT)
+    status = ch.read_exact(1, timeout=2.0)
 ```
 
-Open an asynchronous channel with `await allblue.open_async(endpoint)`.
-Data, state, and discovery watchers support either context manager and
-iterator protocol. A data watcher receives its own copy of incoming packets,
-independent of reads or clearing the channel's read buffer.
+### `asyncio` Discovery, `open_async`, and Dual-Mode `Watcher`
+
+Both `allblue.discover()` (`DeviceWatcher`) and `ch.watch()` (`Watcher`) implement `__iter__` **and** `__aiter__` plus `with` **and** `async with`. Breaking out of the loop or exiting the context block immediately stops the underlying OS scan or unregisters the native callback:
 
 ```python
-async def receive(endpoint):
-    async with await allblue.open_async(endpoint) as channel:
-        async with channel.watch() as packets:
-            async for packet in packets:
-                return packet
+import asyncio
+import allblue
+from allblue import BleEndpoint, BleProfile, Transport, WriteMode
+
+
+async def print_over_ble(payload: memoryview) -> bytes:
+    # Live BLE scan — stops automatically as soon as the `async with` block exits
+    async with allblue.discover(
+        Transport.BLE,
+        filter=lambda d: d.name is not None and d.name.startswith("PRT-"),
+    ) as scanner:
+        async for device in scanner:
+            target_id = device.id
+            break
+
+    endpoint = BleEndpoint(
+        device_id=target_id,
+        profile=BleProfile.IVT_FF00,
+        write_mode=WriteMode.IVT_FF03,
+    )
+    async with await allblue.open_async(endpoint) as ch:
+        async with ch.watch() as wiretap:
+            ch.clear_read_buffer()
+            await ch.write(payload, mode=WriteMode.IVT_FF03)
+            ack = await ch.read_exact(4, timeout=3.0)
+            # Track A still holds its independent copy of the inbound frame
+            first_observed = await wiretap.__anext__()
+            assert len(first_observed) >= 1
+            return ack
+
+
+# asyncio.run(print_over_ble(memoryview(b"\x1b\x40Hello\n")))
 ```
 
-Use a watcher as a context manager or call `close()` when finished.
-Each watcher retains the most recent 256 unconsumed events. Contiguous
-`bytes`, `bytearray`, and `memoryview` writes borrow the caller's
-buffer until the operation completes.
+---
 
-## Native library selection
+## Endpoint Configuration Across All Four Transports
 
-Set `ALLBLUE_LIB_DIR` to a directory containing a release library or a
-Cargo-built FFI library. To build offline from a source checkout, set
-`ALLBLUE_BUILD_FROM_SOURCE=1` with the Rust dependencies cached.
-Otherwise, the SDK uses its bundled library or a verified release cache.
-`ALLBLUE_CACHE_DIR` overrides the cache location and `ALLBLUE_OFFLINE=1`
-requires a warm cache. Downloads require a package release pin and are
-verified before extraction. A wheel can be built with
-`ALLBLUE_LIB_DIR=/path/to/libraries uv build --wheel` from this directory.
+```python
+from allblue import (
+    BleEndpoint,
+    BleProfile,
+    ClassicEndpoint,
+    CustomFlowConfig,
+    FlowDecision,
+    SerialEndpoint,
+    SerialFlowControl,
+    SerialParity,
+    UsbBackend,
+    UsbEndpoint,
+    WriteMode,
+    WriteWithResponse,
+)
+
+# 1. BLE with custom GATT UUIDs and user-defined credit/MTU flow control
+def parse_flow(packet: bytes) -> FlowDecision:
+    if len(packet) >= 4 and packet[0] == 0xA5:
+        return FlowDecision(
+            credit_delta=packet[1],
+            new_mtu=int.from_bytes(packet[2:4], "little"),
+        )
+    return FlowDecision()
+
+ble_ep = BleEndpoint(
+    device_id="AA:BB:CC:DD:EE:FF",
+    profile=BleProfile.CUSTOM,
+    service_uuid="6e400001-b5a3-f393-e0a9-e50e24dcca9e",
+    write_uuid="6e400002-b5a3-f393-e0a9-e50e24dcca9e",
+    notify_uuid="6e400003-b5a3-f393-e0a9-e50e24dcca9e",
+    flow_uuid="6e400004-b5a3-f393-e0a9-e50e24dcca9e",
+    write_with_response=WriteWithResponse.WITHOUT_RESPONSE,
+    write_mode=WriteMode.CUSTOM_FLOW,
+    custom_flow=CustomFlowConfig(parse_packet=parse_flow, initial_credits=4, initial_mtu=180),
+    connect_timeout=5.0,
+)
+
+# 2. Bluetooth Classic (SPP RFCOMM or Apple MFi ExternalAccessory)
+spp_ep = ClassicEndpoint(
+    device_id="AA:BB:CC:DD:EE:FF",
+    spp_uuid="00001101-0000-1000-8000-00805f9b34fb",
+    secure=True,
+)
+mfi_ep = ClassicEndpoint(device_id="EA-ACC-001", mfi_protocol="com.vendor.datapath")
+
+# 3. USB (AUTO, USBPRINT, WINUSB, or LIBUSB)
+usb_ep = UsbEndpoint(
+    vid=0x0FE6,
+    pid=0x811E,
+    serial_number="PRT-2026-0001",
+    backend=UsbBackend.AUTO,
+)
+
+# 4. Serial / UART (8N1 with hardware RTS/CTS flow control)
+serial_ep = SerialEndpoint(
+    path="/dev/ttyUSB0",
+    baud_rate=115200,
+    data_bits=8,
+    parity=SerialParity.NONE,
+    stop_bits=1,
+    flow_control=SerialFlowControl.RTS_CTS,
+)
+```
+
+---
+
+## API Reference Overview
+
+### Module Entrypoints (`allblue` / `ALLBlue`)
+
+| Function | Signature | Description |
+| :--- | :--- | :--- |
+| `open` | `(endpoint: Endpoint) -> Channel` | Opens a synchronous channel (`with allblue.open(ep) as ch:`). |
+| `open_async` | `async (endpoint: Endpoint) -> AsyncChannel` | Opens an `asyncio` channel (`async with await allblue.open_async(ep) as ch:`). |
+| `devices` | `(transport: Transport = Transport.ALL, filter: Callable[[ALLBlueDevice], bool] \| None = None) -> list[ALLBlueDevice]` | Immediate snapshot of attached/paired devices; `ALLBlueDevice.to_endpoint()` builds a ready `Endpoint`. |
+| `discover` | `(transport: Transport = Transport.ALL, filter: Callable[[ALLBlueDevice], bool] \| None = None) -> DeviceWatcher` | Live scan / hotplug watcher supporting both sync `for` and `async for`. |
+
+### 11-Member `Channel` & `AsyncChannel` Contract
+
+`ALLBlueChannel` and `AsyncALLBlueChannel` are exported as aliases for `Channel` and `AsyncChannel`.
+
+| Member | `Channel` (Sync) | `AsyncChannel` (`asyncio`) | Semantics |
+| :--- | :--- | :--- | :--- |
+| `state` | `ConnectionState` | `ConnectionState` | `CONNECTING`, `CONNECTED`, `DISCONNECTING`, or `DISCONNECTED`. |
+| `max_packet_size` | `int` | `int` | Negotiated single-packet payload limit in bytes. |
+| `write` | `(data: Buffer, mode=WriteMode.DEFAULT) -> None` | `async (data: Buffer, mode=WriteMode.DEFAULT) -> None` | Zero-copy send over `bytes \| bytearray \| memoryview`. |
+| `read` | `(max_bytes: int, timeout: float \| None = 2.0) -> bytes` | `async (max_bytes: int, timeout: float \| None = 2.0) -> bytes` | Reads up to `max_bytes` (`timeout=None` waits indefinitely). |
+| `read_exact` | `(length: int, timeout: float = 2.0) -> bytes` | `async (length: int, timeout: float = 2.0) -> bytes` | Reads exact `length` bytes or raises `TimeoutError`. |
+| `try_read` | `(max_bytes: int = 4096) -> bytes` | `(max_bytes: int = 4096) -> bytes` | Non-blocking drain of buffered Track B bytes (`b""` if empty). |
+| `clear_read_buffer` | `() -> None` | `() -> None` | Clears Track B pull buffer without affecting `watch()`. |
+| `watch` | `() -> Watcher` | `() -> Watcher` | Track A Broadcast-Tee subscription (`for` & `async for` over `bytes`). |
+| `watch_state` | `() -> StateWatcher` | `() -> StateWatcher` | Connection state subscription (`for` & `async for` over `ConnectionState`). |
+| `set_custom_flow` | `(flow: CustomFlowConfig \| None) -> None` | `(flow: CustomFlowConfig \| None) -> None` | Installs, replaces, or clears (`None`) a runtime flow-control parser. |
+| `close` | `() -> None` | `async () -> None` | Idempotent close; unregisters active watchers and wakes blocked readers. |
+
+### Exception Hierarchy
+
+Every error subclasses both `ALLBlueError` and the matching Python built-in exception so `except TimeoutError:` or `except ALLBlueError:` both work naturally:
+
+| Status Code | Exception (`ALLBlue*` Alias) | Python Built-in Base |
+| :--- | :--- | :--- |
+| `INVALID_ARG (-1)` | `InvalidArgError` (`ALLBlueInvalidArgError`) | `ValueError` |
+| `NOT_FOUND (-2)` | `NotFoundError` (`ALLBlueNotFoundError`) | `FileNotFoundError` |
+| `PERMISSION (-3)` | `PermissionError` (`ALLBluePermissionError`) | `builtins.PermissionError` |
+| `TIMEOUT (-4)` | `TimeoutError` (`ALLBlueTimeoutError`) | `builtins.TimeoutError` |
+| `DISCONNECTED (-5)` | `DisconnectedError` (`ALLBlueDisconnectedError`) | `ConnectionError` |
+| `PACKET_TOO_BIG (-6)` | `PacketTooBigError` (`ALLBluePacketTooBigError`) | `ValueError` |
+| `UNSUPPORTED (-7)` | `UnsupportedError` (`ALLBlueUnsupportedError`) | `NotImplementedError` |
+| `BUSY (-8)` | `BusyError` (`ALLBlueBusyError`) | `BlockingIOError` |
+| `IO (-9)` | `IoError` (`ALLBlueIOError`) | `OSError` |
+| `INTERNAL (-10)` | `InternalError` (`ALLBlueInternalError`) | `RuntimeError` |
+
+---
+
+## Native Library Resolution (Source Builds & Offline Environments)
+
+Platform wheels use their bundled `_libs/` shared library automatically. When running from a source distribution (`sdist`) or repository checkout, `allblue` resolves `liballblue` in strict priority order:
+
+| Environment Variable | Behavior |
+| :--- | :--- |
+| `ALLBLUE_LIB_DIR` | Loads `liballblue.so`/`.dylib` or `allblue.dll` (or `*_ffi` build output) directly from this directory. |
+| `ALLBLUE_BUILD_FROM_SOURCE=1` | Compiles `allblue-ffi` locally via Cargo (`--profile release-ffi`, `CARGO_BUILD_JOBS=4`) from a repo checkout. |
+| `ALLBLUE_CACHE_DIR` | Overrides the SHA-256 verified archive cache path (`~/.cache/allblue`, `~/Library/Caches/allblue`, or `%LOCALAPPDATA%\allblue\cache`). |
+| `ALLBLUE_MIRROR_URL` | Overrides `https://github.com/fewensa/allblue/releases/download` when fetching pinned release archives. |
+| `ALLBLUE_OFFLINE=1` | Disables network downloads; requires a bundled wheel library, `ALLBLUE_LIB_DIR`, source build, or verified cache hit. |
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
