@@ -88,7 +88,7 @@ final class CustomLoopbackChannel implements ALLBlueChannel {
       throw UnsupportedError('CustomLoopbackChannel requires dart:ffi');
 
   @override
-  Future<void> setCustomFlow(CustomFlowConfig flow) =>
+  Future<void> setCustomFlow(CustomFlowConfig? config) =>
       throw UnsupportedError('CustomLoopbackChannel requires dart:ffi');
 
   @override

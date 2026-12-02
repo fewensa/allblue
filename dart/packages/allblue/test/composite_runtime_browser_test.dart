@@ -144,9 +144,17 @@ void main() {
       expect(await ALLBlue.devices(transport: host.device.transport),
           [host.device]);
       final channel = await ALLBlue.open(host.device.toEndpoint());
-      await channel.write(Uint8List.fromList([42]),
-          mode: WriteMode.singlePacket);
-      expect(host.port.frames.single, [42]);
+      final frame = Uint8List.fromList([42]);
+      await channel.setCustomFlow(CustomFlowConfig(
+        initialCredits: 1,
+        parsePacket: (_) => const FlowDecision(),
+      ));
+      await channel.write(frame, mode: WriteMode.customFlow);
+      await channel.setCustomFlow(null);
+      await expectLater(channel.write(frame, mode: WriteMode.customFlow),
+          throwsA(isA<ALLBlueUnsupportedException>()));
+      await channel.write(frame, mode: WriteMode.singlePacket);
+      expect(host.port.frames, [frame, frame]);
       await channel.close();
     }
 

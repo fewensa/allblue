@@ -320,8 +320,8 @@ final class CustomLoopbackChannel implements ALLBlueChannel {
   Stream<ConnectionState> watchState() => _inner.watchState();
 
   @override
-  Future<void> setCustomFlow(CustomFlowConfig flow) =>
-      _inner.setCustomFlow(flow);
+  Future<void> setCustomFlow(CustomFlowConfig? config) =>
+      _inner.setCustomFlow(config);
 
   @override
   Future<void> close() => _inner.close();
