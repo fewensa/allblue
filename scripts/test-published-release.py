@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, call, patch
+import zipfile
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "release"))
@@ -28,6 +29,8 @@ def load(name):
 
 import catalog
 import inspect_packages as inspect
+import jitpack_install
+import publish_maven
 import registries
 import stage
 import swift_dist
@@ -183,6 +186,105 @@ class Packages(unittest.TestCase):
             self.assertEqual(request.get_header("Authorization"), "Bearer fixture")
             self.assertNotIn("Authorization", request.headers)
             self.assertEqual(request.get_header("Accept"), "application/vnd.github+json")
+
+    def test_maven_auth_is_not_forwarded_on_redirect(self):
+        url = f"{catalog.MAVEN_URL}/io/allblue/allblue-api/maven-metadata.xml"
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "fixture"}, clear=True), patch.object(catalog, "urlopen") as opener:
+            opener.return_value.__enter__.return_value = MagicMock(status=200, headers={})
+            catalog.fetch(url)
+            request = opener.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer fixture")
+            self.assertNotIn("Authorization", request.headers)
+        with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(ValueError, "read:packages"):
+            catalog.fetch(url)
+
+    def test_jitpack_install(self):
+        # JSON is a YAML subset, so the build config needs no extra parser.
+        config = json.loads((SCRIPTS.parent / "jitpack.yml").read_text())
+        self.assertEqual(config["jdk"], ["openjdk17"])
+        self.assertEqual(config["install"], ["python3 scripts/release/jitpack_install.py"])
+        with contextlib.redirect_stdout(io.StringIO()):
+            fixtures.manifests(self.dist)
+        def download(url):
+            if "/releases/tag/" in url:
+                return b"release"
+            return (self.dist / url.split("/")[-1]).read_bytes()
+        with patch.object(jitpack_install, "fetch", side_effect=download), \
+                patch.object(jitpack_install, "sync_hashes") as sync:
+            for path in jitpack_install.release_aars("v" + V, self.root):
+                self.assertEqual(path.read_bytes(), (self.dist / path.name).read_bytes())
+            sync.assert_called_once_with(self.root / "manifest.json")
+            path = self.dist / catalog.asset_name("allblue-hid", V, "android-universal")
+            path.write_bytes(b"corrupt")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                jitpack_install.release_aars(V, self.root)
+            sync.assert_called_once()
+            self.assertEqual(jitpack_install.release_aars("main-SNAPSHOT", self.root), [])
+
+    def test_jitpack_coordinates(self):
+        with patch.dict(os.environ, {"GROUP": "com.github.fewensa", "ARTIFACT": "allblue", "VERSION": "v" + V}), \
+                patch.object(jitpack_install, "release_aars", return_value=[]), \
+                patch.object(jitpack_install.subprocess, "run") as run:
+            jitpack_install.install()
+        args = run.call_args.args[0]
+        self.assertIn("-PallblueGroup=com.github.fewensa.allblue", args)
+        self.assertIn("-Pversion=v" + V, args)
+        self.assertEqual(args[-1], "publishToMavenLocal")
+
+    def test_maven_resume(self):
+        from urllib.error import HTTPError
+        def remote(artifact, *args):
+            if artifact in ("allblue-java", "allblue-hid-android"):
+                raise HTTPError("url", 404, "missing", {}, io.BytesIO())
+        with patch.object(live, "maven", side_effect=remote), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(publish_maven.missing_tasks(V, self.dist, self.root), [
+                ":allblue-java:publishSdkPublicationToGitHubPackagesRepository",
+                ":publishHidAndroidPublicationToGitHubPackagesRepository",
+            ])
+        denied = self.enterContext(HTTPError("url", 403, "denied", {}, io.BytesIO()))
+        with patch.object(live, "maven", side_effect=denied):
+            with self.assertRaises(HTTPError):
+                publish_maven.missing_tasks(V, self.dist, self.root)
+
+    def test_staged_maven_payload_checks(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            fixtures.manifests(self.dist)
+        repo = self.root / "maven-dryrun-dist"
+        pins = "".join(f"{name}={digest}\n" for pkg in catalog.PACKAGES
+                       for name, digest in inspect.package_hashes(self.dist, pkg).items())
+        for artifact, ext in catalog.MAVEN.items():
+            path = repo / catalog.maven_path(artifact, V, ext)
+            path.parent.mkdir(parents=True)
+            pom = path.with_suffix(".pom")
+            pom.write_text(f"""<project xmlns="http://maven.apache.org/POM/4.0.0">
+              <groupId>io.allblue</groupId><artifactId>{artifact}</artifactId><version>{V}</version>
+              <packaging>{ext}</packaging><name>{artifact}</name><description>Fixture</description>
+              <url>https://github.com/fewensa/allblue</url><scm><connection>git</connection></scm>
+              <licenses><license><name>MIT License</name></license></licenses>
+              <developers><developer><id>fewensa</id></developer></developers></project>""")
+            if ext == "aar":
+                name = catalog.asset_name(artifact.removesuffix("-android"), V, "android-universal")
+                path.write_bytes((self.dist / name).read_bytes())
+            else:
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("Fixture.class", b"fixture")
+                    if artifact == "allblue-jni":
+                        archive.writestr("io/allblue/native-hashes.properties", pins)
+            for file in (path, pom):
+                Path(str(file) + ".sha256").write_text(catalog.sha256(file))
+        check = dict(verify.staged(self.root, V))["GitHub Packages Maven"]
+        check()
+        aar = repo / catalog.maven_path("allblue-hid-android", V, "aar")
+        with zipfile.ZipFile(aar, "a") as archive:
+            archive.writestr("unexpected", b"changed")
+        with self.assertRaisesRegex(ValueError, "Wrong release AAR"):
+            check()
+        jni = repo / catalog.maven_path("allblue-jni", V, "jar")
+        with zipfile.ZipFile(jni, "w") as archive:
+            archive.writestr("Fixture.class", b"fixture")
+            archive.writestr("io/allblue/native-hashes.properties", "")
+        with self.assertRaisesRegex(ValueError, "native hashes"):
+            check()
 
     def test_optional_github_asset_digest(self):
         with patch.object(live, "fetch", return_value=b"asset"):

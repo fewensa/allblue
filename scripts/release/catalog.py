@@ -36,6 +36,13 @@ DESKTOP = {
     "windows-i686": ("win32", "win-x86"),
 }
 NUGET = {"allblue": "ALLBlue", "allblue-hid": "ALLBlue.Hid"}
+MAVEN = {f"allblue-{name}": "jar" for name in ("api", "jni", "java", "kotlin", "hid")}
+MAVEN.update({"allblue-android": "aar", "allblue-hid-android": "aar"})
+MAVEN_URL = "https://maven.pkg.github.com/fewensa/allblue"
+
+
+def maven_path(artifact, version, ext):
+    return f"io/allblue/{artifact}/{version}/{artifact}-{version}.{ext}"
 
 
 def require(condition, message):
@@ -61,10 +68,20 @@ def fetch(url):
     request = Request(url, headers={"User-Agent": "allblue-release-verifier/1.0"})
     if url.startswith("https://api.github.com/"):
         request.add_header("Accept", "application/vnd.github+json")
+    if url.startswith(("https://api.github.com/", "https://maven.pkg.github.com/")):
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
         if token:
             request.add_unredirected_header("Authorization", "Bearer " + token)
-    with urlopen(request, timeout=20) as response:
+        elif url.startswith("https://maven.pkg.github.com/"):
+            raise ValueError("GitHub Packages Maven requires GH_TOKEN or GITHUB_TOKEN with read:packages")
+    try:
+        handle = urlopen(request, timeout=20)
+    except HTTPError as exc:
+        if exc.code in (401, 403) and url.startswith("https://maven.pkg.github.com/"):
+            exc.close()
+            raise ValueError("GitHub Packages Maven denied access; check the token's read:packages permission") from exc
+        raise
+    with handle as response:
         require(response.status == 200, f"Unexpected response for {url}: {response.status}")
         data = response.read()
         if response.headers.get("Content-Encoding", "").lower() == "gzip":

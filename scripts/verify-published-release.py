@@ -9,8 +9,8 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
-from catalog import CRATES, DART, NPM, NUGET, PACKAGES, VERSION, require
-from inspect_packages import exact, npm_tarball, nuget, prebuilds, release_dist, wheels
+from catalog import CRATES, DART, MAVEN, NPM, NUGET, PACKAGES, VERSION, require
+from inspect_packages import exact, maven_repo, npm_tarball, nuget, prebuilds, release_dist, wheels
 import live
 import swift_dist
 
@@ -20,6 +20,7 @@ def staged(root, version):
     nodes = root / "node-prebuilds"
     yield "Release archives", lambda: release_dist(dist, version)
     yield "Node addons", lambda: prebuilds(nodes)
+    yield "GitHub Packages Maven", lambda: maven_repo(root / "maven-dryrun-dist", version, dist)
 
     def packages():
         directory = root / "npm-dryrun-dist"
@@ -62,6 +63,8 @@ def published(temp, version):
     dist = temp / "release-dist"
     dist.mkdir()
     yield "GitHub Release", lambda: live.github(dist, version)
+    for artifact in MAVEN:
+        yield f"Maven {artifact}", lambda artifact=artifact: live.maven(artifact, version, dist, temp)
     for registry, waves, check in (("crates.io", CRATES, live.crate), ("pub.dev", DART, live.dart)):
         for wave in waves:
             for pkg in wave:

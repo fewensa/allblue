@@ -6,9 +6,10 @@ import re
 import struct
 import tarfile
 import zipfile
+from xml.etree import ElementTree
 
-from catalog import (ADDONS, DESKTOP, NPM, NUGET, PACKAGES, PLATFORMS, SUFFIXES,
-                     asset_name, layout, member, require, sha256)
+from catalog import (ADDONS, DESKTOP, MAVEN, NPM, NUGET, PACKAGES, PLATFORMS, SUFFIXES,
+                     asset_name, layout, maven_path, member, require, sha256)
 
 
 def exact(actual, expected, what):
@@ -66,6 +67,44 @@ def prebuilds(directory):
 def package_hashes(dist, pkg):
     rows = json.loads((dist / "manifest.json").read_bytes())["packages"][pkg]["targets"]
     return {row["asset"]: row["sha256"] for row in rows.values()}
+
+
+def maven_package(repo, artifact, version, dist):
+    ext = MAVEN[artifact]
+    pom = ElementTree.parse(repo / maven_path(artifact, version, "pom")).getroot()
+    require(pom.tag == "{http://maven.apache.org/POM/4.0.0}project", f"Invalid POM: {artifact}")
+    expected = {"groupId": "io.allblue", "artifactId": artifact, "version": version,
+                "packaging": ext, "url": "https://github.com/fewensa/allblue"}
+    for field, value in expected.items():
+        require(pom.findtext("{*}" + field, "jar" if field == "packaging" else "") == value,
+                f"Wrong Maven {field}: {artifact}")
+    for field in ("name", "description", "licenses/license/name", "developers/developer/id", "scm/connection"):
+        require(pom.findtext("{*}" + field.replace("/", "/{*}")), f"Missing {field}: {artifact}")
+    path = repo / maven_path(artifact, version, ext)
+    with zipfile.ZipFile(path) as archive:
+        if ext == "aar":
+            pkg = artifact.removesuffix("-android")
+            require(not pom.findall("{*}dependencies/{*}dependency"), f"Unexpected AAR dependencies: {artifact}")
+            exact((n for n in archive.namelist() if n.startswith("jni/") and n.endswith(".so")),
+                  layout(pkg, "android-universal")[1], f"{artifact} JNI libraries")
+            require(sha256(path) == sha256(dist / asset_name(pkg, version, "android-universal")),
+                    f"Wrong release AAR: {artifact}")
+        else:
+            require(any(n.endswith(".class") for n in archive.namelist()), f"Empty JAR: {artifact}")
+            if artifact == "allblue-jni":
+                expected = sorted(f"{name}={digest}" for pkg in PACKAGES
+                                  for name, digest in package_hashes(dist, pkg).items())
+                exact(archive.read("io/allblue/native-hashes.properties").decode().splitlines(),
+                      expected, "Maven native hashes")
+
+
+def maven_repo(repo, version, dist):
+    for artifact, ext in MAVEN.items():
+        maven_package(repo, artifact, version, dist)
+        for suffix in ("pom", ext):
+            path = repo / maven_path(artifact, version, suffix)
+            require(Path(str(path) + ".sha256").read_text().strip() == sha256(path),
+                    f"Wrong Maven checksum: {path.name}")
 
 
 def npm_tarball(path, name, version, dist, nodes=None):

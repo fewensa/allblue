@@ -466,8 +466,30 @@ jobs:
           API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push 'packages/*.nupkg' --source https://api.nuget.org/v3/index.json --api-key "$API_KEY" --skip-duplicate
 
+  publish-maven:
+    needs: [verify-tag, publish-release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {name: release-dist, path: dist}
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: '17'}
+      - run: python3 scripts/release/publish_maven.py
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+          DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
+          GITHUB_TOKEN: ${{ needs.verify-tag.outputs.dry_run != 'true' && github.token || '' }}
+      - uses: actions/upload-artifact@v7
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with: {name: maven-dryrun-dist, path: maven-repo/, if-no-files-found: error, overwrite: true}
+
   verify-published:
-    needs: [verify-tag, publish-release, publish-go-tag, publish-swift-dist, publish-crates, publish-dart, publish-npm, publish-pypi-allblue, publish-pypi-hid, publish-nuget]
+    needs: [verify-tag, publish-release, publish-go-tag, publish-swift-dist, publish-crates, publish-dart, publish-npm, publish-pypi-allblue, publish-pypi-hid, publish-nuget, publish-maven]
+    permissions: {contents: read, packages: read}
     if: "!cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped')"
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -479,7 +501,7 @@ jobs:
       - uses: actions/download-artifact@v8
         if: needs.verify-tag.outputs.dry_run == 'true'
         with:
-          pattern: '{release-dist,node-prebuilds,npm-dryrun-dist,pypi-*-dist,nuget-dist,*-readiness}'
+          pattern: '{release-dist,node-prebuilds,npm-dryrun-dist,maven-dryrun-dist,pypi-*-dist,nuget-dist,*-readiness}'
           path: artifacts
       - if: needs.verify-tag.outputs.dry_run == 'true'
         run: python3 scripts/verify-published-release.py --dry-run --version "$VERSION" --summary-file "$GITHUB_STEP_SUMMARY"

@@ -7,12 +7,21 @@ import subprocess
 
 from swift_dist import verify_manifest
 
-from catalog import CRATES, DART, NPM, NUGET, PACKAGES, fetch, metadata, require
-from inspect_packages import assets, exact, npm_tarball, nuget, release_dist, wheels
+from catalog import CRATES, DART, MAVEN, MAVEN_URL, NPM, NUGET, PACKAGES, fetch, maven_path, metadata, require
+from inspect_packages import assets, exact, maven_package, npm_tarball, nuget, release_dist, wheels
 
 
 def document(url):
     return json.loads(fetch(url))
+
+
+def maven(artifact, version, dist, repo):
+    for ext in ("pom", MAVEN[artifact]):
+        relative = maven_path(artifact, version, ext)
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(fetch(f"{MAVEN_URL}/{relative}"))
+    maven_package(repo, artifact, version, dist)
 
 
 def checked_file(directory, name, url, digest=None):

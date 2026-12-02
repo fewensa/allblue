@@ -8,4 +8,7 @@ pluginManagement {
 }
 
 rootProject.name = "allblue-sdk"
-include("allblue-api", "allblue-jni", "allblue-java", "allblue-hid", "allblue-kotlin", "allblue-android")
+include("allblue-api", "allblue-jni", "allblue-java", "allblue-hid", "allblue-kotlin")
+if (!providers.gradleProperty("allbluePublishing").isPresent) {
+    include("allblue-android")
+}
