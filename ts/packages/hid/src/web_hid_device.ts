@@ -2,6 +2,7 @@ import {
   HidDisconnectedError,
   HidInvalidArgumentError,
   HidNotFoundError,
+  HidPacketTooBigError,
   HidTimeoutError,
   normalizeDiscoverOptions,
   normalizeFeatureReportPayload,
@@ -282,7 +283,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
       const next = this.trackBQueue[0];
       if (next) {
         if (next.data.byteLength > maxBytes) {
-          throw new HidInvalidArgumentError(
+          throw new HidPacketTooBigError(
             `Input report (${next.data.byteLength} B) exceeds maxBytes (${maxBytes})`,
           );
         }

@@ -220,6 +220,9 @@ class ALLBlueHidDevice:
         _check(self._lib.allblue_hid_write_output_report(self._live(), report_id, data, len(data), count))
         return int(count[0])
 
+    def clear_read_buffer(self) -> None:
+        _check(self._lib.allblue_hid_clear_read_buffer(self._live()))
+
     def read_input_report(self, max_length: int = 64, timeout: float | None = 2.0) -> tuple[int, bytes]:
         if timeout is not None and timeout < 0:
             raise ValueError("Negative timeout")

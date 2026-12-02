@@ -74,6 +74,8 @@ public sealed class ALLBlueHidDevice : IDisposable, IAsyncDisposable
         }
     }
 
+    public void ClearReadBuffer() => Errors.Check(Native.ClearReadBuffer(handle));
+
     public void Close()
     {
         try { handle.CloseDevice(); }

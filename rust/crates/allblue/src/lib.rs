@@ -32,3 +32,10 @@ pub use io_adapter::{StdIoBuilder, StdIoChannel};
 
 /// Idiomatic spelling of the SDK entrypoint.
 pub type AllBlue = ALLBlue;
+
+/// Public name for a synchronous byte-stream channel.
+pub type ALLBlueChannel = Channel;
+
+/// Public name for an asynchronous byte-stream channel.
+#[cfg(feature = "async")]
+pub type AsyncALLBlueChannel = AsyncChannel;

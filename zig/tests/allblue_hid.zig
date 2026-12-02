@@ -89,6 +89,8 @@ test "report IDs zero and two stay separate from payloads on every path" {
         try t.expectEqual(bytes[1], buf[0]);
     }
     var buf: [1]u8 = undefined;
+    _ = try device.writeOutputReport(1, &.{42});
+    try device.clearReadBuffer();
     try t.expectError(error.Timeout, device.readInputReport(&buf, 0));
     try t.expect(hid.lastErrorMessage().len > 0);
 }

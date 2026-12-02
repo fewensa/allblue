@@ -50,6 +50,13 @@ def device():
     assert not sinks
 
 
+def test_clear_read_buffer(device):
+    device.write_output_report(1, b"old")
+    device.clear_read_buffer()
+    device.write_output_report(2, b"new")
+    assert device.read_input_report(timeout=0) == (2, b"new")
+
+
 @pytest.mark.parametrize("report_id", [0, 2])
 def test_report_round_trip(device, report_id):
     async def run():

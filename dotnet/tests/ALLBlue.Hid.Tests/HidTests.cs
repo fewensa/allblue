@@ -62,6 +62,17 @@ internal sealed unsafe class Loopback
 
 public class HidTests
 {
+    [Fact]
+    public async Task ClearDiscardsQueuedInput()
+    {
+        await using var device = new Loopback().Device;
+        await device.WriteOutputReportAsync(1, new byte[] { 1 });
+        device.ClearReadBuffer();
+        await device.WriteOutputReportAsync(2, new byte[] { 2 });
+        var report = await device.ReadInputReportAsync(1, TimeSpan.Zero);
+        Assert.Equal((byte)2, report.ReportId);
+    }
+
     [Theory]
     [InlineData(0, 0)]
     [InlineData(0, 8)]

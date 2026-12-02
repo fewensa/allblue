@@ -1,6 +1,8 @@
 from .channel import (
     AsyncChannel,
+    AsyncChannel as AsyncALLBlueChannel,
     Channel,
+    Channel as ALLBlueChannel,
 )
 from .client import (
     ALLBlue,
@@ -66,6 +68,8 @@ from .watcher import (
 )
 
 __all__ = [
+    "ALLBlueChannel",
+    "AsyncALLBlueChannel",
     "ALLBlue",
     "ALLBlueBusyError",
     "ALLBlueDevice",

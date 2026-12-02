@@ -37,6 +37,9 @@ const (
 
 var _ io.ReadWriteCloser = (*Channel)(nil)
 
+// ALLBlueChannel is the public alias for Channel.
+type ALLBlueChannel = Channel
+
 // Channel owns a native byte stream. Its methods may be used concurrently.
 type Channel struct {
 	raw           *ffi.Channel
