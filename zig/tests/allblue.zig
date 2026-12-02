@@ -106,6 +106,32 @@ test "broadcast-tee subscriptions survive clear and the reader distinguishes tim
     try t.expectEqual(@as(usize, 8), capture.len);
 }
 
+test "packet watcher preserves incoming boundaries and unregisters on cancel" {
+    const frames = [_][]const u8{ &.{ 1, 2 }, &.{ 3, 4, 5 } };
+    const Packets = struct {
+        count: usize = 0,
+        matches: bool = true,
+
+        fn receive(self: *@This(), packet: sdk.Packet) void {
+            self.matches = self.matches and self.count < frames.len and
+                std.mem.eql(u8, frames[self.count], packet.data) and
+                packet.service_uuid == null and packet.characteristic_uuid == null;
+            self.count += 1;
+        }
+    };
+    var d = Driver{};
+    var ch = try d.open();
+    defer ch.close();
+    var packets = Packets{};
+    var watcher = try ch.watchPackets(&packets, Packets.receive);
+    defer watcher.cancel();
+    for (frames) |data| try ch.write(data, .single_packet);
+    watcher.cancel();
+    try ch.write("after cancel", .single_packet);
+    try t.expectEqual(frames.len, packets.count);
+    try t.expect(packets.matches);
+}
+
 const Parser = struct {
     calls: usize = 0,
     fn parse(self: *Parser, bytes: []const u8) sdk.FlowDecision {
@@ -173,6 +199,13 @@ test "all endpoint descriptors carry native sizes and sentinels" {
     const usb = (sdk.UsbEndpoint{ .vid = 2, .pid = 3 }).toNative();
     try t.expectEqual(@sizeOf(c.allblue_usb_open_opts_t), usb.struct_size);
     try t.expectEqual(@as(i32, -1), usb.android_fd);
+    try t.expect(usb.device_id == null and usb.has_configuration_value == 0 and usb.has_alternate_setting == 0);
+    try t.expectEqual(@as(i8, 0), usb.detach_kernel_driver);
+    const selected = (sdk.UsbEndpoint{ .vid = 2, .pid = 3, .device_id = "port-2", .configuration_value = 2, .alternate_setting = 0, .detach_kernel_driver = false }).toNative();
+    try t.expectEqualStrings("port-2", std.mem.span(selected.device_id));
+    try t.expect(selected.has_configuration_value == 1 and selected.configuration_value == 2);
+    try t.expect(selected.has_alternate_setting == 1 and selected.alternate_setting == 0);
+    try t.expectEqual(@as(i8, -1), selected.detach_kernel_driver);
     const serial = (sdk.SerialEndpoint{ .path = "port" }).toNative();
     try t.expectEqual(@sizeOf(c.allblue_serial_open_opts_t), serial.struct_size);
     try t.expectEqual(@as(u8, 8), serial.data_bits);

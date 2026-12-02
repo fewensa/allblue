@@ -20,6 +20,9 @@ type Endpoint struct {
 	InterfaceNumber, InEndpoint, OutEndpoint int32
 	AndroidFD                                *int32
 	RingCapacity                             uint
+	DeviceID                                 string
+	ConfigurationValue, AlternateSetting     *uint8
+	DetachKernelDriver                       *bool
 }
 
 func (Endpoint) EndpointKind() model.Transport { return model.USB }

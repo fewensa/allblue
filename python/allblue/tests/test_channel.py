@@ -10,6 +10,7 @@ import pytest
 
 import allblue
 from allblue._loader import native
+from allblue._cdefs import ffi
 
 
 def test_sync_broadcast_and_buffers(loopback):
@@ -31,6 +32,58 @@ def test_sync_broadcast_and_buffers(loopback):
         with pytest.raises(allblue.PacketTooBigError):
             ch.write(b"x" * 183, allblue.WriteMode.SINGLE_PACKET)
     assert list(watcher) == []
+
+
+def test_watch_packets(loopback):
+    ch, _, _ = loopback
+    frames = [bytes([1, 2]), bytes([3, 4, 5])]
+    with ThreadPoolExecutor(1) as pool, ch.watch_packets() as watcher:
+        for data in frames:
+            ch.write(data)
+        events = pool.submit(lambda: [next(watcher), next(watcher)]).result(2)
+        assert events == [allblue.Packet(data) for data in frames]
+    assert list(watcher) == []
+
+
+def test_async_watch_packets(loopback):
+    sync, _, _ = loopback
+
+    async def run():
+        async with allblue.AsyncChannel(sync) as ch, ch.watch_packets() as watcher:
+            frames = [bytes([1, 2]), bytes([3, 4, 5])]
+            for data in frames:
+                await ch.write(data)
+            assert [await watcher.__anext__() for _ in frames] == [allblue.Packet(data) for data in frames]
+        assert [event async for event in watcher] == []
+
+    asyncio.run(asyncio.wait_for(run(), 2))
+
+
+def test_packet_watcher_copies_source_metadata(loopback, monkeypatch):
+    ch, _, _ = loopback
+    data = ffi.new("uint8_t[]", [1, 2])
+    service = ffi.new("char[]", b"0000180f-0000-1000-8000-00805f9b34fb")
+    characteristic = ffi.new("char[]", b"00002a19-0000-1000-8000-00805f9b34fb")
+    stopped = []
+
+    class Source:
+        def allblue_channel_watch_packets(self, ptr, cb, ctx, watch_id):
+            watch_id[0] = 17
+            cb(data, 2, service, characteristic, ctx)
+            return 0
+
+        def allblue_channel_unwatch(self, ptr, watch_id):
+            stopped.append(watch_id)
+            return 0
+
+    monkeypatch.setattr(ch, "_lib", Source())
+    with ch.watch_packets() as watcher:
+        data[0] = 9
+        service[0] = characteristic[0] = b"x"
+        assert next(watcher) == allblue.Packet(
+            bytes([1, 2]), "0000180f-0000-1000-8000-00805f9b34fb", "00002a19-0000-1000-8000-00805f9b34fb",
+        )
+    assert stopped == [17]
 
 
 def test_write_modes_and_flow_lifetime(loopback):

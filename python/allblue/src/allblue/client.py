@@ -65,6 +65,10 @@ class ALLBlue:
             elif key.endswith("_timeout"):
                 key += "_ms"
                 value = _milliseconds(value)
+            elif key in ("configuration_value", "alternate_setting"):
+                setattr(opts, "has_" + key, 1)
+            elif key == "detach_kernel_driver":
+                value = 1 if value else -1
             setattr(opts, key, value)
         out = ffi.new("allblue_channel_t **")
         check(getattr(native(), "allblue_open_" + kind)(opts, out))

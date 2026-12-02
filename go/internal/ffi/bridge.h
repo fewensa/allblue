@@ -4,6 +4,7 @@
 #include <allblue/allblue.h>
 
 extern void goAllblueData(uint8_t *, size_t, uintptr_t);
+extern void goAllbluePacket(uint8_t *, size_t, char *, char *, uintptr_t);
 extern void goAllblueState(int32_t, uintptr_t);
 extern void goAllblueDevice(allblue_device_t *, uintptr_t);
 extern void goAllblueFlow(uint8_t *, size_t, int32_t *, int32_t *, uintptr_t);
@@ -12,6 +13,9 @@ static inline void data_bridge(const uint8_t *p, size_t n, void *token) {
 }
 static inline void state_bridge(int32_t value, void *token) {
     goAllblueState(value, (uintptr_t)token);
+}
+static inline void packet_bridge(const uint8_t *p, size_t n, const char *service, const char *characteristic, void *token) {
+    goAllbluePacket((uint8_t *)p, n, (char *)service, (char *)characteristic, (uintptr_t)token);
 }
 static inline void device_bridge(const allblue_device_t *p, void *token) {
     goAllblueDevice((allblue_device_t *)p, (uintptr_t)token);
@@ -24,6 +28,9 @@ static inline allblue_custom_flow_t flow_config(uint32_t credits, uint32_t mtu, 
 }
 static inline allblue_status_t watch_data(allblue_channel_t *p, uintptr_t h, uint64_t *id) {
     return allblue_channel_watch(p, data_bridge, (void *)h, id);
+}
+static inline allblue_status_t watch_packets(allblue_channel_t *p, uintptr_t h, uint64_t *id) {
+    return allblue_channel_watch_packets(p, packet_bridge, (void *)h, id);
 }
 static inline allblue_status_t watch_state(allblue_channel_t *p, uintptr_t h, uint64_t *id) {
     return allblue_channel_watch_state(p, state_bridge, (void *)h, id);

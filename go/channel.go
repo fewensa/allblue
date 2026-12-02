@@ -28,6 +28,9 @@ type FlowDecision = model.FlowDecision
 type CustomFlowConfig = model.CustomFlowConfig
 type ConnectionState = model.ConnectionState
 
+// Packet owns one incoming payload. UUIDs are empty when the source is unknown.
+type Packet = model.Packet
+
 const (
 	StateConnecting ConnectionState = iota
 	StateConnected
@@ -215,12 +218,21 @@ func (c *Channel) WriteWithMode(p []byte, mode WriteMode) error {
 	}
 }
 
-// Watch receives independent copies of incoming packets. A full subscription drops new packets.
+// Watch receives independent byte-stream chunks. A full subscription drops new chunks.
 func (c *Channel) Watch(ctx context.Context) <-chan []byte {
+	return subscribeData(ctx, c, c.raw.Watch)
+}
+
+// WatchPackets preserves incoming packet boundaries. A full subscription drops new packets.
+func (c *Channel) WatchPackets(ctx context.Context) <-chan Packet {
+	return subscribeData(ctx, c, c.raw.WatchPackets)
+}
+
+func subscribeData[T any](ctx context.Context, c *Channel, register func(func(T)) (func(), error)) <-chan T {
 	disconnected := make(chan struct{})
 	var once sync.Once
-	return lifetime.Subscribe(ctx, c.owner, disconnected, func(emit func([]byte)) (func(), error) {
-		stop, err := c.raw.Watch(emit)
+	return lifetime.Subscribe(ctx, c.owner, disconnected, func(emit func(T)) (func(), error) {
+		stop, err := register(emit)
 		if err != nil {
 			return nil, err
 		}

@@ -96,6 +96,7 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 	case usb.Endpoint:
 		o := C.allblue_usb_open_opts_t{
 			struct_size:      C.sizeof_allblue_usb_open_opts_t,
+			device_id:        s.get(e.DeviceID),
 			vid:              C.uint16_t(e.VID),
 			pid:              C.uint16_t(e.PID),
 			serial_number:    s.get(e.SerialNumber),
@@ -106,6 +107,20 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			android_fd:       fd(e.AndroidFD),
 			open_timeout_ms:  C.uint32_t(timeout),
 			ring_capacity:    C.size_t(e.RingCapacity),
+		}
+		if e.ConfigurationValue != nil {
+			o.has_configuration_value = 1
+			o.configuration_value = C.uint8_t(*e.ConfigurationValue)
+		}
+		if e.AlternateSetting != nil {
+			o.has_alternate_setting = 1
+			o.alternate_setting = C.uint8_t(*e.AlternateSetting)
+		}
+		if detach := e.DetachKernelDriver; detach != nil {
+			o.detach_kernel_driver = -1
+			if *detach {
+				o.detach_kernel_driver = 1
+			}
 		}
 		if o.in_endpoint == 0 {
 			o.in_endpoint = -1

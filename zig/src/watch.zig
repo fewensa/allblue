@@ -1,8 +1,18 @@
+const std = @import("std");
 const c = @import("c.zig").abi;
 const errors = @import("error.zig");
 const ConnectionState = @import("types.zig").ConnectionState;
 
 const Channel = @import("channel.zig").Channel;
+
+/// All slices are borrowed until the packet callback returns.
+pub const Packet = struct {
+    data: []const u8,
+    service_uuid: ?[:0]const u8,
+    characteristic_uuid: ?[:0]const u8,
+};
+
+pub const PacketWatcher = WatchSubscription;
 
 pub const WatchSubscription = struct {
     channel: ?*Channel,
@@ -26,6 +36,21 @@ pub fn watch(owner: *Channel, channel: *c.allblue_channel_t, ctx: anytype, compt
     };
     var id: u64 = undefined;
     try errors.check(c.allblue_channel_watch(channel, Callback.call, @constCast(ctx), &id));
+    return .{ .channel = owner, .id = id };
+}
+
+pub fn watchPackets(owner: *Channel, channel: *c.allblue_channel_t, ctx: anytype, comptime cb: fn (@TypeOf(ctx), Packet) void) errors.Error!PacketWatcher {
+    const Callback = struct {
+        fn call(bytes: [*c]const u8, len: usize, service: [*c]const u8, characteristic: [*c]const u8, user: ?*anyopaque) callconv(.c) void {
+            cb(@ptrCast(@alignCast(user)), .{
+                .data = bytes[0..len],
+                .service_uuid = if (service != null) std.mem.span(service) else null,
+                .characteristic_uuid = if (characteristic != null) std.mem.span(characteristic) else null,
+            });
+        }
+    };
+    var id: u64 = undefined;
+    try errors.check(c.allblue_channel_watch_packets(channel, Callback.call, @constCast(ctx), &id));
     return .{ .channel = owner, .id = id };
 }
 

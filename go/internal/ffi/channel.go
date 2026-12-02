@@ -120,6 +120,11 @@ func (c *Channel) Watch(fn func([]byte)) (func(), error) {
 	return c.watch(h, func(id *C.uint64_t) C.allblue_status_t { return C.watch_data(c.ptr, C.uintptr_t(h), id) })
 }
 
+func (c *Channel) WatchPackets(fn func(model.Packet)) (func(), error) {
+	h := cgo.NewHandle(fn)
+	return c.watch(h, func(id *C.uint64_t) C.allblue_status_t { return C.watch_packets(c.ptr, C.uintptr_t(h), id) })
+}
+
 func (c *Channel) WatchState(fn func(model.ConnectionState)) (func(), error) {
 	h := cgo.NewHandle(fn)
 	return c.watch(h, func(id *C.uint64_t) C.allblue_status_t { return C.watch_state(c.ptr, C.uintptr_t(h), id) })

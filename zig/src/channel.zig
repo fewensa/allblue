@@ -72,6 +72,13 @@ pub const Channel = struct {
         return subscriptions.watch(self, raw, ctx, cb);
     }
 
+    /// Receives each incoming packet separately. Copy its slices to retain them after cb returns.
+    pub fn watchPackets(self: *Channel, ctx: anytype, comptime cb: fn (@TypeOf(ctx), subscriptions.Packet) void) Error!subscriptions.PacketWatcher {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        return subscriptions.watchPackets(self, raw, ctx, cb);
+    }
+
     pub fn watchState(self: *Channel, ctx: anytype, comptime cb: fn (@TypeOf(ctx), types.ConnectionState) void) Error!subscriptions.WatchSubscription {
         const raw = try self.borrow();
         defer self.lock.unlockShared();
