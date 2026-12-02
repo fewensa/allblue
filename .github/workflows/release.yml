@@ -53,39 +53,12 @@ jobs:
           REF_NAME: ${{ github.ref_name }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           INPUT_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          cargo_ver=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
-          semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          if [ "$EVENT_NAME" = "push" ]; then
-            if ! [[ "$REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "Tag '$REF_NAME' is not a pure SemVer release tag (vMAJOR.MINOR.PATCH)." >&2
-              exit 1
-            fi
-            version="${REF_NAME#v}"
-            tag="$REF_NAME"
-            dry_run="false"
-          else
-            version="${INPUT_VERSION:-$cargo_ver}"
-            if ! [[ "$version" =~ $semver_re ]]; then
-              echo "Version '$version' is not valid MAJOR.MINOR.PATCH." >&2
-              exit 1
-            fi
-            tag="v${version}"
-            dry_run="${INPUT_DRY_RUN:-true}"
-          fi
-          if [ "$version" != "$cargo_ver" ]; then
-            echo "Release version '$version' does not match rust/Cargo.toml version '$cargo_ver'." >&2
-            exit 1
-          fi
-          {
-            echo "version=${version}"
-            echo "tag=${tag}"
-            echo "dry_run=${dry_run}"
-          } >> "$GITHUB_OUTPUT"
-
+        run: bash scripts/release/version.sh
       - name: Run repository hygiene checks
         run: python3 scripts/check-hygiene.py
+
+      - name: Test release packaging and verification
+        run: python3 scripts/test-published-release.py
 
       - name: Verify SDK hash pins and locate promotable dry-run
         id: promote
@@ -94,46 +67,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
           DRY_RUN: ${{ steps.meta.outputs.dry_run }}
           INPUT_PROMOTE_RUN_ID: ${{ inputs.promote_run_id }}
-        run: |
-          set -euo pipefail
-          if [ -n "$INPUT_PROMOTE_RUN_ID" ]; then
-            if ! [[ "$INPUT_PROMOTE_RUN_ID" =~ ^[0-9]+$ ]]; then
-              echo "promote_run_id must be a numeric workflow run ID." >&2
-              exit 1
-            fi
-            python3 scripts/prepare-release.py --check-populated --version "$VERSION"
-            echo "promote_run_id=${INPUT_PROMOTE_RUN_ID}" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$DRY_RUN" = "true" ]; then
-            echo "promote_run_id=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          python3 scripts/prepare-release.py --check-populated --version "$VERSION"
-          head_sha=$(git rev-parse HEAD)
-          parent_sha=$(git rev-parse HEAD~1 2>/dev/null || true)
-          found=""
-          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --status success --limit 20 --json databaseId,headSha --jq '.[] | "\(.databaseId)\t\(.headSha)"')
-          while IFS=$'\t' read -r run_id run_sha; do
-            [ -n "$run_id" ] || continue
-            if [ "$run_sha" != "$head_sha" ] && { [ -z "$parent_sha" ] || [ "$run_sha" != "$parent_sha" ]; }; then
-              continue
-            fi
-            tmp=$(mktemp -d)
-            if gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n release-dist -D "$tmp" 2>/dev/null && [ -f "$tmp/manifest.json" ]; then
-              src=$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["commit_sha"] if m.get("schema_version")==1 and m.get("version")==sys.argv[2] else "")' "$tmp/manifest.json" "$VERSION")
-              if [ -n "$src" ] \
-                && python3 scripts/sync-sdk-hashes.py --manifest "$tmp/manifest.json" --check >/dev/null 2>&1 \
-                && python3 scripts/prepare-release.py --verify-promotion-diff "${src}..HEAD" >/dev/null 2>&1; then
-                found="$run_id"
-                rm -rf "$tmp"
-                break
-              fi
-            fi
-            rm -rf "$tmp"
-          done <<< "$runs"
-          echo "promote_run_id=${found}" >> "$GITHUB_OUTPUT"
-
+        run: bash scripts/release/find-promotion.sh
   build-linux:
     name: Build Linux (glibc 2.17 Multi-Arch)
     needs: [verify-tag]
@@ -144,19 +78,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install Linux cross-link binutils and dependencies
-        run: |
-          # Install target D-Bus development libraries for the GNU release triples.
-          sudo dpkg --add-architecture arm64
-          sudo dpkg --add-architecture armhf
-          sudo sed -i '/^Types:/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
-          echo 'deb [arch=arm64,armhf] http://ports.ubuntu.com/ubuntu-ports noble main' | sudo tee /etc/apt/sources.list.d/ports.list
-          echo 'deb [arch=arm64,armhf] http://ports.ubuntu.com/ubuntu-ports noble-updates main' | sudo tee -a /etc/apt/sources.list.d/ports.list
-          echo 'deb [arch=arm64,armhf] http://ports.ubuntu.com/ubuntu-ports noble-security main' | sudo tee -a /etc/apt/sources.list.d/ports.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libdbus-1-dev libdbus-1-dev:arm64 libdbus-1-dev:armhf pkg-config \
-            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabihf
-
+        run: bash scripts/release/linux-deps.sh
       - uses: ./.github/actions/setup-zig
 
       - uses: dtolnay/rust-toolchain@stable
@@ -172,39 +94,13 @@ jobs:
       - name: Cross-compile, slim, and package Linux archives
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          build_target() {
-            local triple=$1 arch=$2 prefix=$3 multiarch=$4
-            # Expose only the target D-Bus library. Zig supplies the glibc 2.17 sysroot.
-            local dbus_dir="$RUNNER_TEMP/$multiarch-dbus"
-            mkdir -p "$dbus_dir"
-            ln -s "/usr/lib/$multiarch/libdbus-1.so" "$dbus_dir/libdbus-1.so"
-            sed "s|^libdir=.*|libdir=$dbus_dir|" "/usr/lib/$multiarch/pkgconfig/dbus-1.pc" > "$dbus_dir/dbus-1.pc"
-            export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR="$dbus_dir"
-            scripts/build-slim-ffi.sh "${triple}.2.17" allblue-ffi allblue-hid-ffi
-            local out="rust/target/${triple}/release-ffi"
-            for pkg in allblue allblue-hid; do
-              local stem=${pkg//-/_}
-              LD="${prefix}ld" OBJCOPY="${prefix}objcopy" STRIP="${prefix}strip" \
-                NM="${prefix}nm" AR="${prefix}ar" \
-                ./scripts/slim-staticlib.sh --crate "$pkg" --target "$triple" \
-                  --input "$out/lib${stem}_ffi.a" --output "$out/lib${stem}.a"
-              local stage
-              stage=$(mktemp -d)
-              mkdir -p "$stage/lib" "$stage/include/allblue"
-              cp "$out/lib${stem}_ffi.so" "$stage/lib/lib${stem}.so"
-              cp "$out/lib${stem}.a" "$stage/lib/lib${stem}.a"
-              cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
-              tar -C "$stage" -czf "dist/${pkg}-v${VERSION}-linux-${arch}.tar.gz" lib include
-              rm -rf "$stage"
-            done
-          }
-          build_target x86_64-unknown-linux-gnu x86_64-gnu "" x86_64-linux-gnu
-          build_target aarch64-unknown-linux-gnu aarch64-gnu "aarch64-linux-gnu-" aarch64-linux-gnu
-          build_target armv7-unknown-linux-gnueabihf armv7-gnueabihf "arm-linux-gnueabihf-" arm-linux-gnueabihf
-
+        run: bash scripts/release/build-linux.sh
+      - uses: actions/setup-node@v7
+        with: {node-version: '24', package-manager-cache: false}
+      - name: Build Node-API v8 addons
+        run: python scripts/release/prebuilds.py
+      - uses: actions/upload-artifact@v7
+        with: {name: addons-linux, path: node-prebuilds/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
         with:
           name: release-linux
@@ -231,35 +127,13 @@ jobs:
         shell: pwsh
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          $targets = @(
-            @{ triple = "x86_64-pc-windows-msvc"; arch = "x86_64" },
-            @{ triple = "i686-pc-windows-msvc"; arch = "i686" },
-            @{ triple = "aarch64-pc-windows-msvc"; arch = "aarch64" }
-          )
-          foreach ($entry in $targets) {
-            cargo build --manifest-path rust/Cargo.toml `
-              -p allblue-ffi -p allblue-hid-ffi --profile release-ffi `
-              --target $entry.triple
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            $out = "rust/target/$($entry.triple)/release-ffi"
-            foreach ($pkg in @("allblue", "allblue-hid")) {
-              $stem = $pkg.Replace("-", "_")
-              $stage = Join-Path $env:RUNNER_TEMP "win-$pkg-$($entry.arch)"
-              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
-              New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/lib", "$stage/include/allblue" | Out-Null
-              Copy-Item "$out/${stem}_ffi.dll" "$stage/bin/${stem}.dll"
-              Copy-Item "$out/${stem}_ffi.dll.lib" "$stage/lib/${stem}.dll.lib"
-              Copy-Item "$out/${stem}_ffi.lib" "$stage/lib/${stem}_static.lib"
-              Copy-Item "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
-              $archive = "dist/${pkg}-v$($env:VERSION)-windows-$($entry.arch).zip"
-              python -c "import pathlib, zipfile; root = pathlib.Path(r'$stage'); z = zipfile.ZipFile(r'$archive', 'w', zipfile.ZIP_DEFLATED); [z.write(p, p.relative_to(root).as_posix()) for p in sorted(root.rglob('*')) if p.is_file()]; z.close()"
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            }
-          }
-
+        run: ./scripts/release/build-windows.ps1
+      - uses: actions/setup-node@v7
+        with: {node-version: '24', package-manager-cache: false}
+      - name: Build Node-API v8 addons
+        run: python scripts/release/prebuilds.py
+      - uses: actions/upload-artifact@v7
+        with: {name: addons-windows, path: node-prebuilds/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
         with:
           name: release-windows
@@ -283,43 +157,13 @@ jobs:
       - name: Build XCFrameworks and universal macOS archives
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          rm -rf stage-xcf dist
-          ./scripts/build-xcframework.sh --out-dir stage-xcf
-          mkdir -p dist
-          budgets=()
-
-          for pkg in allblue allblue-hid; do
-            stem=${pkg//-/_}
-            module=ALLBlue
-            if [ "$pkg" = "allblue-hid" ]; then module=ALLBlueHid; fi
-            arm_dir="rust/target/aarch64-apple-darwin/release-ffi"
-            x64_dir="rust/target/x86_64-apple-darwin/release-ffi"
-            ./scripts/slim-staticlib.sh --crate "$pkg" --target aarch64-apple-darwin \
-              --input "$arm_dir/lib${stem}_ffi.a" --output "$arm_dir/lib${stem}.a"
-            ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
-              --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
-
-            budgets+=(--xcframework "stage-xcf/${module}.xcframework" \
-              --shared "$arm_dir/lib${stem}_ffi.dylib" --shared "$x64_dir/lib${stem}_ffi.dylib" \
-              --static "$arm_dir/lib${stem}.a" --static "$x64_dir/lib${stem}.a")
-            (cd stage-xcf && zip -9rqy "../dist/${pkg}-v${VERSION}-apple-universal.xcframework.zip" "${module}.xcframework")
-
-            stage=$(mktemp -d)
-            mkdir -p "$stage/lib" "$stage/include/allblue"
-            xcrun lipo -create "$arm_dir/lib${stem}_ffi.dylib" "$x64_dir/lib${stem}_ffi.dylib" \
-              -output "$stage/lib/lib${stem}.dylib"
-            xcrun lipo -create "$arm_dir/lib${stem}.a" "$x64_dir/lib${stem}.a" \
-              -output "$stage/lib/lib${stem}.a"
-            xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64
-            xcrun lipo "$stage/lib/lib${stem}.a" -verify_arch arm64 x86_64
-            cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
-            tar -C "$stage" -czf "dist/${pkg}-v${VERSION}-macos-universal.tar.gz" lib include
-            rm -rf "$stage"
-          done
-          python3 scripts/check-size-budgets.py "${budgets[@]}"
-
+        run: bash scripts/release/build-apple.sh
+      - uses: actions/setup-node@v7
+        with: {node-version: '24', package-manager-cache: false}
+      - name: Build Node-API v8 addons
+        run: python scripts/release/prebuilds.py
+      - uses: actions/upload-artifact@v7
+        with: {name: addons-apple, path: node-prebuilds/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
         with:
           name: release-apple
@@ -354,58 +198,7 @@ jobs:
       - name: Install Android NDK r27 and build 16 KB aligned libraries
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          ndk_version="27.2.12479018"
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;${ndk_version}" "platforms;android-35"
-          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${ndk_version}"
-          readelf="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-
-          mkdir -p dist
-          for pkg in allblue allblue-hid; do
-            stem=${pkg//-/_}
-            rm -rf platforms/android/src/main/jniLibs
-            for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-              case "$abi" in
-                arm64-v8a) triple=aarch64-linux-android ;;
-                armeabi-v7a) triple=armv7-linux-androideabi ;;
-                x86_64) triple=x86_64-linux-android ;;
-                x86) triple=i686-linux-android ;;
-              esac
-              scripts/build-slim-ffi.sh "$triple" "${pkg}-ffi"
-              so="platforms/android/src/main/jniLibs/${abi}/lib${stem}.so"
-              mkdir -p "$(dirname "$so")"
-              cp "rust/target/$triple/release-ffi/lib${stem}_ffi.so" "$so"
-              if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "x86_64" ]; then
-                "$readelf" -l "$so" | awk '/^[[:space:]]*LOAD/{if ($NF != "0x4000") exit 1}'
-              fi
-            done
-
-            gradle --max-workers=4 -p platforms/android -PallblueArtifact="$pkg" clean assembleRelease --no-daemon
-            aar="dist/${pkg}-v${VERSION}-android-universal.aar"
-            cp platforms/android/build/outputs/aar/*-release.aar "$aar"
-            aar_entries=$(unzip -l "$aar")
-            for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-              if ! grep -Fq "jni/${abi}/lib${stem}.so" <<< "$aar_entries"; then
-                echo "Missing jni/${abi}/lib${stem}.so in $aar" >&2
-                exit 1
-              fi
-            done
-            if [ "$pkg" = "allblue-hid" ]; then
-              classes_jar=$(mktemp)
-              unzip -p "$aar" classes.jar > "$classes_jar"
-              jar_entries=$(jar tf "$classes_jar")
-              rm -f "$classes_jar"
-              if grep -q '^io/allblue/android/' <<< "$jar_entries"; then
-                echo "Unexpected io/allblue/android/ classes in $aar" >&2
-                exit 1
-              fi
-            fi
-            python3 scripts/check-size-budgets.py --aar "$aar"
-          done
-          rm -rf platforms/android/src/main/jniLibs
-
+        run: bash scripts/release/build-android.sh
       - uses: actions/upload-artifact@v7
         with:
           name: release-android
@@ -436,22 +229,7 @@ jobs:
       - name: Build, optimize, and package allblue-wasm
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
-            -p allblue-wasm --profile release-ffi
-          wasm=rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
-          wasm-opt -Oz --all-features --strip-debug --strip-producers "$wasm" -o "$wasm.opt"
-          mv "$wasm.opt" "$wasm"
-          python3 scripts/check-size-budgets.py --wasm "$wasm"
-
-          mkdir -p dist
-          stage=$(mktemp -d)
-          mkdir -p "$stage/lib"
-          cp "$wasm" "$stage/lib/allblue_wasm.wasm"
-          tar -C "$stage" -czf "dist/allblue-v${VERSION}-wasm32.tar.gz" lib
-          rm -rf "$stage"
-
+        run: bash scripts/release/build-wasm.sh
       - uses: actions/upload-artifact@v7
         with:
           name: release-wasm
@@ -480,85 +258,36 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - uses: actions/download-artifact@v8
+        if: needs.verify-tag.outputs.promote_run_id == ''
+        with: {pattern: addons-*, path: node-prebuilds, merge-multiple: true}
+
       - name: Download and verify promoted release-dist artifacts
         if: needs.verify-tag.outputs.promote_run_id != ''
         env:
           GH_TOKEN: ${{ github.token }}
           PROMOTE_RUN_ID: ${{ needs.verify-tag.outputs.promote_run_id }}
           VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          rm -rf dist
-          gh run download "$PROMOTE_RUN_ID" -R "$GITHUB_REPOSITORY" -n release-dist -D dist
-          source_commit=$(python3 -c 'import json,sys; m=json.load(open("dist/manifest.json")); assert m["schema_version"]==1 and m["version"]==sys.argv[1] and sum(len(p["targets"]) for p in m["packages"].values())==19; print(m["commit_sha"])' "$VERSION")
-          python3 scripts/prepare-release.py --verify-promotion-diff "${source_commit}..HEAD"
-          python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --check
-          (cd dist && sha256sum -c SHA256SUMS.txt)
-
+        run: bash scripts/release/download-promotion.sh
       - name: Enforce size budgets across staged release archives
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          stage=$(mktemp -d)
-          trap 'rm -rf "$stage"' EXIT
-
-          # Enforce the measured x86_64 budget. Track the cross-architecture packages separately.
-          for arch in x86_64-gnu aarch64-gnu armv7-gnueabihf; do
-            mkdir -p "$stage/linux-core-$arch" "$stage/linux-hid-$arch"
-            tar -xzf "dist/allblue-v${VERSION}-linux-${arch}.tar.gz" -C "$stage/linux-core-$arch"
-            tar -xzf "dist/allblue-hid-v${VERSION}-linux-${arch}.tar.gz" -C "$stage/linux-hid-$arch"
-            profile=linux-full
-            if [[ "$arch" == x86_64-gnu ]]; then profile=default; fi
-            python3 scripts/check-size-budgets.py --profile "$profile" \
-              --shared "$stage/linux-core-$arch/lib/liballblue.so" \
-              --static "$stage/linux-core-$arch/lib/liballblue.a" \
-              --shared "$stage/linux-hid-$arch/lib/liballblue_hid.so" \
-              --static "$stage/linux-hid-$arch/lib/liballblue_hid.a"
-          done
-
-          # Validate Windows HID, Android AARs, and WASM under strict RFC-0002 budgets,
-          # and full 4-transport Windows DLLs under the tracked linux-full profile (Issue #90).
-          for arch in x86_64 i686 aarch64; do
-            mkdir -p "$stage/win-$arch"
-            unzip -q "dist/allblue-v${VERSION}-windows-${arch}.zip" -d "$stage/win-$arch/core"
-            unzip -q "dist/allblue-hid-v${VERSION}-windows-${arch}.zip" -d "$stage/win-$arch/hid"
-            python3 scripts/check-size-budgets.py \
-              --shared "$stage/win-$arch/hid/bin/allblue_hid.dll"
-            python3 scripts/check-size-budgets.py --profile linux-full \
-              --shared "$stage/win-$arch/core/bin/allblue.dll"
-          done
-
-          mkdir -p "$stage/wasm"
-          tar -xzf "dist/allblue-v${VERSION}-wasm32.tar.gz" -C "$stage/wasm"
-          python3 scripts/check-size-budgets.py \
-            --wasm "$stage/wasm/lib/allblue_wasm.wasm" \
-            --aar "dist/allblue-v${VERSION}-android-universal.aar" \
-            --aar "dist/allblue-hid-v${VERSION}-android-universal.aar"
-
+        run: bash scripts/release/check-budgets.sh
       - name: Generate manifest and verify SHA-256 checksums
         if: needs.verify-tag.outputs.promote_run_id == ''
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
           COMMIT_SHA: ${{ github.sha }}
           DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
-        run: |
-          set -euo pipefail
-          python3 scripts/gen-manifest.py \
-            --version "$VERSION" \
-            --commit "$COMMIT_SHA" \
-            --dist-dir dist \
-            --require-complete-matrix
-          (cd dist && sha256sum -c SHA256SUMS.txt)
-          if [ "$DRY_RUN" != "true" ]; then
-            python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --check
-          fi
-
+        run: bash scripts/release/manifest.sh
       - uses: actions/upload-artifact@v7
-        if: needs.verify-tag.outputs.promote_run_id == ''
         with:
+          overwrite: true
           name: release-dist
           path: dist/
+
+      - uses: actions/upload-artifact@v7
+        with: {name: node-prebuilds, path: node-prebuilds/, overwrite: true, if-no-files-found: error}
 
       - name: Attest SLSA build provenance
         if: needs.verify-tag.outputs.dry_run != 'true'
@@ -571,8 +300,188 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify-tag.outputs.tag }}
+        run: bash scripts/release/publish-release.sh
+
+  publish-go-tag:
+    needs: [verify-tag, publish-release]
+    if: "!cancelled() && needs.publish-release.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: write}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/release/go-tag.sh
+
+  publish-crates:
+    needs: [verify-tag, publish-release]
+    if: "!cancelled() && needs.publish-release.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - if: needs.verify-tag.outputs.dry_run != 'true'
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev
+      - run: python3 scripts/release/registries.py crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ needs.verify-tag.outputs.dry_run != 'true' && secrets.CARGO_REGISTRY_TOKEN || '' }}
+      - uses: actions/upload-artifact@v7
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with: {name: crates-readiness, path: crates-readiness.json, if-no-files-found: error, overwrite: true}
+
+  publish-dart:
+    needs: [verify-tag, publish-release]
+    if: "!cancelled() && needs.publish-release.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dart-lang/setup-dart@v1
+      - name: Configure pub credentials
+        if: needs.verify-tag.outputs.dry_run != 'true'
+        env:
+          PUB_CREDENTIALS: ${{ secrets.DART_PUB_CREDENTIALS }}
         run: |
-          set -euo pipefail
-          gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
-          gh release upload "$TAG" dist/* --clobber
-          gh release edit "$TAG" --draft=false
+          umask 077
+          mkdir -p ~/.config/dart
+          printf '%s' "$PUB_CREDENTIALS" > ~/.config/dart/pub-credentials.json
+      - run: python3 scripts/release/registries.py dart
+      - if: always()
+        run: rm -f ~/.config/dart/pub-credentials.json
+      - uses: actions/upload-artifact@v7
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with: {name: dart-readiness, path: dart-readiness.json, if-no-files-found: error, overwrite: true}
+
+  publish-npm:
+    needs: [verify-tag, publish-release]
+    if: "!cancelled() && needs.publish-release.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read, id-token: write}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: release-dist, path: dist}
+      - uses: actions/download-artifact@v8
+        with: {name: node-prebuilds, path: node-prebuilds}
+      - uses: pnpm/action-setup@v6
+        with: {package_json_file: ts/package.json}
+      - uses: actions/setup-node@v7
+        with: {node-version: '24', package-manager-cache: false}
+      - run: pnpm --dir ts install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir ts build
+      - run: python3 scripts/release/stage.py npm
+      - uses: actions/upload-artifact@v7
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with: {name: npm-dryrun-dist, path: packages/, if-no-files-found: error, overwrite: true}
+
+  publish-pypi-allblue:
+    needs: [verify-tag, publish-release]
+    if: "!cancelled() && needs.publish-release.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: pypi
+    permissions: {contents: read, id-token: write}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: release-dist, path: dist}
+      - uses: actions/setup-python@v7
+        with: {python-version: '3.13'}
+      - run: python -m pip install build hatchling twine
+      - run: python scripts/release/stage.py pypi allblue
+      - uses: actions/upload-artifact@v7
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with: {name: pypi-allblue-dist, path: packages/, if-no-files-found: error, overwrite: true}
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        if: needs.verify-tag.outputs.dry_run != 'true'
+        with: {packages-dir: packages/, skip-existing: true}
+
+  publish-pypi-hid:
+    needs: [verify-tag, publish-release]
+    if: "!cancelled() && needs.publish-release.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read, id-token: write}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: release-dist, path: dist}
+      - uses: actions/setup-python@v7
+        with: {python-version: '3.13'}
+      - run: python -m pip install build hatchling twine
+      - run: python scripts/release/stage.py pypi allblue-hid
+      - uses: actions/upload-artifact@v7
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with: {name: pypi-hid-dist, path: packages/, if-no-files-found: error, overwrite: true}
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        if: needs.verify-tag.outputs.dry_run != 'true'
+        with: {packages-dir: packages/, skip-existing: true}
+
+  publish-nuget:
+    needs: [verify-tag, publish-release]
+    if: "!cancelled() && needs.publish-release.result == 'success'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions: {contents: read, id-token: write}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: release-dist, path: dist}
+      - uses: actions/setup-dotnet@v6
+        with: {dotnet-version: '8.0.x'}
+      - run: python3 scripts/release/stage.py nuget
+      - uses: actions/upload-artifact@v7
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with: {name: nuget-dist, path: packages/, if-no-files-found: error, overwrite: true}
+      - uses: NuGet/login@v1
+        if: needs.verify-tag.outputs.dry_run != 'true'
+        id: login
+        with:
+          user: ${{ vars.NUGET_USER }}
+      - if: needs.verify-tag.outputs.dry_run != 'true'
+        env:
+          API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push 'packages/*.nupkg' --source https://api.nuget.org/v3/index.json --api-key "$API_KEY" --skip-duplicate
+
+  verify-published:
+    needs: [verify-tag, publish-release, publish-go-tag, publish-crates, publish-dart, publish-npm, publish-pypi-allblue, publish-pypi-hid, publish-nuget]
+    if: "!cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped')"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with:
+          pattern: '{release-dist,node-prebuilds,npm-dryrun-dist,pypi-*-dist,nuget-dist,*-readiness}'
+          path: artifacts
+      - if: needs.verify-tag.outputs.dry_run == 'true'
+        run: python3 scripts/verify-published-release.py --dry-run --version "$VERSION" --summary-file "$GITHUB_STEP_SUMMARY"
+      - if: needs.verify-tag.outputs.dry_run != 'true'
+        run: python3 scripts/verify-published-release.py --version "$VERSION" --summary-file "$GITHUB_STEP_SUMMARY"
