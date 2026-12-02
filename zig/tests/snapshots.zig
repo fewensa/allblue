@@ -24,26 +24,44 @@ var core_stops: usize = 0;
 var hid_stops: usize = 0;
 
 export fn allblue_devices(_: i32, filter: c.allblue_device_filter_fn, ctx: ?*anyopaque, list: [*c][*c]c.allblue_device_t, count: [*c]usize) c.allblue_status_t {
-    for (&devices) |*d| if (filter.?(d, ctx) == 0) return c.ALLBLUE_ERR_INTERNAL;
+    var matched: usize = 0;
+    for (&devices) |*d| if (filter == null or filter.?(d, ctx) != 0) {
+        matched += 1;
+    };
+    if (matched == 0) {
+        list.* = null;
+        count.* = 0;
+        return c.ALLBLUE_OK;
+    }
+    if (matched != devices.len) return c.ALLBLUE_ERR_INTERNAL;
     list.* = &devices;
     count.* = devices.len;
     return c.ALLBLUE_OK;
 }
 
 export fn allblue_devices_free(list: [*c]c.allblue_device_t, count: usize) void {
-    std.debug.assert(list == &devices[0] and count == devices.len);
+    std.debug.assert((list == null and count == 0) or (list == &devices[0] and count == devices.len));
     core_frees += 1;
 }
 
 export fn allblue_hid_devices(filter: h.allblue_hid_filter_fn, ctx: ?*anyopaque, list: [*c][*c]h.allblue_hid_info_t, count: [*c]usize) i32 {
-    for (&hid_devices) |*d| if (filter.?(d, ctx) == 0) return h.ALLBLUE_HID_ERR_INTERNAL;
+    var matched: usize = 0;
+    for (&hid_devices) |*d| if (filter == null or filter.?(d, ctx) != 0) {
+        matched += 1;
+    };
+    if (matched == 0) {
+        list.* = null;
+        count.* = 0;
+        return h.ALLBLUE_HID_OK;
+    }
+    if (matched != hid_devices.len) return h.ALLBLUE_HID_ERR_INTERNAL;
     list.* = &hid_devices;
     count.* = hid_devices.len;
     return h.ALLBLUE_HID_OK;
 }
 
 export fn allblue_hid_devices_free(list: [*c]h.allblue_hid_info_t, count: usize) void {
-    std.debug.assert(list == &hid_devices[0] and count == hid_devices.len);
+    std.debug.assert((list == null and count == 0) or (list == &hid_devices[0] and count == hid_devices.len));
     hid_frees += 1;
 }
 
@@ -52,6 +70,12 @@ fn accept(d: sdk.ALLBlueDevice) bool {
 }
 fn acceptHid(d: hid.ALLBlueHidInfo) bool {
     return d.id.len > 0;
+}
+fn rejectAll(_: sdk.ALLBlueDevice) bool {
+    return false;
+}
+fn rejectAllHid(_: hid.ALLBlueHidInfo) bool {
+    return false;
 }
 
 fn coreSnapshot(a: std.mem.Allocator) !void {
@@ -97,6 +121,19 @@ test "core devices frees native results and rolls back every allocation failure"
 }
 test "HID devices frees native results and rolls back every allocation failure" {
     try t.checkAllAllocationFailures(t.allocator, hidSnapshot, .{});
+}
+test "empty filtered core and HID snapshots return zero-length slices cleanly" {
+    const core_before = core_frees;
+    const empty_core = try sdk.devices(t.allocator, .all, rejectAll);
+    defer sdk.freeDevices(t.allocator, empty_core);
+    try t.expectEqual(@as(usize, 0), empty_core.len);
+    try t.expectEqual(core_before + 1, core_frees);
+
+    const hid_before = hid_frees;
+    const empty_hid = try hid.ALLBlueHidDevice.devices(t.allocator, rejectAllHid);
+    defer hid.ALLBlueHidDevice.freeDevices(t.allocator, empty_hid);
+    try t.expectEqual(@as(usize, 0), empty_hid.len);
+    try t.expectEqual(hid_before + 1, hid_frees);
 }
 
 var discover_token: usize = 0;
