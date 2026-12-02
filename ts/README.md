@@ -1,41 +1,79 @@
-# ALLBlue TypeScript SDK
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-`@allbluex/core` defines the transport, device, channel and error contracts.
-`@allbluex/node` opens native channels through the ABI v1 shared library and a Node-API v8 addon. The `allbluex` package selects the Node.js or browser implementation. Both packages support ECMAScript modules and CommonJS.
+# allbluex
 
-## Build and test
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-From the repository root, build the shared library, then install and build the workspace. The addon build needs CMake, a C11 compiler, and the headers from the Node installation. Set `NODE_INCLUDE_DIR` if those headers are installed separately. Windows also needs the Node import library on the CMake library search path.
+> **ALLBlue Marine Codename — The Legendary Sea (Node.js & Browser Umbrella)**: Isomorphic TypeScript/JavaScript entry to BLE, Bluetooth Classic, USB, and Serial across Node.js and Browsers.
+
+Unified TypeScript & JavaScript SDK resolving `@allbluex/node` (6-platform prebuilt N-API v8 addons) in Node.js and `@allbluex/web` (`37 KiB` WASM + Web Bluetooth/WebUSB/WebSerial) in browsers.
+
+## The Four Seas of ALLBlue
+
+Inspired by the legendary sea where creatures from all four oceans swim together, **ALLBlue** unifies four fundamentally different physical transports behind a single two-stage contract — protocol-specific addressing on `open(endpoint)`, followed by one identical bidirectional `ALLBlueChannel`:
+
+| Marine Codename | Hardware Bus | Physical Nature | Modular Packages |
+| :--- | :--- | :--- | :--- |
+| **Flying Fish** | **BLE** *(GATT Central)* | Agile low-energy radio bursts, dynamic MTU slicing & `IvtFf03` credit surfing | `allblue-ble` · `allblue_ble` · `@allbluex/web` |
+| **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | Sustained "Blue-tooth" cruiser over RFCOMM sockets & Apple MFi `ExternalAccessory` | `allblue-classic` · `allblue_classic` |
+| **Remora** | **USB** *(Bulk / Vendor / Printer)* | Suction-pad plug-and-attach — driverless Windows `usbprint.sys` / `WinUSB` & WebUSB | `allblue-usb` · `allblue_usb` |
+| **Electric Eel** | **Serial** *(UART / CDC-ACM)* | Sinuous copper line firing 8-bit clean TX/RX square-wave pulses (`termios` / Win32 COM / Web Serial) | `allblue-serial` · `allblue_serial` |
+| **Anglerfish** *(Companion)* | **HID** *(Discrete Reports)* | Flashes framed `[Report ID + Payload]` packets in a standalone sibling library | `allblue-hid` · `allblue_hid` · `@allbluex/hid` · `ALLBlue.Hid` |
+
+## Installation
 
 ```sh
-export CARGO_BUILD_JOBS=4
-(cd rust && cargo build --release -p allblue-ffi)
-export ALLBLUE_LIB_DIR="$PWD/rust/target/release"
-cd ts
-pnpm install --frozen-lockfile
-pnpm build
-pnpm typecheck
-pnpm test
+npm install allbluex
+# or
+pnpm add allbluex
 ```
 
-The tests use Node 24 for native `await using` syntax. The Linux serial test uses Python 3 to open a real pseudoterminal.
+## Key Capabilities
 
-## Open a serial channel
+- Ships prebuilt Node-API v8 `.node` binaries for Linux (`x64`/`arm64`), macOS (`arm64`/`x64`), and Windows (`x64`/`arm64`) — no `node-gyp` or CMake needed.
+- Native `AsyncDisposable` (`await using`), Web `ReadableStream` wire-taps, and SLSA Provenance attestation.
+
+## Quick Start
 
 ```ts
-import { ALLBlue } from "@allbluex/node";
+import { ALLBlue } from "allbluex";
 
-await using channel = await ALLBlue.open({ transport: "serial", path: "/dev/ttyUSB0", baudRate: 115200 });
-await channel.write(Uint8Array.of(0x10, 0x04, 0x01));
-const reply = await channel.readExact(1, { timeoutMs: 2000 });
+await using ch = await ALLBlue.open({
+  transport: "usb",
+  vendorId: 0x0fe6,
+  productId: 0x811e,
+});
+await ch.write(Uint8Array.of(0x10, 0x04, 0x01));
+const ack = await ch.readExact(1, { timeoutMs: 2000 });
 ```
 
-Each `watch()` subscription receives its own copy of incoming packets. Reading or clearing the channel buffer affects only pull reads. Cancel a reader or abort its signal to unregister that subscription. Aborting an in-flight read or write closes its channel to interrupt the native operation. Pre-aborted operations leave the channel available. A custom flow parser runs synchronously on the JavaScript thread and returns a credit or MTU decision.
+## Architecture & Packet Flow
 
-## Native library resolution
+```mermaid
+flowchart LR
+    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
+    TEE(("Broadcast<br/>Tee"))
+    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
+    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
+    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
 
-The Node.js and HID packages load the Node-API v8 addon from `prebuilds/<platform>-<arch>/` when available, with the local addon in `build/` as a fallback.
+    HW -- "Inbound RX" --> TEE
+    TEE --> TA
+    TEE --> TB
+    TX -- "Framed TX" --> HW
+```
 
-An explicit `ALLBLUE_LIB_DIR` takes precedence and accepts both release names and Cargo's `_ffi` names. Set `ALLBLUE_BUILD_FROM_SOURCE=1` in a checkout to compile the release-ffi profile from cached Cargo dependencies. Otherwise the resolver verifies the library against the shared cache's `.complete` marker. On a miss it locks the target, downloads the release archive and checks its pinned SHA-256 before extraction and atomic publication.
+## Supported Transports & Platforms
 
-`ALLBLUE_CACHE_DIR` overrides the cache location. `ALLBLUE_OFFLINE=1` disables downloads. `ALLBLUE_MIRROR_URL` changes the release base URL. Until release hashes are populated, use a local library, source build, or verified warm cache.
+| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
+| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
+| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
+| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
+| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

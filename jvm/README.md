@@ -1,41 +1,59 @@
-# ALLBlue for Java 11
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-The desktop and HID SDKs use the same JNI module. The stream interfaces and endpoint builders live in `io.allblue.core`. HID applications can use `allblue-hid` and `allblue-jni` alone. All four modules use only the JDK at runtime.
+# ALLBlue JVM & Android SDK
 
-## Build and test
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-Use JDK 17 for Gradle, a C11 compiler, CMake with JNI headers, and the repository Rust toolchain. Java libraries target Java 11. The JNI JAR contains the bridge for the host OS and architecture on which it was built. Build on each deployment platform. The Linux serial integration test also needs Python 3 and a working PTY.
+> **ALLBlue Marine Codename — The Legendary Sea (Java 11, Kotlin Flow & Android AAR)**: Zero-dependency Java 11 `AutoCloseable` & Kotlin `Flow` SDK across Desktop JNI and 4-ABI Android `.aar` archives.
 
-From the repository root:
+Java 11+ & Kotlin SDK for Desktop (Linux, macOS, Windows) and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`).
+
+## Installation
 
 ```sh
-export CARGO_BUILD_JOBS=4
-(cd rust && cargo build --release -p allblue-ffi -p allblue-hid-ffi)
-ALLBLUE_LIB_DIR="$PWD/rust/target/release" jvm/gradlew --max-workers=4 -p jvm check assemble
+// Attach allblue-android-0.1.0.aar or desktop JNI jar from GitHub Releases
 ```
 
-## Load native libraries
+## Key Capabilities
 
-1. Set `ALLBLUE_LIB_DIR` or the JVM property `allblue.lib.dir` to an existing native library directory. Both release and Cargo `_ffi` filenames are accepted.
-2. With `ALLBLUE_BUILD_FROM_SOURCE=1`, launch from within a source checkout to build the required crate offline.
-3. Otherwise the loader verifies the shared library against the `.complete` marker in the versioned platform cache. Override the cache location with `ALLBLUE_CACHE_DIR`. Set `ALLBLUE_OFFLINE=1` to require a warm cache.
-4. A cache miss takes a file lock, verifies the release archive against `io/allblue/native-hashes.properties`, extracts the selected library, and atomically publishes the library and marker. `ALLBLUE_MIRROR_URL` overrides the release download base. An empty pin registry requires an explicit library directory, source build, or verified warm cache.
+- Zero third-party runtime dependencies on Java (`AutoCloseable` + `CompletableFuture`) with idiomatic Kotlin `Flow` extensions.
 
-## Stream I/O
+## Quick Start
 
-```java
-try (ALLBlueChannel channel = ALLBlue.open(SerialEndpoint.builder("/dev/ttyUSB0").build())) {
-    channel.write(new byte[]{1, 2, 3});
-    byte[] reply = channel.readExact(3, Duration.ofSeconds(2));
+```kotlin
+ALLBlue.open(UsbEndpoint(0x0FE6, 0x811E)).use { ch ->
+    ch.write(byteArrayOf(0x10, 0x04, 0x01))
+    val ack = ch.readExact(4, Duration.ofSeconds(2))
 }
 ```
 
-Import `io.allblue.java.ALLBlue`, `io.allblue.core.ALLBlueChannel`, `io.allblue.core.endpoint.SerialEndpoint`, and `java.time.Duration` for this example.
+## Architecture & Packet Flow
 
-Array slices and buffers transfer only their selected ranges. Successful buffer operations advance the position by the byte count. Direct buffers use their native address. Keep async buffers and their positions exclusively owned by the operation until its future completes.
+```mermaid
+flowchart LR
+    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
+    TEE(("Broadcast<br/>Tee"))
+    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
+    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
+    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
 
-Each watch receives its own ordered stream of events. A listener can cancel its subscription. Closing a stream adapter also closes its channel. Custom-flow parsers run synchronously on the native callback thread and should return a decision promptly.
+    HW -- "Inbound RX" --> TEE
+    TEE --> TA
+    TEE --> TB
+    TX -- "Framed TX" --> HW
+```
 
-## HID reports
+## Supported Transports & Platforms
 
-Open an enumerated `ALLBlueHidInfo` with `ALLBlueHidDevice.open(info)`. Output and feature methods take the report ID separately from the payload, including ID zero. Each input read returns a `HidInputReport` with separate `reportId()` and `data()` values.
+| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
+| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
+| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
+| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
+| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

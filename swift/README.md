@@ -1,61 +1,62 @@
-# ALLBlue for Swift
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-The package provides two Swift 6 libraries for iOS 14+, macOS 12+, and Linux. Import `ALLBlue` for BLE, Classic, USB, and serial channels. Import `ALLBlueHid` independently for discrete HID reports. Both products include their privacy manifest.
+# ALLBlue & ALLBlueHid (Swift 6)
 
-## Local build
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-From the repository root, build the native libraries and run the Swift tests:
+> **ALLBlue Marine Codename — The Legendary Sea (Apple & Linux SwiftPM)**: Swift 6 `Sendable` `async/await` & `AsyncThrowingStream` SDK for iOS 14+, macOS 12+, and Linux.
+
+Swift Package Manager SDK distributing SHA-256 pinned 5-slice Apple XCFrameworks (`ALLBlue` & `ALLBlueHid`) with bundled `PrivacyInfo.xcprivacy`.
+
+## Installation
 
 ```sh
-export CARGO_BUILD_JOBS=4
-cargo build --manifest-path rust/Cargo.toml --release -p allblue-ffi -p allblue-hid-ffi
-ALLBLUE_BUILD_FROM_SOURCE=1 swift test --package-path swift
+.package(url: "https://github.com/fewensa/allblue-swift.git", from: "0.1.0")
 ```
 
-Set `ALLBLUE_LIB_DIR` to an absolute library directory to use a different build. Either variable selects the local C targets, which import the repository's public headers. The linker accepts both packaged names (`liballblue` and `liballblue_hid`) and Cargo output names (with the `_ffi` suffix). Keep this directory available to the dynamic loader when using shared libraries.
+## Key Capabilities
 
-## Apple binaries
+- Supports iOS/macOS CoreBluetooth BLE, Apple MFi `ExternalAccessory` Classic BT, macOS IOKit USB, Serial, and `ALLBlueHid`.
 
-Add the binary distribution to your Swift package dependencies:
-
-```swift
-.package(url: "https://github.com/fewensa/allblue-swift", from: "0.1.0")
-```
-
-Select the `ALLBlue` or `ALLBlueHid` product. Pushing the main repository release tag with `git tag vX.Y.Z && git push origin vX.Y.Z` publishes the matching binary package.
-
-## Channels
+## Quick Start
 
 ```swift
 import ALLBlue
 import Foundation
 
-func exchange(path: String) async throws -> Data {
-    let channel = try await ALLBlue.open(.serial(path: path))
-    defer { channel.close() }
-
-    async let reply = channel.readExact(length: 2, timeout: 1)
-    try await channel.write(Data([0x41, 0x0D]))
-    return try await reply
-}
+let ch = try await ALLBlue.open(.ble(deviceId: "AA:BB:CC:DD:EE:FF", writeMode: .ivtFf03))
+defer { ch.close() }
+try await ch.write(Data([0x10, 0x04, 0x01]))
+let ack = try await ch.readExact(length: 4, timeout: 2.0)
 ```
 
-Use `ALLBlue.devices(transport:filter:)` for a snapshot or iterate `ALLBlue.discover(transport:filter:)` for live discovery. A device's `toEndpoint()` preserves the identifiers needed to open it. Timeouts use seconds. Each `watch(queueCapacity:)` receives an independent copy of incoming packets. Its bounded buffer drops the oldest packet on overflow. Direct reads and `clearReadBuffer()` operate on a separate byte queue. Cancel the consuming task to detach a watcher or stop a scan.
+## Architecture & Packet Flow
 
-For user-defined flow control, install a `CustomFlowConfig` and write with `.customFlow`. The synchronous parser receives one flow packet and returns the credit delta and new MTU (zero keeps the current MTU). Pass `nil` to clear the parser.
+```mermaid
+flowchart LR
+    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
+    TEE(("Broadcast<br/>Tee"))
+    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
+    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
+    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
 
-## HID reports
-
-```swift
-import ALLBlueHid
-import Foundation
-
-func exchangeReport(with info: ALLBlueHidInfo) async throws -> HidInputReport {
-    let device = try await ALLBlueHidDevice.open(info)
-    defer { device.close() }
-    try await device.writeOutputReport(reportId: 2, data: Data([0, 7]))
-    return try await device.readInputReport(maxBytes: 64)
-}
+    HW -- "Inbound RX" --> TEE
+    TEE --> TA
+    TEE --> TB
+    TX -- "Framed TX" --> HW
 ```
 
-Obtain devices with `ALLBlueHidDevice.devices(filter:)` or `discover(filter:)`. Supply the report ID separately from its payload, including ID zero for unnumbered reports. Feature reports use the same convention. A short input buffer leaves the complete report queued for a larger read.
+## Supported Transports & Platforms
+
+| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
+| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
+| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
+| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
+| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

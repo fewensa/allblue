@@ -1,48 +1,59 @@
-# ALLBlue for Zig
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
-Use Zig 0.14.1. The `allblue` module provides byte streams over BLE, Classic, USB and serial. The independent `allblue_hid` module provides report-oriented HID I/O.
+# ALLBlue Zig SDK
 
-## Build and link
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-From the repository root, build and test both modules with the native libraries.
+> **ALLBlue Marine Codename — The Legendary Sea (Zig 0.14+)**: Idiomatic Zig `0.14+` error unions, `std.io.GenericReader`/`GenericWriter`, and explicit allocator discipline.
+
+Zig `0.14+` SDK (`build.zig.zon`) wrapping `liballblue` and `liballblue_hid`.
+
+## Installation
 
 ```sh
-export CARGO_BUILD_JOBS=4
-zig build --build-file zig/build.zig test -Dbuild-from-source=true
+zig fetch --save https://github.com/fewensa/allblue/archive/refs/tags/v0.1.0.tar.gz
 ```
 
-To reuse a native build, set `-Dallblue-lib-dir=/absolute/path/to/lib` or `ALLBLUE_LIB_DIR`. The directory may contain the release libraries or Cargo's `release-ffi` outputs. An explicit directory takes precedence over source compilation. Set `ALLBLUE_BUILD_FROM_SOURCE=1` to enable the same host build from the environment. For cross-compilation, provide libraries built for the target.
+## Key Capabilities
 
-Without either override, the build resolves release archives using the SHA-256 pins in `build.zig.zon` and the repository's Python 3 resolver. Release packaging populates the pin block. For a development checkout with empty pins, use source mode or a library directory.
+- Zero hidden allocations; exposes idiomatic `reader()` / `writer()` adapters and `deinit()` cleanup.
 
-In a consumer's `build.zig.zon`, add a local dependency pointing to this checkout's `zig` directory. Keep the sibling `c/include`, `rust` and `scripts` directories available for the selected build mode. Import the module you need in `build.zig`.
+## Quick Start
 
 ```zig
-const sdk = b.dependency("allblue", .{ .target = target, .optimize = optimize });
-exe.root_module.addImport("allblue", sdk.module("allblue"));
-// For a HID application:
-// exe.root_module.addImport("allblue_hid", sdk.module("allblue_hid"));
+const allblue = @import("allblue");
+var ch = try allblue.ALLBlue.open(.{ .usb = .{ .vid = 0x0FE6, .pid = 0x811E } });
+defer ch.close();
+try ch.write(&.{ 0x10, 0x04, 0x01 }, .default);
 ```
 
-## Byte streams
+## Architecture & Packet Flow
 
-```zig
-const sdk = @import("allblue");
+```mermaid
+flowchart LR
+    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
+    TEE(("Broadcast<br/>Tee"))
+    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Never steals bytes from pull reads"]
+    TB["Track B · Pull Ring Buffer<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
+    TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
 
-pub fn exchange(path: [:0]const u8, reply: []u8) !void {
-    var channel = try sdk.open(.{ .serial = .{ .path = path, .baud_rate = 115200 } });
-    defer channel.close();
-    try channel.writer().writeAll("status\n");
-    try channel.readExact(reply, 2000);
-}
+    HW -- "Inbound RX" --> TEE
+    TEE --> TA
+    TEE --> TB
+    TX -- "Framed TX" --> HW
 ```
 
-Endpoint strings are sentinel-terminated. Opening an endpoint builds its C options on the stack. The Zig wrappers for writes, reads, watches and flow parsers use caller buffers and typed context pointers. The native library owns its channel, buffers and registrations. A reader returns EOF after buffered data is drained on disconnect, and returns `error.TimedOut` for a live idle channel. Direct reads return `error.Timeout`.
+## Supported Transports & Platforms
 
-A watch sees incoming bytes independently of reads and `clearReadBuffer()`. Cancel subscriptions before closing their channel or HID device, and finish concurrent calls before closing. Treat handles and subscriptions as single-owner values. External cancellation drains callbacks. A callback that cancels itself must keep its context alive until active invocations return. Synchronize context shared by callbacks. The same lifetime rules apply to discovery and to a custom flow parser through replacement or channel close.
+| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
+| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
+| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
+| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
+| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
 
-## Device lists and reports
+## License
 
-`ALLBlue.devices(allocator, transport, filter)` returns owned device records. Release the whole list with `ALLBlue.freeDevices(allocator, list)`. An endpoint from `device.toEndpoint()` borrows strings from the record. Discovery callbacks borrow device fields for the duration of the callback. Use `clone(allocator)` and `deinit(allocator)` to retain one.
-
-`ALLBlueHidDevice.devices(allocator, filter)` and `freeDevices` follow the same ownership convention. Pass an entry to `ALLBlueHidDevice.open(info)`. Supply the report ID separately from payload bytes to output and feature writes, including for ID zero. An input read returns `report_id` and `len` and writes the payload to the caller's buffer.
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

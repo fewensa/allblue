@@ -1,16 +1,51 @@
+![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+
 # allblue_ble
 
-Modular Bluetooth Low Energy (GATT) transport plugin for ALLBlue.
+[![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
+[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-## Features
+> **ALLBlue Marine Codename — Flying Fish (Flutter BLE + Web Bluetooth)**: Agile BLE GATT Central plugin across Android, iOS, macOS, Windows, Linux, and Flutter Web (`navigator.bluetooth`).
 
-- Re-exports `BleEndpoint`, `BleProfile`, and `BleDetail` alongside the
-  transport-scoped `ALLBlueBle` entrypoint (`open`, `devices`, `discover`).
-- Android plugin bridge (`io.allblue.android`: `ALLBlueAndroidHost` and
-  `ALLBlueBleBridge`) with scoped Android 12+ (`BLUETOOTH_SCAN`,
-  `BLUETOOTH_CONNECT`) and legacy Android <= 11 permissions.
-- Apple CocoaPods and Swift Package Manager manifests referencing
-  `ALLBlue.xcframework`, `CoreBluetooth`, and `PrivacyInfo.xcprivacy`.
-- Flutter Web Bluetooth (`navigator.bluetooth`) driver backed by the 26
-  `allblue_wasm_*` linear-memory exports from `allblue_wasm.wasm` with full
-  Broadcast-Tee isolation, `WriteMode.ivtFf03`, and `WriteMode.customFlow = 1000`.
+Modular BLE transport plugin for ALLBlue with automatic chooser fallback on Web Bluetooth and built-in `IvtFf03` flow control.
+
+## Installation
+
+```sh
+flutter pub add allblue_ble
+```
+
+## Key Capabilities
+
+- Native GATT bridges + Apple `PrivacyInfo.xcprivacy` + Flutter Web Bluetooth WASM driver.
+
+## Quick Start
+
+```dart
+import 'package:allblue/allblue.dart';
+final ch = await ALLBlue.open(const BleEndpoint(deviceId: 'AA:BB:CC:DD:EE:FF'));
+```
+
+## Architecture & Packet Flow
+
+```text
+Inbound RX  ---> [ Broadcast-Tee ] ---> Track A: watch() / watchState() (independent push wire-taps)
+                        |
+                        +-------------> Track B: read() / readExact() / tryRead() / clearReadBuffer()
+
+Outbound TX <--- [   WriteMode   ] <--- Default (0) | SinglePacket (1) | Chunked (2) | IvtFf03 (3) | CustomFlow (1000)
+```
+
+## Supported Transports & Platforms
+
+| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
+| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
+| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
+| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
+| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
+
+## License
+
+Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).

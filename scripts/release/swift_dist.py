@@ -70,10 +70,7 @@ def stage(directory, readiness, doc, version):
     text = render(Path("swift/Package.swift").read_text(), doc, version)
     verify_manifest(text, doc, version)
     (directory / "Package.swift").write_text(text)
-    (directory / "README.md").write_text(
-        f'# ALLBlue for Swift\n\nAdd the package dependency and select `ALLBlue` or `ALLBlueHid`.\n\n'
-        f'```swift\n.package(url: "https://github.com/fewensa/allblue-swift", from: "{version}")\n```\n\n'
-        'See [ALLBlue](https://github.com/fewensa/allblue) for documentation and source.\n')
+    shutil.copyfile(Path("swift/README.md"), directory / "README.md")
     readiness.mkdir()
     shutil.copyfile(directory / "Package.swift", readiness / "Package.swift")
     (readiness / "swift-dist-readiness.json").write_text(json.dumps({"version": version, "products": NAMES}))

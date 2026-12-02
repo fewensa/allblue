@@ -6,7 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="ALLBlue.Hid.Tests" />
-    <None Include="../../README.md" Pack="true" PackagePath="/" />
+    <None Include="README.md" Pack="true" PackagePath="/" />
     <None Update="runtimes/**/*" Pack="true" PackagePath="%(Identity)" />
     <Compile Include="../ALLBlue/Resolver/*.cs" Link="Resolver/%(Filename)%(Extension)" />
     <Compile Include="../ALLBlue/Interop/EventQueue.cs" Link="Interop/EventQueue.cs" />
