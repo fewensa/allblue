@@ -152,8 +152,8 @@ jobs:
         run: |
           set -euo pipefail
           version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
-          cargo build --manifest-path rust/Cargo.toml -p allblue-ffi -p allblue-hid-ffi --profile release-ffi
-          out=rust/target/release-ffi
+          scripts/build-slim-ffi.sh x86_64-unknown-linux-gnu allblue-ffi allblue-hid-ffi
+          out=rust/target/x86_64-unknown-linux-gnu/release-ffi
           ./scripts/slim-staticlib.sh --crate allblue --input "$out/liballblue_ffi.a" --output "$out/liballblue.a"
           ./scripts/slim-staticlib.sh --crate allblue-hid --input "$out/liballblue_hid_ffi.a" --output "$out/liballblue_hid.a"
           cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features \
@@ -163,7 +163,7 @@ jobs:
           python3 scripts/check-size-budgets.py \
             --shared "$core_out/liballblue_ffi.so" \
             --static "$core_out/liballblue.a"
-          python3 scripts/check-size-budgets.py --profile linux-full \
+          python3 scripts/check-size-budgets.py \
             --shared "$out/liballblue_ffi.so" \
             --static "$out/liballblue.a" \
             --shared "$out/liballblue_hid_ffi.so" \
