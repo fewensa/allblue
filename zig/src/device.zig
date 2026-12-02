@@ -16,7 +16,7 @@ pub const BleDetail = struct {
 pub const ClassicDetail = struct { rssi: i16, paired: bool, service_uuids: Strings };
 pub const UsbDetail = struct { vid: u16, pid: u16, interface_number: i32, serial_number: ?[:0]const u8 };
 pub const SerialDetail = struct { path: [:0]const u8, vid: u16, pid: u16, serial_number: ?[:0]const u8 };
-pub const DeviceDetail = union(enum) { ble: BleDetail, classic: ClassicDetail, usb: UsbDetail, serial: SerialDetail };
+pub const DeviceDetail = union(enum) { net: @import("net.zig").NetDetail, ble: BleDetail, classic: ClassicDetail, usb: UsbDetail, serial: SerialDetail };
 
 fn optionalString(s: [*c]const u8) ?[:0]const u8 {
     return if (s == null) null else std.mem.span(s);
@@ -51,6 +51,10 @@ pub const ALLBlueDevice = struct {
 
     pub fn toEndpoint(self: ALLBlueDevice) Endpoint {
         return switch (self.detail) {
+            .net => |d| switch (d.protocol) {
+                .tcp => .{ .tcp = .{ .host = d.host, .port = d.port, .bind = d.bind } },
+                .udp => .{ .udp = .{ .remote_host = d.host, .remote_port = d.port, .bind = d.bind } },
+            },
             .ble => .{ .ble = .{ .device_id = self.id } },
             .classic => .{ .classic = .{ .device_id = self.id } },
             .usb => |d| .{ .usb = .{ .device_id = self.id, .vid = d.vid, .pid = d.pid, .serial_number = d.serial_number, .interface_number = d.interface_number } },
@@ -91,7 +95,8 @@ pub const ALLBlueDevice = struct {
                     .path = optionalString(raw.path) orelse id,
                     .serial_number = optionalString(raw.serial_number),
                 } },
-                .all => unreachable,
+                // Network results arrive through the dedicated detail callback.
+                .net, .all => unreachable,
             },
         };
     }
@@ -103,6 +108,7 @@ pub const ALLBlueDevice = struct {
         copy.name = try copyOptional(a, self.name);
         errdefer if (copy.name) |s| a.free(s);
         switch (copy.detail) {
+            .net => |*d| d.* = try d.clone(a),
             .ble => |*d| {
                 d.manufacturer_data = try a.dupe(u8, d.manufacturer_data);
                 errdefer a.free(d.manufacturer_data);
@@ -124,6 +130,7 @@ pub const ALLBlueDevice = struct {
         a.free(self.id);
         if (self.name) |s| a.free(s);
         switch (self.detail) {
+            .net => |d| d.deinit(a),
             .ble => |d| {
                 a.free(d.manufacturer_data);
                 freeStrings(a, d.service_uuids);

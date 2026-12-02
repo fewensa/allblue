@@ -221,3 +221,7 @@ test "native serial snapshot owns its results" {
     defer sdk.freeDevices(t.allocator, devices);
     for (devices) |device| try t.expect(device.toEndpoint() == .serial);
 }
+
+test {
+    _ = @import("net.zig");
+}

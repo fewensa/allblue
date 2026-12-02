@@ -8,7 +8,7 @@
 
 > **ALLBlue Marine Codename — The Legendary Sea (Zig 0.14+)**: Explicit allocator discipline, zero-heap-allocation channel I/O, `comptime`-specialized C trampolines, and `std.io.GenericReader` / `GenericWriter` over BLE, Classic, USB, Serial, and HID.
 
-The `zig/` package (`minimum_zig_version = "0.14.1"`) wraps **ALLBlue**'s compact zero-Tokio C11 ABI (`@cImport` isolated strictly inside `src/c.zig` and `src/hid/c.zig`) into two idiomatic Zig modules: `allblue` for 4-transport byte streams and `allblue_hid` for discrete HID report devices. Channel reads, writes, watchers, and custom flow-control parsers perform zero heap allocations; only device snapshot cloning (`devices` / `freeDevices`) touches an explicit `std.mem.Allocator`.
+The `zig/` package (`minimum_zig_version = "0.14.1"`) wraps **ALLBlue**'s compact zero-Tokio C11 ABI (`@cImport` isolated strictly inside `src/c.zig` and `src/hid/c.zig`) into two idiomatic Zig modules: `allblue` for byte streams and UDP datagrams and `allblue_hid` for discrete HID report devices. Channel reads, writes, watchers, and custom flow-control parsers perform zero heap allocations; only device snapshot cloning (`devices` / `freeDevices`) touches an explicit `std.mem.Allocator`.
 
 ---
 
@@ -27,6 +27,21 @@ The `zig/` package (`minimum_zig_version = "0.14.1"`) wraps **ALLBlue**'s compac
 | **`ivt_ff03` / `CustomFlow`** | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 *Cross-compiled Android NDK and Apple `XCFramework` targets link via `-Dallblue-lib-dir=<dir>`.*
+
+## Network channels and discovery
+
+Open a TCP channel with `try allblue.open(.{ .tcp = .{ .host = host, .port = port } })`
+or supply a `.udp` endpoint with `remote_host` and `remote_port`. Call `close()` on
+the returned channel. `discoverNet(allocator, options, ctx, on_device)` takes
+caller-supplied UDP probes, mDNS service types, and TCP candidates. Clone a
+callback device to retain its data, then call `deinit(allocator)` on the clone.
+`toEndpoint()` borrows the device's host and binding. Cancel the subscription
+before releasing its callback context.
+
+`WifiHotspot.scanAccessPoints` returns a list owned by the caller. Release it
+with `WifiHotspot.freeAccessPoints`. Release a `currentNetwork` result with
+`deinit(allocator)`. A `WifiHotspot.connect` session owns its network information
+until `close()`, including the gateway and per-socket binding.
 
 ---
 

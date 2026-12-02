@@ -20,10 +20,12 @@ const (
 	TransportClassic           = model.Classic
 	TransportUsb               = model.USB
 	TransportSerial            = model.Serial
+	TransportNet               = model.Net
 )
 
 type Endpoint = model.Endpoint
 type ALLBlueDevice ffi.Device
+type Device = ALLBlueDevice
 type BleDetail = model.BleDetail
 type ClassicDetail = model.ClassicDetail
 type UsbDetail = model.UsbDetail
@@ -42,6 +44,15 @@ func (d ALLBlueDevice) ToEndpoint() (Endpoint, error) {
 	case TransportUsb:
 		if u := d.Usb; u != nil {
 			return usb.Endpoint{DeviceID: d.ID, VID: u.VID, PID: u.PID, InterfaceNumber: u.InterfaceNumber, SerialNumber: u.SerialNumber}, nil
+		}
+	case TransportNet:
+		if n := d.Net; n != nil {
+			switch n.Protocol {
+			case model.TCP:
+				return model.TcpEndpoint{Host: n.Host, Port: n.Port, Bind: n.Bind}, nil
+			case model.UDP:
+				return model.UdpEndpoint{RemoteHost: n.Host, RemotePort: n.Port, Bind: n.Bind}, nil
+			}
 		}
 	case TransportSerial:
 		if s := d.Serial; s != nil && s.Path != "" {

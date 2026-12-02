@@ -54,6 +54,8 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 	var flowHandle cgo.Handle
 	var run func() C.allblue_status_t
 	switch e := ep.(type) {
+	case model.TcpEndpoint, model.UdpEndpoint:
+		return openNet(ep, timeout)
 	case ble.Endpoint:
 		o := C.allblue_ble_open_opts_t{
 			struct_size:         C.sizeof_allblue_ble_open_opts_t,

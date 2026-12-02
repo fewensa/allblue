@@ -22,6 +22,7 @@ class Transport(IntEnum):
     CLASSIC = 2
     USB = 3
     SERIAL = 4
+    NET = 5
 
 
 class ConnectionState(IntEnum):

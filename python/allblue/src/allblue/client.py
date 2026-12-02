@@ -10,6 +10,8 @@ from .channel import AsyncChannel, Channel, _flow, _milliseconds
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
                         DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
 from .errors import check
+from .net import open_tcp, open_udp
+from .net_types import TcpEndpoint, UdpEndpoint
 from .types import Transport
 from .watcher import DeviceWatcher, _Inbox
 
@@ -42,6 +44,10 @@ def _discovered(item: Any, ctx: Any) -> None:
 class ALLBlue:
     @staticmethod
     def open(endpoint: Endpoint) -> Channel:
+        if isinstance(endpoint, TcpEndpoint):
+            return open_tcp(endpoint)
+        if isinstance(endpoint, UdpEndpoint):
+            return open_udp(endpoint)
         transports = {BleEndpoint: "ble", ClassicEndpoint: "classic",
                       UsbEndpoint: "usb", SerialEndpoint: "serial"}
         kind = transports[type(endpoint)]

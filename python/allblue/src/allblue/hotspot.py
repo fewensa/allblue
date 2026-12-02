@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import asyncio
+import ctypes as C
+from typing import Any
+from weakref import finalize
+
+from . import _net_abi as abi
+from .channel import _milliseconds
+from .errors import check
+from .net import _binding, _decode, _encode, _uint
+from .net_types import WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiSecurity
+
+
+def _info(p: Any) -> WifiHotspotInfo:
+    i = p.contents
+    return WifiHotspotInfo(i.ssid.decode(), i.prefix_len, _decode(i.gateway_ip), _binding(i.bind))
+
+
+class WifiHotspotSession:
+    def __init__(self, handle: C.c_void_p, info: WifiHotspotInfo) -> None:
+        self.info = info
+        self._release = finalize(self, abi.library().allblue_wifi_session_close, handle)
+
+    def close(self) -> None:
+        check(self._release() or 0)
+
+    def __enter__(self) -> WifiHotspotSession:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    async def __aenter__(self) -> WifiHotspotSession:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await asyncio.to_thread(self.close)
+
+
+class WifiHotspot:
+    @staticmethod
+    def scan_access_points(timeout: float = 0) -> list[WifiAccessPoint]:
+        points: list[WifiAccessPoint] = []
+        cb = abi.Scanned(lambda p, _: points.append(WifiAccessPoint(
+            p.contents.ssid.decode(), WifiSecurity(p.contents.security))))
+        check(abi.library().allblue_wifi_scan(_uint(_milliseconds(timeout), 32), cb, None))
+        return points
+
+    @staticmethod
+    def current_network() -> WifiHotspotInfo | None:
+        infos: list[WifiHotspotInfo] = []
+        cb = abi.Associated(lambda p, _: infos.append(_info(p)))
+        check(abi.library().allblue_wifi_current(cb, None))
+        return infos[0] if infos else None
+
+    @staticmethod
+    def connect(config: WifiHotspotConfig) -> WifiHotspotSession:
+        infos: list[WifiHotspotInfo] = []
+        cb = abi.Associated(lambda p, _: infos.append(_info(p)))
+        opts = abi.Config(C.sizeof(abi.Config), _encode(config.ssid), config.match,
+                          not config.join_once, config.security, _encode(config.passphrase),
+                          _uint(_milliseconds(config.timeout), 32))
+        out = C.c_void_p()
+        lib = abi.library()
+        check(lib.allblue_wifi_connect(C.byref(opts), cb, None, C.byref(out)))
+        try:
+            return WifiHotspotSession(out, infos[0])
+        except BaseException:
+            lib.allblue_wifi_session_close(out)
+            raise
+
+
+class AsyncWifiHotspot:
+    @staticmethod
+    async def scan_access_points(timeout: float = 0) -> list[WifiAccessPoint]:
+        return await asyncio.to_thread(WifiHotspot.scan_access_points, timeout)
+
+    @staticmethod
+    async def current_network() -> WifiHotspotInfo | None:
+        return await asyncio.to_thread(WifiHotspot.current_network)
+
+    @staticmethod
+    async def connect(config: WifiHotspotConfig) -> WifiHotspotSession:
+        return await asyncio.to_thread(WifiHotspot.connect, config)

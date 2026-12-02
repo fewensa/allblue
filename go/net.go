@@ -1,0 +1,56 @@
+package allblue
+
+import (
+	"context"
+	"github.com/fewensa/allblue/go/internal/ffi"
+	"github.com/fewensa/allblue/go/internal/lifetime"
+	"github.com/fewensa/allblue/go/internal/model"
+)
+
+type NetProtocol = model.NetProtocol
+type NetworkBinding = model.NetworkBinding
+type TcpKeepalive = model.TcpKeepalive
+type TcpEndpoint = model.TcpEndpoint
+type UdpEndpoint = model.UdpEndpoint
+type TxtRecord = model.TxtRecord
+type NetDetail = model.NetDetail
+type UdpProbeTarget = model.UdpProbeTarget
+type UdpProbeSpec = model.UdpProbeSpec
+type TcpCandidate = model.TcpCandidate
+type NetDiscoveryOptions = model.NetDiscoveryOptions
+type WifiSecurity = model.WifiSecurity
+type SsidMatch = model.SsidMatch
+type WifiAccessPoint = model.WifiAccessPoint
+type WifiHotspotConfig = model.WifiHotspotConfig
+type WifiHotspotInfo = model.WifiHotspotInfo
+type WifiHotspotSession = ffi.WifiHotspotSession
+
+const (
+	TCP             = model.TCP
+	UDP             = model.UDP
+	SubnetBroadcast = model.SubnetBroadcast
+	GlobalBroadcast = model.GlobalBroadcast
+	Multicast       = model.Multicast
+	Unicast         = model.Unicast
+	WifiOpen        = model.WifiOpen
+	Wpa2Personal    = model.Wpa2Personal
+	Wpa3Personal    = model.Wpa3Personal
+	Exact           = model.Exact
+	Prefix          = model.Prefix
+)
+
+func DiscoverNet(ctx context.Context, opts NetDiscoveryOptions) (<-chan ALLBlueDevice, error) {
+	return lifetime.Discover(ctx, nil, func(emit func(ALLBlueDevice)) (func(), error) {
+		return ffi.DiscoverNet(opts, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
+	})
+}
+
+type WifiHotspot struct{}
+
+func (WifiHotspot) ScanAccessPoints(timeoutMS uint32) ([]WifiAccessPoint, error) {
+	return ffi.WifiScan(timeoutMS)
+}
+func (WifiHotspot) CurrentNetwork() (*WifiHotspotInfo, error) { return ffi.WifiCurrent() }
+func (WifiHotspot) Connect(opts WifiHotspotConfig) (*WifiHotspotSession, error) {
+	return ffi.WifiConnect(opts)
+}

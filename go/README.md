@@ -8,7 +8,7 @@
 
 > **ALLBlue Marine Codename — The Legendary Sea (Go `io.ReadWriteCloser`)**: BLE, Bluetooth Classic, USB, Serial, and standalone HID for Go `1.22+` with `context.Context`, `SetDeadline`, and SHA-256 verified static `cgo` staging.
 
-`github.com/fewensa/allblue/go` is the idiomatic Go SDK for **ALLBlue**, linking a compact zero-Tokio native core. The root `allblue` package exposes three global functions — `Open`, `Devices`, and `Discover` — and a concurrency-safe `*Channel` that implements `io.ReadWriteCloser` alongside `net.Conn`-style `SetDeadline` / `SetReadDeadline` / `SetWriteDeadline` (`os.ErrDeadlineExceeded`). Discrete HID report hardware lives in the companion `github.com/fewensa/allblue/go/hid` subpackage.
+`github.com/fewensa/allblue/go` is the idiomatic Go SDK for **ALLBlue**, linking a compact zero-Tokio native core. The root `allblue` package exposes `Open`, `Devices`, `Discover`, and `DiscoverNet` and a concurrency-safe `*Channel` that implements `io.ReadWriteCloser` alongside `net.Conn`-style `SetDeadline` / `SetReadDeadline` / `SetWriteDeadline` (`os.ErrDeadlineExceeded`). Discrete HID report hardware lives in the companion `github.com/fewensa/allblue/go/hid` subpackage.
 
 ---
 
@@ -25,6 +25,15 @@
 | **HID (Standalone `go/hid`)** | ✅ | ✅ | ✅ | — | — |
 | **`Watch` + `ReadExact` (Broadcast-Tee)** | ✅ | ✅ | ✅ | — | — |
 | **`WriteIvtFF03` / `CustomFlow`** | ✅ | ✅ | ✅ | — | — |
+
+## Network channels and discovery
+
+Import `github.com/fewensa/allblue/go/net` for `OpenTCP`, `OpenUDP`, and `Discover`.
+Supply the host and port in a `TcpEndpoint` or `UdpEndpoint`. A `NetDiscoveryOptions`
+can contain UDP probes, mDNS service types, and TCP candidates. Cancel the discovery
+context to stop it. A discovered device's `ToEndpoint()` preserves its network binding.
+For a direct device hotspot, `WifiHotspot{}.Connect(config)` returns a session with
+the OS-reported gateway and binding in `Info`. Call `Close()` to release it.
 
 ---
 

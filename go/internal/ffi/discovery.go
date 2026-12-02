@@ -18,6 +18,7 @@ type Device struct {
 	Classic   *model.ClassicDetail
 	Usb       *model.UsbDetail
 	Serial    *model.SerialDetail
+	Net       *model.NetDetail
 }
 
 func device(p *C.allblue_device_t) Device {
