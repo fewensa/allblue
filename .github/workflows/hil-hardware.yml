@@ -1,0 +1,114 @@
+name: Real hardware bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner_label:
+        description: Label of the self-hosted runner wired to this bench
+        required: true
+        default: allblue-hil
+        type: string
+      transport:
+        description: Transport in the hardware matrix
+        required: true
+        type: choice
+        options:
+          - serial
+          - cdc-acm
+          - ble
+          - usb
+          - classic
+      chipset:
+        description: Exact chipset name in tests/hil-hardware/matrix.json
+        required: true
+        type: string
+      device_path:
+        description: Device path, ALLBlue device ID, or unique device name
+        required: true
+        type: string
+      soak_bytes:
+        description: Payload bytes sent in the soak
+        required: true
+        default: '10485760'
+        type: string
+      reconnect_cycles:
+        description: Number of measured discover, open, exchange, and close cycles
+        required: true
+        default: '100'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hil-hardware-${{ inputs.runner_label }}
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: [self-hosted, '${{ inputs.runner_label }}']
+    timeout-minutes: 180
+    env:
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Run the hardware matrix cell
+        shell: python
+        env:
+          HIL_TRANSPORT: ${{ inputs.transport }}
+          HIL_CHIPSET: ${{ inputs.chipset }}
+          HIL_DEVICE_PATH: ${{ inputs.device_path }}
+          HIL_SOAK_BYTES: ${{ inputs.soak_bytes }}
+          HIL_RECONNECT_CYCLES: ${{ inputs.reconnect_cycles }}
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          folder = Path(os.environ["RUNNER_TEMP"]) / (
+              f"allblue-hil-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+          )
+          folder.mkdir(parents=True, exist_ok=True)
+          args = [
+              "--transport", os.environ["HIL_TRANSPORT"],
+              "--chipset", os.environ["HIL_CHIPSET"],
+              "--device-path", os.environ["HIL_DEVICE_PATH"],
+              "--soak-bytes", os.environ["HIL_SOAK_BYTES"],
+              "--reconnect-cycles", os.environ["HIL_RECONNECT_CYCLES"],
+              "--output-json", str(folder / "hil.json"),
+              "--output-md", str(folder / "hil.md"),
+          ]
+          for key in ("fixture-command", "endpoint-options", "adapter", "platform", "arch", "vid-pid"):
+              value = os.getenv("HIL_" + key.replace("-", "_").upper())
+              if value:
+                  args.extend([f"--{key}", value])
+          sys.exit(subprocess.call([sys.executable, "scripts/run-hil-matrix.py", *args]))
+
+      - name: Write the bench summary
+        if: always()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+
+          folder = Path(os.environ["RUNNER_TEMP"]) / (
+              f"allblue-hil-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+          )
+          report = folder / "hil.md"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              if report.is_file():
+                  summary.write(report.read_text(encoding="utf-8"))
+              else:
+                  summary.write("The bench did not produce a report. See the run log.\n")
+
+      - name: Upload compatibility reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hardware-compatibility
+          path: ${{ runner.temp }}/allblue-hil-${{ github.run_id }}-${{ github.run_attempt }}/hil.*
+          if-no-files-found: error

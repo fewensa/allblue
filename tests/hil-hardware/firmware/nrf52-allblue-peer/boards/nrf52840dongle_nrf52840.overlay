@@ -1,0 +1,12 @@
+/ {
+	chosen {
+		zephyr,console = &peer_console;
+		zephyr,shell-uart = &peer_console;
+	};
+};
+
+&zephyr_udc0 {
+	peer_console: peer_console {
+		compatible = "zephyr,cdc-acm-uart";
+	};
+};

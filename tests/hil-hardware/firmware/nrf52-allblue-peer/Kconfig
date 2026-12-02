@@ -1,0 +1,26 @@
+mainmenu "ALLBlue hardware bench peer"
+
+source "Kconfig.zephyr"
+
+choice PEER_PROFILE
+	prompt "GATT profile"
+	default PEER_IVT
+
+config PEER_IVT
+	bool "IvtFf00"
+
+config PEER_FSC
+	bool "FscUart"
+
+config PEER_CUSTOM
+	bool "Custom 128-bit service"
+
+endchoice
+
+config PEER_FSC_COMBINED_ONLY
+	bool "Omit the separate FSC echo pair"
+	depends on PEER_FSC
+
+config PEER_CUSTOM_ADVERTISE_UUID
+	bool "Include the custom service UUID in advertising"
+	depends on PEER_CUSTOM
