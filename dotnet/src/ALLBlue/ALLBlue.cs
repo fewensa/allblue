@@ -21,6 +21,25 @@ public static class ALLBlue
         Func<ALLBlueDevice, bool>? filter = null, CancellationToken ct = default)
         => new(Task.Run(() => Devices(transport, filter), ct));
 
+    public static async IAsyncEnumerable<ALLBlueDevice> DiscoverAsync(NetDiscoveryOptions options,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var events = new NetEvents();
+        SafeDiscovererHandle registration;
+        using (var scope = new OpenChannel()) registration = scope.DiscoverNet(options, events);
+        using (registration)
+        using (registration.DrainOnCancellation(ct))
+        {
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                if (events.Take(out var device)) yield return device;
+                else await events.WaitAsync(ct).ConfigureAwait(false);
+            }
+        }
+    }
+
     public static async IAsyncEnumerable<ALLBlueDevice> DiscoverAsync(Transport transport = Transport.All,
         Func<ALLBlueDevice, bool>? filter = null, [EnumeratorCancellation] CancellationToken ct = default)
     {

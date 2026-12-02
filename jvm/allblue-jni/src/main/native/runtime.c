@@ -11,6 +11,7 @@ JavaVM *vm;
 core_api core;
 hid_api hid;
 jclass record_class, bytes_class;
+jmethodID net_receive;
 static jclass failure_class;
 static jmethodID failure_ctor;
 jmethodID record_ctor, packet_method, received_packet_method, state_method, device_method, flow_method;
@@ -26,7 +27,7 @@ static jclass retain_class(JNIEnv *env, const char *name) {
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     JNIEnv *env;
     vm = machine;
-    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_8) != JNI_OK) return JNI_ERR;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
     if (!(record_class = retain_class(env, "io/allblue/jni/DeviceRecord"))) return JNI_ERR;
     if (!(bytes_class = retain_class(env, "[B"))) return JNI_ERR;
     if (!(failure_class = retain_class(env, "io/allblue/jni/NativeFailure"))) return JNI_ERR;
@@ -34,6 +35,10 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     if (!events) return JNI_ERR;
 #define METHOD(slot, type, name, signature) \
     if (!(slot = (*env)->GetMethodID(env, type, name, signature))) return JNI_ERR
+    jclass net_listener = (*env)->FindClass(env, "io/allblue/jni/NetNative$Listener");
+    if (!net_listener) return JNI_ERR;
+    METHOD(net_receive, net_listener, "receive", "([[B[J[B[[B[[B)V");
+    (*env)->DeleteLocalRef(env, net_listener);
     METHOD(record_ctor, record_class, "<init>", "([[B[I[B[[B)V");
     METHOD(failure_ctor, failure_class, "<init>", "(I[B)V");
     METHOD(packet_method, events, "packet", "(I[B)V");
@@ -42,7 +47,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     METHOD(flow_method, events, "flow", "([B)J");
     METHOD(device_method, events, "device", "(Lio/allblue/jni/DeviceRecord;)V");
     (*env)->DeleteLocalRef(env, events);
-    return JNI_VERSION_1_8;
+    return JNI_VERSION_1_6;
 }
 
 void raise_java(JNIEnv *env, const char *type, const char *message) {
@@ -157,6 +162,16 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         }
         // Older ABI v1 releases still support the original byte-stream methods.
         find_symbol(lib, "allblue_channel_watch_packets", &api.channel_watch_packets, sizeof(api.channel_watch_packets));
+        // Network entry points were added to ABI v1. Older libraries can still open other transports.
+#define OPTIONAL(n) find_symbol(lib, "allblue_" #n, &api.n, sizeof(api.n))
+        OPTIONAL(open_tcp);
+        OPTIONAL(open_udp);
+        OPTIONAL(discover_net);
+        OPTIONAL(wifi_scan);
+        OPTIONAL(wifi_current);
+        OPTIONAL(wifi_connect);
+        OPTIONAL(wifi_session_close);
+#undef OPTIONAL
         core = api;
     }
     return;

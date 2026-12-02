@@ -2,7 +2,7 @@ using AllBlue.Endpoints;
 
 namespace AllBlue;
 
-public enum Transport { All, Ble, Classic, Usb, Serial }
+public enum Transport { All, Ble, Classic, Usb, Serial, Net }
 public enum ConnectionState { Connecting, Connected, Disconnecting, Disconnected }
 public enum WriteMode { Default, SinglePacket, Chunked, IvtFf03, CustomFlow = 1000 }
 public readonly record struct FlowDecision(int CreditDelta, int NewMtu);
@@ -23,6 +23,8 @@ public sealed record ALLBlueDevice(string Id, string? Name, Transport Transport,
 {
     public Endpoint ToEndpoint() => Detail switch
     {
+        NetDetail net when net.Protocol == NetProtocol.Tcp => new TcpEndpoint(net.Host, net.Port, net.Binding),
+        NetDetail net => new UdpEndpoint(net.Host, net.Port, net.Binding),
         DeviceDetail.BleDetail => new BleEndpoint(Id),
         DeviceDetail.ClassicDetail classic => new ClassicEndpoint(Id, classic.SppUuids.FirstOrDefault(),
             classic.MfiProtocols.FirstOrDefault()),

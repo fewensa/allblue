@@ -1,4 +1,4 @@
-#include "bridge.h"
+#include "net_args.h"
 
 subscription *subscribe(JNIEnv *env, jobject events) {
     subscription *sub = allocate(env, sizeof(*sub));
@@ -22,9 +22,13 @@ typedef struct {
 } callback_thread;
 
 static int enter(callback_thread *thread) {
-    jint status = (*vm)->GetEnv(vm, (void **)&thread->env, JNI_VERSION_1_8);
+    jint status = (*vm)->GetEnv(vm, (void **)&thread->env, JNI_VERSION_1_6);
     if (status == JNI_EDETACHED) {
+#ifdef __ANDROID__
+        status = (*vm)->AttachCurrentThreadAsDaemon(vm, &thread->env, NULL);
+#else
         status = (*vm)->AttachCurrentThreadAsDaemon(vm, (void **)&thread->env, NULL);
+#endif
         thread->attached = status == JNI_OK;
     }
     return status == JNI_OK;
@@ -103,6 +107,13 @@ static void deliver_device(const void *device, int is_hid, void *ctx) {
         (*env)->CallVoidMethod(env, ((subscription *)ctx)->events, device_method, record);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, record);
+    leave(&t);
+}
+
+void net_found(const allblue_net_detail_t *d, void *ctx) {
+    callback_thread t = {0};
+    if (!enter(&t)) return;
+    net_deliver(t.env, ((subscription *)ctx)->events, d);
     leave(&t);
 }
 

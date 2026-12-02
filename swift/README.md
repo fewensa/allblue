@@ -21,6 +21,9 @@
 | **`ALLBlue` — Classic SPP** | — | ✅ | ✅ |
 | **`ALLBlue` — USB** | — | ✅ | ✅ |
 | **`ALLBlue` — Serial** | — | ✅ | ✅ |
+| **TCP / UDP channels and UDP / mDNS / TCP discovery** | ✅ | ✅ | ✅ |
+| **WifiHotspot association and current link** | ✅ | ✅ | ✅ |
+| **WifiHotspot access-point scan** | — | ✅ | ✅ |
 | **`ALLBlue` — `AsyncThrowingStream` `watch` + `readExact`** | ✅ | ✅ | ✅ |
 | **`ALLBlue` — `ivtFf03` / `CustomFlow`** | ✅ | ✅ | ✅ |
 | **`ALLBlueHid` — `Output` / `Input` / `Feature` Reports** | — | ✅ | ✅ |

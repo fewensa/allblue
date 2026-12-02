@@ -5,6 +5,14 @@ plugins {
 android {
     namespace = "io.allblue.android"
     compileSdk = 35
+    ndkVersion = "28.2.13676358"
+
+    externalNativeBuild {
+        cmake {
+            path = file("../allblue-jni/src/main/native/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
 
     defaultConfig {
         minSdk = 21

@@ -22,6 +22,8 @@
 | **Bluetooth Classic (`Apple MFi`)** | — | ✅ | — |
 | **USB (Driverless `UsbPrint` / `WinUSB` / `IOKit` / `usbfs`)** | ✅ | ✅ | ✅ |
 | **Serial (`COM` / `termios`)** | ✅ | ✅ | ✅ |
+| **TCP / UDP channels and UDP / mDNS / TCP discovery** | ✅ | ✅ | ✅ |
+| **WifiHotspot scan, current link, and association** | ✅ | ✅ | ✅ |
 | **`IvtFf03` & `CustomFlow` Flow Control** | ✅ | ✅ | ✅ |
 | **Broadcast-Tee (`WatchAsync` + `ReadExactAsync`)** | ✅ | ✅ | ✅ |
 | **Sync (`Stream`) + Async (`IAsyncDisposable`) APIs** | ✅ | ✅ | ✅ |

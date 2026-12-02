@@ -1,7 +1,7 @@
 import CALLBlue
 import Foundation
 
-public enum Transport: Int32, Sendable { case all, ble, classic, usb, serial }
+public enum Transport: Int32, Sendable { case all, ble, classic, usb, serial, net }
 public enum ConnectionState: Int32, Sendable { case connecting, connected, disconnecting, disconnected }
 public enum WriteMode: Int32, Sendable { case `default`, singlePacket, chunked, ivtFf03, customFlow = 1000 }
 public enum BleProfile: Int32, Sendable { case auto, ivtFf00, fscUart, custom = 1000 }
@@ -11,6 +11,7 @@ public enum StopBits: UInt8, Sendable { case one = 1, two }
 public enum SerialFlowControl: UInt8, Sendable { case none, rtsCts, xonXoff }
 
 public enum ALLBlueEndpoint: Sendable {
+    case tcp(TcpEndpoint), udp(UdpEndpoint)
     case ble(deviceId: String, profile: BleProfile = .auto, serviceUuid: String? = nil,
              writeUuid: String? = nil, notifyUuid: String? = nil, flowUuid: String? = nil,
              writeWithResponse: Bool? = nil, writeMode: WriteMode = .default, overrideChunkSize: Int = 0,
@@ -26,7 +27,7 @@ public enum ALLBlueEndpoint: Sendable {
 }
 
 // Holds UTF-8 buffers for the duration of a synchronous native open.
-private final class Strings {
+final class Strings {
     var buffers: [UnsafeMutablePointer<CChar>] = []
     func copy(_ string: String?) throws -> UnsafePointer<CChar>? {
         guard let string else { return nil }
@@ -45,6 +46,8 @@ extension ALLBlueEndpoint {
         var pointer: OpaquePointer?
         var parser: Unmanaged<FlowBox>?
         switch self {
+        case .tcp(let endpoint): try endpoint.open(strings, &pointer)
+        case .udp(let endpoint): try endpoint.open(strings, &pointer)
         case let .ble(id, profile, service, write, notify, flow, response, mode, chunk, config, timeout):
             guard chunk >= 0 else { throw ALLBlueError.invalid("Negative chunk size") }
             var options = allblue_ble_open_opts_t()

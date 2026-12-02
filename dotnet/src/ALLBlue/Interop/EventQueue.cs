@@ -87,11 +87,16 @@ internal unsafe ref struct FieldWriter(byte* destination)
         return (nint)Bytes((byte*)input, (nuint)text.Length + 1);
     }
 
+    internal T* Array<T>(T* input, nuint count) where T : unmanaged
+    {
+        Length = (Length + sizeof(nint) - 1) & ~(sizeof(nint) - 1L);
+        return (T*)Bytes((byte*)input, count * (nuint)sizeof(T));
+    }
+
     internal nint* TextArray(nint* input, nuint count)
     {
         if (input == null) return null;
-        Length = (Length + sizeof(nint) - 1) & ~(sizeof(nint) - 1L);
-        nint* items = (nint*)Bytes((byte*)input, count * (nuint)sizeof(nint));
+        nint* items = Array(input, count);
         for (nuint i = 0; i < count; i++)
         {
             var owned = Text(input[i]);

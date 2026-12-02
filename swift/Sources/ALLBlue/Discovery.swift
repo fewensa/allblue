@@ -29,6 +29,17 @@ private final class Scan: @unchecked Sendable {
 
 func discovery(_ transport: Transport, _ filter: (@Sendable (ALLBlueDevice) -> Bool)?)
     -> AsyncThrowingStream<ALLBlueDevice, Error> {
+    discovery(filter) { context, pointer in
+        try check(allblue_discover(transport.rawValue, nil, { raw, context in
+            guard let raw, let value = ALLBlueDevice(raw.pointee) else { return }
+            Unmanaged<CallbackBox<ALLBlueDevice>>.fromOpaque(context!).takeUnretainedValue().receive(value)
+        }, context, &pointer))
+    }
+}
+
+func discovery(_ filter: (@Sendable (ALLBlueDevice) -> Bool)?,
+               start: @escaping @Sendable (UnsafeMutableRawPointer, inout OpaquePointer?) throws -> Void)
+    -> AsyncThrowingStream<ALLBlueDevice, Error> {
     AsyncThrowingStream { sink in
         let scan = Scan()
         scan.queue.async {
@@ -38,11 +49,7 @@ func discovery(_ transport: Transport, _ filter: (@Sendable (ALLBlueDevice) -> B
             let retained = Unmanaged.passRetained(box)
             scan.retained = retained
             do {
-                try check(allblue_discover(transport.rawValue, nil, { raw, context in
-                    guard let raw, let value = ALLBlueDevice(raw.pointee) else { return }
-                    let box = Unmanaged<CallbackBox<ALLBlueDevice>>.fromOpaque(context!).takeUnretainedValue()
-                    box.receive(value)
-                }, retained.toOpaque(), &scan.pointer))
+                try start(retained.toOpaque(), &scan.pointer)
             } catch {
                 scan.stop()
                 sink.finish(throwing: error)

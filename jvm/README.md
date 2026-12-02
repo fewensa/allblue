@@ -21,6 +21,8 @@ The `jvm/` and `platforms/android/` modules deliver **ALLBlue**'s compact zero-T
 | **Bluetooth Classic (`Apple MFi`)** | — | — | ✅ | — |
 | **USB (`OTG` / `UsbPrint` / `WinUSB` / `IOKit` / `usbfs`)** | ✅ | ✅ | ✅ | ✅ |
 | **Serial (`USB-UART OTG` / `COM` / `termios`)** | ✅ | ✅ | ✅ | ✅ |
+| **TCP / UDP channels and UDP / mDNS / TCP discovery** | ✅ | ✅ | ✅ | ✅ |
+| **WifiHotspot scan and association** | ✅ (association on API 29+) | ✅ | ✅ | ✅ |
 | **HID (`allblue-hid` / `allblue-hid-android`)** | ✅ | ✅ | ✅ | ✅ |
 | **Broadcast-Tee (`watch` + `readExact`) & `IVT_FF03` / `CustomFlow`** | ✅ | ✅ | ✅ | ✅ |
 | **Java 8 `CompletableFuture`** | ✅ | ✅ | ✅ | ✅ |

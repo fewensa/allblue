@@ -1,0 +1,137 @@
+import Foundation
+import XCTest
+@testable import ALLBlue
+#if canImport(Darwin)
+import Darwin
+private let stream = SOCK_STREAM, datagram = SOCK_DGRAM
+#else
+import Glibc
+private let stream = Int32(SOCK_STREAM.rawValue), datagram = Int32(SOCK_DGRAM.rawValue)
+#endif
+
+private let local = "127.0.0.1"
+private struct SocketFailure: Error { let code: Int32 }
+@discardableResult private func checked<T: SignedInteger>(_ result: T) throws -> T {
+    guard result >= 0 else { throw SocketFailure(code: errno) }
+    return result
+}
+
+// The kernel assigns the port while the test holds the socket open.
+private final class Peer {
+    let fd: Int32
+    let port: UInt16
+
+    init(_ kind: Int32) throws {
+        let socketFd = try checked(socket(AF_INET, kind, 0))
+        do {
+            var timeout = timeval(tv_sec: 4, tv_usec: 0)
+            try checked(setsockopt(socketFd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout.size(ofValue: timeout))))
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_addr.s_addr = inet_addr(local)
+            var size = socklen_t(MemoryLayout.size(ofValue: address))
+            try withUnsafeMutablePointer(to: &address) { ptr in
+                try ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { p in
+                    try checked(bind(socketFd, p, size))
+                    try checked(getsockname(socketFd, p, &size))
+                }
+            }
+            if kind == stream { try checked(listen(socketFd, 1)) }
+            fd = socketFd
+            port = UInt16(bigEndian: address.sin_port)
+        } catch { _ = close(socketFd); throw error }
+    }
+    deinit { _ = close(fd) }
+
+    func reply(to expected: Data, with response: Data) throws {
+        var address = sockaddr_storage()
+        var size = socklen_t(MemoryLayout.size(ofValue: address))
+        var bytes = [UInt8](repeating: 0, count: 128)
+        try withUnsafeMutablePointer(to: &address) { address in
+            try address.withMemoryRebound(to: sockaddr.self, capacity: 1) { peer in
+                let received = try checked(recvfrom(fd, &bytes, bytes.count, 0, peer, &size))
+                XCTAssertEqual(Data(bytes.prefix(received)), expected)
+                let sent = try response.withUnsafeBytes { try checked(sendto(fd, $0.baseAddress, $0.count, 0, peer, size)) }
+                XCTAssertEqual(sent, response.count)
+            }
+        }
+    }
+}
+
+private func first(_ stream: AsyncThrowingStream<ALLBlueDevice, Error>) async throws -> ALLBlueDevice {
+    try await withThrowingTaskGroup(of: ALLBlueDevice.self) { group in
+        group.addTask {
+            for try await device in stream { return device }
+            throw CancellationError()
+        }
+        group.addTask {
+            try await Task.sleep(nanoseconds: 4_000_000_000)
+            throw SocketFailure(code: ETIMEDOUT)
+        }
+        defer { group.cancelAll() }
+        return try await group.next()!
+    }
+}
+
+final class NetTests: XCTestCase, @unchecked Sendable {
+    func testTcpDuplex() async throws {
+        let peer = try Peer(stream)
+        let channel = try await ALLBlue.open(TcpEndpoint(host: local, port: peer.port))
+        defer { channel.close() }
+        let client = try checked(accept(peer.fd, nil, nil))
+        defer { _ = close(client) }
+        let payload = Data([1, 0, 3])
+        try await channel.write(payload)
+        var received = [UInt8](repeating: 0, count: payload.count)
+        XCTAssertEqual(try checked(recv(client, &received, received.count, Int32(MSG_WAITALL))), payload.count)
+        XCTAssertEqual(Data(received), payload)
+        XCTAssertEqual(try checked(send(client, received, received.count, 0)), received.count)
+        let reply = try await channel.readExact(length: payload.count, timeout: 3)
+        XCTAssertEqual(reply, payload)
+    }
+
+    func testUdpDatagrams() async throws {
+        let peer = try Peer(datagram)
+        let channel = try await ALLBlue.open(UdpEndpoint(remoteHost: local, remotePort: peer.port))
+        defer { channel.close() }
+        var packets = channel.watchPackets().makeAsyncIterator()
+        let frames = [Data([0, 1, 2]), Data([4, 5])]
+        for bytes in frames {
+            try await channel.write(bytes)
+            try peer.reply(to: bytes, with: bytes)
+            let reply = try await channel.readExact(length: bytes.count, timeout: 3)
+            XCTAssertEqual(reply, bytes)
+        }
+        channel.close()
+        for bytes in frames {
+            let frame = await packets.next()
+            XCTAssertEqual(frame?.data, bytes)
+        }
+    }
+
+    func testTcpCandidate() async throws {
+        let peer = try Peer(stream)
+        var options = NetDiscoveryOptions()
+        options.bind = NetworkBinding(localIp: local)
+        options.tcpCandidates = [(local, peer.port)]
+        let device = try await first(ALLBlue.discover(options))
+        guard case .tcp(let endpoint) = device.toEndpoint() else { return XCTFail("Expected TCP endpoint") }
+        XCTAssertEqual(endpoint.host, local)
+        XCTAssertEqual(endpoint.port, peer.port)
+    }
+
+    func testUdpProbe() async throws {
+        let peer = try Peer(datagram)
+        let query = Data([4, 0]), response = Data([2, 0, 1])
+        var options = NetDiscoveryOptions()
+        options.bind = NetworkBinding(localIp: local)
+        options.udpProbes = [UdpProbeSpec(port: peer.port, payload: query, target: .unicast(local), interval: 1)]
+        let scan = ALLBlue.discover(options)
+        try peer.reply(to: query, with: response)
+        let device = try await first(scan)
+        guard case .net(let detail) = device.detail, case .udp(let endpoint) = device.toEndpoint()
+            else { return XCTFail("Expected UDP endpoint") }
+        XCTAssertEqual(detail.rawProbeResponse, response)
+        XCTAssertEqual(endpoint.remotePort, peer.port)
+    }
+}

@@ -3,21 +3,21 @@ using AllBlue.Endpoints;
 
 namespace AllBlue.Interop;
 
-internal sealed unsafe class OpenChannel : IDisposable
+internal sealed unsafe partial class OpenChannel : IDisposable
 {
-    private readonly List<nint> strings = new(6);
+    private readonly List<nint> allocations = new(6);
 
     private nint Utf8(string? value)
     {
         if (value == null) return 0;
         if (value.Contains('\0')) throw new ArgumentException("Embedded NUL in endpoint string.");
         var p = Marshal.StringToCoTaskMemUTF8(value);
-        strings.Add(p);
+        allocations.Add(p);
         return p;
     }
     public void Dispose()
     {
-        foreach (nint p in strings) Marshal.FreeCoTaskMem(p);
+        foreach (nint p in allocations) Marshal.FreeCoTaskMem(p);
     }
 
     private static uint Milliseconds(TimeSpan timeout) => checked((uint)Math.Ceiling(timeout.TotalMilliseconds));
@@ -31,6 +31,8 @@ internal sealed unsafe class OpenChannel : IDisposable
         {
             switch (endpoint)
             {
+                case TcpEndpoint tcp: channel = OpenTcp(tcp); break;
+                case UdpEndpoint udp: channel = OpenUdp(udp); break;
                 case BleEndpoint b:
                     FlowOptions flow = default;
                     if (b.CustomFlow != null) flow = FlowParser.Create(b.CustomFlow, out context);

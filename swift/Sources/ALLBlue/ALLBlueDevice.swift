@@ -24,7 +24,7 @@ public struct SerialDetail: Sendable {
     public let serialNumber: String?
 }
 public enum DeviceDetail: Sendable {
-    case ble(BleDetail), classic(ClassicDetail), usb(UsbDetail), serial(SerialDetail)
+    case ble(BleDetail), classic(ClassicDetail), usb(UsbDetail), serial(SerialDetail), net(NetDetail)
 }
 public struct ALLBlueDevice: Sendable {
     public let id: String
@@ -54,12 +54,21 @@ public struct ALLBlueDevice: Sendable {
         case .serial:
             detail = .serial(.init(path: raw.path.map { String(cString: $0) } ?? id,
                                    vid: raw.vid, pid: raw.pid, serialNumber: serial))
-        case .all: return nil
+        case .all, .net: return nil
         }
+    }
+
+    init(_ net: NetDetail) {
+        id = "\(net.protocol == .tcp ? "tcp" : "udp")://\(net.host):\(net.port)"
+        name = net.hostname
+        transport = .net
+        detail = .net(net)
     }
 
     public func toEndpoint() -> ALLBlueEndpoint {
         switch detail {
+        case .net(let net): net.protocol == .tcp ? .tcp(TcpEndpoint(host: net.host, port: net.port, bind: net.binding))
+            : .udp(UdpEndpoint(remoteHost: net.host, remotePort: net.port, bind: net.binding))
         case .ble: .ble(deviceId: id)
         case .classic: .classic(deviceId: id)
         case .usb(let usb): .usb(vid: usb.vid, pid: usb.pid, serialNumber: usb.serialNumber,
