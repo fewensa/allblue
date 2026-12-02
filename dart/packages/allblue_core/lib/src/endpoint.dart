@@ -109,6 +109,10 @@ final class UsbEndpoint extends ALLBlueEndpoint {
     required this.vid,
     required this.pid,
     this.serialNumber,
+    this.deviceId,
+    this.configurationValue,
+    this.alternateSetting,
+    this.detachKernelDriver,
     this.interfaceNumber,
     this.inEndpoint,
     this.outEndpoint,
@@ -126,6 +130,12 @@ final class UsbEndpoint extends ALLBlueEndpoint {
 
   /// Optional USB serial string filter.
   final String? serialNumber;
+
+  /// Exact physical device identifier from discovery.
+  final String? deviceId;
+  final int? configurationValue;
+  final int? alternateSetting;
+  final bool? detachKernelDriver;
 
   /// Optional interface number (`null` maps to `-1` auto-select).
   final int? interfaceNumber;

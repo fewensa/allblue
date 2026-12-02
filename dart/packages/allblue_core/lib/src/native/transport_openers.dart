@@ -141,6 +141,13 @@ Future<int> runOpenUsb(UsbEndpoint endpoint) async {
   final vid = endpoint.vid;
   final pid = endpoint.pid;
   final serialNumber = endpoint.serialNumber;
+  final deviceId = endpoint.deviceId;
+  final configuration = endpoint.configurationValue;
+  final alternate = endpoint.alternateSetting;
+  for (final value in [configuration, alternate]) {
+    if (value != null) RangeError.checkValueInInterval(value, 0, 255);
+  }
+  final detach = endpoint.detachKernelDriver;
   final interfaceNumber = endpoint.interfaceNumber ?? -1;
   final inEndpoint = endpoint.inEndpoint ?? -1;
   final outEndpoint = endpoint.outEndpoint ?? -1;
@@ -168,6 +175,12 @@ Future<int> runOpenUsb(UsbEndpoint endpoint) async {
         ..structSize = sizeOf<AllblueUsbOpenOpts>()
         ..vid = vid
         ..pid = pid
+        ..deviceId = allocStr(deviceId)
+        ..hasConfigurationValue = configuration == null ? 0 : 1
+        ..configurationValue = configuration ?? 0
+        ..hasAlternateSetting = alternate == null ? 0 : 1
+        ..alternateSetting = alternate ?? 0
+        ..detachKernelDriver = detach == null ? 0 : (detach ? 1 : -1)
         ..serialNumber = allocStr(serialNumber)
         ..interfaceNumber = interfaceNumber
         ..inEndpoint = inEndpoint

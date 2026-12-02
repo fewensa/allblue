@@ -13,6 +13,22 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChannelLifecycleTest {
     private static final Duration WAIT = Duration.ofSeconds(2);
 
+    @Test void watchPacketsPreservesBoundaries() throws Exception {
+        BlockingQueue<ALLBluePacket> packets = new LinkedBlockingQueue<>();
+        try (NativeChannel ch = NativeChannel.loopback(); WatchSubscription watch = ch.watchPackets(packets::add)) {
+            byte[] first = {1, 2}, second = {3, 4, 5};
+            ch.write(first);
+            ch.write(second);
+            for (byte[] expected : Arrays.asList(first, second)) {
+                ALLBluePacket packet = packets.poll(2, TimeUnit.SECONDS);
+                assertNotNull(packet);
+                assertArrayEquals(expected, packet.data());
+                assertNull(packet.serviceUuid());
+                assertNull(packet.characteristicUuid());
+            }
+        }
+    }
+
     @Test void twoWatchersObserveClearedAndReadData() throws Exception {
         BlockingQueue<byte[]> a = new LinkedBlockingQueue<>(), b = new LinkedBlockingQueue<>();
         try (NativeChannel ch = NativeChannel.loopback();

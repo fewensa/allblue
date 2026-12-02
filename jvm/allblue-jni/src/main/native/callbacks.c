@@ -50,6 +50,24 @@ void on_report(uint8_t id, const uint8_t *data, size_t size, void *ctx) {
 
 void on_data(const uint8_t *data, size_t size, void *ctx) { on_report(0, data, size, ctx); }
 
+void on_packet(const uint8_t *data, size_t size, const char *service, const char *characteristic, void *ctx) {
+    callback_thread t = {0};
+    if (!enter(&t)) return;
+    JNIEnv *env = t.env;
+    jbyteArray packet = bytes(env, data, size);
+    jstring sid = NULL, cid = NULL;
+    // Canonical UUID strings contain only ASCII.
+    if (service && !(*env)->ExceptionCheck(env)) sid = (*env)->NewStringUTF(env, service);
+    if (characteristic && !(*env)->ExceptionCheck(env)) cid = (*env)->NewStringUTF(env, characteristic);
+    if (packet && !(*env)->ExceptionCheck(env))
+        (*env)->CallVoidMethod(env, ((subscription *)ctx)->events, received_packet_method, packet, sid, cid);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, cid);
+    (*env)->DeleteLocalRef(env, sid);
+    (*env)->DeleteLocalRef(env, packet);
+    leave(&t);
+}
+
 void on_state(int32_t state, void *ctx) {
     callback_thread t = {0};
     if (!enter(&t)) return;

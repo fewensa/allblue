@@ -168,6 +168,16 @@ final class NativeChannel implements ALLBlueChannel {
         return handle.watch(h -> CoreNative.watch(h, events, false), CoreNative::unwatch, delivery)::run;
     }
 
+    @Override public WatchSubscription watchPackets(Consumer<ALLBluePacket> listener) {
+        Delivery<ALLBluePacket> delivery = new Delivery<>(listener);
+        Events events = new Events() {
+            @Override public void receivedPacket(byte[] data, String service, String characteristic) {
+                delivery.offer(new ALLBluePacket(data, service, characteristic));
+            }
+        };
+        return handle.watch(h -> CoreNative.watchPackets(h, events), CoreNative::unwatch, delivery)::run;
+    }
+
     private static Events stateEvents(Delivery<ConnectionState> delivery) {
         return new Events() {
             @Override public void state(int state) { delivery.offer(ConnectionState.values()[state]); }

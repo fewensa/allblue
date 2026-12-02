@@ -87,6 +87,10 @@ class UsbEndpointDsl internal constructor(
     private val vid: Int,
     private val pid: Int,
 ) {
+    var deviceId: String? = null
+    var configurationValue: Int? = null
+    var alternateSetting: Int? = null
+    var detachKernelDriver: Boolean? = null
     var serialNumber: String? = null
     var interfaceNumber: Int = -1
     var inEndpoint: Int = -1
@@ -96,6 +100,10 @@ class UsbEndpointDsl internal constructor(
     var ringCapacity: Int = 0
 
     internal fun build(): UsbEndpoint = UsbEndpoint.builder(vid, pid)
+        .deviceId(deviceId)
+        .configurationValue(configurationValue)
+        .alternateSetting(alternateSetting)
+        .detachKernelDriver(detachKernelDriver)
         .serialNumber(serialNumber)
         .interfaceNumber(interfaceNumber)
         .inEndpoint(inEndpoint)

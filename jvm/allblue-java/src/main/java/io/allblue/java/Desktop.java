@@ -85,8 +85,12 @@ final class Desktop {
         } else if (endpoint instanceof UsbEndpoint) {
             UsbEndpoint e = (UsbEndpoint)endpoint;
             text[0] = e.serialNumber();
+            text[1] = e.deviceId();
             options = new int[]{e.vid(), e.pid(), e.interfaceNumber(), e.inEndpoint(), e.outEndpoint(),
-                    e.backend().ordinal(), 0, (int)millis(e.openTimeout()), e.ringCapacity()};
+                    e.backend().ordinal(), 0, (int)millis(e.openTimeout()), e.ringCapacity(),
+                    e.configurationValue() == null ? -1 : e.configurationValue(),
+                    e.alternateSetting() == null ? -1 : e.alternateSetting(),
+                    e.detachKernelDriver() == null ? 0 : (e.detachKernelDriver() ? 1 : -1)};
         } else if (endpoint instanceof SerialEndpoint) {
             SerialEndpoint e = (SerialEndpoint)endpoint;
             text[0] = e.path();

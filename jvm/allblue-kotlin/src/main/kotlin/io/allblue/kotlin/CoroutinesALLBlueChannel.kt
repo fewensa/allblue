@@ -1,6 +1,7 @@
 package io.allblue.kotlin
 
 import io.allblue.core.ALLBlueChannel
+import io.allblue.core.ALLBluePacket
 import io.allblue.core.ConnectionState
 import io.allblue.core.CustomFlowConfig
 import io.allblue.core.WriteMode
@@ -131,6 +132,12 @@ class CoroutinesALLBlueChannel(
         val sub = raw.watch { chunk ->
             trySend(chunk)
         }
+        awaitClose { sub.close() }
+    }.buffer(Channel.UNLIMITED)
+
+    /** One event per native packet, including the BLE source when available. */
+    fun watchPackets(): Flow<ALLBluePacket> = callbackFlow {
+        val sub = raw.watchPackets { trySend(it) }
         awaitClose { sub.close() }
     }.buffer(Channel.UNLIMITED)
 
