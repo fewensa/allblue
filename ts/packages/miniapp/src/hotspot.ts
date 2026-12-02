@@ -2,6 +2,7 @@ import { DisconnectedError, InvalidArgumentError, UnsupportedError, type ReadOpt
 import { host, type MiniAppConfig } from "./host.js";
 import { invoke, netError } from "./host-call.js";
 import type { HostAccessPoint, MiniAppWifiApi, WifiList, WifiParams, WifiResult } from "./net-host.js";
+import { wifiBandFromFrequencyMhz } from "@allbluex/core";
 import type { WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession } from "./net-types.js";
 import { size } from "./ring.js";
 import { bounded, check } from "./wait.js";
@@ -44,10 +45,18 @@ function lease(api: MiniAppWifiApi) {
   return manager.acquire();
 }
 function point(raw: HostAccessPoint): WifiAccessPoint {
-  return { ssid: raw.SSID, ...(raw.BSSID !== undefined && { bssid: raw.BSSID }),
+  const strength = raw.signalStrength;
+  // Some hosts give signal strength as a quality percentage. Estimate dBm only on that scale.
+  const rssi = raw.RSSI ?? (strength === undefined || !Number.isFinite(strength) || strength > 100
+    ? undefined : strength < 0 ? strength : Math.round(strength / 2 - 100));
+  const seen = raw.seenTimestampMs ?? raw.timestamp;
+  return { ssid: raw.SSID, band: wifiBandFromFrequencyMhz(raw.frequency),
+    ...(rssi !== undefined && Number.isFinite(rssi) && { rssiDbm: rssi }),
+    ...(seen !== undefined && Number.isSafeInteger(seen) && seen >= 0 && { seenTimestampMs: seen }),
+    ...(raw.BSSID !== undefined && { bssid: raw.BSSID }),
     ...(raw.secure !== undefined && { secure: raw.secure }),
     ...(raw.signalStrength !== undefined && { signalStrength: raw.signalStrength }),
-    ...(raw.frequency !== undefined && { frequency: raw.frequency }) };
+    ...(raw.frequency !== undefined && { frequency: raw.frequency, frequencyMhz: raw.frequency }) };
 }
 function info(raw: HostAccessPoint): WifiHotspotInfo {
   return { ...point(raw), binding: { bindWifi: true, ...(raw.BSSID && { bssid: raw.BSSID }) }, ...(raw.gatewayIp && { gatewayIp: raw.gatewayIp }),

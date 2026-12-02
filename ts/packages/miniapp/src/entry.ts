@@ -1,6 +1,6 @@
 import { InvalidArgumentError, IoError, TimeoutError, UnsupportedError, type ALLBlueChannel,
   type ALLBlueDevice as CoreDevice, type DeviceOptions as CoreOptions, type Endpoint as CoreEndpoint, type SignalOptions } from "@allbluex/core";
-import { MiniAppBleChannel } from "./channel.js";
+import { MiniAppBleChannel, type MiniAppBleEndpoint } from "./channel.js";
 import { devices, discover, scan } from "./discovery.js";
 import { adapter, call, host, type MiniAppConfig } from "./host.js";
 import { resolveProfile } from "./profile.js";
@@ -10,7 +10,7 @@ import { MiniAppTcpDriver, MiniAppUdpDriver } from "./net-sockets.js";
 import { discoverNet } from "./net-discovery.js";
 import type { ALLBlueDevice, DeviceOptions, Endpoint, NetDevice, NetDeviceOptions, TcpEndpoint, UdpEndpoint } from "./net-types.js";
 
-async function openBle(config: MiniAppConfig, ep: CoreEndpoint, { signal }: SignalOptions = {}) {
+async function openBle(config: MiniAppConfig, ep: CoreEndpoint | MiniAppBleEndpoint, { signal }: SignalOptions = {}) {
   if (ep.transport !== "ble") throw new UnsupportedError("Unsupported mini-program transport");
   const api = host(config);
   const deviceId = ep.deviceId;
@@ -55,6 +55,7 @@ async function openBle(config: MiniAppConfig, ep: CoreEndpoint, { signal }: Sign
   }
 }
 function namespace(config: () => MiniAppConfig) {
+  function open(ep: MiniAppBleEndpoint, options?: SignalOptions): Promise<MiniAppBleChannel>;
   function open(ep: TcpEndpoint, options?: SignalOptions): Promise<MiniAppTcpDriver>;
   function open(ep: UdpEndpoint, options?: SignalOptions): Promise<MiniAppUdpDriver>;
   function open(ep: TcpEndpoint | UdpEndpoint, options?: SignalOptions): Promise<MiniAppTcpDriver | MiniAppUdpDriver>;

@@ -173,3 +173,32 @@ test("a typed BLE host write failure keeps its SDK status and identity", async (
     await assert.rejects(channel.write(Uint8Array.of(1)), actual => actual === error);
   } finally { await channel.close(); }
 });
+
+test("iOS honors the configured chunk size for chunked and single-packet writes", async t => {
+  const f = fixture();
+  const channel = await open(f, { overrideChunkSize: 183, writeMode: "chunked" });
+  t.after(() => channel.close());
+  assert.equal(channel.maxPacketSize, 183);
+  const bytes = Uint8Array.from({ length: 184 }, (_, i) => i);
+  await channel.write(bytes);
+  await channel.write(bytes.subarray(1), { mode: "single-packet" });
+  await assert.rejects(channel.write(bytes, { mode: "single-packet" }), PacketTooBigError);
+  const writes = f.named("writeBLECharacteristicValue");
+  assert.deepEqual(writes.map(w => new Uint8Array(w.value)), [bytes.slice(0, 183), bytes.slice(183), bytes.slice(1)]);
+  assert.ok(writes.every(w => !Object.hasOwn(w, "writeType")));
+});
+
+test("passthrough preserves a caller's slice and empty write, including per-write host policy", async t => {
+  const f = fixture();
+  const channel = await open(f, { writeWithResponse: false });
+  t.after(() => channel.close());
+  const slice = Uint8Array.from({ length: 260 }, (_, i) => i).subarray(1, 259);
+  for (const [data, writeType] of [[slice, undefined], [new Uint8Array(0), "omit"],
+    [Uint8Array.of(42), "write"], [new Uint8Array(0), "writeNoResponse"]]) {
+    await channel.write(data, { mode: "passthrough", writeType });
+  }
+  const writes = f.named("writeBLECharacteristicValue");
+  assert.deepEqual(writes.map(w => new Uint8Array(w.value)), [slice, new Uint8Array(0), Uint8Array.of(42), new Uint8Array(0)]);
+  assert.deepEqual(writes.map(w => w.writeType), ["writeNoResponse", undefined, "write", "writeNoResponse"]);
+  assert.ok(!Object.hasOwn(writes[1], "writeType"));
+});

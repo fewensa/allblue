@@ -38,6 +38,9 @@ export interface HostAccessPoint {
   BSSID?: string;
   secure?: boolean;
   signalStrength?: number;
+  RSSI?: number;
+  timestamp?: number;
+  seenTimestampMs?: number;
   frequency?: number;
   gatewayIp?: string;
   localIp?: string;

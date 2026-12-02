@@ -66,7 +66,7 @@ test("open stops discovery, closes before retry, subscribes flow first and colle
     if (o.characteristicId === "FF03") f.packet("ff03", [1, 1]);
     o.success({});
   };
-  const channel = await ble.open(endpoint);
+  const channel = await ble.open({ ...endpoint, writeWithResponse: false });
   assert.equal((await reader.read()).done, true);
   const sequence = f.calls.map(c => c.name);
   assert.equal(f.named("stopBluetoothDevicesDiscovery").length, 1);
@@ -94,7 +94,7 @@ test("uni normalizes UUIDs, clamps Android MTU, tracks events, and falls back wi
   globalThis.uni = f.api;
   t.after(() => delete globalThis.uni);
   const channel = await createMiniAppALLBlue({ preferredMtu: 600 }).open({
-    ...endpoint, profile: "ivt-ff00", serviceUuid: "0xFF00", writeMode: "ivt-ff03",
+    ...endpoint, writeType: "write", profile: "ivt-ff00", serviceUuid: "0xFF00", writeMode: "ivt-ff03",
   });
   assert.equal(f.named("setBLEMTU")[0].mtu, 512);
   assert.equal(channel.maxPacketSize, 509);

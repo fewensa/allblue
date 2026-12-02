@@ -39,7 +39,7 @@ type Params = {
   getBLEDeviceServices: Device;
   getBLEDeviceCharacteristics: Device & { serviceId: string };
   notifyBLECharacteristicValueChange: Address & { state: boolean };
-  writeBLECharacteristicValue: Address & { value: ArrayBuffer; writeType: "write" | "writeNoResponse" };
+  writeBLECharacteristicValue: Address & { value: ArrayBuffer; writeType?: "write" | "writeNoResponse" };
   readBLECharacteristicValue: Address;
   setBLEMTU: Device & { mtu: number };
 };

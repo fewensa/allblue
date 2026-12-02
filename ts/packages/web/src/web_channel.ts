@@ -31,7 +31,8 @@ export interface WebTransportAdapter {
   readonly defaultWriteMode: WriteMode;
   readonly overrideChunkSize?: number | undefined;
   start(callbacks: WebTransportCallbacks): Promise<void>;
-  requestRead?(length: number): void;
+  readonly pullMode?: boolean;
+  requestRead?(length: number, onEmpty?: () => void): void;
   sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
@@ -314,14 +315,14 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
       throw new InvalidArgumentError("maxBytes must be a non-negative safe integer");
     }
-    if (maxBytes === 0) return new Uint8Array(0);
+    if (maxBytes === 0 && !this.adapter.pullMode) return new Uint8Array(0);
+    let receivedEmpty = false;
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       signal?.throwIfAborted();
+      if (receivedEmpty) return new Uint8Array(0);
       const chunk = this.engine.tryRead(maxBytes);
-      if (chunk.byteLength > 0) {
-        return chunk;
-      }
+      if (chunk.byteLength > 0) return chunk;
       if (this.engine.isFreed || this.currentState !== "connected") {
         throw new DisconnectedError("Channel disconnected");
       }
@@ -329,7 +330,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       if (remaining <= 0) {
         throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
       }
-      this.requestRead(maxBytes);
+      this.requestRead(maxBytes, () => { receivedEmpty = true; });
       const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
       if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
         throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
@@ -372,13 +373,13 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     return output;
   }
 
-  private requestRead(length: number): void {
+  private requestRead(length: number, onEmpty?: () => void): void {
     if (this.readError) {
       const error = this.readError;
       this.readError = undefined;
       throw error;
     }
-    this.adapter.requestRead?.(length);
+    this.adapter.requestRead?.(length, onEmpty);
   }
 
   async tryRead(maxBytes = 65536): Promise<Uint8Array> {
