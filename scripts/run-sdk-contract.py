@@ -24,6 +24,10 @@ LANES = {
     "dotnet": ("dotnet",),
     "swift": ("swift",),
 }
+# Keep the local multi-runtime lanes and let CI select individual runtimes.
+SELECTORS = {**LANES, "ts_node": ("ts-node",)}
+SELECTORS.update({mode: (mode,) for modes in LANES.values() for mode in modes})
+WEB_MODES = {"dart-web", "ts-web", "ts-miniapp"}
 MANAGED_LANES = {"dart", "ts", "jvm", "dotnet", "swift"}
 
 
@@ -35,41 +39,57 @@ def required(manifest, capabilities):
 def verify(mode, expected, output):
     seen = set()
     for line in output.splitlines():
-        if not line.startswith("CONTRACT_PASS"):
+        if not line.startswith("CONTRACT_"):
             continue
         match = re.fullmatch(r"CONTRACT_PASS ([\w-]+) (\w+) ([0-9]+)", line)
         if not match:
             raise ValueError(f"{mode}: malformed receipt {line!r}")
         runner, case, count = match.groups()
-        if runner != mode or case in seen or expected.get(case) != int(count):
+        if runner != mode or case in seen or int(count) == 0 or expected.get(case) != int(count):
             raise ValueError(f"{mode}: unexpected receipt {line!r}, expected count {expected.get(case)}")
         seen.add(case)
+    if not expected:
+        raise ValueError(f"{mode}: no required cases")
     if seen != expected.keys():
         raise ValueError(f"{mode}: missing {', '.join(sorted(expected.keys() - seen))}")
 
 
-def build_peer(directory, env, managed=False):
-    """Build the shared fixture and SDK libraries without creating rust/Cargo.lock."""
+def build_sdk_libraries(directory, env, target, suffix):
+    """Build local SDKs outside the checkout when release artifacts are unavailable."""
     workspace = directory / "peer-workspace"
     workspace.mkdir()
     shutil.copy2(ROOT / "rust/Cargo.toml", workspace)
     (workspace / "crates").symlink_to(ROOT / "rust/crates", target_is_directory=True)
-    target = Path(env.get("CARGO_TARGET_DIR", directory / "target")).resolve()
     cargo = ["cargo", "build", "--jobs", "4", "--target-dir", target, "--manifest-path"]
     built = subprocess.run([*cargo, workspace / "Cargo.toml", "--no-default-features",
                             "--message-format=json-render-diagnostics", "-p", "allblue-ffi",
                             "-p", "allblue-hid-ffi"], env=env, stdout=subprocess.PIPE, text=True, check=True)
-    subprocess.run([*cargo, CONTRACT / "runners/rust/Cargo.toml", "--lib"], env=env, check=True)
-    lib = directory / "lib"
-    lib.mkdir()
-    suffix = ".dylib" if sys.platform == "darwin" else ".so"
+    libraries = {}
     # The SDKs link by public name. Use Cargo's actual cdylib path for this checkout.
     for line in built.stdout.splitlines():
         artifact = json.loads(line)
         if artifact["reason"] == "compiler-artifact" and "cdylib" in artifact["target"]["crate_types"]:
             for filename in map(Path, artifact["filenames"]):
                 if filename.suffix == suffix:
-                    (lib / (filename.stem.removesuffix("_ffi") + suffix)).symlink_to(filename)
+                    libraries[filename.stem.removesuffix("_ffi") + suffix] = filename
+    return libraries
+
+
+def build_peer(directory, env, managed):
+    target = Path(env.get("CARGO_TARGET_DIR", directory / "target")).resolve()
+    lib = directory / "lib"
+    lib.mkdir()
+    suffix = ".dylib" if sys.platform == "darwin" else ".so"
+    names = [name + suffix for name in ("liballblue", "liballblue_hid")]
+    if "ALLBLUE_LIB_DIR" in env:
+        staged = Path(env["ALLBLUE_LIB_DIR"])
+        libraries = {name: (staged / name).resolve(strict=True) for name in names}
+    else:
+        libraries = build_sdk_libraries(directory, env, target, suffix)
+    for name in names:
+        (lib / name).symlink_to(libraries[name])
+    subprocess.run(["cargo", "build", "--jobs", "4", "--target-dir", target, "--manifest-path",
+                    CONTRACT / "runners/rust/Cargo.toml", "--lib"], env=env, check=True)
     (lib / f"libcontract_profile{suffix}").symlink_to(target / "debug" / f"libcontract_profile{suffix}")
     adapter = (["-I", CONTRACT / "peer", CONTRACT / "runners/dart/fixture.c",
                 "-L", lib, "-lcontract_profile"] if managed else [])
@@ -81,23 +101,28 @@ def build_peer(directory, env, managed=False):
     return lib
 
 
-def run(lanes, directory):
+def run(selectors, directory):
+    selected = {mode for selector in selectors for mode in SELECTORS[selector]}
     subprocess.run([sys.executable, ROOT / "scripts/compile-contract-vectors.py",
                     "--output", directory], check=True)
     manifest = json.loads((directory / "manifest.json").read_text())
     capabilities = json.loads((CONTRACT / "surface-schema.json").read_text())["capabilities"]
     transcript = (directory / "contract.vec").read_text().split("END_CASE\n")[:-1]
     env = dict(os.environ, CARGO_BUILD_JOBS="4")
-    if set(lanes) - {"rust", "c_cpp"}:
-        lib = build_peer(directory, env, managed=bool(MANAGED_LANES.intersection(lanes)))
+    if selected - WEB_MODES - set(LANES["rust"]):
+        managed = any(selected.intersection(LANES[lane]) - WEB_MODES for lane in MANAGED_LANES)
+        lib = build_peer(directory, env, managed)
         env["ALLBLUE_LIB_DIR"] = str(lib)
         env["PYTHONPATH"] = os.pathsep.join(map(str, (ROOT / "python/allblue/src",
                                                      ROOT / "python/allblue-hid/src")))
-    for lane in lanes:
+    for lane, lane_modes in LANES.items():
+        modes = [mode for mode in lane_modes if mode in selected]
+        if not modes:
+            continue
         build = CONTRACT / "runners" / lane / "build.py"
         if lane != "python":
-            subprocess.run([sys.executable, build, directory], env=env, check=True)
-        for mode in LANES[lane]:
+            subprocess.run([sys.executable, build, directory, *modes], env=env, check=True)
+        for mode in modes:
             expected = required(manifest, capabilities[mode])
             path = directory / f"{mode}.vec"
             path.write_text("".join(block + "END_CASE\n" for block in transcript
@@ -109,11 +134,14 @@ def run(lanes, directory):
             print(result.stdout, end="", flush=True)
             result.check_returncode()
             verify(mode, expected, result.stdout)
+            print(f"CONTRACT_SUMMARY {mode}: {len(expected)} cases passed, {sum(expected.values())} assertions",
+                  flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lane", action="append", choices=LANES)
+    parser.add_argument("--lane", action="append", choices=SELECTORS)
+    parser.add_argument("--strict", action="store_true", help="Require exact receipts (always enforced).")
     parser.add_argument("--list", action="store_true")
     args = parser.parse_args()
     if args.list:

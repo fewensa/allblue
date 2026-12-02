@@ -49,7 +49,8 @@ export async function sdk(mode) {
     };
   }
   if (name === "web") {
-    api.configureWasm(await readFile(new URL("dart/packages/allblue/lib/wasm/allblue_wasm.wasm", root)));
+    const wasm = process.env.ALLBLUE_WASM ?? new URL("dart/packages/allblue/lib/wasm/allblue_wasm.wasm", root);
+    api.configureWasm(await readFile(wasm));
   }
   const { errorFromStatus } = requirePackage(name)("@allbluex/core");
   return {

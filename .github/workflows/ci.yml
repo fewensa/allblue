@@ -43,6 +43,11 @@ jobs:
           else
             python3 scripts/check-hygiene.py
           fi
+      - name: Check SDK surfaces, vectors and receipt verification
+        run: |
+          python3 scripts/check-sdk-surface.py
+          python3 scripts/test-sdk-contract-gate.py
+          python3 scripts/compile-contract-vectors.py --output "$RUNNER_TEMP/contract-vectors"
       - name: Check Rust formatting
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Verify C/C++ headers with cbindgen and strict compilers
@@ -488,6 +493,8 @@ jobs:
         with: *m2-cache-with
       - *release-artifacts
       - *stage-release
+      - uses: dart-lang/setup-dart@v1
+        if: matrix.suite == 'web'
       - name: Exercise browser transports with Chromium
         if: matrix.suite == 'web'
         run: |
@@ -498,6 +505,9 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm typecheck
           pnpm test
+      - name: Verify Web and MiniApp contract receipts
+        if: matrix.suite == 'web'
+        run: bash tests/vhil-polyglot/ci/sdk-lane.sh --contract web
       - name: Exercise Android transports with Robolectric and JNI
         if: matrix.suite == 'android'
         run: jvm/gradlew --max-workers=4 -p jvm :allblue-android:testDebugUnitTest --no-daemon
@@ -581,4 +591,6 @@ jobs:
       - name: Run SDK against live virtual hardware
         env:
           POLYGLOT_SDK: ${{ matrix.sdk }}
-        run: tests/vhil-polyglot/run-polyglot.sh --sdk "$POLYGLOT_SDK" --strict
+        run: |
+          tests/vhil-polyglot/run-polyglot.sh --sdk "$POLYGLOT_SDK" --strict
+          bash tests/vhil-polyglot/ci/sdk-lane.sh --contract "$POLYGLOT_SDK"

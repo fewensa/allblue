@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ ${1:-} == --contract ]]; then
+    lane=${2:?missing contract lane}
+    : "${ALLBLUE_LIB_DIR:?missing staged release libraries}"
+    export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/rust/target}"
+    case "$lane" in
+        web)
+            export ALLBLUE_TS_BUILT=1 ALLBLUE_WASM="$ALLBLUE_LIB_DIR/allblue_wasm.wasm"
+            exec python3 scripts/run-sdk-contract.py --strict --lane dart-web --lane ts-web --lane ts-miniapp ;;
+        python) exec uv run --with cffi python scripts/run-sdk-contract.py --lane python --strict ;;
+        dart) lane=dart-vm ;;
+        ts_node) export ALLBLUE_TS_BUILT=1 ;;
+    esac
+    exec python3 scripts/run-sdk-contract.py --lane "$lane" --strict
+fi
+
 case "${SDK_LANE:?missing SDK lane}" in
     c_cpp)
         for linkage in shared static; do
