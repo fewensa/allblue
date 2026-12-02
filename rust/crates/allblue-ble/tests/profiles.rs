@@ -132,3 +132,34 @@ fn stable_discriminants_and_normalized_uuids() {
         assert!(malformed.parse::<Uuid>().is_err());
     }
 }
+
+#[test]
+fn ff00_without_ff03_downgrades_ivt_ff03_but_preserves_single_packet() -> allblue_core::Result<()> {
+    let services = [service("ff00", &[("ff01", 16), ("ff02", 4)])];
+    for profile in [BleProfile::Auto, BleProfile::IvtFf00] {
+        let mut default_ep = BleEndpoint::new("one");
+        default_ep.profile = profile;
+        default_ep.channel.write_mode = WriteMode::Default;
+        assert_eq!(
+            resolve_gatt_profile(&services, &default_ep)?.write_mode,
+            WriteMode::Chunked
+        );
+
+        let mut ff03_ep = BleEndpoint::new("one");
+        ff03_ep.profile = profile;
+        ff03_ep.channel.write_mode = WriteMode::IvtFf03;
+        assert_eq!(
+            resolve_gatt_profile(&services, &ff03_ep)?.write_mode,
+            WriteMode::Chunked
+        );
+
+        let mut single_ep = BleEndpoint::new("one");
+        single_ep.profile = profile;
+        single_ep.channel.write_mode = WriteMode::SinglePacket;
+        assert_eq!(
+            resolve_gatt_profile(&services, &single_ep)?.write_mode,
+            WriteMode::SinglePacket
+        );
+    }
+    Ok(())
+}

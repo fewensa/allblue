@@ -2,8 +2,17 @@ plugins {
     id("com.android.library") version "8.7.2"
 }
 
+val allblueArtifact = (findProperty("allblueArtifact") as String?) ?: "allblue"
+require(allblueArtifact == "allblue" || allblueArtifact == "allblue-hid") {
+    "Unsupported allblueArtifact '$allblueArtifact'; expected 'allblue' or 'allblue-hid'."
+}
+
 android {
-    namespace = "io.allblue.android"
+    namespace = if (allblueArtifact == "allblue-hid") {
+        "io.allblue.hid.android"
+    } else {
+        "io.allblue.android"
+    }
     compileSdk = 35
 
     defaultConfig {
@@ -13,6 +22,18 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+    }
+
+    if (allblueArtifact == "allblue-hid") {
+        sourceSets.named("main") {
+            java.setSrcDirs(emptyList<String>())
+        }
     }
 
     testOptions {

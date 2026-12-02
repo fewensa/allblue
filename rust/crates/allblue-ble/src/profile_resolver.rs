@@ -182,6 +182,7 @@ pub fn resolve_gatt_profile(
     if endpoint.profile != BleProfile::Custom
         && profile.service_uuid == FF00
         && profile.flow_uuid.is_none()
+        && matches!(profile.write_mode, WriteMode::Default | WriteMode::IvtFf03)
     {
         profile.write_mode = WriteMode::Chunked;
     }

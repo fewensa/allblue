@@ -5,7 +5,11 @@ import PackageDescription
 let environment = ProcessInfo.processInfo.environment
 let local = environment["ALLBLUE_BUILD_FROM_SOURCE"] == "1" || environment["ALLBLUE_LIB_DIR"] != nil
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-let libraryDirectory = environment["ALLBLUE_LIB_DIR"] ?? root.appendingPathComponent("../rust/target/release").standardized.path
+let releaseFfiDirectory = root.appendingPathComponent("../rust/target/release-ffi").standardized.path
+let defaultLibraryDirectory = FileManager.default.fileExists(atPath: releaseFfiDirectory)
+    ? releaseFfiDirectory
+    : root.appendingPathComponent("../rust/target/release").standardized.path
+let libraryDirectory = environment["ALLBLUE_LIB_DIR"] ?? defaultLibraryDirectory
 
 let releaseTargets: [Target] = [
     // BEGIN ALLBLUE NATIVE HASHES
