@@ -16,6 +16,8 @@ let libraryDirectory = environment["ALLBLUE_LIB_DIR"] ?? defaultLibraryDirectory
 
 let releaseTargets: [Target] = [
     // BEGIN ALLBLUE NATIVE HASHES
+    .binaryTarget(name: "ALLBlueHid", url: "https://github.com/fewensa/allblue/releases/download/v0.1.0/allblue-hid-v0.1.0-apple-universal.xcframework.zip", checksum: "4befae152b4ef9447d7e0487fd0acfb8873636e401e97d5a1e43f2c4281a1e13"),
+    .binaryTarget(name: "ALLBlue", url: "https://github.com/fewensa/allblue/releases/download/v0.1.0/allblue-v0.1.0-apple-universal.xcframework.zip", checksum: "34de0a0eb04e4d0f215c1c5d216f33902bb96ab3699a42a127b22cd5bbe1452f"),
     // END ALLBLUE NATIVE HASHES
 ]
 
