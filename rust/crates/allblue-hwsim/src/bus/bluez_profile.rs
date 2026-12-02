@@ -9,7 +9,7 @@ use std::{
     thread::JoinHandle,
 };
 use zbus::{
-    blocking::{connection::Builder, Connection, Proxy},
+    blocking::{Connection, Proxy},
     fdo,
     zvariant::{ObjectPath, OwnedFd, OwnedValue, Value},
 };
@@ -98,7 +98,7 @@ pub struct SppProfile {
 }
 impl SppProfile {
     pub fn register(bus: &BluezBus, uuid: &str, twin: SppRfcommTwin) -> BusResult<Self> {
-        let conn = Builder::address(bus.address())?.build()?;
+        let conn = bus.client_builder()?.build()?;
         let link = Arc::new(Mutex::new(Link::default()));
         let channel = u16::from(twin.rfcomm_channel());
         conn.object_server().at(

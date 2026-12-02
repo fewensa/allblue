@@ -50,19 +50,28 @@ fn ble(twin: GattPeripheral, size: usize) -> BusResult<()> {
         GattPeripheral::Custom(t) => Some((t.write_uuid(), t.notify_uuid())),
         _ => None,
     };
-    let expected_mode = match &twin {
-        GattPeripheral::Ivt(_) => WriteMode::IvtFf03,
-        GattPeripheral::Custom(_) => WriteMode::CustomFlow,
-        _ => WriteMode::Chunked,
+    let (name, expected_mode) = match &twin {
+        GattPeripheral::Ivt(_) => ("IVT", WriteMode::IvtFf03),
+        GattPeripheral::Chunked(_) => ("Chunked", WriteMode::Chunked),
+        GattPeripheral::Fsc(_) => ("FSC", WriteMode::Chunked),
+        GattPeripheral::Custom(_) => ("Custom", WriteMode::CustomFlow),
     };
     let extractor = match &twin {
         GattPeripheral::Ivt(_) => Some(MacExtractor::StandardBigEndian { offset: 0 }),
         GattPeripheral::Chunked(_) => Some(MacExtractor::ReversedLittleEndian { offset: 0 }),
         _ => None,
     };
+    eprintln!("BLE {name}: starting virtual radios");
     let bus = BluezBus::start(RadioMode::LowEnergy)?;
+    eprintln!("BLE {name}: registering the GATT application");
     let app = GattApplication::register(&bus, twin)?;
-    let address = bus.discover_peripheral(Duration::from_secs(10), || app.advertise())?;
+    eprintln!("BLE {name}: starting discovery");
+    let address = bus.discover_peripheral(Duration::from_secs(10), || {
+        eprintln!("BLE {name}: registering the advertisement");
+        app.advertise()?;
+        eprintln!("BLE {name}: waiting for the peripheral");
+        Ok(())
+    })?;
     let backend = LinuxBluezBackend::with_bus_address(bus.address());
     if let Some(extractor) = extractor {
         let ad = backend
@@ -100,6 +109,7 @@ fn ble(twin: GattPeripheral, size: usize) -> BusResult<()> {
             controller: Arc::new(Flow),
         });
     }
+    eprintln!("BLE {name}: opening the channel and subscribing");
     let channel = BleChannelDriver::open(&backend, ep)?;
     let driver = channel
         .driver_as::<BleChannelDriver>()
@@ -108,12 +118,15 @@ fn ble(twin: GattPeripheral, size: usize) -> BusResult<()> {
     let watch = channel.watch();
     // Overflow acknowledges that the final stale byte reached the read queue.
     let stale = vec![0x5a; 2049];
+    eprintln!("BLE {name}: writing stale data");
     channel.write(&stale, WriteMode::Default)?;
+    eprintln!("BLE {name}: waiting for the stale echo");
     let deadline = Instant::now() + LIMIT;
     while channel.dropped_inbound_bytes() == 0 {
         assert!(Instant::now() < deadline);
         std::thread::yield_now();
     }
+    eprintln!("BLE {name}: clearing the read buffer");
     channel.clear_read_buffer();
     let mut observed = vec![0; stale.len()];
     assert_eq!(channel.try_read(&mut observed)?, 0);
@@ -122,6 +135,7 @@ fn ble(twin: GattPeripheral, size: usize) -> BusResult<()> {
     let frame: Vec<_> = (0..size)
         .map(|i| (i.wrapping_mul(17) ^ (i >> 8)) as u8)
         .collect();
+    eprintln!("BLE {name}: writing and reading {size} bytes");
     for data in frame.chunks(2048) {
         channel.write(data, WriteMode::Default)?;
         let mut read = vec![0; data.len()];
@@ -136,10 +150,12 @@ fn ble(twin: GattPeripheral, size: usize) -> BusResult<()> {
         assert_eq!(read, data);
     }
     if let Some((write, notify)) = sockets {
+        eprintln!("BLE {name}: checking acquired sockets and MTU");
         assert!(acquired(&bus, write, "WriteAcquired")?);
         assert!(acquired(&bus, notify, "NotifyAcquired")?);
         assert!(driver.negotiated_mtu() > 23);
     }
+    eprintln!("BLE {name}: checking the peripheral payload");
     app.inspect(|t| {
         let payload = match t {
             GattPeripheral::Ivt(t) => {
@@ -161,19 +177,25 @@ fn ble(twin: GattPeripheral, size: usize) -> BusResult<()> {
         assert_eq!(&payload[..stale.len()], stale);
         assert_eq!(&payload[stale.len()..], frame);
     })?;
+    eprintln!("BLE {name}: closing the channel");
     channel.close()?;
+    eprintln!("BLE {name}: releasing the application and radios");
     Ok(())
 }
 fn spp(uuid: &str) -> BusResult<()> {
+    eprintln!("SPP {uuid}: starting virtual radios");
     let bus = BluezBus::start(RadioMode::Dual)?;
+    eprintln!("SPP {uuid}: registering the profile");
     let profile = SppProfile::register(&bus, uuid, SppRfcommTwin::new("ALLBlue", [0; 6], 9))?;
     let mut ep = ClassicEndpoint::new(bus.peripheral_address()?);
     ep.secure = false;
     ep.spp_uuid = uuid.parse()?;
+    eprintln!("SPP {uuid}: opening the channel");
     let ch = ClassicChannelDriver::open(&NativeBackend::default(), ep)?;
     let data: Vec<_> = (0..2 * 1024 * 1024usize)
         .map(|i| (i ^ (i >> 8)) as u8)
         .collect();
+    eprintln!("SPP {uuid}: writing and reading the payload");
     let writer = ch.clone();
     std::thread::scope(|scope| -> BusResult<()> {
         let tx = scope.spawn(|| writer.write(&data, WriteMode::Default));
@@ -185,6 +207,7 @@ fn spp(uuid: &str) -> BusResult<()> {
         tx.join().map_err(|_| "RFCOMM writer panicked")??;
         Ok(())
     })?;
+    eprintln!("SPP {uuid}: disconnecting the peripheral");
     super::unplug(&ch, || {
         profile.disconnect();
         Ok(())

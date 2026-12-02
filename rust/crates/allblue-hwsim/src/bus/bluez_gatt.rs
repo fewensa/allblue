@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 use zbus::{
-    blocking::{connection::Builder, Connection, Proxy},
+    blocking::{Connection, Proxy},
     fdo,
     zvariant::{ObjectPath, OwnedValue, Value},
 };
@@ -195,17 +195,19 @@ impl Advertisement {
     fn release(&self) {}
 }
 
+type CharacteristicPaths = HashMap<&'static str, String>;
+
 fn export_objects(
-    conn: &Connection,
+    bus: &BluezBus,
     twin: &Arc<Mutex<GattPeripheral>>,
-) -> BusResult<HashMap<&'static str, String>> {
+) -> BusResult<(Connection, CharacteristicPaths)> {
     let guard = twin.lock().map_err(|_| "GATT lock poisoned")?;
     let (service, write, notify, flow) = guard.layout();
     let (company, data) = guard.advertisement();
     drop(guard);
 
-    let objects = conn.object_server();
-    objects.at(SERVICE, Service(service))?;
+    // serve_at starts method dispatch before the socket reader can receive a call.
+    let mut builder = bus.client_builder()?.serve_at(SERVICE, Service(service))?;
     let mut chars = vec![(write, vec!["write", "write-without-response"])];
     if write == notify {
         chars[0].1.push("notify");
@@ -218,8 +220,8 @@ fn export_objects(
     let mut paths = HashMap::new();
     for (i, (uuid, flags)) in chars.into_iter().enumerate() {
         let path = format!("{SERVICE}/char{i}");
-        objects.at(
-            path.as_str(),
+        builder = builder.serve_at(
+            path.clone(),
             Characteristic {
                 uuid,
                 flags,
@@ -228,17 +230,18 @@ fn export_objects(
         )?;
         paths.insert(uuid, path);
     }
-    objects.at(APP, fdo::ObjectManager)?;
-    objects.at(
-        ADV,
-        Advertisement {
-            service,
-            company,
-            data,
-        },
-    )?;
-    drop(objects);
-    Ok(paths)
+    let conn = builder
+        .serve_at(APP, fdo::ObjectManager)?
+        .serve_at(
+            ADV,
+            Advertisement {
+                service,
+                company,
+                data,
+            },
+        )?
+        .build()?;
+    Ok((conn, paths))
 }
 
 fn managed_objects(conn: &Connection, name: &str, path: &str) -> zbus::Result<fdo::ManagedObjects> {
@@ -301,9 +304,15 @@ pub struct GattApplication {
 }
 impl GattApplication {
     pub fn register(bus: &BluezBus, twin: GattPeripheral) -> BusResult<Self> {
-        let conn = Builder::address(bus.address())?.build()?;
+        let app = Self::export(bus, twin)?;
+        wait_for_gatt_manager(bus.connection()?)?;
+        register_application(&app.connection)?;
+        Ok(app)
+    }
+
+    fn export(bus: &BluezBus, twin: GattPeripheral) -> BusResult<Self> {
         let twin = Arc::new(Mutex::new(twin));
-        let paths = export_objects(&conn, &twin)?;
+        let (conn, paths) = export_objects(bus, &twin)?;
         let observer = bus.connection()?;
         let name = conn.unique_name().ok_or("missing GATT bus name")?;
         let objects = managed_objects(observer, name.as_str(), APP)?;
@@ -317,8 +326,6 @@ impl GattApplication {
                 return Err(format!("missing exported {interface} at {path}").into());
             }
         }
-        wait_for_gatt_manager(observer)?;
-        register_application(&conn)?;
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
         let state = twin.clone();
@@ -374,6 +381,7 @@ impl GattApplication {
 impl Drop for GattApplication {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
+        let _ = self.connection.clone().close();
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
@@ -384,7 +392,7 @@ impl Drop for GattApplication {
 mod tests {
     use super::*;
     #[test]
-    fn private_dbus_exports_characteristics_under_the_service() -> BusResult<()> {
+    fn consecutive_private_buses_serve_the_full_gatt_tree() -> BusResult<()> {
         if std::process::Command::new("dbus-daemon")
             .arg("--version")
             .output()
@@ -392,31 +400,36 @@ mod tests {
         {
             return Ok(());
         }
-        let bus = BluezBus::private_bus()?;
-        let server = bus.connection()?;
-        let client = Builder::address(bus.address())?.build()?;
-        let twin = Arc::new(Mutex::new(GattPeripheral::Ivt(IvtFf00WithFf03Twin::new(
-            Default::default(),
-        ))));
-        let paths = export_objects(server, &twin)?;
-        let name = server.unique_name().ok_or("missing private bus name")?;
-        let objects = managed_objects(&client, name.as_str(), APP)?;
-        assert_eq!(objects.len(), 4);
-        for (uuid, path) in paths {
-            let props = objects
-                .get(&ObjectPath::try_from(path.as_str())?)
-                .and_then(|o| o.get(CHAR))
-                .ok_or("missing exported characteristic")?;
-            assert_eq!(
-                props.get("UUID").and_then(|v| <&str>::try_from(v).ok()),
-                Some(uuid)
-            );
-            let service: zbus::zvariant::OwnedObjectPath = props
-                .get("Service")
-                .ok_or("service missing")?
-                .try_clone()?
-                .try_into()?;
-            assert_eq!(service.as_str(), SERVICE);
+        for _ in 0..6 {
+            let bus = BluezBus::private_bus()?;
+            let twin = GattPeripheral::Ivt(IvtFf00WithFf03Twin::new(Default::default()));
+            let app = GattApplication::export(&bus, twin)?;
+            let name = app
+                .connection
+                .unique_name()
+                .ok_or("missing private bus name")?;
+            let objects = managed_objects(bus.connection()?, name.as_str(), APP)?;
+            assert_eq!(objects.len(), 4);
+            for (i, uuid) in [IVT_WRITE_UUID, IVT_NOTIFY_UUID, IVT_FLOW_UUID]
+                .into_iter()
+                .enumerate()
+            {
+                let path = ObjectPath::try_from(format!("{SERVICE}/char{i}"))?;
+                let props = objects
+                    .get(&path)
+                    .and_then(|o| o.get(CHAR))
+                    .ok_or("missing exported characteristic")?;
+                assert_eq!(
+                    props.get("UUID").and_then(|v| <&str>::try_from(v).ok()),
+                    Some(uuid)
+                );
+                let service: zbus::zvariant::OwnedObjectPath = props
+                    .get("Service")
+                    .ok_or("service missing")?
+                    .try_clone()?
+                    .try_into()?;
+                assert_eq!(service.as_str(), SERVICE);
+            }
         }
         Ok(())
     }

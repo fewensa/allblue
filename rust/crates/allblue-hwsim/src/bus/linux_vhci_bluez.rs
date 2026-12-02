@@ -80,6 +80,7 @@ pub struct BluezBus {
     dir: TempDir,
     children: Vec<Child>,
     bus: Option<Connection>,
+    owns_radios: bool,
 }
 impl BluezBus {
     pub(super) fn private_bus() -> BusResult<Self> {
@@ -90,6 +91,7 @@ impl BluezBus {
             dir,
             children: Vec::new(),
             bus: None,
+            owns_radios: false,
         };
         let policy = this.dir.path().join("system.conf");
         fs::write(&policy, config(&this.address))?;
@@ -102,7 +104,7 @@ impl BluezBus {
         let conn = loop {
             this.running()?;
             if this.dir.path().join("bus").exists() {
-                if let Ok(c) = connection::Builder::address(this.address.as_str())?.build() {
+                if let Ok(c) = this.client_builder()?.build() {
                     break c;
                 }
             }
@@ -132,6 +134,7 @@ impl BluezBus {
         // Dual-mode controllers get distinct public addresses from btvirt.
         btvirt.arg("-l2");
         this.spawn(btvirt)?;
+        this.owns_radios = true;
         let mut daemon = Command::new(
             executable(&[
                 "bluetoothd",
@@ -193,6 +196,10 @@ impl BluezBus {
             }
         }
         Ok(())
+    }
+    pub(super) fn client_builder(&self) -> zbus::Result<connection::Builder<'static>> {
+        Ok(connection::Builder::address(self.address.as_str())?
+            .method_timeout(Duration::from_secs(15)))
     }
     pub fn address(&self) -> &str {
         &self.address
@@ -257,10 +264,24 @@ impl BluezBus {
 }
 impl Drop for BluezBus {
     fn drop(&mut self) {
-        self.bus.take();
+        if let Some(conn) = self.bus.take() {
+            let _ = conn.close();
+        }
         for child in self.children.iter_mut().rev() {
             let _ = child.kill();
             let _ = child.wait();
+        }
+        if self.owns_radios {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while fs::read_dir("/sys/class/bluetooth")
+                .is_ok_and(|mut entries| entries.next().is_some())
+            {
+                if Instant::now() >= deadline {
+                    eprintln!("Virtual Bluetooth adapters still present after teardown");
+                    break;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
         }
     }
 }
