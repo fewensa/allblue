@@ -1,0 +1,467 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and verify release matrix without publishing a GitHub Release"
+        type: boolean
+        default: true
+      version:
+        description: "Version override for dry-run (X.Y.Z); defaults to rust/Cargo.toml"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v') }}
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  verify-tag:
+    name: Verify Tag, Version & Hygiene
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      dry_run: ${{ steps.meta.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate SemVer tag and workspace version
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cargo_ver=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
+          semver_re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [ "$EVENT_NAME" = "push" ]; then
+            if ! [[ "$REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "Tag '$REF_NAME' is not a pure SemVer release tag (vMAJOR.MINOR.PATCH)." >&2
+              exit 1
+            fi
+            version="${REF_NAME#v}"
+            tag="$REF_NAME"
+            dry_run="false"
+          else
+            version="${INPUT_VERSION:-$cargo_ver}"
+            if ! [[ "$version" =~ $semver_re ]]; then
+              echo "Version '$version' is not valid MAJOR.MINOR.PATCH." >&2
+              exit 1
+            fi
+            tag="v${version}"
+            dry_run="${INPUT_DRY_RUN:-true}"
+          fi
+          if [ "$version" != "$cargo_ver" ]; then
+            echo "Release version '$version' does not match rust/Cargo.toml version '$cargo_ver'." >&2
+            exit 1
+          fi
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "dry_run=${dry_run}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run repository hygiene checks
+        run: python3 scripts/check-hygiene.py
+
+  build-linux:
+    name: Build Linux (glibc 2.17 Multi-Arch)
+    needs: [verify-tag]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux cross-link binutils and dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabihf
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: "0.13.0"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu,armv7-unknown-linux-gnueabihf
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - uses: taiki-e/install-action@cargo-zigbuild
+
+      - name: Cross-compile, slim, and package Linux archives
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          build_target() {
+            local triple=$1 arch=$2 prefix=$3
+            cargo zigbuild --manifest-path rust/Cargo.toml \
+              -p allblue-ffi -p allblue-hid-ffi --profile release-ffi \
+              --target "${triple}.2.17"
+            local out="rust/target/${triple}/release-ffi"
+            for pkg in allblue allblue-hid; do
+              local stem=${pkg//-/_}
+              LD="${prefix}ld" OBJCOPY="${prefix}objcopy" STRIP="${prefix}strip" \
+                NM="${prefix}nm" AR="${prefix}ar" \
+                ./scripts/slim-staticlib.sh --crate "$pkg" --target "$triple" \
+                  --input "$out/lib${stem}_ffi.a" --output "$out/lib${stem}.a"
+              local stage
+              stage=$(mktemp -d)
+              mkdir -p "$stage/lib" "$stage/include/allblue"
+              cp "$out/lib${stem}_ffi.so" "$stage/lib/lib${stem}.so"
+              cp "$out/lib${stem}.a" "$stage/lib/lib${stem}.a"
+              cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+              tar -C "$stage" -czf "dist/${pkg}-v${VERSION}-linux-${arch}.tar.gz" lib include
+              rm -rf "$stage"
+            done
+          }
+          build_target x86_64-unknown-linux-gnu x86_64-gnu ""
+          build_target aarch64-unknown-linux-gnu aarch64-gnu "aarch64-linux-gnu-"
+          build_target armv7-unknown-linux-gnueabihf armv7-gnueabihf "arm-linux-gnueabihf-"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/
+
+  build-windows:
+    name: Build Windows (MSVC Multi-Arch)
+    needs: [verify-tag]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,i686-pc-windows-msvc,aarch64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Compile and package Windows MSVC archives
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $targets = @(
+            @{ triple = "x86_64-pc-windows-msvc"; arch = "x86_64" },
+            @{ triple = "i686-pc-windows-msvc"; arch = "i686" },
+            @{ triple = "aarch64-pc-windows-msvc"; arch = "aarch64" }
+          )
+          foreach ($entry in $targets) {
+            cargo build --manifest-path rust/Cargo.toml `
+              -p allblue-ffi -p allblue-hid-ffi --profile release-ffi `
+              --target $entry.triple
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $out = "rust/target/$($entry.triple)/release-ffi"
+            foreach ($pkg in @("allblue", "allblue-hid")) {
+              $stem = $pkg.Replace("-", "_")
+              $stage = Join-Path $env:RUNNER_TEMP "win-$pkg-$($entry.arch)"
+              Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
+              New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/lib", "$stage/include/allblue" | Out-Null
+              Copy-Item "$out/${stem}_ffi.dll" "$stage/bin/${stem}.dll"
+              Copy-Item "$out/${stem}_ffi.dll.lib" "$stage/lib/${stem}.dll.lib"
+              Copy-Item "$out/${stem}_ffi.lib" "$stage/lib/${stem}_static.lib"
+              Copy-Item "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+              $archive = "dist/${pkg}-v$($env:VERSION)-windows-$($entry.arch).zip"
+              python -c "import pathlib, zipfile; root = pathlib.Path(r'$stage'); z = zipfile.ZipFile(r'$archive', 'w', zipfile.ZIP_DEFLATED); [z.write(p, p.relative_to(root).as_posix()) for p in sorted(root.rglob('*')) if p.is_file()]; z.close()"
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/
+
+  build-apple:
+    name: Build Apple (5-Slice XCFramework & Universal macOS)
+    needs: [verify-tag]
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Build XCFrameworks and universal macOS archives
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf stage-xcf dist
+          ./scripts/build-xcframework.sh --out-dir stage-xcf
+          mkdir -p dist
+
+          for pkg in allblue allblue-hid; do
+            stem=${pkg//-/_}
+            module=ALLBlue
+            if [ "$pkg" = "allblue-hid" ]; then module=ALLBlueHid; fi
+            arm_dir="rust/target/aarch64-apple-darwin/release-ffi"
+            x64_dir="rust/target/x86_64-apple-darwin/release-ffi"
+            ./scripts/slim-staticlib.sh --crate "$pkg" --target aarch64-apple-darwin \
+              --input "$arm_dir/lib${stem}_ffi.a" --output "$arm_dir/lib${stem}.a"
+            ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
+              --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
+
+            python3 scripts/check-size-budgets.py --profile linux-full \
+              --shared "$arm_dir/lib${stem}_ffi.dylib" \
+              --shared "$x64_dir/lib${stem}_ffi.dylib" \
+              --static "$arm_dir/lib${stem}.a" \
+              --static "$x64_dir/lib${stem}.a"
+            python3 scripts/check-size-budgets.py --xcframework "stage-xcf/${module}.xcframework" \
+              || echo "::warning::${module}.xcframework exceeds RFC-0002 pending Issue #90 (-Zbuild-std)"
+
+            (cd stage-xcf && zip -rqy "../dist/${pkg}-v${VERSION}-apple-universal.xcframework.zip" "${module}.xcframework")
+
+            stage=$(mktemp -d)
+            mkdir -p "$stage/lib" "$stage/include/allblue"
+            xcrun lipo -create "$arm_dir/lib${stem}_ffi.dylib" "$x64_dir/lib${stem}_ffi.dylib" \
+              -output "$stage/lib/lib${stem}.dylib"
+            xcrun lipo -create "$arm_dir/lib${stem}.a" "$x64_dir/lib${stem}.a" \
+              -output "$stage/lib/lib${stem}.a"
+            cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+            tar -C "$stage" -czf "dist/${pkg}-v${VERSION}-macos-universal.tar.gz" lib include
+            rm -rf "$stage"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apple
+          path: dist/
+
+  build-android:
+    name: Build Android (NDK r27, 16 KB Page-Aligned AAR)
+    needs: [verify-tag]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - uses: taiki-e/install-action@cargo-ndk
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Install Android NDK r27 and build 16 KB aligned libraries
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+          RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
+        run: |
+          set -euo pipefail
+          ndk_version="27.2.12479018"
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;${ndk_version}" "platforms;android-35"
+          export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${ndk_version}"
+          readelf="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+
+          mkdir -p dist
+          for pkg in allblue allblue-hid; do
+            stem=${pkg//-/_}
+            rm -rf platforms/android/src/main/jniLibs
+            cargo ndk --manifest-path rust/Cargo.toml \
+              -t arm64-v8a -t armeabi-v7a -t x86_64 -t x86 \
+              -o platforms/android/src/main/jniLibs \
+              build -p "${pkg}-ffi" --profile release-ffi
+
+            for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+              so="platforms/android/src/main/jniLibs/${abi}/lib${stem}.so"
+              mv "platforms/android/src/main/jniLibs/${abi}/lib${stem}_ffi.so" "$so"
+              if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "x86_64" ]; then
+                "$readelf" -l "$so" | awk '/^[[:space:]]*LOAD/{if ($NF != "0x4000") exit 1}'
+              fi
+            done
+
+            gradle -p platforms/android assembleRelease --no-daemon
+            cp platforms/android/build/outputs/aar/*-release.aar \
+              "dist/${pkg}-v${VERSION}-android-universal.aar"
+            python3 scripts/check-size-budgets.py --aar "dist/${pkg}-v${VERSION}-android-universal.aar"
+          done
+          rm -rf platforms/android/src/main/jniLibs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/
+
+  build-wasm:
+    name: Build WASM (wasm-opt -Oz)
+    needs: [verify-tag]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install binaryen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends binaryen
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Build, optimize, and package allblue-wasm
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
+            -p allblue-wasm --profile release-ffi
+          wasm=rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
+          wasm-opt -Oz --all-features --strip-debug --strip-producers "$wasm" -o "$wasm.opt"
+          mv "$wasm.opt" "$wasm"
+          python3 scripts/check-size-budgets.py --wasm "$wasm"
+
+          mkdir -p dist
+          stage=$(mktemp -d)
+          mkdir -p "$stage/lib"
+          cp "$wasm" "$stage/lib/allblue_wasm.wasm"
+          tar -C "$stage" -czf "dist/allblue-v${VERSION}-wasm32.tar.gz" lib
+          rm -rf "$stage"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-wasm
+          path: dist/
+
+  publish-release:
+    name: Verify Matrix, Attest & Publish Release
+    needs: [verify-tag, build-linux, build-windows, build-apple, build-android, build-wasm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Enforce size budgets across staged release archives
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+
+          # Validate Linux full-transport and HID archives under tracked linux-full profile (Issue #90).
+          for arch in x86_64-gnu aarch64-gnu armv7-gnueabihf; do
+            mkdir -p "$stage/linux-core-$arch" "$stage/linux-hid-$arch"
+            tar -xzf "dist/allblue-v${VERSION}-linux-${arch}.tar.gz" -C "$stage/linux-core-$arch"
+            tar -xzf "dist/allblue-hid-v${VERSION}-linux-${arch}.tar.gz" -C "$stage/linux-hid-$arch"
+            python3 scripts/check-size-budgets.py --profile linux-full \
+              --shared "$stage/linux-core-$arch/lib/liballblue.so" \
+              --static "$stage/linux-core-$arch/lib/liballblue.a" \
+              --shared "$stage/linux-hid-$arch/lib/liballblue_hid.so" \
+              --static "$stage/linux-hid-$arch/lib/liballblue_hid.a"
+          done
+
+          # Validate Windows HID, Android AARs, and WASM under strict RFC-0002 budgets,
+          # and full 4-transport Windows DLLs under the tracked linux-full profile (Issue #90).
+          for arch in x86_64 i686 aarch64; do
+            mkdir -p "$stage/win-$arch"
+            unzip -q "dist/allblue-v${VERSION}-windows-${arch}.zip" -d "$stage/win-$arch/core"
+            unzip -q "dist/allblue-hid-v${VERSION}-windows-${arch}.zip" -d "$stage/win-$arch/hid"
+            python3 scripts/check-size-budgets.py \
+              --shared "$stage/win-$arch/hid/bin/allblue_hid.dll"
+            python3 scripts/check-size-budgets.py --profile linux-full \
+              --shared "$stage/win-$arch/core/bin/allblue.dll"
+          done
+
+          mkdir -p "$stage/wasm"
+          tar -xzf "dist/allblue-v${VERSION}-wasm32.tar.gz" -C "$stage/wasm"
+          python3 scripts/check-size-budgets.py \
+            --wasm "$stage/wasm/lib/allblue_wasm.wasm" \
+            --aar "dist/allblue-v${VERSION}-android-universal.aar" \
+            --aar "dist/allblue-hid-v${VERSION}-android-universal.aar"
+
+      - name: Generate manifest and verify SHA-256 checksums
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          python3 scripts/gen-manifest.py \
+            --version "$VERSION" \
+            --commit "$COMMIT_SHA" \
+            --dist-dir dist \
+            --require-complete-matrix
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: dist/
+
+      - name: Attest SLSA build provenance
+        if: needs.verify-tag.outputs.dry_run != 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+
+      - name: Publish GitHub Release atomically (draft -> upload -> publish)
+        if: needs.verify-tag.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify-tag.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false

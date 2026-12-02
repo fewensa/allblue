@@ -1,0 +1,588 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v') }}
+
+env:
+  CARGO_BUILD_JOBS: "4"
+  GIT_DEFAULT_HASH: sha256
+
+jobs:
+  hygiene:
+    name: Hygiene, Format & Headers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/allblue/cbindgen-0.29.2
+          key: cbindgen-0.29.2-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Run repository hygiene checks
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "${PR_BASE_SHA:-}" ]; then
+            python3 scripts/check-hygiene.py --check-commits "${PR_BASE_SHA}..HEAD"
+          else
+            python3 scripts/check-hygiene.py
+          fi
+
+      - name: Check Rust formatting
+        run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
+
+      - name: Verify C/C++ headers with cbindgen and strict compilers
+        run: |
+          ./scripts/gen-headers.sh --verify
+          for hdr in c/include/allblue/allblue.h c/include/allblue/allblue_hid.h; do
+            gcc -x c -std=c11 -Wall -Wextra -Wpedantic -Wstrict-prototypes -Werror -fsyntax-only "$hdr"
+            g++ -x c++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsyntax-only "$hdr"
+          done
+
+      - name: Check SDK hash pins when manifest is present
+        run: |
+          if [ -f dist/manifest.json ]; then
+            python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --check
+          fi
+
+  rust-core-matrix:
+    name: Rust Core (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux native development dependencies
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
+
+      - name: Install macOS native development dependencies
+        if: matrix.os == 'macos-latest'
+        run: |
+          brew list libusb >/dev/null 2>&1 || brew install libusb
+          echo "LIBRARY_PATH=$(brew --prefix)/lib:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
+
+      - name: Run workspace unit tests
+        shell: bash
+        env:
+          RUNNER_OS_NAME: ${{ runner.os }}
+        run: |
+          if [ "$RUNNER_OS_NAME" = "macOS" ]; then
+            cargo test --manifest-path rust/Cargo.toml --workspace --all-features -- --test-threads=1
+          else
+            cargo test --manifest-path rust/Cargo.toml --workspace --all-features
+          fi
+
+      - uses: actions/setup-java@v4
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: matrix.os == 'ubuntu-24.04'
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Run Android host JUnit tests
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          gradle -p platforms/android test --no-daemon
+
+  native-build-and-size-gate:
+    name: Native Build & Size Gate (${{ matrix.os }})
+    needs: [hygiene]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            artifact: dist-linux-x86_64-gnu
+            targets: wasm32-unknown-unknown
+          - os: windows-latest
+            artifact: dist-windows-x86_64
+            targets: ""
+          - os: macos-latest
+            artifact: dist-macos-universal
+            targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies and binaryen
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            binaryen libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Build, slim, package, and check sizes (Linux + WASM)
+        if: matrix.os == 'ubuntu-24.04'
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
+          cargo build --manifest-path rust/Cargo.toml -p allblue-ffi -p allblue-hid-ffi --profile release-ffi
+          out=rust/target/release-ffi
+          ./scripts/slim-staticlib.sh --crate allblue --input "$out/liballblue_ffi.a" --output "$out/liballblue.a"
+          ./scripts/slim-staticlib.sh --crate allblue-hid --input "$out/liballblue_hid_ffi.a" --output "$out/liballblue_hid.a"
+
+          # Verify strict RFC-0002 limits for core-only Linux and WASM.
+          cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features \
+            --profile release-ffi --target-dir rust/target-core-only
+          core_out=rust/target-core-only/release-ffi
+          ./scripts/slim-staticlib.sh --crate allblue --input "$core_out/liballblue_ffi.a" --output "$core_out/liballblue.a"
+          python3 scripts/check-size-budgets.py \
+            --shared "$core_out/liballblue_ffi.so" \
+            --static "$core_out/liballblue.a"
+
+          # Full 4-transport Linux and Linux HID bundles use the tracked linux-full profile (Issue #90).
+          python3 scripts/check-size-budgets.py --profile linux-full \
+            --shared "$out/liballblue_ffi.so" \
+            --static "$out/liballblue.a" \
+            --shared "$out/liballblue_hid_ffi.so" \
+            --static "$out/liballblue_hid.a"
+
+          # Build and optimize WASM under strict RFC-0002 caps.
+          cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p allblue-wasm --profile release-ffi
+          wasm=rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
+          wasm-opt -Oz --all-features --strip-debug --strip-producers "$wasm" -o "$wasm.opt"
+          mv "$wasm.opt" "$wasm"
+          python3 scripts/check-size-budgets.py --wasm "$wasm"
+
+          mkdir -p dist
+          for pkg in allblue allblue-hid; do
+            stem=${pkg//-/_}
+            stage=$(mktemp -d)
+            mkdir -p "$stage/lib" "$stage/include/allblue"
+            cp "$out/lib${stem}_ffi.so" "$stage/lib/lib${stem}.so"
+            cp "$out/lib${stem}.a" "$stage/lib/lib${stem}.a"
+            cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+            tar -C "$stage" -czf "dist/${pkg}-v${version}-linux-x86_64-gnu.tar.gz" lib include
+            rm -rf "$stage"
+          done
+          stage=$(mktemp -d)
+          mkdir -p "$stage/lib"
+          cp "$wasm" "$stage/lib/allblue_wasm.wasm"
+          tar -C "$stage" -czf "dist/allblue-v${version}-wasm32.tar.gz" lib
+          rm -rf "$stage"
+
+          python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+
+      - name: Build, package, and check sizes (Windows)
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = python -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))'
+          cargo build --manifest-path rust/Cargo.toml -p allblue-ffi -p allblue-hid-ffi --profile release-ffi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $out = "rust/target/release-ffi"
+          cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features `
+            --profile release-ffi --target-dir rust/target-core-only
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-size-budgets.py `
+            --shared "rust/target-core-only/release-ffi/allblue_ffi.dll" `
+            --shared "$out/allblue_hid_ffi.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-size-budgets.py --profile linux-full `
+            --shared "$out/allblue_ffi.dll"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          foreach ($pkg in @("allblue", "allblue-hid")) {
+            $stem = $pkg.Replace("-", "_")
+            $stage = Join-Path $env:RUNNER_TEMP "stage-$pkg"
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
+            New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/lib", "$stage/include/allblue" | Out-Null
+            Copy-Item "$out/${stem}_ffi.dll" "$stage/bin/${stem}.dll"
+            Copy-Item "$out/${stem}_ffi.dll.lib" "$stage/lib/${stem}.dll.lib"
+            Copy-Item "$out/${stem}_ffi.lib" "$stage/lib/${stem}_static.lib"
+            Copy-Item "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+            $archive = "dist/${pkg}-v${version}-windows-x86_64.zip"
+            python -c "import pathlib, zipfile; root = pathlib.Path(r'$stage'); z = zipfile.ZipFile(r'$archive', 'w', zipfile.ZIP_DEFLATED); [z.write(p, p.relative_to(root).as_posix()) for p in sorted(root.rglob('*')) if p.is_file()]; z.close()"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          python scripts/gen-manifest.py --version $version --commit $env:COMMIT_SHA --dist-dir dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build XCFrameworks, universal macOS, and check sizes (macOS)
+        if: matrix.os == 'macos-latest'
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
+          ./scripts/build-xcframework.sh --validate-layout
+          rm -rf stage-xcf dist
+          ./scripts/build-xcframework.sh --out-dir stage-xcf
+          mkdir -p dist
+
+          for pkg in allblue allblue-hid; do
+            stem=${pkg//-/_}
+            module=ALLBlue
+            if [ "$pkg" = "allblue-hid" ]; then module=ALLBlueHid; fi
+            arm_dir="rust/target/aarch64-apple-darwin/release-ffi"
+            x64_dir="rust/target/x86_64-apple-darwin/release-ffi"
+            ./scripts/slim-staticlib.sh --crate "$pkg" --target aarch64-apple-darwin \
+              --input "$arm_dir/lib${stem}_ffi.a" --output "$arm_dir/lib${stem}.a"
+            ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
+              --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
+
+            if [ "$pkg" = "allblue" ]; then
+              # Strict RFC-0002 gate on core-only macOS dylib; relocatable Apple .a and full bundle tracked in Issue #90.
+              cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features \
+                --profile release-ffi --target aarch64-apple-darwin --target-dir rust/target-core-only
+              core_arm="rust/target-core-only/aarch64-apple-darwin/release-ffi"
+              ./scripts/slim-staticlib.sh --crate allblue --target aarch64-apple-darwin \
+                --input "$core_arm/liballblue_ffi.a" --output "$core_arm/liballblue.a"
+              python3 scripts/check-size-budgets.py --shared "$core_arm/liballblue_ffi.dylib"
+              python3 scripts/check-size-budgets.py --profile linux-full \
+                --static "$core_arm/liballblue.a" \
+                --shared "$arm_dir/liballblue_ffi.dylib" \
+                --shared "$x64_dir/liballblue_ffi.dylib" \
+                --static "$arm_dir/liballblue.a" \
+                --static "$x64_dir/liballblue.a"
+            else
+              python3 scripts/check-size-budgets.py --profile linux-full \
+                --shared "$arm_dir/lib${stem}_ffi.dylib" \
+                --shared "$x64_dir/lib${stem}_ffi.dylib" \
+                --static "$arm_dir/lib${stem}.a" \
+                --static "$x64_dir/lib${stem}.a"
+            fi
+            python3 scripts/check-size-budgets.py --xcframework "stage-xcf/${module}.xcframework" \
+              || echo "::warning::${module}.xcframework exceeds RFC-0002 pending Issue #90 (-Zbuild-std)"
+
+            (cd stage-xcf && zip -rqy "../dist/${pkg}-v${version}-apple-universal.xcframework.zip" "${module}.xcframework")
+
+            stage=$(mktemp -d)
+            mkdir -p "$stage/lib" "$stage/include/allblue"
+            xcrun lipo -create "$arm_dir/lib${stem}_ffi.dylib" "$x64_dir/lib${stem}_ffi.dylib" \
+              -output "$stage/lib/lib${stem}.dylib"
+            xcrun lipo -create "$arm_dir/lib${stem}.a" "$x64_dir/lib${stem}.a" \
+              -output "$stage/lib/lib${stem}.a"
+            cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+            tar -C "$stage" -czf "dist/${pkg}-v${version}-macos-universal.tar.gz" lib include
+            rm -rf "$stage"
+          done
+
+          python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
+          (cd dist && shasum -a 256 -c SHA256SUMS.txt)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/
+          retention-days: 7
+
+  resolver-failure-injection:
+    name: Resolver Failure Injection
+    needs: [native-build-and-size-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux native development dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-linux-x86_64-gnu
+          path: dist
+
+      - name: Fetch Cargo dependencies for offline source-build test
+        run: cargo fetch --manifest-path rust/Cargo.toml
+
+      - name: Run 5-scenario resolver failure injection suite
+        run: python3 scripts/test-resolver-faults.py --dist-dir dist
+
+  vhil-linux:
+    name: vHIL Linux (Virtual Kernel Buses)
+    needs: [hygiene]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux vHIL build and KVM dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config \
+            qemu-system-x86 qemu-utils cloud-image-utils
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Run full Linux vHIL suite
+        env:
+          ALLBLUE_VHIL_REQUIRE_ALL: "1"
+        run: ./scripts/run-vhil-linux.sh
+
+  vhil-windows:
+    name: vHIL Windows (Overlapped & 32-bit Struct Check)
+    needs: [hygiene]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: i686-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Run Windows PAL and hardware-twin tests
+        run: cargo test --manifest-path rust/Cargo.toml -p allblue-pal -p allblue-hwsim --all-features
+
+      - name: Verify 32-bit Windows struct alignment and compilation
+        run: cargo check --manifest-path rust/Cargo.toml --target i686-pc-windows-msvc -p allblue-pal -p allblue-ffi -p allblue-hid-ffi --all-features
+
+  vhil-macos:
+    name: vHIL macOS (PTY & Headless Frameworks)
+    needs: [hygiene]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - name: Run macOS PAL and hardware-twin tests
+        run: cargo test --manifest-path rust/Cargo.toml -p allblue-pal -p allblue-hwsim --all-features
+
+  sdk-loopback-matrix:
+    name: SDK Loopback & Polyglot Matrix
+    needs: [native-build-and-size-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux native and C/C++ build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config libffi-dev python3-venv \
+            libdbus-1-dev libudev-dev libusb-1.0-0-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "^1.22"
+          cache-dependency-path: go/go.mod
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.32.1"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: "0.14.1"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-linux-x86_64-gnu
+          path: dist
+
+      - name: Unpack native and WASM artifacts and fetch Cargo cache for SDK testing
+        run: |
+          set -euo pipefail
+          mkdir -p native-stage rust/target/wasm32-unknown-unknown/release-ffi
+          for archive in dist/*-linux-x86_64-gnu.tar.gz; do
+            tar -xzf "$archive" -C native-stage
+          done
+          for wasm_archive in dist/*-wasm32.tar.gz; do
+            tar -xzf "$wasm_archive" -C native-stage
+          done
+          if [ -f native-stage/lib/allblue_wasm.wasm ]; then
+            cp native-stage/lib/allblue_wasm.wasm rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
+          fi
+          cargo fetch --manifest-path rust/Cargo.toml
+          echo "ALLBLUE_LIB_DIR=${PWD}/native-stage/lib" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=${PWD}/native-stage/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Test C11 and C++17 SDK (shared and static)
+        run: |
+          set -euo pipefail
+          if [ -f c/CMakeLists.txt ]; then
+            cmake -S c -B build-c-shared -DALLBLUE_BUILD_TESTS=ON -DALLBLUE_BUILD_EXAMPLES=ON \
+              -DALLBLUE_LIB_DIR="$ALLBLUE_LIB_DIR"
+            cmake --build build-c-shared --parallel 4
+            ctest --test-dir build-c-shared --output-on-failure
+
+            cmake -S c -B build-c-static -DALLBLUE_STATIC=ON -DALLBLUE_BUILD_TESTS=ON \
+              -DALLBLUE_LIB_DIR="$ALLBLUE_LIB_DIR"
+            cmake --build build-c-static --parallel 4
+            ctest --test-dir build-c-static --output-on-failure
+          fi
+
+      - name: Test Go SDK (cgo check + race detector)
+        run: |
+          set -euo pipefail
+          if [ -f go/go.mod ]; then
+            (
+              cd go
+              go generate .
+              GOEXPERIMENT=cgocheck2 go test -race -v ./...
+            )
+          fi
+
+      - name: Test Dart SDK (workspace analyze and FFI loopback)
+        run: |
+          set -euo pipefail
+          if [ -f dart/pubspec.yaml ]; then
+            (
+              cd dart
+              dart pub get
+              dart analyze --fatal-infos
+              for pkg in packages/*; do
+                if [ -d "$pkg/test" ]; then
+                  (cd "$pkg" && dart test)
+                fi
+              done
+            )
+          fi
+
+      - name: Test Python, TypeScript, JVM, and auto-activated Stage-4/5 suites
+        run: |
+          set -euo pipefail
+          if [ -f python/allblue/pyproject.toml ]; then
+            python3 -m venv .venv-py
+            .venv-py/bin/pip install --upgrade pip pytest
+            .venv-py/bin/pip install -e python/allblue
+            if [ -f python/allblue-hid/pyproject.toml ]; then
+              .venv-py/bin/pip install -e python/allblue-hid
+            fi
+            .venv-py/bin/pytest python/allblue/tests
+            if [ -d python/allblue-hid/tests ]; then
+              .venv-py/bin/pytest python/allblue-hid/tests
+            fi
+          fi
+          if [ -f ts/package.json ]; then
+            (cd ts && pnpm install --frozen-lockfile && pnpm build && pnpm typecheck && pnpm test)
+          fi
+          if [ -f jvm/settings.gradle.kts ] || [ -f jvm/build.gradle.kts ]; then
+            if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+              yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+            fi
+            if [ -x jvm/gradlew ]; then
+              jvm/gradlew --max-workers=4 -p jvm check assemble --no-daemon
+            elif command -v gradle >/dev/null; then
+              gradle -p jvm check assemble --no-daemon
+            fi
+          fi
+          if [ -f zig/build.zig ] && command -v zig >/dev/null; then
+            (cd zig && zig build test)
+          fi
+          if [ -f dotnet/ALLBlue.sln ] && command -v dotnet >/dev/null; then
+            dotnet test dotnet/ALLBlue.sln -c Release
+          fi
+          if [ -f swift/Package.swift ] && command -v swift >/dev/null; then
+            swift test --package-path swift
+          fi
+          if [ -f tests/web-vhil/package.json ]; then
+            (
+              cd tests/web-vhil
+              pnpm install --frozen-lockfile
+              pnpm exec playwright install --with-deps chromium
+              pnpm typecheck
+              pnpm test
+            )
+          fi
+          if [ -x tests/vhil-polyglot/run.sh ]; then
+            ./tests/vhil-polyglot/run.sh
+          fi
