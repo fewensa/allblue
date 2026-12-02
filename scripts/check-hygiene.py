@@ -204,10 +204,16 @@ def dependency_names(package_id, packages, edges):
 def workspace_errors():
     env = os.environ.copy()
     env.setdefault("CARGO_BUILD_JOBS", "4")
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--format-version", "1", "--all-features"],
-        cwd=ROOT / "rust", env=env,
-    ))
+    lockfile = ROOT / "rust/Cargo.lock"
+    had_lockfile = lockfile.exists()
+    try:
+        metadata = json.loads(subprocess.check_output(
+            ["cargo", "metadata", "--format-version", "1", "--all-features"],
+            cwd=ROOT / "rust", env=env,
+        ))
+    finally:
+        if not had_lockfile:
+            lockfile.unlink(missing_ok=True)
     packages = {p["id"]: p for p in metadata["packages"]}
     edges = {n["id"]: n["dependencies"] for n in metadata["resolve"]["nodes"]}
     members = {packages[i]["name"]: packages[i] for i in metadata["workspace_members"]}

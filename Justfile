@@ -47,5 +47,8 @@ gen-manifest $version="0.1.0" $dist_dir="dist":
 sync-hashes $manifest="dist/manifest.json":
     python3 scripts/sync-sdk-hashes.py --manifest "$manifest"
 
+prepare-release run_id:
+    python3 scripts/prepare-release.py --run-id "{{run_id}}"
+
 test-resolver-faults:
     python3 scripts/test-resolver-faults.py

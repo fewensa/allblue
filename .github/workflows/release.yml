@@ -14,8 +14,13 @@ on:
         description: "Version override for dry-run (X.Y.Z); defaults to rust/Cargo.toml"
         type: string
         default: ""
+      promote_run_id:
+        description: "Optional green dry-run workflow ID whose verified release-dist artifacts match committed SDK hash pins"
+        type: string
+        default: ""
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -35,8 +40,11 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       dry_run: ${{ steps.meta.outputs.dry_run }}
+      promote_run_id: ${{ steps.promote.outputs.promote_run_id }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Validate SemVer tag and workspace version
         id: meta
@@ -79,9 +87,57 @@ jobs:
       - name: Run repository hygiene checks
         run: python3 scripts/check-hygiene.py
 
+      - name: Verify SDK hash pins and locate promotable dry-run
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
+          INPUT_PROMOTE_RUN_ID: ${{ inputs.promote_run_id }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_PROMOTE_RUN_ID" ]; then
+            if ! [[ "$INPUT_PROMOTE_RUN_ID" =~ ^[0-9]+$ ]]; then
+              echo "promote_run_id must be a numeric workflow run ID." >&2
+              exit 1
+            fi
+            python3 scripts/prepare-release.py --check-populated --version "$VERSION"
+            echo "promote_run_id=${INPUT_PROMOTE_RUN_ID}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "promote_run_id=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 scripts/prepare-release.py --check-populated --version "$VERSION"
+          head_sha=$(git rev-parse HEAD)
+          parent_sha=$(git rev-parse HEAD~1 2>/dev/null || true)
+          found=""
+          runs=$(gh run list -R "$GITHUB_REPOSITORY" --workflow release.yml --status success --limit 20 --json databaseId,headSha --jq '.[] | "\(.databaseId)\t\(.headSha)"')
+          while IFS=$'\t' read -r run_id run_sha; do
+            [ -n "$run_id" ] || continue
+            if [ "$run_sha" != "$head_sha" ] && { [ -z "$parent_sha" ] || [ "$run_sha" != "$parent_sha" ]; }; then
+              continue
+            fi
+            tmp=$(mktemp -d)
+            if gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n release-dist -D "$tmp" 2>/dev/null && [ -f "$tmp/manifest.json" ]; then
+              src=$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["commit_sha"] if m.get("schema_version")==1 and m.get("version")==sys.argv[2] else "")' "$tmp/manifest.json" "$VERSION")
+              if [ -n "$src" ] \
+                && python3 scripts/sync-sdk-hashes.py --manifest "$tmp/manifest.json" --check >/dev/null 2>&1 \
+                && python3 scripts/prepare-release.py --verify-promotion-diff "${src}..HEAD" >/dev/null 2>&1; then
+                found="$run_id"
+                rm -rf "$tmp"
+                break
+              fi
+            fi
+            rm -rf "$tmp"
+          done <<< "$runs"
+          echo "promote_run_id=${found}" >> "$GITHUB_OUTPUT"
+
   build-linux:
     name: Build Linux (glibc 2.17 Multi-Arch)
     needs: [verify-tag]
+    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -159,6 +215,7 @@ jobs:
   build-windows:
     name: Build Windows (MSVC Multi-Arch)
     needs: [verify-tag]
+    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -213,6 +270,7 @@ jobs:
   build-apple:
     name: Build Apple (5-Slice XCFramework & Universal macOS)
     needs: [verify-tag]
+    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -275,6 +333,7 @@ jobs:
   build-android:
     name: Build Android (NDK r27, 16 KB Page-Aligned AAR)
     needs: [verify-tag]
+    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -360,6 +419,7 @@ jobs:
   build-wasm:
     name: Build WASM (wasm-opt -Oz)
     needs: [verify-tag]
+    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -405,20 +465,40 @@ jobs:
   publish-release:
     name: Verify Matrix, Attest & Publish Release
     needs: [verify-tag, build-linux, build-windows, build-apple, build-android, build-wasm]
+    if: always() && needs.verify-tag.result == 'success' && (needs.verify-tag.outputs.promote_run_id != '' || (needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && needs.build-apple.result == 'success' && needs.build-android.result == 'success' && needs.build-wasm.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: write
       id-token: write
       attestations: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
+        if: needs.verify-tag.outputs.promote_run_id == ''
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
+
+      - name: Download and verify promoted release-dist artifacts
+        if: needs.verify-tag.outputs.promote_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTE_RUN_ID: ${{ needs.verify-tag.outputs.promote_run_id }}
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          gh run download "$PROMOTE_RUN_ID" -R "$GITHUB_REPOSITORY" -n release-dist -D dist
+          source_commit=$(python3 -c 'import json,sys; m=json.load(open("dist/manifest.json")); assert m["schema_version"]==1 and m["version"]==sys.argv[1] and sum(len(p["targets"]) for p in m["packages"].values())==19; print(m["commit_sha"])' "$VERSION")
+          python3 scripts/prepare-release.py --verify-promotion-diff "${source_commit}..HEAD"
+          python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --check
+          (cd dist && sha256sum -c SHA256SUMS.txt)
 
       - name: Enforce size budgets across staged release archives
         env:
@@ -462,9 +542,11 @@ jobs:
             --aar "dist/allblue-hid-v${VERSION}-android-universal.aar"
 
       - name: Generate manifest and verify SHA-256 checksums
+        if: needs.verify-tag.outputs.promote_run_id == ''
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
           COMMIT_SHA: ${{ github.sha }}
+          DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
         run: |
           set -euo pipefail
           python3 scripts/gen-manifest.py \
@@ -473,8 +555,12 @@ jobs:
             --dist-dir dist \
             --require-complete-matrix
           (cd dist && sha256sum -c SHA256SUMS.txt)
+          if [ "$DRY_RUN" != "true" ]; then
+            python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --check
+          fi
 
       - uses: actions/upload-artifact@v4
+        if: needs.verify-tag.outputs.promote_run_id == ''
         with:
           name: release-dist
           path: dist/
