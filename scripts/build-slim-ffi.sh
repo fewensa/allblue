@@ -18,8 +18,13 @@ case "$target" in
     *-linux-gnu*) types=staticlib,cdylib ;;
     *) echo "Unsupported native package target: $target" >&2; exit 2 ;;
 esac
+compiler=(cargo +"$toolchain" rustc)
+if [[ "$target" == *-linux-gnu*.2.17 ]]; then
+    export RUSTUP_TOOLCHAIN="$toolchain"
+    compiler=(cargo-zigbuild rustc)
+fi
 for package in "$@"; do
-    cargo +"$toolchain" rustc --manifest-path rust/Cargo.toml --profile release-ffi \
+    "${compiler[@]}" --manifest-path rust/Cargo.toml --profile release-ffi \
         --target "$target" -p "$package" --lib --crate-type="$types" \
         -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size
 done
