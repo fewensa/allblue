@@ -204,7 +204,7 @@ impl UsbConnection for NativeConnection {
                     .map_err(transfer_error)
             };
             let timeout = async {
-                async_io::Timer::after(Duration::from_secs(5)).await;
+                futures_timer::Delay::new(Duration::from_secs(5)).await;
                 Err(Error::new(ErrorCode::Timeout, "USB write timed out"))
             };
             until_stopped(self.worker.cancellation(), future::or(write, timeout))

@@ -1,24 +1,21 @@
 use super::bus::{Interfaces, Objects, Props, ADAPTER, CHARACTERISTIC, DEVICE, SERVICE};
 use crate::{Advertisement, BleDetail, Characteristic, DiscoveredService, Uuid};
 use allblue_core::{Error, ErrorCode, Result};
-use std::collections::{BTreeMap, HashMap};
-use zbus::zvariant::OwnedValue;
+use allblue_pal::bluez::Property;
+use std::collections::BTreeMap;
 
 pub(super) fn string<'a>(props: &'a Props, key: &str) -> Option<&'a str> {
-    props.get(key)?.try_into().ok()
+    props.get(key)?.text()
 }
 
 pub(super) fn flag(props: &Props, key: &str) -> bool {
-    props
-        .get(key)
-        .and_then(|v| bool::try_from(v).ok())
-        .unwrap_or(false)
+    props.get(key).and_then(Property::flag).unwrap_or(false)
 }
 
-fn strings(props: &Props, key: &str) -> Vec<String> {
+fn strings<'a>(props: &'a Props, key: &str) -> &'a [String] {
     props
         .get(key)
-        .and_then(|v| v.try_clone().ok()?.try_into().ok())
+        .and_then(Property::strings)
         .unwrap_or_default()
 }
 
@@ -42,15 +39,10 @@ pub(super) fn child(path: &str, parent: &str) -> bool {
 }
 
 pub(super) fn advertisement(path: &str, props: &Props) -> Advertisement {
-    let manufacturers: HashMap<u16, OwnedValue> = props
-        .get("ManufacturerData")
-        .and_then(|v| v.try_clone().ok()?.try_into().ok())
-        .unwrap_or_default();
-    let mut manufacturer_data: Vec<_> = manufacturers
-        .into_iter()
-        .filter_map(|(id, v)| Some((id, v.try_into().ok()?)))
-        .collect();
-    manufacturer_data.sort_by_key(|(id, _)| *id);
+    let manufacturer_data = match props.get("ManufacturerData") {
+        Some(Property::Manufacturer(data)) => data.clone(),
+        _ => Vec::new(),
+    };
     Advertisement {
         id: string(props, "Address").unwrap_or(path).to_owned(),
         name: string(props, "Alias")
@@ -59,10 +51,10 @@ pub(super) fn advertisement(path: &str, props: &Props) -> Advertisement {
         detail: BleDetail {
             rssi: props
                 .get("RSSI")
-                .and_then(|v| v.try_into().ok())
+                .and_then(Property::rssi)
                 .unwrap_or(i16::MIN),
             connectable: true,
-            service_uuids: strings(props, "UUIDs"),
+            service_uuids: strings(props, "UUIDs").to_vec(),
             manufacturer_data,
         },
     }

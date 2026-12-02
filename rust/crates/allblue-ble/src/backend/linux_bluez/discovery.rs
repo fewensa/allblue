@@ -1,14 +1,15 @@
 use super::adapter::LinuxBluezBackend;
-use super::bus::{self, Interfaces, Options, Props, ADAPTER, DEVICE, MANAGER, PROPERTIES};
+use super::bus::Connection;
+use super::bus::Options;
+use super::bus::{self, Interfaces, Props, ADAPTER, DEVICE, MANAGER, PROPERTIES};
 use super::objects;
 use crate::ScanSink;
 use allblue_core::{DiscoveryBackend, Result};
+use dbus::Message;
+use dbus::Path;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use zbus::blocking::Connection;
-use zbus::zvariant::{OwnedObjectPath, Value};
-use zbus::Message;
 
 struct Scan {
     bus: Connection,
@@ -24,8 +25,9 @@ impl DiscoveryBackend for Scan {
             .unwrap_or_else(|e| e.into_inner())
             .take();
         if let Some(listener) = listener {
-            let _ = bus::proxy(&self.bus, &self.adapter, ADAPTER)
-                .and_then(|p| p.call::<_, _, ()>("StopDiscovery", &()).map_err(bus::error));
+            let _ = self
+                .bus
+                .call::<_, ()>(&self.adapter, ADAPTER, "StopDiscovery", ());
             drop(listener);
         }
     }
@@ -40,15 +42,9 @@ impl Drop for Scan {
 type Devices = BTreeMap<String, Props>;
 
 fn update(message: Message, adapter: &str, devices: &mut Devices, sink: &dyn ScanSink) {
-    let header = message.header();
-    let body = message.body();
-    let path = match (
-        header.interface().map(|i| i.as_str()),
-        header.member().map(|n| n.as_str()),
-    ) {
+    let path = match (message.interface().as_deref(), message.member().as_deref()) {
         (Some(MANAGER), Some("InterfacesAdded")) => {
-            let Ok((path, mut interfaces)) = body.deserialize::<(OwnedObjectPath, Interfaces)>()
-            else {
+            let Ok((path, mut interfaces)) = message.read2::<Path<'_>, Interfaces>() else {
                 return;
             };
             if !objects::child(&path, adapter) {
@@ -62,24 +58,23 @@ fn update(message: Message, adapter: &str, devices: &mut Devices, sink: &dyn Sca
             path
         }
         (Some(MANAGER), Some("InterfacesRemoved")) => {
-            if let Ok((path, interfaces)) = body.deserialize::<(OwnedObjectPath, Vec<String>)>() {
+            if let Ok((path, interfaces)) = message.read2::<Path<'_>, Vec<String>>() {
                 if interfaces.iter().any(|i| i == DEVICE) {
-                    devices.remove(path.as_str());
+                    devices.remove(&*path);
                 }
             }
             return;
         }
         (Some(PROPERTIES), Some("PropertiesChanged")) => {
-            let Some(path) = header.path() else { return };
-            let Ok((interface, changed, invalid)) =
-                body.deserialize::<(String, Props, Vec<String>)>()
+            let Some(path) = message.path() else { return };
+            let Ok((interface, changed, invalid)) = message.read3::<String, Props, Vec<String>>()
             else {
                 return;
             };
             if interface != DEVICE {
                 return;
             }
-            let Some(props) = devices.get_mut(path.as_str()) else {
+            let Some(props) = devices.get_mut(&*path) else {
                 return;
             };
             props.extend(changed);
@@ -107,20 +102,27 @@ pub(super) fn start(
         .filter(|(p, _)| objects::child(p, &adapter))
         .filter_map(|(p, mut i)| Some((p.to_string(), i.remove(DEVICE)?)))
         .collect();
-    let proxy = bus::proxy(&bus, &adapter, ADAPTER)?;
-    let mut options = Options::from([
-        ("Transport", Value::from("le")),
-        ("DuplicateData", Value::from(true)),
-    ]);
-    if let Err(e) = proxy.call::<_, _, ()>("SetDiscoveryFilter", &options) {
+    let proxy = bus.proxy(&adapter);
+    if let Err(e) = proxy.method_call::<(), _, _, _>(
+        ADAPTER,
+        "SetDiscoveryFilter",
+        (Options::Discovery { duplicate: true },),
+    ) {
         if !bus::unavailable(&e)
-            && !matches!(&e,zbus::Error::MethodError(n,..) if n.as_str()=="org.bluez.Error.InvalidArguments" || n.as_str()=="org.freedesktop.DBus.Error.InvalidArgs")
+            && !matches!(
+                e.name(),
+                Some("org.bluez.Error.InvalidArguments" | "org.freedesktop.DBus.Error.InvalidArgs")
+            )
         {
             return Err(bus::error(e));
         }
-        options.remove("DuplicateData");
+
         proxy
-            .call::<_, _, ()>("SetDiscoveryFilter", &options)
+            .method_call::<(), _, _, _>(
+                ADAPTER,
+                "SetDiscoveryFilter",
+                (Options::Discovery { duplicate: false },),
+            )
             .map_err(bus::error)?;
     }
     let scan_adapter = adapter.clone();
@@ -129,9 +131,9 @@ pub(super) fn start(
         Err(e) => sink.report_error(e),
     })?;
     proxy
-        .call::<_, _, ()>("StartDiscovery", &())
+        .method_call::<(), _, _, _>(ADAPTER, "StartDiscovery", ())
         .map_err(bus::error)?;
-    drop(proxy);
+
     Ok(Box::new(Scan {
         bus,
         adapter,

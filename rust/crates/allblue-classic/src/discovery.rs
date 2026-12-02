@@ -98,13 +98,15 @@ pub fn discover(
 pub(crate) mod bluez {
     use super::*;
     use allblue_core::DiscoveryBackend;
-    use allblue_pal::unix::WakePipe;
+    use allblue_pal::{
+        bluez::{Interfaces, ManagedObjects, Property, Props},
+        unix::WakePipe,
+    };
     use dbus::{
-        arg::{prop_cast, PropMap, Variant},
+        arg::Variant,
         blocking::{
             stdintf::org_freedesktop_dbus::{
-                ObjectManager, ObjectManagerInterfacesAdded, Properties,
-                PropertiesPropertiesChanged,
+                ObjectManagerInterfacesAdded, PropertiesPropertiesChanged,
             },
             Connection,
         },
@@ -122,18 +124,14 @@ pub(crate) mod bluez {
         Error::new(ErrorCode::Io, e.to_string())
     }
 
-    fn device(p: &PropMap) -> Option<ClassicDevice> {
+    fn device(p: &Props) -> Option<ClassicDevice> {
         // BlueZ provides Class for BR/EDR devices. LE-only peers carry Appearance instead.
         p.get("Class")?;
-        let uuids = p
+        let mut spp_uuids: Vec<_> = p
             .get("UUIDs")
-            .and_then(|v| v.0.as_iter())
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect::<Vec<_>>();
-        let mut spp_uuids: Vec<_> = uuids
-            .into_iter()
+            .and_then(Property::strings)
+            .unwrap_or_default()
+            .iter()
             .filter(|s| {
                 let Ok(uuid) = s.parse::<crate::Uuid>() else {
                     return false;
@@ -143,16 +141,19 @@ pub(crate) mod bluez {
                 uuid == crate::SPP_STANDARD_UUID
                     || uuid.as_bytes()[4..] != crate::SPP_STANDARD_UUID.as_bytes()[4..]
             })
+            .cloned()
             .collect();
         spp_uuids.sort_by_key(|s| !s.eq_ignore_ascii_case(&crate::SPP_STANDARD_UUID.to_string()));
         Some(ClassicDevice {
-            id: prop_cast::<String>(p, "Address")?.clone(),
-            name: prop_cast::<String>(p, "Alias")
-                .or_else(|| prop_cast(p, "Name"))
-                .cloned(),
+            id: p.get("Address")?.text()?.to_owned(),
+            name: p
+                .get("Alias")
+                .and_then(Property::text)
+                .or_else(|| p.get("Name")?.text())
+                .map(str::to_owned),
             detail: ClassicDetail {
-                paired: prop_cast::<bool>(p, "Paired").copied().unwrap_or(false),
-                rssi: prop_cast::<i16>(p, "RSSI").copied(),
+                paired: p.get("Paired").and_then(Property::flag).unwrap_or(false),
+                rssi: p.get("RSSI").and_then(Property::rssi),
                 spp_uuids,
                 mfi_protocols: vec![],
             },
@@ -161,9 +162,13 @@ pub(crate) mod bluez {
 
     pub(crate) fn devices() -> Result<Vec<ClassicDevice>> {
         let bus = Connection::new_system().map_err(bus_error)?;
-        let objects = bus
+        let (objects,): (ManagedObjects,) = bus
             .with_proxy(BLUEZ, "/", TIMEOUT)
-            .get_managed_objects()
+            .method_call(
+                "org.freedesktop.DBus.ObjectManager",
+                "GetManagedObjects",
+                (),
+            )
             .map_err(bus_error)?;
         Ok(objects
             .values()
@@ -185,22 +190,29 @@ pub(crate) mod bluez {
         let bus = Connection::from(channel);
         let found = sink.clone();
         let added = ObjectManagerInterfacesAdded::match_rule(None, None).with_sender(BLUEZ);
-        bus.add_match(added, move |msg: ObjectManagerInterfacesAdded, _, _| {
-            if let Some(device) = msg.interfaces.get(DEVICE).and_then(device) {
-                found.found(device);
-            }
-            true
-        })
+        bus.add_match(
+            added,
+            move |(_, interfaces): (Path<'static>, Interfaces), _, _| {
+                if let Some(device) = interfaces.get(DEVICE).and_then(device) {
+                    found.found(device);
+                }
+                true
+            },
+        )
         .map_err(bus_error)?;
         let found = sink.clone();
         let changed = PropertiesPropertiesChanged::match_rule(None, None).with_sender(BLUEZ);
         bus.add_match(
             changed,
-            move |change: PropertiesPropertiesChanged, bus, msg| {
-                if change.interface_name == DEVICE {
+            move |(iface, _, _): (String, Props, Vec<String>), bus, msg| {
+                if iface == DEVICE {
                     if let Some(path) = msg.path() {
                         let proxy = bus.with_proxy(BLUEZ, path, TIMEOUT);
-                        if let Ok(p) = proxy.get_all(DEVICE) {
+                        if let Ok((p,)) = proxy.method_call::<(Props,), _, _, _>(
+                            "org.freedesktop.DBus.Properties",
+                            "GetAll",
+                            (DEVICE,),
+                        ) {
                             if let Some(device) = device(&p) {
                                 found.found(device);
                             }
@@ -211,17 +223,17 @@ pub(crate) mod bluez {
             },
         )
         .map_err(bus_error)?;
-        let objects = bus
+        let (objects,): (ManagedObjects,) = bus
             .with_proxy(BLUEZ, "/", TIMEOUT)
-            .get_managed_objects()
+            .method_call(
+                "org.freedesktop.DBus.ObjectManager",
+                "GetManagedObjects",
+                (),
+            )
             .map_err(bus_error)?;
         let mut adapters: Vec<Path<'static>> = vec![];
         for (path, ifaces) in objects {
-            if ifaces
-                .get(ADAPTER)
-                .and_then(|p| prop_cast::<bool>(p, "Powered"))
-                != Some(&true)
-            {
+            if ifaces.get(ADAPTER).and_then(|p| p.get("Powered")?.flag()) != Some(true) {
                 continue;
             }
             let proxy = bus.with_proxy(BLUEZ, &path, TIMEOUT);

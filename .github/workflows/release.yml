@@ -89,9 +89,16 @@ jobs:
 
       - name: Install Linux cross-link binutils and dependencies
         run: |
+          # Install target D-Bus development libraries for the GNU release triples.
+          sudo dpkg --add-architecture arm64
+          sudo dpkg --add-architecture armhf
+          sudo sed -i '/^Types:/a Architectures: amd64' /etc/apt/sources.list.d/ubuntu.sources
+          echo 'deb [arch=arm64,armhf] http://ports.ubuntu.com/ubuntu-ports noble main' | sudo tee /etc/apt/sources.list.d/ports.list
+          echo 'deb [arch=arm64,armhf] http://ports.ubuntu.com/ubuntu-ports noble-updates main' | sudo tee -a /etc/apt/sources.list.d/ports.list
+          echo 'deb [arch=arm64,armhf] http://ports.ubuntu.com/ubuntu-ports noble-security main' | sudo tee -a /etc/apt/sources.list.d/ports.list
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config \
+            libdbus-1-dev libdbus-1-dev:arm64 libdbus-1-dev:armhf pkg-config \
             binutils-aarch64-linux-gnu binutils-arm-linux-gnueabihf
 
       - uses: mlugg/setup-zig@v2
@@ -115,10 +122,14 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           build_target() {
-            local triple=$1 arch=$2 prefix=$3
-            cargo zigbuild --manifest-path rust/Cargo.toml \
-              -p allblue-ffi -p allblue-hid-ffi --profile release-ffi \
-              --target "${triple}.2.17"
+            local triple=$1 arch=$2 prefix=$3 multiarch=$4
+            # Expose only the target D-Bus library. Zig supplies the glibc 2.17 sysroot.
+            local dbus_dir="$RUNNER_TEMP/$multiarch-dbus"
+            mkdir -p "$dbus_dir"
+            ln -s "/usr/lib/$multiarch/libdbus-1.so" "$dbus_dir/libdbus-1.so"
+            sed "s|^libdir=.*|libdir=$dbus_dir|" "/usr/lib/$multiarch/pkgconfig/dbus-1.pc" > "$dbus_dir/dbus-1.pc"
+            export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR="$dbus_dir"
+            scripts/build-slim-ffi.sh "${triple}.2.17" allblue-ffi allblue-hid-ffi
             local out="rust/target/${triple}/release-ffi"
             for pkg in allblue allblue-hid; do
               local stem=${pkg//-/_}
@@ -136,9 +147,9 @@ jobs:
               rm -rf "$stage"
             done
           }
-          build_target x86_64-unknown-linux-gnu x86_64-gnu ""
-          build_target aarch64-unknown-linux-gnu aarch64-gnu "aarch64-linux-gnu-"
-          build_target armv7-unknown-linux-gnueabihf armv7-gnueabihf "arm-linux-gnueabihf-"
+          build_target x86_64-unknown-linux-gnu x86_64-gnu "" x86_64-linux-gnu
+          build_target aarch64-unknown-linux-gnu aarch64-gnu "aarch64-linux-gnu-" aarch64-linux-gnu
+          build_target armv7-unknown-linux-gnueabihf armv7-gnueabihf "arm-linux-gnueabihf-" arm-linux-gnueabihf
 
       - uses: actions/upload-artifact@v4
         with:
@@ -277,8 +288,6 @@ jobs:
         with:
           workspaces: "rust -> target"
 
-      - uses: taiki-e/install-action@cargo-ndk
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -291,7 +300,6 @@ jobs:
       - name: Install Android NDK r27 and build 16 KB aligned libraries
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-          RUSTFLAGS: "-C link-arg=-Wl,-z,max-page-size=16384"
         run: |
           set -euo pipefail
           ndk_version="27.2.12479018"
@@ -304,14 +312,17 @@ jobs:
           for pkg in allblue allblue-hid; do
             stem=${pkg//-/_}
             rm -rf platforms/android/src/main/jniLibs
-            cargo ndk --manifest-path rust/Cargo.toml \
-              -t arm64-v8a -t armeabi-v7a -t x86_64 -t x86 \
-              -o platforms/android/src/main/jniLibs \
-              build -p "${pkg}-ffi" --profile release-ffi
-
             for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+              case "$abi" in
+                arm64-v8a) triple=aarch64-linux-android ;;
+                armeabi-v7a) triple=armv7-linux-androideabi ;;
+                x86_64) triple=x86_64-linux-android ;;
+                x86) triple=i686-linux-android ;;
+              esac
+              scripts/build-slim-ffi.sh "$triple" "${pkg}-ffi"
               so="platforms/android/src/main/jniLibs/${abi}/lib${stem}.so"
-              mv "platforms/android/src/main/jniLibs/${abi}/lib${stem}_ffi.so" "$so"
+              mkdir -p "$(dirname "$so")"
+              cp "rust/target/$triple/release-ffi/lib${stem}_ffi.so" "$so"
               if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "x86_64" ]; then
                 "$readelf" -l "$so" | awk '/^[[:space:]]*LOAD/{if ($NF != "0x4000") exit 1}'
               fi
@@ -417,12 +428,14 @@ jobs:
           stage=$(mktemp -d)
           trap 'rm -rf "$stage"' EXIT
 
-          # Validate Linux full-transport and HID archives under tracked linux-full profile (Issue #90).
+          # Enforce the measured x86_64 budget. Track the cross-architecture packages separately.
           for arch in x86_64-gnu aarch64-gnu armv7-gnueabihf; do
             mkdir -p "$stage/linux-core-$arch" "$stage/linux-hid-$arch"
             tar -xzf "dist/allblue-v${VERSION}-linux-${arch}.tar.gz" -C "$stage/linux-core-$arch"
             tar -xzf "dist/allblue-hid-v${VERSION}-linux-${arch}.tar.gz" -C "$stage/linux-hid-$arch"
-            python3 scripts/check-size-budgets.py --profile linux-full \
+            profile=linux-full
+            if [[ "$arch" == x86_64-gnu ]]; then profile=default; fi
+            python3 scripts/check-size-budgets.py --profile "$profile" \
               --shared "$stage/linux-core-$arch/lib/liballblue.so" \
               --static "$stage/linux-core-$arch/lib/liballblue.a" \
               --shared "$stage/linux-hid-$arch/lib/liballblue_hid.so" \

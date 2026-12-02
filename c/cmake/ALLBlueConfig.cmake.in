@@ -1,6 +1,6 @@
 @PACKAGE_INIT@
 
-function(allblue_import name cpp_name location implib)
+function(allblue_import name cpp_name location implib native_deps)
     if(TARGET ALLBlue::${name})
         return()
     endif()
@@ -10,7 +10,7 @@ function(allblue_import name cpp_name location implib)
         IMPORTED_NO_SONAME TRUE
         INTERFACE_INCLUDE_DIRECTORIES "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@"
         INTERFACE_COMPILE_FEATURES c_std_11
-        INTERFACE_LINK_LIBRARIES "@native_deps@")
+        INTERFACE_LINK_LIBRARIES "${native_deps}")
     if(implib)
         set_property(TARGET ALLBlue::${name} PROPERTY IMPORTED_IMPLIB "${PACKAGE_PREFIX_DIR}/${implib}")
     endif()
@@ -19,7 +19,7 @@ function(allblue_import name cpp_name location implib)
         INTERFACE_COMPILE_FEATURES cxx_std_17 INTERFACE_LINK_LIBRARIES ALLBlue::${name})
 endfunction()
 
-allblue_import(c cpp "@c_install@" "@c_implib@")
+allblue_import(c cpp "@c_install@" "@c_implib@" "@c_native_deps@")
 if(@ALLBLUE_ENABLE_HID@)
-    allblue_import(hid_c hid_cpp "@hid_c_install@" "@hid_c_implib@")
+    allblue_import(hid_c hid_cpp "@hid_c_install@" "@hid_c_implib@" "@hid_c_native_deps@")
 endif()

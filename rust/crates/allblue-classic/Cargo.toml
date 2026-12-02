@@ -12,11 +12,10 @@ uuid = { version = "=1.12.1", default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]
 allblue-pal = { path = "../allblue-pal" }
-jni = { version = "0.21", default-features = false }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-allblue-pal = { path = "../allblue-pal" }
-dbus = { version = "0.9", features = ["vendored"] }
+allblue-pal = { path = "../allblue-pal", features = ["dbus"] }
+dbus = "0.9"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]

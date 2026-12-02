@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "macos")]
 pub mod apple;
+#[cfg(all(target_os = "linux", feature = "dbus"))]
+pub mod bluez;
 mod error;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod hid;
