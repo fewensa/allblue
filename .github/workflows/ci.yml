@@ -26,16 +26,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-
       - uses: actions/cache@v4
         with:
           path: ~/.cache/allblue/cbindgen-0.29.2
           key: cbindgen-0.29.2-${{ runner.os }}-${{ runner.arch }}
-
       - name: Run repository hygiene checks
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -46,10 +43,8 @@ jobs:
           else
             python3 scripts/check-hygiene.py
           fi
-
       - name: Check Rust formatting
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
-
       - name: Verify C/C++ headers with cbindgen and strict compilers
         run: |
           ./scripts/gen-headers.sh --verify
@@ -57,7 +52,6 @@ jobs:
             gcc -x c -std=c11 -Wall -Wextra -Wpedantic -Wstrict-prototypes -Werror -fsyntax-only "$hdr"
             g++ -x c++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsyntax-only "$hdr"
           done
-
       - name: Check SDK hash pins when manifest is present
         run: |
           if [ -f dist/manifest.json ]; then
@@ -74,31 +68,26 @@ jobs:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Linux native development dependencies
         if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
-
       - name: Install macOS native development dependencies
         if: matrix.os == 'macos-latest'
         run: |
           brew list libusb >/dev/null 2>&1 || brew install libusb
           echo "LIBRARY_PATH=$(brew --prefix)/lib:${LIBRARY_PATH:-}" >> "$GITHUB_ENV"
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-
-      - uses: Swatinem/rust-cache@v2
+      - &cargo-cache
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: "rust -> target"
-
       - name: Run Clippy
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
-
       - name: Run workspace unit tests
         shell: bash
         env:
@@ -109,18 +98,17 @@ jobs:
           else
             cargo test --manifest-path rust/Cargo.toml --workspace --all-features
           fi
-
       - uses: actions/setup-java@v4
         if: matrix.os == 'ubuntu-24.04'
         with:
           distribution: temurin
           java-version: "17"
-
+          cache: gradle
       - uses: gradle/actions/setup-gradle@v4
         if: matrix.os == 'ubuntu-24.04'
         with:
           gradle-version: "8.10.2"
-
+          cache-disabled: true
       - name: Run Android host JUnit tests
         if: matrix.os == 'ubuntu-24.04'
         run: |
@@ -147,22 +135,16 @@ jobs:
             targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Linux build dependencies and binaryen
         if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             binaryen libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.targets }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust -> target"
-
+      - *cargo-cache
       - name: Build, slim, package, and check sizes (Linux + WASM)
         if: matrix.os == 'ubuntu-24.04'
         env:
@@ -174,8 +156,6 @@ jobs:
           out=rust/target/release-ffi
           ./scripts/slim-staticlib.sh --crate allblue --input "$out/liballblue_ffi.a" --output "$out/liballblue.a"
           ./scripts/slim-staticlib.sh --crate allblue-hid --input "$out/liballblue_hid_ffi.a" --output "$out/liballblue_hid.a"
-
-          # Verify strict RFC-0002 limits for core-only Linux and WASM.
           cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features \
             --profile release-ffi --target-dir rust/target-core-only
           core_out=rust/target-core-only/release-ffi
@@ -183,21 +163,16 @@ jobs:
           python3 scripts/check-size-budgets.py \
             --shared "$core_out/liballblue_ffi.so" \
             --static "$core_out/liballblue.a"
-
-          # Full 4-transport Linux and Linux HID bundles use the tracked linux-full profile (Issue #90).
           python3 scripts/check-size-budgets.py --profile linux-full \
             --shared "$out/liballblue_ffi.so" \
             --static "$out/liballblue.a" \
             --shared "$out/liballblue_hid_ffi.so" \
             --static "$out/liballblue_hid.a"
-
-          # Build and optimize WASM under strict RFC-0002 caps.
           cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p allblue-wasm --profile release-ffi
           wasm=rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
           wasm-opt -Oz --all-features --strip-debug --strip-producers "$wasm" -o "$wasm.opt"
           mv "$wasm.opt" "$wasm"
           python3 scripts/check-size-budgets.py --wasm "$wasm"
-
           mkdir -p dist
           for pkg in allblue allblue-hid; do
             stem=${pkg//-/_}
@@ -214,10 +189,8 @@ jobs:
           cp "$wasm" "$stage/lib/allblue_wasm.wasm"
           tar -C "$stage" -czf "dist/allblue-v${version}-wasm32.tar.gz" lib
           rm -rf "$stage"
-
           python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
           (cd dist && sha256sum -c SHA256SUMS.txt)
-
       - name: Build, package, and check sizes (Windows)
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -239,7 +212,6 @@ jobs:
           python scripts/check-size-budgets.py --profile linux-full `
             --shared "$out/allblue_ffi.dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           foreach ($pkg in @("allblue", "allblue-hid")) {
             $stem = $pkg.Replace("-", "_")
@@ -256,7 +228,6 @@ jobs:
           }
           python scripts/gen-manifest.py --version $version --commit $env:COMMIT_SHA --dist-dir dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
       - name: Build XCFrameworks, universal macOS, and check sizes (macOS)
         if: matrix.os == 'macos-latest'
         env:
@@ -268,7 +239,6 @@ jobs:
           rm -rf stage-xcf dist
           ./scripts/build-xcframework.sh --out-dir stage-xcf
           mkdir -p dist
-
           for pkg in allblue allblue-hid; do
             stem=${pkg//-/_}
             module=ALLBlue
@@ -279,9 +249,7 @@ jobs:
               --input "$arm_dir/lib${stem}_ffi.a" --output "$arm_dir/lib${stem}.a"
             ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
               --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
-
             if [ "$pkg" = "allblue" ]; then
-              # Strict RFC-0002 gate on core-only macOS dylib; relocatable Apple .a and full bundle tracked in Issue #90.
               cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features \
                 --profile release-ffi --target aarch64-apple-darwin --target-dir rust/target-core-only
               core_arm="rust/target-core-only/aarch64-apple-darwin/release-ffi"
@@ -303,9 +271,7 @@ jobs:
             fi
             python3 scripts/check-size-budgets.py --xcframework "stage-xcf/${module}.xcframework" \
               || echo "::warning::${module}.xcframework exceeds RFC-0002 pending Issue #90 (-Zbuild-std)"
-
             (cd stage-xcf && zip -rqy "../dist/${pkg}-v${version}-apple-universal.xcframework.zip" "${module}.xcframework")
-
             stage=$(mktemp -d)
             mkdir -p "$stage/lib" "$stage/include/allblue"
             xcrun lipo -create "$arm_dir/lib${stem}_ffi.dylib" "$x64_dir/lib${stem}_ffi.dylib" \
@@ -316,10 +282,8 @@ jobs:
             tar -C "$stage" -czf "dist/${pkg}-v${version}-macos-universal.tar.gz" lib include
             rm -rf "$stage"
           done
-
           python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
-
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
@@ -333,27 +297,20 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Linux native development dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config
-
       - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust -> target"
-
-      - uses: actions/download-artifact@v4
+      - *cargo-cache
+      - &release-artifacts
+        uses: actions/download-artifact@v4
         with:
           name: dist-linux-x86_64-gnu
           path: dist
-
       - name: Fetch Cargo dependencies for offline source-build test
         run: cargo fetch --manifest-path rust/Cargo.toml
-
       - name: Run 5-scenario resolver failure injection suite
         run: python3 scripts/test-resolver-faults.py --dist-dir dist
 
@@ -364,20 +321,14 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-
       - name: Install Linux vHIL build and KVM dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libdbus-1-dev libudev-dev libusb-1.0-0-dev pkg-config \
             qemu-system-x86 qemu-utils cloud-image-utils
-
       - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust -> target"
-
+      - *cargo-cache
       - name: Run full Linux vHIL suite
         env:
           ALLBLUE_VHIL_REQUIRE_ALL: "1"
@@ -390,18 +341,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: i686-pc-windows-msvc
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust -> target"
-
+      - *cargo-cache
       - name: Run Windows PAL and hardware-twin tests
         run: cargo test --manifest-path rust/Cargo.toml -p allblue-pal -p allblue-hwsim --all-features
-
       - name: Verify 32-bit Windows struct alignment and compilation
         run: cargo check --manifest-path rust/Cargo.toml --target i686-pc-windows-msvc -p allblue-pal -p allblue-ffi -p allblue-hid-ffi --all-features
 
@@ -412,13 +357,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
       - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust -> target"
-
+      - *cargo-cache
       - name: Run macOS PAL and hardware-twin tests
         run: cargo test --manifest-path rust/Cargo.toml -p allblue-pal -p allblue-hwsim --all-features
 
@@ -433,7 +373,6 @@ jobs:
         lang: [c_cpp, go, dart, python, ts, jvm, zig, dotnet, swift]
     steps:
       - uses: actions/checkout@v4
-
       - &linux-sdk-deps
         name: Install Linux native and C/C++ build dependencies
         run: |
@@ -441,57 +380,73 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             cmake ninja-build pkg-config libffi-dev python3-venv \
             libdbus-1-dev libudev-dev libusb-1.0-0-dev
-
       - uses: dtolnay/rust-toolchain@stable
-
-      - &cargo-cache
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: "rust -> target"
-
+      - *cargo-cache
       - uses: actions/setup-go@v5
         if: matrix.lang == 'go'
         with:
           go-version: "^1.22"
+          cache: true
           cache-dependency-path: go/go.mod
-
       - uses: dart-lang/setup-dart@v1
         if: matrix.lang == 'dart'
         with:
           sdk: stable
-
-      - uses: actions/setup-node@v4
-        if: matrix.lang == 'ts'
+      - uses: actions/cache@v4
+        if: matrix.lang == 'dart'
         with:
-          node-version: "24"
-
+          path: ~/.pub-cache
+          key: dart-pub-${{ runner.os }}-${{ hashFiles('dart/pubspec.yaml', 'dart/packages/*/pubspec.yaml') }}
+          restore-keys: dart-pub-${{ runner.os }}-
+      - uses: actions/setup-python@v5
+        if: matrix.lang == 'python'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: python/*/pyproject.toml
       - uses: pnpm/action-setup@v4
         if: matrix.lang == 'ts'
         with:
           version: "10.32.1"
-
+      - uses: actions/setup-node@v4
+        if: matrix.lang == 'ts'
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: ts/pnpm-lock.yaml
       - uses: actions/setup-java@v4
         if: matrix.lang == 'jvm'
         with:
           distribution: temurin
           java-version: "17"
-
+          cache: gradle
       - uses: mlugg/setup-zig@v2
         if: matrix.lang == 'zig'
         with:
           version: "0.14.1"
-
+      - uses: actions/cache@v4
+        if: matrix.lang == 'zig'
+        with:
+          path: ~/.cache/zig
+          key: zig-${{ runner.os }}-0.14.1-${{ hashFiles('zig/build.zig', 'zig/build.zig.zon') }}
+          restore-keys: zig-${{ runner.os }}-0.14.1-
       - uses: actions/setup-dotnet@v4
         if: matrix.lang == 'dotnet'
         with:
           dotnet-version: "8.0.x"
-
-      - &release-artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/cache@v4
+        if: matrix.lang == 'dotnet'
         with:
-          name: dist-linux-x86_64-gnu
-          path: dist
-
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('dotnet/**/*.csproj', 'dotnet/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - uses: actions/cache@v4
+        if: matrix.lang == 'swift'
+        with:
+          path: swift/.build
+          key: swift-${{ runner.os }}-${{ hashFiles('swift/Package.swift') }}
+          restore-keys: swift-${{ runner.os }}-
+      - *release-artifacts
       - &stage-release
         name: Stage native and WebAssembly release libraries
         run: bash tests/vhil-polyglot/ci/stage-release.sh
@@ -503,25 +458,44 @@ jobs:
         run: bash tests/vhil-polyglot/ci/sdk-lane.sh
 
   vhil-web-android:
-    name: vHIL Web and Android
+    name: vHIL Web & Android (${{ matrix.suite }})
     needs: [native-build-and-size-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [web, android]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24"
       - uses: pnpm/action-setup@v4
+        if: matrix.suite == 'web'
         with:
           version: "10.32.1"
+      - uses: actions/setup-node@v4
+        if: matrix.suite == 'web'
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: |
+            ts/pnpm-lock.yaml
+            tests/web-vhil/pnpm-lock.yaml
+      - uses: actions/cache@v4
+        if: matrix.suite == 'web'
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('tests/web-vhil/pnpm-lock.yaml') }}
+          restore-keys: playwright-${{ runner.os }}-
       - uses: actions/setup-java@v4
+        if: matrix.suite == 'android'
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - *release-artifacts
       - *stage-release
       - name: Exercise browser transports with Chromium
+        if: matrix.suite == 'web'
         run: |
           pnpm --dir ts install --frozen-lockfile --ignore-scripts
           pnpm --dir ts build
@@ -531,43 +505,91 @@ jobs:
           pnpm typecheck
           pnpm test
       - name: Exercise Android transports with Robolectric and JNI
+        if: matrix.suite == 'android'
         run: jvm/gradlew --max-workers=4 -p jvm :allblue-android:testDebugUnitTest --no-daemon
 
   vhil-polyglot:
-    name: vHIL Polyglot
+    name: vHIL Polyglot (${{ matrix.sdk }})
     needs: [native-build-and-size-gate]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: [rust, c_cpp, go, python, zig, dart, ts_node, jvm, dotnet, swift]
     steps:
       - uses: actions/checkout@v4
       - *linux-sdk-deps
       - uses: dtolnay/rust-toolchain@stable
       - *cargo-cache
       - uses: actions/setup-go@v5
+        if: matrix.sdk == 'go'
         with:
           go-version: "^1.22"
+          cache: true
           cache-dependency-path: go/go.mod
       - uses: dart-lang/setup-dart@v1
+        if: matrix.sdk == 'dart'
         with:
           sdk: stable
-      - uses: actions/setup-node@v4
+      - uses: actions/cache@v4
+        if: matrix.sdk == 'dart'
         with:
-          node-version: "24"
+          path: ~/.pub-cache
+          key: dart-pub-${{ runner.os }}-${{ hashFiles('dart/pubspec.yaml', 'dart/packages/*/pubspec.yaml') }}
+          restore-keys: dart-pub-${{ runner.os }}-
       - uses: pnpm/action-setup@v4
+        if: matrix.sdk == 'ts_node'
         with:
           version: "10.32.1"
+      - uses: actions/setup-node@v4
+        if: matrix.sdk == 'ts_node'
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: ts/pnpm-lock.yaml
       - uses: actions/setup-java@v4
+        if: matrix.sdk == 'jvm'
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - uses: mlugg/setup-zig@v2
+        if: matrix.sdk == 'zig'
         with:
           version: "0.14.1"
+      - uses: actions/cache@v4
+        if: matrix.sdk == 'zig'
+        with:
+          path: ~/.cache/zig
+          key: zig-${{ runner.os }}-0.14.1-${{ hashFiles('zig/build.zig', 'zig/build.zig.zon') }}
+          restore-keys: zig-${{ runner.os }}-0.14.1-
       - uses: actions/setup-dotnet@v4
+        if: matrix.sdk == 'dotnet'
         with:
           dotnet-version: "8.0.x"
+      - uses: actions/cache@v4
+        if: matrix.sdk == 'dotnet'
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('dotnet/**/*.csproj', 'dotnet/Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
       - uses: astral-sh/setup-uv@v6
+        if: matrix.sdk == 'python'
+        with:
+          enable-cache: true
+          cache-dependency-glob: python/*/pyproject.toml
+      - uses: actions/cache@v4
+        if: matrix.sdk == 'swift'
+        with:
+          path: |
+            swift/.build
+            tests/vhil-polyglot/swift/consumer/.build
+          key: swift-polyglot-${{ runner.os }}-${{ hashFiles('swift/Package.swift', 'tests/vhil-polyglot/swift/consumer/Package.swift') }}
+          restore-keys: swift-polyglot-${{ runner.os }}-
       - *release-artifacts
       - *stage-release
-      - name: Run all ten SDKs against live virtual hardware
-        run: tests/vhil-polyglot/run-polyglot.sh --sdk all --strict
+      - name: Run SDK against live virtual hardware
+        env:
+          POLYGLOT_SDK: ${{ matrix.sdk }}
+        run: tests/vhil-polyglot/run-polyglot.sh --sdk "$POLYGLOT_SDK" --strict
