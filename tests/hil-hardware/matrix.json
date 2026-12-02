@@ -1,0 +1,61 @@
+{
+  "$schema": "matrix.schema.json",
+  "schema_version": 1,
+  "platforms": ["Windows", "macOS", "Linux", "Android", "iOS", "Web"],
+  "scenarios": ["integrity", "disconnect", "reconnect", "soak"],
+  "cells": [
+    {
+      "transport": "serial",
+      "chipsets": ["FT232R", "FT231X", "FT2232H"],
+      "vid_pids": ["0403:6001", "0403:6015", "0403:6010"],
+      "backends": {"Windows": "COM", "macOS": "TTY", "Linux": "TTY", "Android": "OTG FTDI", "Web": "Web Serial"},
+      "probes": ["FTDI two-byte status per USB packet", "odd packet boundaries and multi-packet bursts", "9600 to 3000000 baud", "latency timer", "DTR/RTS/CTS"]
+    },
+    {
+      "transport": "serial",
+      "chipsets": ["CP2102", "CP2104", "CP2102N"],
+      "vid_pids": ["10c4:ea60"],
+      "backends": {"Windows": "COM", "macOS": "TTY", "Linux": "TTY", "Android": "OTG CP210x", "Web": "Web Serial"},
+      "probes": ["IFC_ENABLE", "SET_BAUDRATE", "SET_LINE_CTL 8N1/8E1/7O2", "SET_FLOW RTS/CTS gating", "full-duplex FIFO"]
+    },
+    {
+      "transport": "serial",
+      "chipsets": ["CH340G", "CH340C", "CH341A"],
+      "vid_pids": ["1a86:7523", "1a86:5523"],
+      "backends": {"Windows": "COM", "macOS": "TTY", "Linux": "TTY", "Android": "OTG CH34x", "Web": "Web Serial"},
+      "probes": ["baud divisors at 115200/256000/921600", "parity and stop-bit framing", "modem status"]
+    },
+    {
+      "transport": "cdc-acm",
+      "chipsets": ["nRF52840", "RP2040", "STM32"],
+      "vid_pids": [],
+      "backends": {"Windows": "usbser.sys", "macOS": "cu.usbmodem", "Linux": "ttyACM", "Android": "OTG CDC-ACM", "Web": "Web Serial"},
+      "probes": ["SET_LINE_CODING", "SET_CONTROL_LINE_STATE"]
+    },
+    {
+      "transport": "ble",
+      "chipsets": ["nRF52840 DK", "nRF52840 Dongle", "nRF5340 DK"],
+      "vid_pids": [],
+      "backends": {"Windows": "WinRT", "macOS": "CoreBluetooth", "Linux": "BlueZ", "Android": "BluetoothGatt", "iOS": "CoreBluetooth", "Web": "Web Bluetooth"},
+      "probes": ["IvtFf00 credits, MTU update and starvation", "FF03 then FF01 CCCD ordering", "FscUart separate/combined/write-only", "custom unadvertised GATT service and one-shot read", "ATT MTU 23/247/512", "RSSI and address where available"]
+    },
+    {
+      "transport": "usb",
+      "chipsets": ["USB Bulk", "USB Printer"],
+      "vid_pids": [],
+      "backends": {"Windows": "WinUSB / usbprint.sys", "macOS": "IOKit", "Linux": "usbfs / libusb", "Android": "USB Host OTG fd", "Web": "WebUSB"},
+      "probes": ["IEEE-1284 GET_DEVICE_ID", "configuration_value and alternate_setting", "kernel driver detach/keep", "duplicate serial-less VID:PID device selection"]
+    },
+    {
+      "transport": "classic",
+      "chipsets": ["RFCOMM SPP", "MFi ExternalAccessory"],
+      "vid_pids": [],
+      "backends": {"Windows": "Winsock", "macOS": "IOBluetooth / ExternalAccessory", "Linux": "BlueZ", "Android": "BluetoothSocket", "iOS": "ExternalAccessory"},
+      "chipset_platforms": {
+        "RFCOMM SPP": ["Windows", "macOS", "Linux", "Android"],
+        "MFi ExternalAccessory": ["macOS", "iOS"]
+      },
+      "probes": ["SDP service UUID", "RFCOMM channel 1 to 30", "MFi protocol selection"]
+    }
+  ]
+}
