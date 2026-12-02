@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests for staged release validation and publishing helpers."""
 import contextlib
+from datetime import datetime, timezone
 import gzip
 import importlib.util
 import io
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "release"))
@@ -27,12 +28,76 @@ def load(name):
 
 import catalog
 import inspect_packages as inspect
+import registries
 import stage
 import swift_dist
 import live
 verify = load("verify-published-release")
 fixtures = load("test-resolver-faults")
 V = "0.1.0"
+
+
+class CratePublishing(unittest.TestCase):
+    def setUp(self):
+        self.output = self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.popen = self.enterContext(patch.object(registries.subprocess, "Popen"))
+        self.sleep = self.enterContext(patch.object(registries.time, "sleep"))
+        self.ready = self.enterContext(patch.object(registries, "ready", return_value=False))
+
+    def cargo(self, status, output):
+        process = MagicMock(stdout=io.StringIO(output))
+        process.wait.return_value = status
+        return contextlib.nullcontext(process)
+
+    def test_rate_limit_retry_after_timestamp(self):
+        error = "error: status 429 Too Many Requests: Please try again after Wed, 02 Dec 2026 13:07:05 GMT.\n"
+        self.popen.side_effect = [self.cargo(101, error), self.cargo(0, "Uploaded allblue\n")]
+        retry_at = datetime(2026, 12, 2, 13, 7, 5, tzinfo=timezone.utc).timestamp()
+        with patch.object(registries.time, "time", return_value=retry_at - 24.5):
+            registries.publish_crate("allblue", V)
+        self.sleep.assert_called_once_with(30)
+        self.ready.assert_called_once_with("crates", "allblue", V)
+        publish = call(("cargo", "publish", "-p", "allblue"), cwd="rust", stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, errors="replace")
+        self.assertEqual(self.popen.call_args_list, [publish, publish])
+        self.assertIn(error, self.output.getvalue())
+        self.assertIn("waiting 30s until 2026-12-02 13:07:10 UTC", self.output.getvalue())
+        self.assertIn("Uploaded allblue", self.output.getvalue())
+
+    def test_rate_limit_backoff_is_bounded(self):
+        self.popen.side_effect = [self.cargo(101, "error: Too Many Requests\n") for _ in range(7)]
+        with self.assertRaises(subprocess.CalledProcessError):
+            registries.publish_crate("allblue", V)
+        self.assertEqual(self.sleep.call_args_list, [call(delay) for delay in (60, 120, 300, 600, 600, 600)])
+        self.assertEqual(self.popen.call_count, 7)
+
+    def test_rate_limit_rechecks_registry_before_retry(self):
+        self.popen.return_value = self.cargo(101, "error: status 429\n")
+        self.ready.return_value = True
+        registries.publish_crate("allblue", V)
+        self.sleep.assert_called_once_with(60)
+        self.ready.assert_called_once_with("crates", "allblue", V)
+        self.popen.assert_called_once()
+
+    def test_already_uploaded_is_success_if_version_is_ready(self):
+        error = f"error: crate version `{V}` is already uploaded\n"
+        self.popen.return_value = self.cargo(101, error)
+        self.ready.return_value = True
+        registries.publish_crate("allblue", V)
+        self.ready.assert_called_once_with("crates", "allblue", V)
+        self.popen.assert_called_once()
+        self.sleep.assert_not_called()
+
+    def test_non_rate_limit_error_fails_without_retry(self):
+        error = "error: status 403 Forbidden\n"
+        self.popen.return_value = self.cargo(101, error)
+        with self.assertRaises(subprocess.CalledProcessError) as failed:
+            registries.publish_crate("allblue", V)
+        self.assertEqual(failed.exception.output, error)
+        self.assertIn(error, self.output.getvalue())
+        self.popen.assert_called_once()
+        self.sleep.assert_not_called()
+        self.ready.assert_not_called()
 
 
 class Packages(unittest.TestCase):

@@ -1,5 +1,8 @@
 """Publish source packages in dependency order, or validate them without publishing."""
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import json
+from math import ceil
 import os
 from pathlib import Path
 import re
@@ -34,6 +37,57 @@ def wait_wave(registry, wave, version):
         delay = min(delay * 2, 20)
 
 
+def crate_retry_delay(output, now, attempt):
+    match = re.search(
+        r"Please try again after \(?(\w{3}, \d{1,2} \w{3} \d{4} \d{2}:\d{2}:\d{2} (?:[+-]\d{4}|\w+))",
+        output,
+    )
+    if match:
+        try:
+            retry_at = parsedate_to_datetime(match[1])
+        except ValueError:
+            pass
+        else:
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=timezone.utc)
+            return min(900, max(15, ceil(retry_at.timestamp() - now) + 5))
+    backoff = (60, 120, 300, 600)
+    return backoff[min(attempt, len(backoff) - 1)]
+
+
+def publish_crate(pkg, version):
+    args = ("cargo", "publish", "-p", pkg)
+    max_retries = 6
+    for attempt in range(max_retries + 1):
+        with subprocess.Popen(args, cwd="rust", stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              text=True, errors="replace") as process:
+            lines = []
+            for line in process.stdout:
+                print(line, end="", flush=True)
+                lines.append(line)
+            status = process.wait()
+        if status == 0:
+            return
+
+        output = "".join(lines)
+        error = subprocess.CalledProcessError(status, args, output=output)
+        if re.search(r"\bcrate version\b[^\n]*\bis already uploaded\b", output, re.I):
+            if ready("crates", pkg, version):
+                return
+            raise error
+        if attempt == max_retries or not re.search(r"\b429\b|too many requests", output, re.I):
+            raise error
+
+        now = time.time()
+        delay = crate_retry_delay(output, now, attempt)
+        until = datetime.fromtimestamp(now + delay, timezone.utc)
+        print(f"Rate limited by crates.io for {pkg}; waiting {delay}s until {until:%Y-%m-%d %H:%M:%S UTC}...",
+              flush=True)
+        time.sleep(delay)
+        if ready("crates", pkg, version):
+            return
+
+
 def publish(registry, version, dry, root=Path("."), hashes=None):
     waves = CRATES if registry == "crates" else DART
     packages = [pkg for wave in waves for pkg in wave]
@@ -58,7 +112,7 @@ def publish(registry, version, dry, root=Path("."), hashes=None):
                 if registry == "dart":
                     run("dart", "pub", "publish", "--dry-run" if dry else "--force", cwd=path)
                 else:
-                    run("cargo", "publish", "-p", pkg, cwd="rust")
+                    publish_crate(pkg, version)
             if not dry:
                 wait_wave(registry, wave, version)
     if dry:
