@@ -149,3 +149,16 @@ test("Android MTU event during negotiation wins over requested MTU", async () =>
   assert.equal(ch.maxPacketSize, 64);
   await ch.close();
 });
+
+test("socket drivers remain disposable on hosts without Symbol.asyncDispose", () => {
+  execFileSync(process.execPath, ["-e", `
+    const native = Symbol;
+    globalThis.Symbol = Object.setPrototypeOf(description => native(description), native);
+    Object.defineProperty(Symbol, "asyncDispose", { value: undefined });
+    const { MiniAppTcpDriver, MiniAppUdpDriver } = require("./build/index.js");
+    const dispose = Symbol.for("Symbol.asyncDispose");
+    for (const driver of [MiniAppTcpDriver, MiniAppUdpDriver]) {
+      if (typeof driver.prototype[dispose] !== "function") throw Error("Missing socket disposal");
+    }
+  `], { cwd: new URL("../", import.meta.url) });
+});

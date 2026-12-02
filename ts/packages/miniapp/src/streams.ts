@@ -108,6 +108,7 @@ export function writable(write: (bytes: Uint8Array) => Promise<void>, close: () 
 export class Broadcast<T> {
   private sinks = new Map<Push<T>, () => void>();
   private ended = false;
+  constructor(private copy = (value: T) => value instanceof Uint8Array ? value.slice() as T : value) {}
   watch(signal?: AbortSignal, capacity = 64, initial?: T) {
     let detach: () => void = () => {};
     return readable<T>(sink => {
@@ -124,7 +125,7 @@ export class Broadcast<T> {
   }
   send(value: T) {
     for (const sink of this.sinks.keys()) {
-      if ((sink.desiredSize ?? 0) > 0) sink.enqueue(value instanceof Uint8Array ? value.slice() as T : value);
+      if ((sink.desiredSize ?? 0) > 0) sink.enqueue(this.copy(value));
     }
   }
   close() {

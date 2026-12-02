@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ALLBlue, createMiniAppALLBlue, DeviceUnavailableError, DisconnectedError, InvalidArgumentError,
+  MiniAppTcpDriver, MiniAppUdpDriver, PacketTooBigError, TimeoutError, UnsupportedError } from "../build/index.mjs";
+import { bytes, fixture, message, tick } from "./net-host.mjs";
+
+const tcpEndpoint = { transport: "net", protocol: "tcp", host: "peer.test", port: 7341, bindWifi: true };
+const udpEndpoint = { transport: "net", protocol: "udp", remoteHost: "peer.test", remotePort: 5681 };
+
+test("wx TCP binds only its socket and tees partial stream reads and bounded writes", async t => {
+  const { api, tcp } = fixture();
+  globalThis.wx = api;
+  globalThis.uni = {};
+  t.after(() => { delete globalThis.wx; delete globalThis.uni; });
+  const channel = await ALLBlue.open(tcpEndpoint);
+  assert.ok(channel instanceof MiniAppTcpDriver);
+  const [socket] = tcp;
+  assert.deepEqual(socket.options, { address: tcpEndpoint.host, port: tcpEndpoint.port, bindWifi: true });
+  const state = channel.watchState().getReader();
+  assert.equal((await state.read()).value, "connected");
+  const first = channel.watch().getReader(), second = channel.watch().getReader();
+  const packets = channel.watchPackets().getReader();
+  const pending = channel.readExact(4);
+  socket.emit("Message", message(1, 2));
+  await tick();
+  socket.emit("Message", message(3, 4, 5));
+  assert.deepEqual(await pending, bytes(1, 2, 3, 4));
+  assert.deepEqual(await channel.tryRead(), bytes(5));
+  (await first.read()).value.fill(0);
+  assert.deepEqual((await second.read()).value, bytes(1, 2));
+  assert.deepEqual((await packets.read()).value.data, bytes(1, 2));
+  await channel.write(bytes(77, 3, 4, 88).subarray(1, 3));
+  assert.deepEqual(socket.writes, [bytes(3, 4)]);
+  const waiting = channel.readExact(1);
+  socket.emit("Close");
+  await assert.rejects(waiting, DisconnectedError);
+  assert.equal((await state.read()).value, "disconnected");
+  assert.equal((await state.read()).done, true);
+  await assert.rejects(channel.write(bytes(9)), DisconnectedError);
+  await channel.close();
+  assert.equal(socket.listeners(), 0);
+});
+
+test("TCP open closes stalled, aborted and failed handshakes, preserving typed errors", async () => {
+  const { api, tcp } = fixture();
+  const create = api.createTCPSocket;
+  api.createTCPSocket = () => Object.assign(create(), { connect() {} });
+  const allblue = createMiniAppALLBlue({ api });
+  await assert.rejects(allblue.open({ ...tcpEndpoint, connectTimeoutMs: 8 }), TimeoutError);
+  const stop = new AbortController();
+  const opening = allblue.open(tcpEndpoint, { signal: stop.signal });
+  stop.abort();
+  await assert.rejects(opening, { name: "AbortError" });
+  const failed = allblue.open(tcpEndpoint);
+  tcp.at(-1).emit("Error", { errMsg: "connection refused" });
+  await assert.rejects(failed, DeviceUnavailableError);
+  for (const socket of tcp) {
+    assert.equal(socket.closes, 1);
+    assert.equal(socket.listeners(), 0);
+  }
+  await assert.rejects(createMiniAppALLBlue({ api: {} }).open(tcpEndpoint), UnsupportedError);
+});
+
+test("uni UDP preserves datagrams, empty packets, local port, MTU, and JSCore stream fallback", async t => {
+  const { api, udp } = fixture();
+  globalThis.uni = api;
+  const streams = [globalThis.ReadableStream, globalThis.WritableStream];
+  globalThis.ReadableStream = globalThis.WritableStream = undefined;
+  t.after(() => { delete globalThis.uni; [globalThis.ReadableStream, globalThis.WritableStream] = streams; });
+  const channel = await ALLBlue.open({ ...udpEndpoint, localPort: 4734, broadcast: true, ringCapacity: 4 });
+  assert.ok(channel instanceof MiniAppUdpDriver);
+  assert.equal(channel.maxPacketSize, 1472);
+  const [socket] = udp;
+  assert.equal(socket.port, 4734);
+  assert.equal(socket.broadcast, true);
+  const packets = channel.watchPackets().getReader(), other = channel.watchPackets().getReader();
+  const raw = channel.watch().getReader();
+  socket.emit("Message", message(1, 2, 3));
+  socket.emit("Message", message());
+  socket.emit("Message", message(4, 5));
+  for (const expected of [bytes(1, 2, 3), bytes(), bytes(4, 5)]) {
+    (await other.read()).value.data.fill(0);
+    assert.deepEqual((await packets.read()).value.data, expected);
+    assert.deepEqual((await raw.read()).value, expected);
+  }
+  assert.deepEqual(await channel.readExact(3), bytes(2, 3, 4));
+  await channel.clearReadBuffer();
+  assert.deepEqual(await channel.tryRead(), bytes());
+  const writer = channel.writable.getWriter();
+  await writer.write(bytes(3, 4, 5).subarray(1));
+  await channel.write(bytes());
+  assert.deepEqual(socket.sends.map(s => [s.address, s.port, new Uint8Array(s.message)]),
+    [[udpEndpoint.remoteHost, udpEndpoint.remotePort, bytes(4, 5)], [udpEndpoint.remoteHost, udpEndpoint.remotePort, bytes()]]);
+  await assert.rejects(channel.write(new Uint8Array(1473)), PacketTooBigError);
+  assert.equal(socket.sends.length, 2);
+  await Promise.all([writer.close(), channel.close()]);
+  assert.equal(socket.closes, 1);
+  assert.equal(socket.listeners(), 0);
+  const largest = await ALLBlue.open({ ...udpEndpoint, maxDatagramSize: 65507 });
+  await largest.write(new Uint8Array(65507));
+  await largest.close();
+  await assert.rejects(ALLBlue.open({ ...udpEndpoint, maxDatagramSize: 65508 }), InvalidArgumentError);
+});
+
+test("injected Taro host serializes credit-limited TCP writes and never splits a UDP datagram", async () => {
+  const { api, tcp, udp } = fixture();
+  const allblue = createMiniAppALLBlue({ api });
+  const flow = { initialCredits: 0, parsePacket: packet => ({ creditDelta: packet[0], newMtu: 2 }) };
+  const channel = await allblue.open({ ...tcpEndpoint, customFlow: flow });
+  const writing = channel.write(bytes(1, 2, 3));
+  await tick();
+  assert.equal(tcp[0].writes.length, 0);
+  tcp[0].emit("Message", message(2));
+  await writing;
+  assert.deepEqual(tcp[0].writes, [bytes(1, 2), bytes(3)]);
+  await channel.setCustomFlow(null);
+  await channel.write(bytes(4, 5, 6));
+  await assert.rejects(channel.write(bytes(1), { mode: "custom-flow" }), UnsupportedError);
+  await channel.close();
+  const datagram = await allblue.open(udpEndpoint);
+  await datagram.setCustomFlow({ ...flow, initialCredits: 1, initialMtu: 2 });
+  await assert.rejects(datagram.write(bytes(1, 2, 3)), PacketTooBigError);
+  assert.deepEqual(udp[0].sends, []);
+  await datagram.close();
+});
+
+test("promise-based socket connect settles once and maps native connection failures", async () => {
+  const { api, tcp } = fixture();
+  const create = api.createTCPSocket;
+  api.createTCPSocket = () => Object.assign(create(), {
+    connect() { this.emit("Connect"); return Promise.reject({ errno: 10060 }); },
+  });
+  const allblue = createMiniAppALLBlue({ api });
+  await (await allblue.open(tcpEndpoint)).close();
+  api.createTCPSocket = () => Object.assign(create(), { connect: () => Promise.reject({ errno: 10060 }) });
+  await assert.rejects(allblue.open(tcpEndpoint), TimeoutError);
+  assert.ok(tcp.every(socket => socket.closes === 1 && socket.listeners() === 0));
+});

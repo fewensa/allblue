@@ -2,7 +2,7 @@ import { TimeoutError } from "@allbluex/core";
 
 export function check(signal?: AbortSignal, deadline = Infinity) {
   if (signal?.aborted) throw signal.reason ?? Object.assign(new Error("Aborted"), { name: "AbortError" });
-  if (Date.now() >= deadline) throw new TimeoutError("BLE operation timed out");
+  if (Date.now() >= deadline) throw new TimeoutError("Mini-program operation timed out");
 }
 
 // Remove both the timer and the abort listener whichever event wins.
@@ -17,7 +17,7 @@ export function bounded<T>(start: () => Promise<T>, signal?: AbortSignal, deadli
     function interrupted() {
       cleanup();
       try { check(signal); } catch (error) { reject(error); return; }
-      reject(new TimeoutError("BLE operation timed out"));
+      reject(new TimeoutError("Mini-program operation timed out"));
     }
     signal?.addEventListener("abort", interrupted);
     if (Number.isFinite(deadline)) timer = setTimeout(interrupted, deadline - Date.now());

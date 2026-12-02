@@ -1,6 +1,9 @@
 import { DisconnectedError, IoError, NotFoundError, PermissionError, TimeoutError,
   UnsupportedError } from "@allbluex/core";
 
+import { invoke } from "./host-call.js";
+import type { MiniAppHostApi, MiniAppNetApi, MiniAppWifiApi } from "./net-host.js";
+
 export interface RawDevice {
   deviceId: string;
   name?: string;
@@ -47,9 +50,7 @@ type Options<K extends Method> = Params[K] & {
   fail: (error: unknown) => void;
 };
 type Calls = { [K in Method]?: (options: Options<K>) => unknown };
-export interface MiniAppBleApi extends Calls {
-  getDeviceInfo?(): { platform?: string };
-  getSystemInfoSync?(): { platform?: string };
+export interface MiniAppBleApi extends Calls, MiniAppHostApi {
   onBluetoothDeviceFound?(listener: (event: { devices: RawDevice[] }) => void): void;
   offBluetoothDeviceFound?(listener: (event: { devices: RawDevice[] }) => void): void;
   onBLECharacteristicValueChange?(listener: (event: ValueEvent) => void): void;
@@ -59,16 +60,17 @@ export interface MiniAppBleApi extends Calls {
   onBLEMTUChange?(listener: (event: Device & { mtu: number }) => void): void;
   offBLEMTUChange?(listener: (event: Device & { mtu: number }) => void): void;
 }
+export type MiniAppApi = MiniAppBleApi & MiniAppNetApi & MiniAppWifiApi;
 export interface MiniAppConfig {
-  api?: MiniAppBleApi;
+  api?: MiniAppApi;
   platform?: "android" | "ios" | "ohos" | "devtools" | "unknown";
   preferredMtu?: number;
   allowUnnamedDevices?: boolean;
 }
-export function host(config: MiniAppConfig): MiniAppBleApi {
-  const globals = globalThis as { wx?: MiniAppBleApi; uni?: MiniAppBleApi; Taro?: MiniAppBleApi };
+export function host(config: MiniAppConfig): MiniAppApi {
+  const globals = globalThis as { wx?: MiniAppApi; uni?: MiniAppApi; Taro?: MiniAppApi };
   const api = config.api ?? globals.wx ?? globals.uni ?? globals.Taro;
-  if (!api) throw new UnsupportedError("No mini-program BLE host available");
+  if (!api) throw new UnsupportedError("No mini-program host available");
   return api;
 }
 
@@ -87,26 +89,10 @@ function hostError(error: unknown, api: MiniAppBleApi) {
   }
 }
 export function call<K extends Method>(api: MiniAppBleApi, key: K, options: Params[K]): Promise<Result<K>> {
-  return new Promise((resolve, reject) => {
-    const method = api[key] as ((o: Options<K>) => unknown) | undefined;
-    if (!method) throw new UnsupportedError(`BLE host does not implement ${key}`);
-    let settled = false;
-    function fail(error: unknown) {
-      if (settled) return;
-      settled = true;
-      reject(hostError(error, api));
-    }
-    function success(value: Result<K>) {
-      if (value?.errMsg && !/\bok\b/i.test(value.errMsg)) return fail(value);
-      if (settled) return;
-      settled = true;
-      resolve(value);
-    }
-    try {
-      const result = method.call(api, { ...options, success, fail }) as PromiseLike<Result<K>> | undefined;
-      if (result && typeof result.then === "function") result.then(success, fail);
-    } catch (error) { fail(error); }
-  });
+  const method = api[key] as ((o: Options<K>) => unknown) | undefined;
+  if (!method) return Promise.reject(new UnsupportedError(`BLE host does not implement ${key}`));
+  return invoke<Result<K>>((success, fail) => method.call(api, { ...options, success, fail }),
+    error => hostError(error, api));
 }
 export function adapter(api: MiniAppBleApi) {
   let opening = adapters.get(api);

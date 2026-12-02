@@ -1,7 +1,7 @@
 {
   "name": "@allbluex/miniapp",
   "version": "0.1.1",
-  "description": "Bluetooth LE byte streams for WeChat Mini-Program, UniApp, and Taro",
+  "description": "Bluetooth LE, raw TCP and UDP channels for WeChat Mini-Program, UniApp, and Taro",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fewensa/allblue.git",
