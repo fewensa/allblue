@@ -96,12 +96,14 @@ pub const DiscoverSubscription = struct {
 };
 
 pub const HidWatchSubscription = struct {
-    device: ?*c.allblue_hid_device_t,
+    device: ?*ALLBlueHidDevice,
     id: u64,
     pub fn cancel(self: *HidWatchSubscription) void {
         const device = self.device orelse return;
         self.device = null;
-        _ = c.allblue_hid_unwatch(device, self.id);
+        const raw = device.borrow() catch return;
+        defer device.lock.unlockShared();
+        _ = c.allblue_hid_unwatch(raw, self.id);
     }
 };
 
@@ -114,7 +116,16 @@ fn filterInfo(raw: [*c]const c.allblue_hid_info_t, user: ?*anyopaque) callconv(.
 pub const InputReport = struct { report_id: u8, len: usize };
 
 pub const ALLBlueHidDevice = struct {
-    raw: *c.allblue_hid_device_t,
+    raw: ?*c.allblue_hid_device_t,
+    lock: std.Thread.RwLock = .{},
+
+    fn borrow(self: *ALLBlueHidDevice) Error!*c.allblue_hid_device_t {
+        self.lock.lockShared();
+        return self.raw orelse {
+            self.lock.unlockShared();
+            return error.Disconnected;
+        };
+    }
 
     pub fn devices(a: Allocator, filter: ?Filter) (Allocator.Error || Error)![]ALLBlueHidInfo {
         var raw: [*c]c.allblue_hid_info_t = null;
@@ -159,46 +170,66 @@ pub const ALLBlueHidDevice = struct {
         return .{ .raw = handle.? };
     }
 
-    pub fn writeOutputReport(self: ALLBlueHidDevice, report_id: u8, bytes: []const u8) Error!usize {
+    pub fn writeOutputReport(self: *ALLBlueHidDevice, report_id: u8, bytes: []const u8) Error!usize {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
         var n: usize = undefined;
-        try check(c.allblue_hid_write_output_report(self.raw, report_id, bytes.ptr, bytes.len, &n));
+        try check(c.allblue_hid_write_output_report(raw, report_id, bytes.ptr, bytes.len, &n));
         return n;
     }
 
     pub fn clearReadBuffer(self: *ALLBlueHidDevice) Error!void {
-        try check(c.allblue_hid_clear_read_buffer(self.raw));
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try check(c.allblue_hid_clear_read_buffer(raw));
     }
 
-    pub fn readInputReport(self: ALLBlueHidDevice, buf: []u8, timeout_ms: i64) Error!InputReport {
+    pub fn readInputReport(self: *ALLBlueHidDevice, buf: []u8, timeout_ms: i64) Error!InputReport {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
         var report: InputReport = undefined;
-        try check(c.allblue_hid_read_input_report(self.raw, &report.report_id, buf.ptr, buf.len, timeout_ms, &report.len));
+        try check(c.allblue_hid_read_input_report(raw, &report.report_id, buf.ptr, buf.len, timeout_ms, &report.len));
         return report;
     }
 
-    pub fn sendFeatureReport(self: ALLBlueHidDevice, report_id: u8, bytes: []const u8) Error!void {
-        try check(c.allblue_hid_send_feature_report(self.raw, report_id, bytes.ptr, bytes.len));
+    pub fn sendFeatureReport(self: *ALLBlueHidDevice, report_id: u8, bytes: []const u8) Error!void {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try check(c.allblue_hid_send_feature_report(raw, report_id, bytes.ptr, bytes.len));
     }
 
-    pub fn getFeatureReport(self: ALLBlueHidDevice, report_id: u8, buf: []u8) Error!usize {
+    pub fn getFeatureReport(self: *ALLBlueHidDevice, report_id: u8, buf: []u8) Error!usize {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
         var n: usize = undefined;
-        try check(c.allblue_hid_get_feature_report(self.raw, report_id, buf.ptr, buf.len, &n));
+        try check(c.allblue_hid_get_feature_report(raw, report_id, buf.ptr, buf.len, &n));
         return n;
     }
 
-    pub fn watchInputReports(self: ALLBlueHidDevice, ctx: anytype, comptime cb: fn (@TypeOf(ctx), u8, []const u8) void) Error!HidWatchSubscription {
+    pub fn watchInputReports(self: *ALLBlueHidDevice, ctx: anytype, comptime cb: fn (@TypeOf(ctx), u8, []const u8) void) Error!HidWatchSubscription {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
         const Callback = struct {
             fn call(id: u8, bytes: [*c]const u8, len: usize, user: ?*anyopaque) callconv(.c) void {
                 cb(@ptrCast(@alignCast(user)), id, bytes[0..len]);
             }
         };
         var id: u64 = undefined;
-        try check(c.allblue_hid_watch_input_reports(self.raw, Callback.call, @constCast(ctx), &id));
-        return .{ .device = self.raw, .id = id };
+        try check(c.allblue_hid_watch_input_reports(raw, Callback.call, @constCast(ctx), &id));
+        return .{ .device = self, .id = id };
     }
 
     pub fn close(self: *ALLBlueHidDevice) void {
-        _ = c.allblue_hid_close(self.raw);
-        c.allblue_hid_free(self.raw);
-        self.* = undefined;
+        // Close may run alongside a blocked reader. Free needs exclusive ownership.
+        const raw = self.borrow() catch return;
+        _ = c.allblue_hid_close(raw);
+        self.lock.unlockShared();
+
+        self.lock.lock();
+        defer self.lock.unlock();
+        if (self.raw) |live| {
+            self.raw = null;
+            c.allblue_hid_free(live);
+        }
     }
 };

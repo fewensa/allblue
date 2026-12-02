@@ -7,59 +7,96 @@ const subscriptions = @import("watch.zig");
 const CustomFlowConfig = @import("flow.zig").CustomFlowConfig;
 
 pub const Channel = struct {
-    raw: *c.allblue_channel_t,
+    raw: ?*c.allblue_channel_t,
+    lock: std.Thread.RwLock = .{},
     read_timeout_ms: u32 = 2000,
     default_write_mode: types.WriteMode = .default,
 
-    pub fn state(self: *const Channel) types.ConnectionState {
-        return @enumFromInt(c.allblue_channel_state(self.raw));
+    fn borrow(self: *Channel) Error!*c.allblue_channel_t {
+        self.lock.lockShared();
+        return self.raw orelse {
+            self.lock.unlockShared();
+            return error.Disconnected;
+        };
     }
 
-    pub fn maxPacketSize(self: *const Channel) usize {
-        return c.allblue_channel_max_packet_size(self.raw);
+    pub fn state(self: *Channel) types.ConnectionState {
+        const raw = self.borrow() catch return .disconnected;
+        defer self.lock.unlockShared();
+        return @enumFromInt(c.allblue_channel_state(raw));
+    }
+
+    pub fn maxPacketSize(self: *Channel) usize {
+        const raw = self.borrow() catch return 0;
+        defer self.lock.unlockShared();
+        return c.allblue_channel_max_packet_size(raw);
     }
 
     pub fn write(self: *Channel, bytes: []const u8, mode: types.WriteMode) Error!void {
-        try errors.check(c.allblue_channel_write(self.raw, bytes.ptr, bytes.len, @intFromEnum(mode)));
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try errors.check(c.allblue_channel_write(raw, bytes.ptr, bytes.len, @intFromEnum(mode)));
     }
 
     pub fn read(self: *Channel, buf: []u8, timeout_ms: u32) Error!usize {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
         var n: usize = undefined;
-        try errors.check(c.allblue_channel_read(self.raw, buf.ptr, buf.len, timeout_ms, &n));
+        try errors.check(c.allblue_channel_read(raw, buf.ptr, buf.len, timeout_ms, &n));
         return n;
     }
 
     pub fn readExact(self: *Channel, buf: []u8, timeout_ms: u32) Error!void {
-        try errors.check(c.allblue_channel_read_exact(self.raw, buf.ptr, buf.len, timeout_ms));
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try errors.check(c.allblue_channel_read_exact(raw, buf.ptr, buf.len, timeout_ms));
     }
 
     pub fn tryRead(self: *Channel, buf: []u8) Error!usize {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
         var n: usize = undefined;
-        try errors.check(c.allblue_channel_try_read(self.raw, buf.ptr, buf.len, &n));
+        try errors.check(c.allblue_channel_try_read(raw, buf.ptr, buf.len, &n));
         return n;
     }
 
     pub fn clearReadBuffer(self: *Channel) Error!void {
-        try errors.check(c.allblue_channel_clear_read_buffer(self.raw));
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try errors.check(c.allblue_channel_clear_read_buffer(raw));
     }
 
     pub fn watch(self: *Channel, ctx: anytype, comptime cb: fn (@TypeOf(ctx), []const u8) void) Error!subscriptions.WatchSubscription {
-        return subscriptions.watch(self.raw, ctx, cb);
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        return subscriptions.watch(self, raw, ctx, cb);
     }
 
     pub fn watchState(self: *Channel, ctx: anytype, comptime cb: fn (@TypeOf(ctx), types.ConnectionState) void) Error!subscriptions.WatchSubscription {
-        return subscriptions.watchState(self.raw, ctx, cb);
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        return subscriptions.watchState(self, raw, ctx, cb);
     }
 
     pub fn setCustomFlow(self: *Channel, flow: ?*const CustomFlowConfig) Error!void {
-        try errors.check(c.allblue_channel_set_custom_flow(self.raw, if (flow) |config| &config.raw else null));
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try errors.check(c.allblue_channel_set_custom_flow(raw, if (flow) |config| &config.raw else null));
     }
 
-    /// Cancel watches and finish concurrent operations before releasing the channel.
+    /// Wake pending operations, then release the handle once they return.
     pub fn close(self: *Channel) void {
-        _ = c.allblue_channel_close(self.raw);
-        c.allblue_channel_free(self.raw);
-        self.* = undefined;
+        // Close may run alongside a blocked reader. Free needs exclusive ownership.
+        const raw = self.borrow() catch return;
+        _ = c.allblue_channel_close(raw);
+        self.lock.unlockShared();
+
+        self.lock.lock();
+        defer self.lock.unlock();
+        if (self.raw) |live| {
+            self.raw = null;
+            c.allblue_channel_free(live);
+        }
     }
 
     const ReaderError = Error || error{TimedOut};

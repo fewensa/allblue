@@ -1,0 +1,232 @@
+"""Execute one compiled transcript through the public channel and HID bindings."""
+import asyncio
+import inspect
+import sys
+import time
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AsyncExitStack
+
+from allblue import errors
+from allblue.channel import AsyncChannel
+from allblue.types import ConnectionState, CustomFlowConfig, FlowDecision, WriteMode
+from peer import hid_peer, open_channel, open_hid, output, packet, peer, profile
+
+ERRORS = (None, errors.InvalidArgError, errors.NotFoundError, errors.PermissionError,
+          errors.TimeoutError, errors.DisconnectedError, errors.PacketTooBigError,
+          errors.UnsupportedError, errors.BusyError, errors.IoError, errors.InternalError)
+HID_ERRORS = {-4: TimeoutError, -5: ConnectionError, -6: ValueError, -7: NotImplementedError}
+
+
+def equal(actual, expected):
+    if actual != expected:
+        raise AssertionError(f"expected {expected!r}, got {actual!r}")
+
+
+def data(value):
+    return b"" if value == "-" else bytes.fromhex(value)
+
+
+async def result(method, *args):
+    value = method(*args)
+    return await value if inspect.isawaitable(value) else value
+
+
+async def status(method, args, expected, hid=False, variant=None):
+    if expected == 0:
+        await result(method, *args)
+        return
+    try:
+        await result(method, *args)
+    except Exception as exc:
+        equal(type(exc), HID_ERRORS[expected] if hid else ERRORS[-expected])
+        if variant:
+            equal(type(exc).__name__, variant + "Error")
+            if not str(exc):
+                raise AssertionError("missing SDK error message")
+        return
+    raise AssertionError(f"expected status {expected}")
+
+
+class Case:
+    def __init__(self, asynchronous):
+        self.asynchronous = asynchronous
+        self.ch = self.hid = self.p = self.closer = None
+        self.watches = {}
+        self.elapsed = 0
+        self.resources = AsyncExitStack()
+
+    async def finish(self):
+        if self.closer:
+            await self.closer
+        if self.p is not None:
+            lib = hid_peer if self.hid else peer
+            lib.contract_join(self.p)
+            for watcher in self.watches.values():
+                watcher.close()
+            await self.resources.aclose()
+            lib.contract_free(self.p)
+
+    async def next(self, watcher):
+        if self.asynchronous:
+            return await asyncio.wait_for(watcher.__anext__(), 1)
+        return next(watcher)
+
+    async def execute(self, op, args):
+        p, ch, hid = self.p, self.ch, self.hid
+        if op in ("OPEN_CHANNEL", "OPEN_CHANNEL_WITHOUT_FF03"):
+            cap, mode, mtu = map(int, args)
+            if op.endswith("WITHOUT_FF03"):
+                equal(mode, WriteMode.IVT_FF03)
+                mode = profile.contract_missing_ff03_mode()
+            self.p, channel = open_channel(cap, mode, mtu)
+            if self.asynchronous:
+                self.ch = await self.resources.enter_async_context(AsyncChannel(channel))
+            else:
+                self.ch = self.resources.enter_context(channel)
+        elif op == "OPEN_HID":
+            self.p, device = open_hid(int(args[0]))
+            self.hid = self.resources.enter_context(device)
+        elif op in ("PEER_PUSH_RX", "PEER_PUSH_FLOW"):
+            payload = data(args[0])
+            fn = peer.allblue_contract_peer_push_rx if op.endswith("RX") else peer.allblue_contract_peer_push_flow
+            fn(p, payload, len(payload))
+        elif op in ("PEER_SCHEDULE_RX", "PEER_SCHEDULE_FLOW", "PEER_FLOW_AFTER_TX"):
+            payload = data(args[1])
+            fn = {"PEER_SCHEDULE_RX": peer.allblue_contract_peer_schedule_rx,
+                  "PEER_SCHEDULE_FLOW": peer.allblue_contract_peer_schedule_flow,
+                  "PEER_FLOW_AFTER_TX": peer.contract_flow_after_tx}[op]
+            fn(p, int(args[0]), payload, len(payload))
+        elif op == "PEER_READY":
+            peer.allblue_contract_peer_set_write_ready(p, int(args[0]))
+        elif op == "PEER_SCHEDULE_READY":
+            peer.allblue_contract_peer_schedule_write_ready(p, int(args[0]))
+        elif op == "PEER_TX_RULE":
+            peer.allblue_contract_peer_set_tx_rule(p, *map(int, args), 0)
+        elif op == "SCHEDULE_DISCONNECT":
+            peer.allblue_contract_peer_schedule_disconnect(p, int(args[0]))
+        elif op == "SCHEDULE_CLOSE":
+            delay = int(args[0]) / 1000
+            if self.asynchronous:
+                async def close_later():
+                    await asyncio.sleep(delay)
+                    await ch.close()
+                self.closer = asyncio.create_task(close_later())
+            else:
+                def close_sync():
+                    time.sleep(delay)
+                    ch.close()
+                pool = self.resources.enter_context(ThreadPoolExecutor(max_workers=1))
+                self.closer = asyncio.wrap_future(pool.submit(close_sync))
+        elif op == "WATCH_OPEN":
+            self.watches[args[0]] = ch.watch()
+        elif op == "WATCH_CLOSE":
+            self.watches.pop(args[0]).close()
+        elif op == "WATCH_STATE_OPEN":
+            self.watches["state"] = ch.watch_state()
+        elif op == "ASSERT_DISCONNECTED_EVENT":
+            watcher = self.watches["state"]
+            state = await self.next(watcher)
+            while state != ConnectionState.DISCONNECTED:
+                state = await self.next(watcher)
+        elif op == "ASSERT_WATCH_NEXT":
+            equal(await self.next(self.watches[args[0]]), data(args[1]))
+        elif op == "CLEAR_READ_BUFFER":
+            ch.clear_read_buffer()
+        elif op == "ASSERT_TRY_READ":
+            equal(ch.try_read(int(args[0])), data(args[1]))
+        elif op in ("ASSERT_READ", "ASSERT_READ_EXACT", "ASSERT_EXACT_STATUS", "ASSERT_READ_STATUS"):
+            method = ch.read_exact if "EXACT" in op else ch.read
+            params = (int(args[0]), int(args[1]) / 1000)
+            if op.endswith("STATUS"):
+                await status(method, params, int(args[2]))
+            else:
+                equal(await result(method, *params), data(args[2]))
+        elif op == "ASSERT_CANCEL_PENDING":
+            task = asyncio.create_task(ch.read_exact(1, 2))
+            await asyncio.sleep(int(args[0]) / 1000)
+            equal(task.cancel(), True)
+            try:
+                await task
+            except asyncio.CancelledError:
+                return
+            raise AssertionError("read completed after cancellation")
+        elif op == "ASSERT_ELAPSED":
+            if not int(args[0]) <= self.elapsed < int(args[1]):
+                raise AssertionError(f"{self.elapsed:.2f} ms outside {args}")
+        elif op in ("ASSERT_WRITE", "ASSERT_WRITE_ERROR"):
+            await status(ch.write, (data(args[0]),), int(args[-1]),
+                         variant=args[1] if op.endswith("ERROR") else None)
+        elif op == "ASSERT_PACKET":
+            equal(packet(p), (0, data(args[0])))
+        elif op == "ASSERT_TX_EMPTY":
+            equal(packet(p)[0], -4)
+        elif op == "SET_CUSTOM_FLOW":
+            def parse(buf):
+                return FlowDecision(buf[0] if buf else 0, int.from_bytes(buf[1:3], "little") if len(buf) >= 3 else None)
+            ch.set_custom_flow(CustomFlowConfig(parse, *map(int, args)))
+        elif op == "UNSET_CUSTOM_FLOW":
+            ch.set_custom_flow(None)
+        elif op == "ASSERT_CLOSE":
+            await result(ch.close)
+        elif op == "HID_OUTPUT":
+            payload = data(args[1])
+            equal(hid.write_output_report(int(args[0]), payload), len(payload))
+        elif op == "ASSERT_OUTPUT":
+            equal(output(p), (int(args[0]), data(args[1])))
+        elif op == "PEER_INPUT":
+            payload = data(args[1])
+            hid_peer.allblue_contract_hid_peer_push_input(p, int(args[0]), payload, len(payload))
+        elif op == "ASSERT_INPUT":
+            equal(hid.read_input_report(int(args[0]), 1), (int(args[1]), data(args[2])))
+        elif op == "ASSERT_INPUT_STATUS":
+            await status(hid.read_input_report, (int(args[0]), int(args[1]) / 1000), int(args[2]), hid=True)
+        elif op == "HID_SEND_FEATURE":
+            hid.send_feature_report(int(args[0]), data(args[1]))
+        elif op == "ASSERT_FEATURE":
+            equal(hid.get_feature_report(int(args[0]), 4096), data(args[1]))
+        elif op == "ASSERT_FEATURE_STATUS":
+            await status(hid.get_feature_report, (int(args[0]),), int(args[1]), hid=True)
+        elif op == "HID_WATCH":
+            self.watches["hid"] = hid.watch_input_reports()
+        elif op == "HID_CLEAR":
+            hid.clear_read_buffer()
+        elif op == "ASSERT_HID_WATCH":
+            equal(await self.next(self.watches["hid"]), (int(args[0]), data(args[1])))
+        elif op == "HID_CLOSE":
+            hid.close()
+        else:
+            raise ValueError(f"unknown operation {op}")
+
+
+async def run(mode, path):
+    case = None
+    try:
+        for line in Path(path).read_text().splitlines():
+            op, *args = line.split()
+            if op == "CASE" and case is None:
+                name, _ = args
+                case = Case(mode == "python-async")
+                count = 0
+            elif op == "END_CASE" and case is not None:
+                finished, case = case, None
+                await finished.finish()
+                print(f"CONTRACT_PASS {mode} {name} {count}", flush=True)
+            elif case is not None:
+                started = time.monotonic()
+                await case.execute(op, args)
+                case.elapsed = (time.monotonic() - started) * 1000
+                count += op.startswith("ASSERT_")
+            else:
+                raise ValueError(f"unexpected {line}")
+        if case is not None:
+            raise ValueError("unfinished case")
+    except Exception as exc:
+        raise RuntimeError(f"{mode} {name}: {line}") from exc
+    finally:
+        if case is not None:
+            await case.finish()
+
+
+if __name__ == "__main__":
+    asyncio.run(run(*sys.argv[1:]))

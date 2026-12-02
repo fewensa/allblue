@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build a reference lane and verify all of its assertion receipts."""
+"""Build an SDK contract lane and verify all of its assertion receipts."""
 import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "tests/sdk-contract"
-LANES = {"rust": ("rust-sync", "rust-async"), "c_cpp": ("c11", "cpp17-raii", "cpp17-nothrow")}
+LANES = {"rust": ("rust-sync", "rust-async"), "c_cpp": ("c11", "cpp17-raii", "cpp17-nothrow"),
+         "go": ("go",), "python": ("python-sync", "python-async"), "zig": ("zig",)}
 
 
 def required(manifest, capabilities):
@@ -35,6 +37,36 @@ def verify(mode, expected, output):
         raise ValueError(f"{mode}: missing {', '.join(sorted(expected.keys() - seen))}")
 
 
+def build_peer(directory, env):
+    """Build the shared fixture and SDK libraries without creating rust/Cargo.lock."""
+    workspace = directory / "peer-workspace"
+    workspace.mkdir()
+    shutil.copy2(ROOT / "rust/Cargo.toml", workspace)
+    (workspace / "crates").symlink_to(ROOT / "rust/crates", target_is_directory=True)
+    target = Path(env.get("CARGO_TARGET_DIR", directory / "target")).resolve()
+    cargo = ["cargo", "build", "--jobs", "4", "--target-dir", target, "--manifest-path"]
+    built = subprocess.run([*cargo, workspace / "Cargo.toml", "--no-default-features",
+                            "--message-format=json-render-diagnostics", "-p", "allblue-ffi",
+                            "-p", "allblue-hid-ffi"], env=env, stdout=subprocess.PIPE, text=True, check=True)
+    subprocess.run([*cargo, CONTRACT / "runners/rust/Cargo.toml", "--lib"], env=env, check=True)
+    lib = directory / "lib"
+    lib.mkdir()
+    suffix = ".dylib" if sys.platform == "darwin" else ".so"
+    # The SDKs link by public name. Use Cargo's actual cdylib path for this checkout.
+    for line in built.stdout.splitlines():
+        artifact = json.loads(line)
+        if artifact["reason"] == "compiler-artifact" and "cdylib" in artifact["target"]["crate_types"]:
+            for filename in map(Path, artifact["filenames"]):
+                if filename.suffix == suffix:
+                    (lib / (filename.stem.removesuffix("_ffi") + suffix)).symlink_to(filename)
+    (lib / f"libcontract_profile{suffix}").symlink_to(target / "debug" / f"libcontract_profile{suffix}")
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-pthread",
+                    "-I", ROOT / "c/include", CONTRACT / "peer/contract_peer.c", "-L", lib,
+                    "-lallblue", "-lallblue_hid", f"-Wl,-rpath,{lib}",
+                    "-o", lib / f"libcontract_peer{suffix}"], env=env, check=True)
+    return lib
+
+
 def run(lanes, directory):
     subprocess.run([sys.executable, ROOT / "scripts/compile-contract-vectors.py",
                     "--output", directory], check=True)
@@ -42,16 +74,23 @@ def run(lanes, directory):
     capabilities = json.loads((CONTRACT / "surface-schema.json").read_text())["capabilities"]
     transcript = (directory / "contract.vec").read_text().split("END_CASE\n")[:-1]
     env = dict(os.environ, CARGO_BUILD_JOBS="4")
+    if any(lane in ("go", "python", "zig") for lane in lanes):
+        lib = build_peer(directory, env)
+        env["ALLBLUE_LIB_DIR"] = str(lib)
+        env["PYTHONPATH"] = os.pathsep.join(map(str, (ROOT / "python/allblue/src",
+                                                     ROOT / "python/allblue-hid/src")))
     for lane in lanes:
         build = CONTRACT / "runners" / lane / "build.py"
-        subprocess.run([sys.executable, build, directory], env=env, check=True)
+        if lane != "python":
+            subprocess.run([sys.executable, build, directory], env=env, check=True)
         for mode in LANES[lane]:
             expected = required(manifest, capabilities[mode])
             path = directory / f"{mode}.vec"
             path.write_text("".join(block + "END_CASE\n" for block in transcript
                                     if block.split(maxsplit=2)[1] in expected))
             binary = directory / ("rust-contract" if lane == "rust" else mode)
-            result = subprocess.run([binary, mode, path], stdout=subprocess.PIPE,
+            command = [sys.executable, build.with_name("runner.py")] if lane == "python" else [binary]
+            result = subprocess.run([*command, mode, path], stdout=subprocess.PIPE,
                                     text=True, timeout=90, env=env)
             print(result.stdout, end="", flush=True)
             result.check_returncode()
