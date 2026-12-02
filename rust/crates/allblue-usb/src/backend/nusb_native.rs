@@ -21,9 +21,20 @@ use std::{collections::HashSet, sync::Arc, time::Duration};
 
 pub struct NativeUsbBackend;
 
+fn device_id(info: &DeviceInfo) -> String {
+    #[cfg(windows)]
+    {
+        info.instance_id().to_string_lossy().to_ascii_uppercase()
+    }
+    #[cfg(not(windows))]
+    {
+        format!("usb:{}:{}", info.bus_number(), info.device_address())
+    }
+}
+
 fn describe(info: &DeviceInfo) -> ALLBlueDevice {
     device(
-        format!("usb:{}:{}", info.bus_number(), info.device_address()),
+        device_id(info),
         info.product_string().map(str::to_owned),
         UsbDetail {
             vid: info.vendor_id(),
@@ -95,9 +106,22 @@ enum Input {
 fn claim(endpoint: &UsbEndpoint) -> Result<(Interface, u8, Input)> {
     let info = nusb::list_devices()
         .map_err(io_error)?
-        .find(|i| endpoint.matches(i.vendor_id(), i.product_id(), i.serial_number()))
+        .find(|i| {
+            endpoint.matches(i.vendor_id(), i.product_id(), i.serial_number())
+                && endpoint.matches_id(&device_id(i))
+        })
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "USB device not found"))?;
     let device = info.open().map_err(io_error)?;
+    if let Some(value) = endpoint.configuration_value {
+        if device
+            .active_configuration()
+            .map(|cfg| cfg.configuration_value())
+            .ok()
+            != Some(value)
+        {
+            device.set_configuration(value).map_err(io_error)?;
+        }
+    }
     let config = device
         .active_configuration()
         .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
@@ -119,10 +143,13 @@ fn claim(endpoint: &UsbEndpoint) -> Result<(Interface, u8, Input)> {
     } else {
         None
     };
-    let interface = device
-        .detach_and_claim_interface(selected.interface)
-        .map_err(io_error)?;
-    if selected.alternate != 0 {
+    let interface = if endpoint.detach_kernel_driver == Some(false) {
+        device.claim_interface(selected.interface)
+    } else {
+        device.detach_and_claim_interface(selected.interface)
+    }
+    .map_err(io_error)?;
+    if selected.alternate != 0 || endpoint.alternate_setting.is_some() {
         interface
             .set_alt_setting(selected.alternate)
             .map_err(io_error)?;

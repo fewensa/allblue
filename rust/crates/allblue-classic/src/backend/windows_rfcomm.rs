@@ -137,11 +137,16 @@ impl ClassicBackend for WindowsRfcomm {
                 }
             }
         }
+        let channel = endpoint.direct_channel()?;
         let peer = SOCKADDR_BTH {
             addressFamily: AF_BTH,
             btAddr: address.into_iter().fold(0, |v, b| v << 8 | u64::from(b)),
-            serviceClassId: GUID::from_u128(endpoint.spp_uuid.as_u128()),
-            port: 0,
+            serviceClassId: GUID::from_u128(if channel.is_some() {
+                0
+            } else {
+                endpoint.spp_uuid.as_u128()
+            }),
+            port: u32::from(channel.unwrap_or(0)),
         };
         connect_until(raw, &peer, deadline)?;
         Ok(Arc::new(Stream {

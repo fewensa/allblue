@@ -47,6 +47,9 @@ pub struct allblue_ble_open_opts_t {
     pub custom_flow: *const allblue_custom_flow_t,
     pub connect_timeout_ms: u32,
     pub ring_capacity: usize,
+    pub preferred_mtu: u16,
+    pub ivt_fallback_on_credit_timeout: u8,
+    pub write_stall_timeout_ms: u32,
 }
 
 #[repr(C)]
@@ -59,6 +62,7 @@ pub struct allblue_classic_open_opts_t {
     pub secure: u8,
     pub connect_timeout_ms: u32,
     pub ring_capacity: usize,
+    pub rfcomm_channel: u8,
 }
 
 #[repr(C)]
@@ -75,6 +79,13 @@ pub struct allblue_usb_open_opts_t {
     pub android_fd: i32,
     pub open_timeout_ms: u32,
     pub ring_capacity: usize,
+    pub device_id: *const c_char,
+    pub has_configuration_value: u8,
+    pub configuration_value: u8,
+    pub has_alternate_setting: u8,
+    pub alternate_setting: u8,
+    /// Zero uses the backend default, positive enables detach, negative disables it.
+    pub detach_kernel_driver: i8,
 }
 
 #[repr(C)]
@@ -127,6 +138,9 @@ pub struct allblue_device_t {
     pub service_uuids: *const *const c_char,
     pub service_uuids_len: usize,
 }
+
+pub type allblue_packet_watcher_t =
+    Option<extern "C" fn(*const u8, usize, *const c_char, *const c_char, *mut c_void)>;
 
 pub type allblue_channel_t = crate::channel::ChannelHandle;
 

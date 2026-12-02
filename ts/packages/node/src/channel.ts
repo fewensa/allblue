@@ -1,5 +1,5 @@
 import { writeModes, DisconnectedError, type ALLBlueChannel, type ConnectionState,
-  type CustomFlowConfig, type ReadOptions, type WriteOptions, type WatchOptions, type SignalOptions } from "@allbluex/core";
+  type CustomFlowConfig, type Packet, type ReadOptions, type WriteOptions, type WatchOptions, type SignalOptions } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind, type Handle } from "./binding.js";
 import { abortable } from "./abort.js";
 import { nativeFlow } from "./endpoint.js";
@@ -47,6 +47,10 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
     if (queueCapacity !== undefined && (!Number.isSafeInteger(queueCapacity) || queueCapacity < 1))
       throw new RangeError("queueCapacity must be positive");
     return this.observe(StreamKind.Data, signal, queueCapacity, (raw: Uint8Array) => raw);
+  }
+  watchPackets({ signal, queueCapacity = 256 }: WatchOptions = {}) {
+    if (!Number.isSafeInteger(queueCapacity) || queueCapacity < 1) throw new RangeError("queueCapacity must be positive");
+    return this.observe(StreamKind.Packet, signal, queueCapacity, (raw: Packet) => raw);
   }
   watchState({ signal }: SignalOptions = {}) {
     return this.observe(StreamKind.State, signal, undefined, (raw: number) => states[raw]);

@@ -7,6 +7,7 @@ namespace allblue {
 enum class ConnectionState { Connecting, Connected, Disconnecting, Disconnected };
 using WatchSubscription = detail::Subscription<struct ChannelWatchTag>;
 using DataCallback = std::function<void(const uint8_t*, size_t)>;
+using PacketCallback = std::function<void(const uint8_t*, size_t, const char*, const char*)>;
 using StateCallback = std::function<void(ConnectionState)>;
 
 namespace detail {

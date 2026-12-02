@@ -4,7 +4,7 @@ import { errorFromStatus } from "@allbluex/core";
 import type { RawDevice } from "./device.js";
 
 export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Clear, SetFlow, Close }
-export const enum StreamKind { Data, State, Discover }
+export const enum StreamKind { Data, State, Discover, Packet }
 export type Handle = object;
 export interface Binding {
   load(path: string): void;

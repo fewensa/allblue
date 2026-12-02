@@ -17,6 +17,10 @@ pub enum UsbBackend {
 pub struct UsbEndpoint {
     pub vid: u16,
     pub pid: u16,
+    pub device_id: Option<String>,
+    pub configuration_value: Option<u8>,
+    pub alternate_setting: Option<u8>,
+    pub detach_kernel_driver: Option<bool>,
     pub serial_number: Option<String>,
     pub interface_number: Option<u8>,
     pub in_endpoint: Option<u8>,
@@ -28,10 +32,31 @@ pub struct UsbEndpoint {
 }
 
 impl UsbEndpoint {
+    pub fn with_device_id(mut self, value: String) -> Self {
+        self.device_id = Some(value);
+        self
+    }
+    pub fn with_configuration_value(mut self, value: u8) -> Self {
+        self.configuration_value = Some(value);
+        self
+    }
+    pub fn with_alternate_setting(mut self, value: u8) -> Self {
+        self.alternate_setting = Some(value);
+        self
+    }
+    pub fn with_detach_kernel_driver(mut self, value: bool) -> Self {
+        self.detach_kernel_driver = Some(value);
+        self
+    }
+
     pub fn default_for(vid: u16, pid: u16) -> Self {
         Self {
             vid,
             pid,
+            device_id: None,
+            configuration_value: None,
+            alternate_setting: None,
+            detach_kernel_driver: None,
             serial_number: None,
             interface_number: None,
             in_endpoint: None,
@@ -41,6 +66,10 @@ impl UsbEndpoint {
             open_timeout: Duration::from_secs(5),
             channel: ChannelConfig::default(),
         }
+    }
+
+    pub(crate) fn matches_id(&self, id: &str) -> bool {
+        self.device_id.as_deref().is_none_or(|wanted| wanted == id)
     }
 
     pub(crate) fn matches(&self, vid: u16, pid: u16, serial: Option<&str>) -> bool {
@@ -92,7 +121,11 @@ pub fn select_endpoints(
     interfaces
         .into_iter()
         .filter_map(|iface| {
-            if endpoint.interface_number.is_some_and(|n| n != iface.number) {
+            if endpoint.interface_number.is_some_and(|n| n != iface.number)
+                || endpoint
+                    .alternate_setting
+                    .is_some_and(|n| n != iface.alternate)
+            {
                 return None;
             }
             let rank = match iface.class {

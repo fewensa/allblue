@@ -52,6 +52,33 @@ pub unsafe extern "C" fn allblue_channel_write(
         unsafe { handle(ch)?.core.write(input(data, len)?, mode(write_mode)?) }
     })
 }
+/// Writes the confirmed prefix length to out_written on success and failure.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_write_report(
+    ch: *mut allblue_channel_t,
+    data: *const u8,
+    len: usize,
+    write_mode: i32,
+    out_written: *mut usize,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: the caller holds the channel and supplies disjoint input and output storage.
+        unsafe {
+            output(out_written, 0)?;
+            match handle(ch)?
+                .core
+                .write_report(input(data, len)?, mode(write_mode)?)
+            {
+                Ok(n) => output(out_written, n),
+                Err(e) => {
+                    output(out_written, e.bytes_written())?;
+                    Err(e)
+                }
+            }
+        }
+    })
+}
+
 /// Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_channel_read(

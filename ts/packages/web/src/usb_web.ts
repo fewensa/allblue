@@ -1,9 +1,9 @@
 import {
   DisconnectedError,
   IoError,
+  InvalidArgumentError,
   NotFoundError,
   UnsupportedError,
-  type ALLBlueChannel,
   type ALLBlueDevice,
   type UsbEndpoint,
   type WriteMode,
@@ -51,6 +51,7 @@ function pickAlternate(
   const candidates: readonly WebUsbAlternateInterface[] =
     iface.alternates.length > 0 ? iface.alternates : [iface.alternate];
   for (const alt of candidates) {
+    if (endpoint.alternateSetting !== undefined && endpoint.alternateSetting !== alt.alternateSetting) continue;
     const outEp = alt.endpoints.find(
       ep => ep.type === "bulk" && ep.direction === "out" && matchEndpoint(ep, endpoint.outEndpoint),
     );
@@ -221,6 +222,8 @@ export function usbDeviceToALLBlueDevice(device: WebUsbDevice): ALLBlueDevice {
     detail,
     toEndpoint: () => ({
       transport: "usb",
+      device,
+      deviceId: id,
       vid: device.vendorId,
       pid: device.productId,
       ...(serial !== undefined ? { serialNumber: serial } : {}),
@@ -233,6 +236,15 @@ async function acquireUsbDevice(
   endpoint: UsbEndpoint,
   signal?: AbortSignal,
 ): Promise<WebUsbDevice> {
+  if (endpoint.device !== undefined) {
+    const device = endpoint.device as Partial<WebUsbDevice> | null;
+    if (!device || typeof device.open !== "function" || device.vendorId !== endpoint.vid ||
+        device.productId !== endpoint.pid ||
+        (endpoint.serialNumber !== undefined && device.serialNumber !== endpoint.serialNumber)) {
+      throw new InvalidArgumentError("USB handle does not match endpoint");
+    }
+    return device as WebUsbDevice;
+  }
   const usb = getWebNavigator().usb;
   if (!usb) {
     throw new UnsupportedError("WebUSB API (navigator.usb) is unavailable");
@@ -264,19 +276,21 @@ async function acquireUsbDevice(
 export async function openWebUsb(
   endpoint: UsbEndpoint,
   signal?: AbortSignal,
-): Promise<ALLBlueChannel> {
+): Promise<WebALLBlueChannel> {
   const device = await acquireUsbDevice(endpoint, signal);
   try {
     if (!device.opened) {
       await raceAbort(signal, device.open());
     }
-    if (!device.configuration) {
-      const configValue = device.configurations?.[0]?.configurationValue ?? 1;
+    if (!device.configuration || (endpoint.configurationValue !== undefined &&
+        endpoint.configurationValue !== device.configuration.configurationValue)) {
+      const configValue = endpoint.configurationValue ?? device.configurations?.[0]?.configurationValue ?? 1;
       await raceAbort(signal, device.selectConfiguration(configValue));
     }
     const pipe = selectUsbPipe(device, endpoint);
     await raceAbort(signal, device.claimInterface(pipe.interfaceNumber));
-    if (pipe.alternateSetting !== 0 && typeof device.selectAlternateInterface === "function") {
+    if (endpoint.alternateSetting !== undefined || pipe.alternateSetting !== 0) {
+      if (!device.selectAlternateInterface) throw new UnsupportedError("USB alternate selection unavailable");
       await raceAbort(signal, device.selectAlternateInterface(pipe.interfaceNumber, pipe.alternateSetting));
     }
     const adapter = new WebUsbAdapter(device, pipe);

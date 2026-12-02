@@ -194,7 +194,10 @@ mod enabled {
             let Ok(desc) = dev.device_descriptor() else {
                 continue;
             };
-            if desc.vendor_id() != endpoint.vid || desc.product_id() != endpoint.pid {
+            if desc.vendor_id() != endpoint.vid
+                || desc.product_id() != endpoint.pid
+                || !endpoint.matches_id(&format!("usb:{}:{}", dev.bus_number(), dev.address()))
+            {
                 continue;
             }
             let handle = match dev.open() {
@@ -207,6 +210,11 @@ mod enabled {
             if let Some(wanted) = &endpoint.serial_number {
                 if handle.read_serial_number_string_ascii(&desc).as_ref() != Ok(wanted) {
                     continue;
+                }
+            }
+            if let Some(value) = endpoint.configuration_value {
+                if handle.active_configuration().map_err(error)? != value {
+                    handle.set_active_configuration(value).map_err(error)?;
                 }
             }
             let config = dev.active_config_descriptor().map_err(error)?;
@@ -232,9 +240,11 @@ mod enabled {
                 None
             };
             #[cfg(target_os = "linux")]
-            handle.set_auto_detach_kernel_driver(true).map_err(error)?;
+            handle
+                .set_auto_detach_kernel_driver(endpoint.detach_kernel_driver.unwrap_or(true))
+                .map_err(error)?;
             handle.claim_interface(selected.interface).map_err(error)?;
-            if selected.alternate != 0 {
+            if selected.alternate != 0 || endpoint.alternate_setting.is_some() {
                 handle
                     .set_alternate_setting(selected.interface, selected.alternate)
                     .map_err(error)?;

@@ -18,6 +18,7 @@ enum Method {
     StartScan,
     StopScan,
     Connect,
+    ReadCharacteristic,
     EnableNotifications,
     WriteCharacteristic,
     ReadRssi,
@@ -28,7 +29,11 @@ const METHODS: &[Descriptor] = &[
     (c"getConnectedDevices", c"()[Ljava/lang/String;"),
     (c"startScan", c"(J)Ljava/lang/String;"),
     (c"stopScan", c"(J)V"),
-    (c"connect", c"(JLjava/lang/String;)Ljava/lang/String;"),
+    (c"connect", c"(JLjava/lang/String;I)Ljava/lang/String;"),
+    (
+        c"readCharacteristic",
+        c"(JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+    ),
     (
         c"enableNotifications",
         c"(JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
@@ -87,15 +92,29 @@ pub(crate) fn stop_scan(handle: u64) {
     let _ = unsafe { env.invoke(Method::StopScan as usize, &args, Return::Void) };
 }
 
-pub(crate) fn connect(handle: u64, address: &str) -> Result<()> {
+pub(crate) fn connect(handle: u64, address: &str, mtu: u16) -> Result<()> {
     let env = JAVA_VM.attach().map_err(io)?;
     let args = [
         jvalue { j: handle as jlong },
         env.string_arg(address).map_err(io)?,
+        jvalue { i: i32::from(mtu) },
     ];
-    // SAFETY: connect is registered with descriptor (JLjava/lang/String;)Ljava/lang/String;.
+    // SAFETY: connect is registered with descriptor (JLjava/lang/String;I)Ljava/lang/String;.
     let reply =
         unsafe { env.invoke(Method::Connect as usize, &args, Return::String) }.map_err(io)?;
+    bridge_status(reply)
+}
+
+pub(crate) fn read_characteristic(handle: u64, service: Uuid, characteristic: Uuid) -> Result<()> {
+    let env = JAVA_VM.attach().map_err(io)?;
+    let args = [
+        jvalue { j: handle as jlong },
+        env.string_arg(&service.to_string()).map_err(io)?,
+        env.string_arg(&characteristic.to_string()).map_err(io)?,
+    ];
+    // SAFETY: readCharacteristic is registered with descriptor (JLjava/lang/String;Ljava/lang/String;)Ljava/lang/String;.
+    let reply = unsafe { env.invoke(Method::ReadCharacteristic as usize, &args, Return::String) }
+        .map_err(io)?;
     bridge_status(reply)
 }
 
@@ -364,6 +383,29 @@ pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueBleBridge_nativeOnB
         if let Some(state) = session_registry().get(conn_handle as u64) {
             let clamped = rssi.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
             state.on_rssi_read(clamped, status);
+        }
+    }));
+}
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueBleBridge_nativeOnBleRead(
+    env: Env,
+    _class: jclass,
+    handle: jlong,
+    value: jbyteArray,
+    status: jint,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        if let Some(state) = session_registry().get(handle as u64) {
+            if let Some(reader) = super::state::lock(&state.pending).read.take() {
+                let result = if status == 0 {
+                    // SAFETY: the Java callback lends a byte array for the duration of this call.
+                    unsafe { env.bytes(value, i32::MAX) }.map_err(io)
+                } else {
+                    Err(Error::new(ErrorCode::Io, "GATT read failed").with_os_error(status))
+                };
+                let _ = reader.send(result);
+            }
         }
     }));
 }

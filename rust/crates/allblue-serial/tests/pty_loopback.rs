@@ -206,3 +206,21 @@ fn close_interrupts_backpressured_write() -> TestResult {
     worker.join().map_err(|_| "Write waiter panicked")?;
     Ok(())
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_selector_routes_paths_and_prefers_an_explicit_descriptor() -> TestResult {
+    use allblue_serial::backend::serial_backend;
+    let pty = openpty(None, None)?;
+    let path = ttyname(&pty.slave)?;
+    let mut ep = SerialEndpoint::new(path.to_string_lossy());
+    SerialChannelDriver::open(serial_backend(&ep), ep.clone())?.close()?;
+    ep.android_fd = Some(std::os::fd::AsRawFd::as_raw_fd(&pty.slave));
+    assert_eq!(
+        SerialChannelDriver::open(serial_backend(&ep), ep)
+            .err()
+            .map(|e| e.code()),
+        Some(ErrorCode::InvalidArg)
+    );
+    Ok(())
+}

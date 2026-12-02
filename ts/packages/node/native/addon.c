@@ -73,9 +73,11 @@ static napi_value load(napi_env env, napi_callback_info info) {
             uv_dlclose(&b->library);
             return NULL;
         }
+        memset(&b->api, 0, sizeof(b->api));
 #define LOAD(symbol) do { \
     void *address; \
     if (uv_dlsym(&b->library, #symbol, &address)) { \
+        if (strcmp(#symbol, "allblue_channel_watch_packets") == 0 || strcmp(#symbol, "allblue_channel_write_report") == 0) break; \
         uv_dlclose(&b->library); return fail(env, "Missing " #symbol); \
     } \
     _Static_assert(sizeof(address) == sizeof(b->api.symbol), "Unsupported pointer size"); \

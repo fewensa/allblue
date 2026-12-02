@@ -96,6 +96,11 @@ static void loopback() {
         std::vector<uint8_t> watched;
         auto initial = ch.watch([&](auto p, auto n) { watched.insert(watched.end(), p, p + n); });
         auto watch = std::move(initial);
+        std::vector<std::vector<uint8_t>> packets;
+        auto packet_watch = ch.watch_packets([&](auto p, auto n, auto service, auto characteristic) {
+            assert(!service && !characteristic);
+            packets.emplace_back(p, p + n);
+        });
         auto states = ch.watch_state([](ConnectionState) { throw 1; });
         std::vector<uint8_t> packet{0, 1, 2, 0xff};
         ch.write(packet);
@@ -103,6 +108,8 @@ static void loopback() {
         ch.write(packet.data(), packet.size());
         assert(ch.read_exact(4, 500ms) == packet);
         assert(watched == (std::vector<uint8_t>{0, 1, 2, 255, 0, 1, 2, 255}));
+        assert((packets == std::vector<std::vector<uint8_t>>{packet, packet}));
+        packet_watch.cancel();
         watch.cancel();
 
         WatchSubscription self;

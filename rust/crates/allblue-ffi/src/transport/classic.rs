@@ -43,6 +43,7 @@ pub(super) unsafe fn open(opts: allblue_classic_open_opts_t) -> Result<ChannelHa
     if let Some(uuid) = uuid {
         ep.spp_uuid = uuid.parse().map_err(|_| invalid("Invalid SPP UUID"))?;
     }
+    ep.rfcomm_channel = (opts.rfcomm_channel != 0).then_some(opts.rfcomm_channel);
     ep.mfi_protocol = protocol;
     ep.secure = opts.secure != 0;
     ep.channel.ring_capacity = capacity(opts.ring_capacity);

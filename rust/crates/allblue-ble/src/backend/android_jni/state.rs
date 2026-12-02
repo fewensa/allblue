@@ -243,6 +243,7 @@ pub(crate) struct Pending {
     pub subscription: Option<Result<()>>,
     pub write: Option<Result<()>>,
     pub rssi: Option<Result<i16>>,
+    pub read: Option<std::sync::mpsc::Sender<Result<Vec<u8>>>>,
     pub handlers: HashMap<(Uuid, Uuid), NotificationHandler>,
     pub sink: Option<Arc<dyn InboundSink>>,
 }
@@ -427,6 +428,9 @@ impl BleSessionState {
         let mut p = lock(&self.pending);
         if p.closed.is_some() {
             return;
+        }
+        if let Some(reader) = p.read.take() {
+            let _ = reader.send(Err(error.clone()));
         }
         p.closed = Some(error);
         p.handlers.clear();

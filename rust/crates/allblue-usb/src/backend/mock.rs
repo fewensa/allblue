@@ -19,6 +19,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 struct Peripheral {
     detail: UsbDetail,
+    configuration: u8,
+    kernel_attached: bool,
     interfaces: Vec<UsbInterface>,
     connections: Vec<Weak<Loopback>>,
 }
@@ -43,7 +45,20 @@ pub struct MockUsbBackend {
 
 impl MockUsbBackend {
     pub fn plug(&self, id: &str, detail: UsbDetail, interfaces: Vec<UsbInterface>) -> Result<()> {
+        self.plug_configuration(id, detail, 1, interfaces, false)
+    }
+
+    pub fn plug_configuration(
+        &self,
+        id: &str,
+        detail: UsbDetail,
+        configuration: u8,
+        interfaces: Vec<UsbInterface>,
+        kernel_attached: bool,
+    ) -> Result<()> {
         let peripheral = Peripheral {
+            configuration,
+            kernel_attached,
             detail,
             interfaces,
             connections: Vec::new(),
@@ -148,16 +163,30 @@ impl UsbTransportBackend for MockUsbBackend {
         let mut bus = lock(&self.bus);
         let p = bus
             .peripherals
-            .values_mut()
-            .find(|p| {
-                endpoint.matches(
-                    p.detail.vid,
-                    p.detail.pid,
-                    p.detail.serial_number.as_deref(),
-                )
+            .iter_mut()
+            .find(|(id, p)| {
+                endpoint.matches_id(id)
+                    && endpoint.matches(
+                        p.detail.vid,
+                        p.detail.pid,
+                        p.detail.serial_number.as_deref(),
+                    )
             })
+            .map(|(_, p)| p)
             .ok_or_else(missing)?;
+        if endpoint
+            .configuration_value
+            .is_some_and(|value| value != p.configuration)
+        {
+            return Err(missing());
+        }
         let selected = select_endpoints(endpoint, p.interfaces.clone())?;
+        if p.kernel_attached && endpoint.detach_kernel_driver == Some(false) {
+            return Err(Error::new(
+                ErrorCode::Busy,
+                "Interface has an attached kernel driver",
+            ));
+        }
         let connection = Arc::new(Loopback {
             selected,
             sink: Mutex::new(Some(sink)),

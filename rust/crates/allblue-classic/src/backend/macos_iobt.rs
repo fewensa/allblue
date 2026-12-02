@@ -329,7 +329,10 @@ mod platform {
             }
             .ok_or_else(|| missing("Bluetooth device not found"))?,
         );
-        let id = lookup(&device.0, ep.spp_uuid, deadline, &control)?;
+        let id = match ep.direct_channel()? {
+            Some(id) => id,
+            None => lookup(&device.0, ep.spp_uuid, deadline, &control)?,
+        };
         let obj = LinkDelegate::alloc().set_ivars(LinkState {
             events,
             control: control.clone(),

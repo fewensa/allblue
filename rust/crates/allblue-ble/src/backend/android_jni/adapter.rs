@@ -89,6 +89,15 @@ impl BleBackend for AndroidJniBackend {
     }
 
     fn connect(&self, device_id: &str, timeout: Duration) -> Result<Arc<dyn BleConnection>> {
+        self.connect_with_mtu(device_id, timeout, None)
+    }
+
+    fn connect_with_mtu(
+        &self,
+        device_id: &str,
+        timeout: Duration,
+        preferred: Option<u16>,
+    ) -> Result<Arc<dyn BleConnection>> {
         if device_id.is_empty() || timeout.is_zero() {
             return Err(Error::new(
                 ErrorCode::InvalidArg,
@@ -101,7 +110,9 @@ impl BleBackend for AndroidJniBackend {
         let normalized = super::state::normalize_android_address(device_id);
         let state = BleSessionState::new()?;
         let handle = session_registry().insert(&state);
-        if let Err(err) = native::connect(handle, &normalized) {
+        if let Err(err) =
+            native::connect(handle, &normalized, preferred.unwrap_or(517).clamp(23, 517))
+        {
             session_registry().remove(handle);
             state.close(err.clone());
             return Err(err);
@@ -169,6 +180,27 @@ impl BleConnection for AndroidBleConnection {
 
     fn negotiated_mtu(&self) -> usize {
         self.state.mtu.load(Ordering::Acquire)
+    }
+
+    fn read_characteristic(&self, s: Uuid, c: Uuid, timeout: Duration) -> Result<Vec<u8>> {
+        let start = Instant::now();
+        let (tx, rx) = std::sync::mpsc::channel();
+        {
+            let mut pending = lock(&self.state.pending);
+            if let Some(e) = &pending.closed {
+                return Err(e.clone());
+            }
+            if pending.read.is_some() {
+                return Err(Error::new(ErrorCode::Busy, "GATT read pending"));
+            }
+            pending.read = Some(tx);
+        }
+        if let Err(e) = native::read_characteristic(self.handle, s, c) {
+            lock(&self.state.pending).read.take();
+            return Err(e);
+        }
+        rx.recv_timeout(timeout.saturating_sub(start.elapsed()))
+            .map_err(|_| Error::timeout())?
     }
 
     fn read_rssi(&self) -> Result<i16> {

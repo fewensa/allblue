@@ -51,6 +51,7 @@ pub(super) struct Pending {
     pub subscription: Option<Result<()>>,
     pub write: Option<Result<()>>,
     pub rssi: Option<Result<i16>>,
+    pub reads: HashMap<usize, mpsc::Sender<Result<Vec<u8>>>>,
     pub handlers: HashMap<usize, NotificationHandler>,
     pub sink: Option<Arc<dyn InboundSink>>,
     pub scan: Option<Arc<dyn ScanSink>>,
@@ -127,6 +128,9 @@ impl State {
         }
         p.closed = Some(error.clone());
         p.handlers.clear();
+        for (_, reader) in p.reads.drain() {
+            let _ = reader.send(Err(error.clone()));
+        }
         if let Some(s) = p.sink.take() {
             self.deliver(move || s.notify_state_changed(ConnectionState::Disconnected));
         }
@@ -170,6 +174,11 @@ impl State {
             Event::Advertisement(peripheral) => {
                 if let Some(s) = p.scan.clone() {
                     self.deliver(move || s.advertisement(advertisement(peripheral)));
+                }
+            }
+            Event::Data(i, result) if p.reads.contains_key(&i) => {
+                if let Some(reader) = p.reads.remove(&i) {
+                    let _ = reader.send(result);
                 }
             }
             Event::Data(i, Ok(bytes)) => {

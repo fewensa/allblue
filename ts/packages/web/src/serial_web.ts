@@ -1,7 +1,6 @@
 import {
   DisconnectedError,
   UnsupportedError,
-  type ALLBlueChannel,
   type ALLBlueDevice,
   type SerialEndpoint,
   type WriteMode,
@@ -210,7 +209,7 @@ async function acquireSerialPort(
 export async function openWebSerial(
   endpoint: SerialEndpoint,
   signal?: AbortSignal,
-): Promise<ALLBlueChannel> {
+): Promise<WebALLBlueChannel> {
   const port = await acquireSerialPort(endpoint, signal);
   const openOpts: WebSerialOpenOptions = {
     baudRate: endpoint.baudRate ?? 115200,

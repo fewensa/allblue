@@ -217,6 +217,10 @@ public final class ALLBlueBleBridge {
      * Returns {@code null} when the connection attempt has started, or an error string.
      */
     public static String connect(long nativeConnHandle, String address) {
+        return connect(nativeConnHandle, address, BleGattSession.REQUESTED_MTU);
+    }
+
+    public static String connect(long nativeConnHandle, String address, int mtu) {
         if (address == null || address.isEmpty()) {
             return formatError(ERR_INVALID_ARG, "BLE device address is empty");
         }
@@ -239,7 +243,7 @@ public final class ALLBlueBleBridge {
                     new BleGattSession(
                             nativeConnHandle,
                             nativeCallbacks,
-                            () -> ACTIVE_SESSIONS.remove(nativeConnHandle));
+                            () -> ACTIVE_SESSIONS.remove(nativeConnHandle), mtu);
             BleGattSession previous = ACTIVE_SESSIONS.put(nativeConnHandle, session);
             if (previous != null) {
                 previous.close();
@@ -286,6 +290,12 @@ public final class ALLBlueBleBridge {
             return formatError(ERR_DISCONNECTED, "Unknown or closed BLE connection handle");
         }
         return session.writeCharacteristic(serviceUuid, charUuid, withResponse, payload);
+    }
+
+    public static String readCharacteristic(long handle, String service, String characteristic) {
+        BleGattSession session = ACTIVE_SESSIONS.get(handle);
+        if (session == null) return formatError(ERR_DISCONNECTED, "Closed GATT session");
+        return session.readCharacteristic(service, characteristic);
     }
 
     /** Enqueues a remote RSSI read on the active connection. */
@@ -473,6 +483,8 @@ public final class ALLBlueBleBridge {
 
     static native void nativeOnBleWriteReady(long connHandle);
 
+    static native void nativeOnBleRead(long handle, byte[] value, int status);
+
     static native void nativeOnBleRssiRead(long connHandle, int rssi, int status);
 
     private static final class JniNativeCallbacks implements NativeCallbacks {
@@ -550,6 +562,9 @@ public final class ALLBlueBleBridge {
         public void onWriteReady(long connHandle) {
             nativeOnBleWriteReady(connHandle);
         }
+
+        @Override
+        public void onRead(long handle, byte[] value, int status) { nativeOnBleRead(handle, value, status); }
 
         @Override
         public void onRssiRead(long connHandle, int rssi, int status) {

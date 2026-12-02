@@ -37,6 +37,7 @@ impl ClassicChannelDriver {
                 "Expected a device ID and positive connection timeout",
             ));
         }
+        endpoint.direct_channel()?;
         endpoint.deadline()?;
         let connection = backend.connect(&endpoint)?;
         Channel::open_with(endpoint.channel, |sink| {

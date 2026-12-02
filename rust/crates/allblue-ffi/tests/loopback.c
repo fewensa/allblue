@@ -21,6 +21,7 @@ struct driver {
     size_t lengths[16], writes;
     uint8_t seen[32];
     size_t seen_len;
+    int fail_write;
 };
 
 static void bind_sink(void *ctx, allblue_custom_sink_t *sink) {
@@ -31,6 +32,7 @@ static size_t mtu(void *ctx) { (void)ctx; return 512; }
 static uint8_t ready(void *ctx) { (void)ctx; return 1; }
 static allblue_status_t write_packet(void *ctx, const uint8_t *bytes, size_t n, size_t *written) {
     struct driver *d = ctx;
+    if (d->fail_write) { *written = 2; return ALLBLUE_ERR_IO; }
     assert(d->writes < 16);
     d->lengths[d->writes++] = n;
     allblue_custom_sink_push_data(d->sink, bytes, n);
@@ -69,6 +71,27 @@ static void parse(const uint8_t *bytes, size_t n, int32_t *credits, int32_t *new
     *credits = bytes[0];
     *new_mtu = bytes[1];
     ((struct driver *)ctx)->parsed++;
+}
+
+static void packet(const uint8_t *bytes, size_t n, const char *service,
+                   const char *characteristic, void *ctx) {
+    size_t *calls = ctx;
+    assert(!service && !characteristic);
+    if (*calls == 0) assert(n == 2 && memcmp(bytes, "ab", n) == 0);
+    else assert(*calls == 1 && n == 3 && memcmp(bytes, "cde", n) == 0);
+    ++*calls;
+}
+
+static void packets(struct driver *d) {
+    uint64_t id;
+    size_t calls = 0;
+    OK(allblue_channel_watch_packets(d->ch, packet, &calls, &id));
+    allblue_custom_sink_push_data(d->sink, (const uint8_t *)"ab", 2);
+    allblue_custom_sink_push_data(d->sink, (const uint8_t *)"cde", 3);
+    OK(allblue_channel_unwatch(d->ch, id));
+    allblue_custom_sink_push_data(d->sink, (const uint8_t *)"f", 1);
+    assert(calls == 2);
+    OK(allblue_channel_clear_read_buffer(d->ch));
 }
 
 static void tee(struct driver *d) {
@@ -209,8 +232,14 @@ int main(void) {
     OK(allblue_open_custom(&table.v1, 0, ALLBLUE_WRITE_CHUNKED, &d.ch));
     assert(allblue_channel_state(d.ch) == ALLBLUE_STATE_CONNECTED);
     assert(allblue_channel_max_packet_size(d.ch) == 512);
+    packets(&d);
     tee(&d);
     writes(&d);
+    size_t progress = 0;
+    d.fail_write = 1;
+    assert(allblue_channel_write_report(d.ch, (const uint8_t *)"xyz", 3, ALLBLUE_WRITE_CHUNKED, &progress) == ALLBLUE_ERR_IO);
+    assert(progress == 2);
+    d.fail_write = 0;
     test_parser_drain(d.ch, d.sink);
     disconnect(&d);
     allblue_channel_free(d.ch);

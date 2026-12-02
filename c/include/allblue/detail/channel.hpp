@@ -84,6 +84,14 @@ public:
             }, ctx, id);
         });
     }
+    Result<WatchSubscription> watch_packets_nothrow(PacketCallback cb) noexcept {
+        return detail::watch_channel(handle_, std::move(cb), [](auto ch, void* ctx, auto id) {
+            return allblue_channel_watch_packets(ch, [](const uint8_t* p, size_t n, const char* service,
+                                                       const char* characteristic, void* context) noexcept {
+                detail::callback<PacketCallback>(context, [&](auto& fn) { fn(p, n, service, characteristic); });
+            }, ctx, id);
+        });
+    }
     Result<WatchSubscription> watch_state_nothrow(StateCallback cb) noexcept {
         return detail::watch_channel(handle_, std::move(cb), [](auto ch, void* ctx, auto id) {
             return allblue_channel_watch_state(ch, [](int32_t state, void* context) noexcept {
@@ -143,6 +151,7 @@ public:
     WatchSubscription watch(DataCallback cb) {
         return watch_nothrow(std::move(cb)).unwrap();
     }
+    WatchSubscription watch_packets(PacketCallback cb) { return watch_packets_nothrow(std::move(cb)).unwrap(); }
     WatchSubscription watch_state(StateCallback cb) {
         return watch_state_nothrow(std::move(cb)).unwrap();
     }

@@ -17,6 +17,7 @@ impl UsbDeviceExt for ALLBlueDevice {
     fn to_endpoint(&self) -> Result<UsbEndpoint> {
         match (&self.transport, &self.detail) {
             (Transport::Usb, DeviceDetail::Usb(d)) => Ok(UsbEndpoint {
+                device_id: Some(self.id.clone()),
                 serial_number: d.serial_number.clone(),
                 interface_number: d.interface_number,
                 ..UsbEndpoint::default_for(d.vid, d.pid)

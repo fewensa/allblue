@@ -35,6 +35,10 @@ pub(super) unsafe fn endpoint(opts: allblue_ble_open_opts_t) -> Result<(BleEndpo
     unsafe {
         let id = string(opts.device_id)?.ok_or_else(|| invalid("Missing BLE device ID"))?;
         let mut ep = BleEndpoint::new(id);
+        ep.preferred_mtu = (opts.preferred_mtu != 0).then_some(opts.preferred_mtu);
+        ep.channel.ivt_fallback_on_credit_timeout = opts.ivt_fallback_on_credit_timeout != 0;
+        ep.channel.write_stall_timeout = (opts.write_stall_timeout_ms != 0)
+            .then(|| Duration::from_millis(opts.write_stall_timeout_ms.into()));
         ep.profile = match opts.profile {
             0 => BleProfile::Auto,
             1 => BleProfile::IvtFf00,

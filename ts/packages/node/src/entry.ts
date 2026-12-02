@@ -18,7 +18,7 @@ export async function openCustomLoopback() {
   await load();
   return new NodeALLBlueChannel(await nativeCall(() => addon().run(Op.Loopback, null, null, 0)));
 }
-export const ALLBlue: ALLBlueNamespace = {
+export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel> = {
   open(endpoint, { signal } = {}) {
     return abortable(signal, async () => {
       await load();

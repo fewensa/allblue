@@ -46,7 +46,11 @@ impl ClassicBackend for LinuxBluez {
         let deadline = endpoint.deadline()?;
         let mut address = parse_address(&endpoint.device_id)?;
         address.reverse(); // Linux bdaddr_t stores the least significant octet first.
-        let channel = match self.channel {
+        let channel = match if endpoint.rfcomm_channel.is_some() {
+            endpoint.direct_channel()?
+        } else {
+            self.channel
+        } {
             Some(channel) => channel,
             None => resolve_sdp(address, endpoint.spp_uuid, deadline)?,
         };

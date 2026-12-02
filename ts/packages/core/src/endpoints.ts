@@ -3,7 +3,12 @@ import type { BleProfile, CustomFlowConfig, WriteMode } from "./flow.js";
 interface BufferOptions { ringCapacity?: number }
 export interface BleEndpoint extends BufferOptions {
   transport: "ble";
+  device?: unknown;
   deviceId?: string;
+  preferredMtu?: number;
+  ivtFallbackOnCreditTimeout?: boolean;
+  writeStallTimeoutMs?: number;
+  acceptAllDevices?: boolean;
   profile?: BleProfile;
   serviceUuid?: string;
   writeUuid?: string;
@@ -18,6 +23,7 @@ export interface BleEndpoint extends BufferOptions {
 export interface ClassicEndpoint extends BufferOptions {
   transport: "classic";
   deviceId: string;
+  rfcommChannel?: number;
   sppUuid?: string;
   mfiProtocol?: string;
   secure?: boolean;
@@ -27,6 +33,11 @@ export interface UsbEndpoint extends BufferOptions {
   transport: "usb";
   vid: number;
   pid: number;
+  device?: unknown;
+  deviceId?: string;
+  configurationValue?: number;
+  alternateSetting?: number;
+  detachKernelDriver?: boolean;
   serialNumber?: string;
   interfaceNumber?: number;
   inEndpoint?: number;

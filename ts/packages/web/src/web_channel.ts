@@ -5,6 +5,7 @@ import {
   errorFromStatus,
   writeModes,
   type ALLBlueChannel,
+  type Packet,
   type ConnectionState,
   type CustomFlowConfig,
   type ReadOptions,
@@ -13,10 +14,11 @@ import {
   type WriteMode,
   type WriteOptions,
 } from "@allbluex/core";
+import { PacketStreams } from "./packet_streams.js";
 import { WasmChannelEngine, loadWasmRuntime, type WasmRuntime } from "./wasm_engine.js";
 
 export interface WebTransportCallbacks {
-  onData(bytes: Uint8Array): void;
+  onData(bytes: Uint8Array, source?: Omit<Packet, "data">): void;
   onFlowControl(bytes: Uint8Array): void;
   onWriteReady(ready: boolean): void;
   onMaxPacketSize(size: number): void;
@@ -42,6 +44,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
   readonly writable: WritableStream<Uint8Array>;
 
   private readonly engine: WasmChannelEngine;
+  private readonly packets = new PacketStreams();
   private readonly watchers = new Set<WatcherRegistration>();
   private readonly stateListeners = new Set<(state: ConnectionState) => void>();
   private readonly readWaiters = new Set<() => void>();
@@ -93,7 +96,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     }
     try {
       await adapter.start({
-        onData: bytes => channel.handleInboundData(bytes),
+        onData: (bytes, source) => channel.handleInboundData(bytes, source),
         onFlowControl: bytes => channel.handleFlowControl(bytes),
         onWriteReady: ready => channel.handleWriteReady(ready),
         onMaxPacketSize: size => channel.handleMaxPacketSize(size),
@@ -118,8 +121,10 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     return this.currentMaxPacketSize;
   }
 
-  private handleInboundData(bytes: Uint8Array): void {
-    if (this.engine.isFreed || bytes.byteLength === 0) {
+  private handleInboundData(bytes: Uint8Array, source?: Omit<Packet, "data">): void {
+    if (this.engine.isFreed) return;
+    this.packets.push(bytes, source);
+    if (bytes.byteLength === 0) {
       return;
     }
     this.engine.pushInboundData(bytes);
@@ -179,6 +184,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     }
     this.currentState = "disconnected";
     this.engine.setDisconnected();
+    this.packets.close();
     for (const watcher of this.watchers) {
       watcher.pump();
       watcher.closeOnDisconnect();
@@ -369,6 +375,11 @@ export class WebALLBlueChannel implements ALLBlueChannel {
 
   async clearReadBuffer(): Promise<void> {
     this.engine.clearReadBuffer();
+  }
+
+  watchPackets(options: WatchOptions = {}): ReadableStream<Packet> {
+    if (this.currentState !== "connected") throw new DisconnectedError("Channel disconnected");
+    return this.packets.watch(options);
   }
 
   watch({ signal, queueCapacity }: WatchOptions = {}): ReadableStream<Uint8Array> {

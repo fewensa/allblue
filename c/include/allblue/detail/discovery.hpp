@@ -25,7 +25,7 @@ struct ALLBlueDevice {
     Endpoint to_endpoint() const {
         if (auto usb = std::get_if<UsbDetail>(&detail)) {
             UsbEndpoint ep(usb->vid, usb->pid);
-            ep.interface_number(usb->interface_number);
+            ep.device_id(id).interface_number(usb->interface_number);
             if (usb->serial_number) ep.serial_number(*usb->serial_number);
             return ep;
         }

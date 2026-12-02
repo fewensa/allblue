@@ -40,6 +40,7 @@ class BleEndpoint {
     }
 public:
     explicit BleEndpoint(std::string id) : id_(std::move(id)) { opts_.write_with_response = -1; }
+    BleEndpoint& preferred_mtu(uint16_t mtu) { opts_.preferred_mtu = mtu; return *this; }
     BleEndpoint& profile(BleProfile value) { opts_.profile = static_cast<int32_t>(value); return *this; }
     BleEndpoint& write_mode(WriteMode value) { opts_.write_mode = static_cast<int32_t>(value); return *this; }
     BleEndpoint& override_chunk_size(size_t value) { opts_.override_chunk_size = value; return *this; }
@@ -74,6 +75,7 @@ class ClassicEndpoint {
     }
 public:
     explicit ClassicEndpoint(std::string id) : id_(std::move(id)) { opts_.secure = 1; }
+    ClassicEndpoint& rfcomm_channel(uint8_t channel) { opts_.rfcomm_channel = channel; return *this; }
     ClassicEndpoint& secure(bool value) { opts_.secure = value; return *this; }
     ClassicEndpoint& ring_capacity(size_t value) { opts_.ring_capacity = value; return *this; }
     ClassicEndpoint& connect_timeout(detail::Milliseconds timeout) { timeout_ = timeout; return *this; }
@@ -88,7 +90,7 @@ public:
 
 class UsbEndpoint {
     friend class ALLBlue;
-    std::string serial_;
+    std::string serial_, id_;
     allblue_usb_open_opts_t opts_{};
     detail::Milliseconds timeout_{0};
 
@@ -97,6 +99,7 @@ class UsbEndpoint {
         opts.struct_size = sizeof(opts);
         if (!detail::valid_timeout(timeout_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid open timeout");
         opts.open_timeout_ms = static_cast<uint32_t>(timeout_.count());
+        opts.device_id = detail::borrowed(id_);
         opts.serial_number = detail::borrowed(serial_);
         return detail::checked(allblue_open_usb(&opts, out));
     }
@@ -106,6 +109,18 @@ public:
         opts_.pid = pid;
         opts_.android_fd = opts_.interface_number = opts_.in_endpoint = opts_.out_endpoint = -1;
     }
+    UsbEndpoint& device_id(std::string id) { id_ = std::move(id); return *this; }
+    UsbEndpoint& configuration_value(uint8_t value) {
+        opts_.has_configuration_value = 1;
+        opts_.configuration_value = value;
+        return *this;
+    }
+    UsbEndpoint& alternate_setting(uint8_t value) {
+        opts_.has_alternate_setting = 1;
+        opts_.alternate_setting = value;
+        return *this;
+    }
+    UsbEndpoint& detach_kernel_driver(bool value) { opts_.detach_kernel_driver = value ? 1 : -1; return *this; }
     UsbEndpoint& backend(UsbBackend value) { opts_.backend = static_cast<int32_t>(value); return *this; }
     UsbEndpoint& interface_number(int32_t value) { opts_.interface_number = value; return *this; }
     UsbEndpoint& android_fd(int32_t value) { opts_.android_fd = value; return *this; }

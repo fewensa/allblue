@@ -58,7 +58,8 @@ impl RawDriver for Driver {
             bytes.as_ptr(),
             bytes.len(),
             &mut written,
-        ))?;
+        ))
+        .map_err(|e| e.with_bytes_written(written.min(bytes.len())))?;
         Ok(written)
     }
     fn close(&self) -> Result<()> {

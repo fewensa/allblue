@@ -206,6 +206,9 @@ impl Characteristic {
     fn stop_notify(&self) {
         self.state.stops.fetch_add(1, Ordering::Relaxed);
     }
+    fn read_value(&self, _options: HashMap<String, OwnedValue>) -> Vec<u8> {
+        vec![1, 2, 3]
+    }
     fn write_value(&self, bytes: Vec<u8>, options: HashMap<String, OwnedValue>) -> fdo::Result<()> {
         let mode = options
             .get("type")

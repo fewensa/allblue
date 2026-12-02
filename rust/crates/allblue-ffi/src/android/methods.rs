@@ -59,6 +59,7 @@ pub(super) fn ble(env: &Env) -> Result<(), PalError> {
                 ),
                 callback!(nativeOnBleWriteComplete, "(JI)V"),
                 callback!(nativeOnBleWriteReady, "(J)V"),
+                callback!(nativeOnBleRead, "(J[BI)V"),
                 callback!(nativeOnBleRssiRead, "(JII)V"),
             ],
         )

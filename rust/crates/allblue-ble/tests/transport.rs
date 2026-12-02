@@ -287,3 +287,61 @@ fn single_packet_rejects_an_oversize_write_before_transmission() -> Result<()> {
     assert_eq!(link(&backend).writes(), [vec![1; 20]]);
     Ok(())
 }
+
+#[test]
+fn combined_characteristic_reads_are_independent_of_notifications() -> Result<()> {
+    let mut device = peripheral(false);
+    device.att_mtu = 517;
+    device.services[0].characteristics[1].properties |=
+        Characteristic::READ | Characteristic::NOTIFY;
+    let backend = MockBleBackend::new(device);
+    let mut ep = endpoint().with_preferred_mtu(100);
+    ep.profile = BleProfile::Custom;
+    ep.custom_profile = Some(CustomProfile {
+        service_uuid: SERVICE,
+        write_uuid: WRITE,
+        notify_uuid: Some(WRITE),
+        flow_uuid: None,
+        write_property: WritePropertyMode::Auto,
+    });
+    let ch = BleChannelDriver::open(&backend, ep)?;
+    let link = link(&backend);
+    let drv = ch
+        .driver_as::<BleChannelDriver>()
+        .ok_or_else(allblue_core::Error::disconnected)?;
+    assert_eq!(drv.negotiated_mtu(), 100);
+    assert_eq!(link.subscriptions(), [WRITE]);
+    let packets = ch.watch_packets();
+    for data in [&[1, 2][..], &[3, 4, 5]] {
+        link.notify(SERVICE, WRITE, data)?;
+    }
+    for data in [vec![1, 2], vec![3, 4, 5]] {
+        assert_eq!(
+            packets.try_next()?,
+            Some(allblue_core::Packet {
+                data,
+                source: Some(allblue_core::PacketSource {
+                    service_uuid: SERVICE.0,
+                    characteristic_uuid: WRITE.0
+                }),
+            })
+        );
+    }
+    assert_eq!(
+        drv.read_characteristic(SERVICE, WRITE, Duration::ZERO)
+            .err()
+            .unwrap_or_else(|| panic!("Expected an error"))
+            .code(),
+        ErrorCode::Timeout
+    );
+    assert_eq!(
+        drv.read_characteristic(SERVICE, FLOW, LIMIT)
+            .err()
+            .unwrap_or_else(|| panic!("Expected an error"))
+            .code(),
+        ErrorCode::NotFound
+    );
+    link.set_read_value(SERVICE, WRITE, b"response".to_vec());
+    assert_eq!(drv.read_characteristic(SERVICE, WRITE, LIMIT)?, b"response");
+    Ok(())
+}

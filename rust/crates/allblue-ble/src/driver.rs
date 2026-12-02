@@ -15,6 +15,14 @@ pub type NotificationHandler = Arc<dyn Fn(&[u8]) + Send + Sync>;
 pub trait BleBackend: Send + Sync {
     fn devices(&self) -> Result<Vec<Advertisement>>;
     fn start_scan(&self, sink: Arc<dyn ScanSink>) -> Result<Box<dyn DiscoveryBackend>>;
+    fn connect_with_mtu(
+        &self,
+        device_id: &str,
+        timeout: Duration,
+        _preferred_mtu: Option<u16>,
+    ) -> Result<Arc<dyn BleConnection>> {
+        self.connect(device_id, timeout)
+    }
     fn connect(&self, device_id: &str, timeout: Duration) -> Result<Arc<dyn BleConnection>>;
 }
 
@@ -31,6 +39,14 @@ pub trait BleConnection: Send + Sync {
         handler: NotificationHandler,
     ) -> Result<()>;
     fn negotiated_mtu(&self) -> usize;
+    fn read_characteristic(
+        &self,
+        _service: Uuid,
+        _characteristic: Uuid,
+        _timeout: Duration,
+    ) -> Result<Vec<u8>> {
+        Err(Error::new(ErrorCode::Unsupported, "GATT reads unavailable"))
+    }
     fn read_rssi(&self) -> Result<i16>;
     fn is_write_ready(&self) -> bool;
     /// Return after OS acceptance (or acknowledgement for WithResponse).
@@ -55,7 +71,11 @@ impl BleChannelDriver {
         if endpoint.device_id.is_empty() {
             return Err(Error::new(ErrorCode::InvalidArg, "Device ID is empty"));
         }
-        let connection = backend.connect(&endpoint.device_id, endpoint.connect_timeout)?;
+        let connection = backend.connect_with_mtu(
+            &endpoint.device_id,
+            endpoint.connect_timeout,
+            endpoint.preferred_mtu.map(|n| n.clamp(23, 517)),
+        )?;
         let result = (|| {
             let profile = resolve_gatt_profile(&connection.services()?, &endpoint)?;
             let mut config = endpoint.channel;
@@ -71,10 +91,14 @@ impl BleChannelDriver {
                     )?;
                 }
                 if let Some(notify) = profile.notify_uuid {
+                    let source = allblue_core::PacketSource {
+                        service_uuid: profile.service_uuid.0,
+                        characteristic_uuid: notify.0,
+                    };
                     connection.subscribe(
                         profile.service_uuid,
                         notify,
-                        Arc::new(move |b| sink.push_data(b)),
+                        Arc::new(move |b| sink.push_packet(b, source)),
                     )?;
                 }
                 Ok(Box::new(Self {
@@ -95,6 +119,16 @@ impl BleChannelDriver {
 
     pub fn negotiated_mtu(&self) -> usize {
         self.connection.negotiated_mtu()
+    }
+
+    pub fn read_characteristic(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        timeout: Duration,
+    ) -> Result<Vec<u8>> {
+        self.connection
+            .read_characteristic(service, characteristic, timeout)
     }
 
     pub fn read_rssi(&self) -> Result<i16> {

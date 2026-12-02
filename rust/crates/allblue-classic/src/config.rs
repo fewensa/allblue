@@ -9,6 +9,7 @@ pub const SPP_STANDARD_UUID: Uuid = Uuid::from_u128(0x00001101_0000_1000_8000_00
 #[derive(Clone)]
 pub struct ClassicEndpoint {
     pub device_id: String,
+    pub rfcomm_channel: Option<u8>,
     pub spp_uuid: Uuid,
     pub mfi_protocol: Option<String>,
     pub secure: bool,
@@ -20,11 +21,28 @@ impl ClassicEndpoint {
     pub fn new(device_id: impl Into<String>) -> Self {
         Self {
             device_id: device_id.into(),
+            rfcomm_channel: None,
             spp_uuid: SPP_STANDARD_UUID,
             mfi_protocol: None,
             secure: true,
             connect_timeout: Duration::from_secs(10),
             channel: ChannelConfig::default(),
+        }
+    }
+
+    pub fn with_rfcomm_channel(mut self, channel: u8) -> Self {
+        self.rfcomm_channel = Some(channel);
+        self
+    }
+
+    pub fn direct_channel(&self) -> Result<Option<u8>> {
+        match self.rfcomm_channel {
+            None | Some(0) => Ok(None),
+            Some(1..=30) => Ok(self.rfcomm_channel),
+            _ => Err(Error::new(
+                ErrorCode::InvalidArg,
+                "RFCOMM channel exceeds 30",
+            )),
         }
     }
 

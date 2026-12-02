@@ -29,6 +29,13 @@ pub(super) unsafe fn open(opts: allblue_usb_open_opts_t) -> Result<ChannelHandle
     let mut ep = UsbEndpoint::default_for(opts.vid, opts.pid);
     // SAFETY: a non-null serial number is borrowed and terminated for the open call.
     ep.serial_number = unsafe { string(opts.serial_number)? };
+    // SAFETY: the optional identity string is borrowed for this call.
+    ep.device_id = unsafe { string(opts.device_id)? };
+    ep.configuration_value =
+        (opts.has_configuration_value != 0).then_some(opts.configuration_value);
+    ep.alternate_setting = (opts.has_alternate_setting != 0).then_some(opts.alternate_setting);
+    ep.detach_kernel_driver =
+        (opts.detach_kernel_driver != 0).then_some(opts.detach_kernel_driver > 0);
     ep.interface_number = optional_byte(opts.interface_number)?;
     ep.in_endpoint = optional_byte(opts.in_endpoint)?;
     ep.out_endpoint = optional_byte(opts.out_endpoint)?;

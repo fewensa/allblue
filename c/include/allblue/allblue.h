@@ -161,6 +161,9 @@ typedef struct allblue_ble_open_opts_t {
   const struct allblue_custom_flow_t *custom_flow;
   uint32_t connect_timeout_ms;
   size_t ring_capacity;
+  uint16_t preferred_mtu;
+  uint8_t ivt_fallback_on_credit_timeout;
+  uint32_t write_stall_timeout_ms;
 } allblue_ble_open_opts_t;
 
 typedef struct allblue_classic_open_opts_t {
@@ -171,6 +174,7 @@ typedef struct allblue_classic_open_opts_t {
   uint8_t secure;
   uint32_t connect_timeout_ms;
   size_t ring_capacity;
+  uint8_t rfcomm_channel;
 } allblue_classic_open_opts_t;
 
 typedef struct allblue_usb_open_opts_t {
@@ -185,6 +189,15 @@ typedef struct allblue_usb_open_opts_t {
   int32_t android_fd;
   uint32_t open_timeout_ms;
   size_t ring_capacity;
+  const char *device_id;
+  uint8_t has_configuration_value;
+  uint8_t configuration_value;
+  uint8_t has_alternate_setting;
+  uint8_t alternate_setting;
+  /**
+   * Zero uses the backend default, positive enables detach, negative disables it.
+   */
+  int8_t detach_kernel_driver;
 } allblue_usb_open_opts_t;
 
 typedef struct allblue_serial_open_opts_t {
@@ -202,6 +215,8 @@ typedef struct allblue_serial_open_opts_t {
 } allblue_serial_open_opts_t;
 
 typedef void (*allblue_watch_data_fn)(const uint8_t*, size_t, void*);
+
+typedef void (*allblue_packet_watcher_t)(const uint8_t*, size_t, const char*, const char*, void*);
 
 typedef void (*allblue_watch_state_fn)(int32_t, void*);
 
@@ -227,6 +242,15 @@ allblue_status_t allblue_channel_write(allblue_channel_t *ch,
                                        const uint8_t *data,
                                        size_t len,
                                        int32_t write_mode);
+
+/**
+ * Writes the confirmed prefix length to out_written on success and failure.
+ */
+allblue_status_t allblue_channel_write_report(allblue_channel_t *ch,
+                                              const uint8_t *data,
+                                              size_t len,
+                                              int32_t write_mode,
+                                              size_t *out_written);
 
 /**
  * Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
@@ -327,6 +351,15 @@ allblue_status_t allblue_channel_watch(allblue_channel_t *ch,
                                        allblue_watch_data_fn cb,
                                        void *user_data,
                                        uint64_t *out_watch_id);
+
+/**
+ * Packet callback data and canonical UUID strings are borrowed until the callback returns.
+ * Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
+ */
+allblue_status_t allblue_channel_watch_packets(allblue_channel_t *ch,
+                                               allblue_packet_watcher_t cb,
+                                               void *user_data,
+                                               uint64_t *out_watch_id);
 
 allblue_status_t allblue_channel_watch_state(allblue_channel_t *ch,
                                              allblue_watch_state_fn cb,

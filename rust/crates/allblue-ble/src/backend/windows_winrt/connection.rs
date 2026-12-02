@@ -235,6 +235,24 @@ impl BleConnection for Connection {
     fn is_write_ready(&self) -> bool {
         self.link.open()
     }
+    fn read_characteristic(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        timeout: Duration,
+    ) -> Result<Vec<u8>> {
+        let deadline = Instant::now()
+            .checked_add(timeout)
+            .ok_or_else(|| Error::new(ErrorCode::InvalidArg, "Read timeout out of range"))?;
+        let chr = self.characteristic(service, characteristic)?;
+        let result = self.link.wait(
+            chr.ReadValueWithCacheModeAsync(BluetoothCacheMode::Uncached),
+            Some(deadline),
+        )?;
+        success(result.Status().map_err(io)?)?;
+        bytes(result.Value().map_err(io)?).map_err(io)
+    }
+
     fn read_rssi(&self) -> Result<i16> {
         let device = lock(&self.handles)
             .as_ref()

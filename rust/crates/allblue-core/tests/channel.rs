@@ -75,6 +75,29 @@ fn driver(ch: &Channel) -> &Driver {
 }
 
 #[test]
+fn packet_boundaries_and_byte_streams_are_independent() -> Result<()> {
+    let ch = open(Default::default())?;
+    let packets = ch.watch_packets();
+    let bytes = ch.watch();
+    let sink = &driver(&ch).sink;
+    sink.push_data(&[1, 2]);
+    sink.push_data(&[3, 4, 5]);
+    for data in [vec![1, 2], vec![3, 4, 5]] {
+        assert_eq!(packets.try_next()?, Some(Packet { data, source: None }));
+    }
+    let mut buf = [0; 5];
+    assert_eq!(bytes.try_read(&mut buf)?, 5);
+    assert_eq!(buf, [1, 2, 3, 4, 5]);
+    ch.read_exact(&mut buf, LIMIT)?;
+    ch.close()?;
+    assert_eq!(
+        packets.try_next().err().map(|e| e.code()),
+        Some(ErrorCode::Disconnected)
+    );
+    Ok(())
+}
+
+#[test]
 fn broadcast_tee_watch_and_read_exact_zero_stealing() -> Result<()> {
     let ch = open(Default::default())?;
     let payload: Vec<u8> = (0..4096).map(|i| (i * 13) as u8).collect();

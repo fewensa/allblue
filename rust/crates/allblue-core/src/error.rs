@@ -20,6 +20,7 @@ pub struct Error {
     code: ErrorCode,
     message: Box<str>,
     os_error: Option<i32>,
+    bytes_written: usize,
 }
 
 impl Error {
@@ -28,11 +29,22 @@ impl Error {
             code,
             message: message.into(),
             os_error: None,
+            bytes_written: 0,
         }
     }
 
     pub fn with_os_error(mut self, os_error: i32) -> Self {
         self.os_error = Some(os_error);
+        self
+    }
+
+    /// Confirmed prefix of the payload accepted before this write failed.
+    pub fn bytes_written(&self) -> usize {
+        self.bytes_written
+    }
+
+    pub fn with_bytes_written(mut self, count: usize) -> Self {
+        self.bytes_written = count;
         self
     }
 

@@ -96,6 +96,7 @@ pub struct Device {
     pub pid: u16,
     pub revision: u16,
     pub layout: Layout,
+    detach_kernel_driver: bool,
     claims: Vec<u32>,
 }
 impl Device {
@@ -143,7 +144,7 @@ impl Device {
             ));
         }
         let mut config = [0];
-        if head[17] > 1 {
+        if head[17] > 1 || endpoint.configuration_value.is_some() {
             control(&file, 0x80, 8, 0, 0, &mut config, endpoint.open_timeout)?;
         }
         let mut offset = 18;
@@ -154,7 +155,12 @@ impl Device {
             if len < 9 {
                 return Err(Error::new(ErrorCode::Io, "Invalid configuration length"));
             }
-            if head[17] == 1 || prefix[5] == config[0] {
+            if endpoint
+                .configuration_value
+                .map_or(head[17] == 1 || prefix[5] == config[0], |wanted| {
+                    wanted == prefix[5]
+                })
+            {
                 let mut bytes = vec![0; usize::from(len)];
                 file.read_exact_at(&mut bytes, offset).map_err(io_error)?;
                 let layout = parse_configuration(&bytes, endpoint, |i| accept(vid, pid, i))?;
@@ -172,11 +178,18 @@ impl Device {
                     pid,
                     revision: u16::from_le_bytes([head[12], head[13]]),
                     layout,
+                    detach_kernel_driver: endpoint.detach_kernel_driver.unwrap_or(true),
                     claims: Vec::new(),
                 };
                 let ep = device.layout.endpoints;
+                if endpoint.configuration_value.is_some() && prefix[5] != config[0] {
+                    let mut value = u32::from(prefix[5]);
+                    // SAFETY: USBDEVFS_SETCONFIGURATION reads one configuration number.
+                    unsafe { ioctl(&device.file, libc::_IOR::<u32>(USB, 5), &mut value) }
+                        .map_err(io_error)?;
+                }
                 device.claim(ep.interface)?;
-                if ep.alternate != 0 {
+                if ep.alternate != 0 || endpoint.alternate_setting.is_some() {
                     let mut alt = [u32::from(ep.interface), u32::from(ep.alternate)];
                     // SAFETY: the two u32 fields match usbdevfs_setinterface.
                     unsafe { ioctl(&device.file, libc::_IOR::<[u32; 2]>(USB, 4), &mut alt) }
@@ -200,8 +213,9 @@ impl Device {
             driver: [0; 256],
         };
         // SAFETY: claim has the usbdevfs_disconnect_claim layout and lives through the call.
-        let detached = unsafe { ioctl(&self.file, DISCONNECT_CLAIM, &mut claim) };
-        if detached.is_err() {
+        let attached = !self.detach_kernel_driver
+            || unsafe { ioctl(&self.file, DISCONNECT_CLAIM, &mut claim) }.is_err();
+        if attached {
             // SAFETY: CLAIMINTERFACE reads one interface number.
             unsafe { ioctl(&self.file, libc::_IOR::<u32>(USB, 15), &mut interface) }
                 .map_err(io_error)?;

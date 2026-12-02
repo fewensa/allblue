@@ -1,11 +1,12 @@
 #include "common.h"
 
-enum { DATA, STATE, DISCOVER };
+enum { DATA, STATE, DISCOVER, PACKET };
 typedef struct {
     int kind;
     int32_t state;
     size_t length;
     allblue_device_t *device;
+    const char *service, *characteristic;
     uint8_t data[];
 } Event;
 typedef struct {
@@ -27,6 +28,17 @@ static void deliver(napi_env env, napi_value fn, void *ctx, void *data) {
     if (env && fn) {
         napi_value arg, receiver;
         if (e->kind == DATA) arg = bytes(env, e->data, e->length);
+        else if (e->kind == PACKET) {
+            napi_create_object(env, &arg);
+            napi_set_named_property(env, arg, "data", bytes(env, e->data, e->length));
+            if (e->service && e->characteristic) {
+                napi_value service, characteristic;
+                napi_create_string_utf8(env, e->service, NAPI_AUTO_LENGTH, &service);
+                napi_create_string_utf8(env, e->characteristic, NAPI_AUTO_LENGTH, &characteristic);
+                napi_set_named_property(env, arg, "serviceUuid", service);
+                napi_set_named_property(env, arg, "characteristicUuid", characteristic);
+            }
+        }
         else if (e->kind == STATE) arg = integer(env, e->state);
         else arg = device_value(env, e->device);
         napi_get_undefined(env, &receiver);
@@ -45,6 +57,23 @@ static void on_data(const uint8_t *p, size_t n, void *ctx) {
     if (!e) return;
     if (n) memcpy(e->data, p, n);
     e->length = n;
+    post(ctx, e);
+}
+static void on_packet(const uint8_t *p, size_t n, const char *service, const char *characteristic, void *ctx) {
+    const size_t uuid_pair_size = service && characteristic ? 74 : 0;
+    if (n > SIZE_MAX - sizeof(Event) - uuid_pair_size) return;
+    Event *e = calloc(1, sizeof(Event) + n + uuid_pair_size);
+    if (!e) return;
+    e->kind = PACKET;
+    e->length = n;
+    if (n) memcpy(e->data, p, n);
+    if (uuid_pair_size) {
+        char *ids = (char *)(e->data + n);
+        memcpy(ids, service, 37);
+        memcpy(ids + 37, characteristic, 37);
+        e->service = ids;
+        e->characteristic = ids + 37;
+    }
     post(ctx, e);
 }
 static void on_state(int32_t state, void *ctx) {
@@ -98,10 +127,11 @@ napi_value observe(napi_env env, napi_callback_info info) {
     napi_value args[4], label, token;
     void *ctx;
     int64_t kind, option;
-    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], DATA, DISCOVER, &kind) ||
+    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], DATA, PACKET, &kind) ||
         !number(env, args[2], 0, UINT32_MAX, &option)) return NULL;
     Binding *b = ctx;
     if (!b->loaded) return fail(env, "Library not loaded");
+    if (kind == PACKET && !b->api.allblue_channel_watch_packets) return fail(env,"Native library does not support packet watchers");
     Channel *c = NULL;
     if (kind != DISCOVER) {
         c = channel_arg(env, args[1]);
@@ -115,7 +145,7 @@ napi_value observe(napi_env env, napi_callback_info info) {
     w->env = env;
     napi_create_string_utf8(env, "ALLBlue subscription", NAPI_AUTO_LENGTH, &label);
     w->flushed = calloc(1, sizeof(*w->flushed));
-    if (!w->flushed || napi_create_threadsafe_function(env, args[3], NULL, label, kind == DATA ? (size_t)option : 0,
+    if (!w->flushed || napi_create_threadsafe_function(env, args[3], NULL, label, (kind == DATA || kind == PACKET) ? (size_t)option : 0,
             1, w->flushed, flushed, NULL, deliver, &w->notify) != napi_ok) {
         free(w->flushed);
         free(w);
@@ -129,6 +159,7 @@ napi_value observe(napi_env env, napi_callback_info info) {
         ++c->users;
     }
     if (kind == DATA) status = w->api.allblue_channel_watch(c->raw, on_data, w, &w->id);
+    else if (kind == PACKET) status = w->api.allblue_channel_watch_packets(c->raw, on_packet, w, &w->id);
     else if (kind == STATE) status = w->api.allblue_channel_watch_state(c->raw, on_state, w, &w->id);
     else status = w->api.allblue_discover((int32_t)option, NULL, on_device, w, &w->discovery);
     if (status) {

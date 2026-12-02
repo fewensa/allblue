@@ -5,6 +5,9 @@ use core::any::Any;
 /// channel state so a driver can retain the sink for its entire lifetime.
 pub trait InboundSink: Send + Sync + 'static {
     fn push_data(&self, bytes: &[u8]);
+    fn push_packet(&self, bytes: &[u8], _source: crate::PacketSource) {
+        self.push_data(bytes);
+    }
     fn push_flow_control(&self, bytes: &[u8]);
     fn notify_write_ready(&self);
     fn notify_state_changed(&self, state: ConnectionState);
