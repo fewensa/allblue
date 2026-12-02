@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, ThreadId};
 
@@ -9,10 +8,10 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 struct Activity {
     stopped: bool,
-    threads: HashMap<ThreadId, usize>,
+    threads: Vec<ThreadId>,
 }
 
-/// Count nested foreign calls per thread so cancellation can safely re-enter.
+/// Each live foreign call has one entry, including calls nested on the same thread.
 #[derive(Default)]
 pub(crate) struct Callbacks {
     activity: Mutex<Activity>,
@@ -25,7 +24,7 @@ impl Callbacks {
             return None;
         }
         let id = thread::current().id();
-        *active.threads.entry(id).or_default() += 1;
+        active.threads.push(id);
         Some(Invocation(self, id))
     }
     pub(crate) fn stop(&self) {
@@ -43,7 +42,7 @@ impl Callbacks {
     pub(crate) fn reentrant(&self) -> bool {
         lock(&self.activity)
             .threads
-            .contains_key(&thread::current().id())
+            .contains(&thread::current().id())
     }
     pub(crate) fn drain(&self) {
         drop(
@@ -57,11 +56,8 @@ pub(crate) struct Invocation<'a>(&'a Callbacks, ThreadId);
 impl Drop for Invocation<'_> {
     fn drop(&mut self) {
         let mut active = lock(&self.0.activity);
-        if let Some(depth) = active.threads.get_mut(&self.1) {
-            *depth -= 1;
-            if *depth == 0 {
-                active.threads.remove(&self.1);
-            }
+        if let Some(index) = active.threads.iter().rposition(|id| *id == self.1) {
+            active.threads.swap_remove(index);
         }
         if active.threads.is_empty() {
             self.0.drained.notify_all();

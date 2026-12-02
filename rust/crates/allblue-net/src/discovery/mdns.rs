@@ -9,6 +9,7 @@ use socket2::Type;
 use std::{
     io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use wire::{Record, Value};
@@ -17,7 +18,7 @@ pub(super) struct Browser {
     socket: UdpSocket,
     dest: SocketAddr,
     bind: NetworkBinding,
-    services: Vec<(String, String, NetProtocol)>,
+    services: Arc<[(String, String, NetProtocol)]>,
     cache: Vec<(Record, Instant)>,
     last: Option<Instant>,
 }
@@ -61,6 +62,7 @@ pub(super) fn prepare(cfg: &NetDiscoveryConfig, links: &[Interface]) -> io::Resu
         wire::query(&full, wire::PTR)?;
         services.push((s.clone(), full, protocol));
     }
+    let services: Arc<[_]> = services.into();
     let mut out = Vec::new();
     for link in links {
         let Some(ip) = link.binding.local_ip else {
@@ -111,7 +113,7 @@ impl Browser {
         Ok(())
     }
     fn resolve(&self, scan: &Scan, ask: bool) -> io::Result<()> {
-        for (service, full, protocol) in &self.services {
+        for (service, full, protocol) in self.services.iter() {
             if ask {
                 self.ask(full, wire::PTR)?
             }
