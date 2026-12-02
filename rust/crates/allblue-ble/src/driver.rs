@@ -28,6 +28,13 @@ pub trait BleBackend: Send + Sync {
 
 /// Operations on one connected peripheral. Methods may invoke callbacks synchronously.
 pub trait BleConnection: Send + Sync {
+    #[cfg(target_vendor = "apple")]
+    fn corebluetooth_handles(&self) -> Result<(*mut std::ffi::c_void, *mut std::ffi::c_void)> {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "Expected CoreBluetooth connection",
+        ))
+    }
     fn services(&self) -> Result<Vec<DiscoveredService>>;
     /// Install readiness, link-loss and error callbacks. Fail if already disconnected.
     fn attach(&self, sink: Arc<dyn InboundSink>) -> Result<()>;
@@ -76,6 +83,13 @@ impl BleChannelDriver {
             endpoint.connect_timeout,
             endpoint.preferred_mtu.map(|n| n.clamp(23, 517)),
         )?;
+        Self::open_connection(connection, endpoint)
+    }
+
+    pub(crate) fn open_connection(
+        connection: Arc<dyn BleConnection>,
+        endpoint: BleEndpoint,
+    ) -> Result<Channel> {
         let result = (|| {
             let profile = resolve_gatt_profile(&connection.services()?, &endpoint)?;
             let mut config = endpoint.channel;
@@ -84,10 +98,14 @@ impl BleChannelDriver {
                 connection.attach(sink.clone())?;
                 if let Some(flow) = profile.flow_uuid {
                     let sink = sink.clone();
+                    let source = allblue_core::PacketSource {
+                        service_uuid: profile.service_uuid.0,
+                        characteristic_uuid: flow.0,
+                    };
                     connection.subscribe(
                         profile.service_uuid,
                         flow,
-                        Arc::new(move |b| sink.push_flow_control(b)),
+                        Arc::new(move |b| sink.push_flow_packet(b, source)),
                     )?;
                 }
                 if let Some(notify) = profile.notify_uuid {
@@ -113,6 +131,10 @@ impl BleChannelDriver {
         result
     }
 
+    #[cfg(target_vendor = "apple")]
+    pub fn corebluetooth_handles(&self) -> Result<(*mut std::ffi::c_void, *mut std::ffi::c_void)> {
+        self.connection.corebluetooth_handles()
+    }
     pub fn profile(&self) -> &ResolvedProfile {
         &self.profile
     }

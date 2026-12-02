@@ -49,6 +49,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 python3 - "$root/c/include/allblue/$stem.h" "$symbols" "$stem" "$family" > "$tmp/api" <<'PY'
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -57,7 +58,9 @@ if override:
     names = {line.strip().removeprefix("_") for line in Path(override).read_text().splitlines()
              if line.strip()}
 else:
-    text = re.sub(r"/\*.*?\*/|//[^\n]*", " ", Path(header).read_text(), flags=re.S)
+    # Select platform declarations before collecting the public ABI roots.
+    apple = "-D__APPLE__=1" if family == "apple" else "-U__APPLE__"
+    text = subprocess.check_output(["cc", "-E", "-P", "-x", "c", apple, header], text=True)
     names = set(re.findall(r"\b(" + stem + r"_[a-zA-Z0-9_]+)\s*\((?!\s*\*)", text))
 if not names or any(not re.fullmatch(stem + r"_\w+", name, re.ASCII) for name in names):
     sys.exit("Empty or invalid public symbol list")

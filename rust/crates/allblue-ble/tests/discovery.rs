@@ -56,6 +56,7 @@ fn discovery_filters_complete_ble_details_and_stops_each_scan_on_drop() -> allbl
             connectable: true,
             service_uuids: vec!["ff00".into()],
             manufacturer_data: vec![(12, vec![1, 2, 3])],
+            ..Default::default()
         },
     };
     let backend = MockBleBackend::new(MockPeripheral::new(device.clone(), vec![]));

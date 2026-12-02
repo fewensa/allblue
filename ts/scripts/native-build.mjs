@@ -9,7 +9,9 @@ export function buildNative(pkg, directory = "build/native", options = []) {
   const hid = pkg === "hid";
   const stem = hid ? "allblue_hid" : "allblue";
   const header = readFileSync(join(include, "allblue", stem + ".h"), "utf8");
-  const symbols = [...header.matchAll(/^([\w *]+?)\b(allblue_\w+)\(([^;]*)\);/gm)]
+  // Native Objective-C handles are outside the portable Node API, including when cross-building.
+  const portable = header.replace(/^#(?:ifdef __APPLE__|if defined\(__APPLE__\))$[\s\S]*?^#endif\b[^\n]*/gm, "");
+  const symbols = [...portable.matchAll(/^([\w *]+?)\b(allblue_\w+)\(([^;]*)\);/gm)]
     .filter(([line, , name]) => name.startsWith(stem + "_") && !line.trimStart().startsWith("typedef"));
   mkdirSync(directory, { recursive: true });
   const fields = symbols.map(([, result, name, args]) => `  ${result} (*${name})(${args});`);

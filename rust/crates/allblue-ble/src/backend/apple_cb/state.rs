@@ -24,6 +24,9 @@ pub(super) fn advertisement(p: Peripheral) -> Advertisement {
         id: p.id,
         name: p.name,
         detail: BleDetail {
+            local_name: p.local_name,
+            tx_power_level: p.tx_power_level,
+            service_data: p.service_data,
             rssi: p.rssi,
             connectable: p.connectable,
             service_uuids: p
@@ -176,7 +179,7 @@ impl State {
                     self.deliver(move || s.advertisement(advertisement(peripheral)));
                 }
             }
-            Event::Data(i, result) if p.reads.contains_key(&i) => {
+            Event::Read(i, result) => {
                 if let Some(reader) = p.reads.remove(&i) {
                     let _ = reader.send(result);
                 }

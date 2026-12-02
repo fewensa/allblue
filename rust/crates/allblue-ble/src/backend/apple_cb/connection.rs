@@ -32,6 +32,9 @@ impl Connection {
     }
 }
 impl BleConnection for Connection {
+    fn corebluetooth_handles(&self) -> Result<(*mut std::ffi::c_void, *mut std::ffi::c_void)> {
+        self.session.central.handles()
+    }
     fn services(&self) -> Result<Vec<DiscoveredService>> {
         let _request = lock(&self.operation);
         self.session.central.services()?;
@@ -106,13 +109,6 @@ impl BleConnection for Connection {
             let mut p = lock(&self.session.state.pending);
             if let Some(e) = &p.closed {
                 return Err(e.clone());
-            }
-            // CoreBluetooth uses the same callback for reads and notifications.
-            if p.handlers.contains_key(&id) {
-                return Err(Error::new(
-                    ErrorCode::Busy,
-                    "Notifications active on read characteristic",
-                ));
             }
             if p.reads.contains_key(&id) {
                 return Err(Error::new(ErrorCode::Busy, "Read already pending"));

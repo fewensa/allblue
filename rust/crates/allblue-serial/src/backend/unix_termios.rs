@@ -25,6 +25,28 @@ fn errno(e: rustix::io::Errno) -> Error {
     io_error(e.into())
 }
 
+fn exclusive(result: rustix::io::Result<()>) -> Result<()> {
+    use rustix::io::Errno;
+    match result {
+        Ok(()) | Err(Errno::NOTTY) => Ok(()),
+        // Android SELinux may deny exclusive mode even on an already-open PTY.
+        #[cfg(target_os = "android")]
+        Err(Errno::ACCESS | Errno::PERM) => Ok(()),
+        Err(e) => Err(errno(e)),
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn exclusive_mode_permission_policy() {
+    use rustix::io::Errno;
+    assert!(exclusive(Err(Errno::NOTTY)).is_ok());
+    for e in [Errno::ACCESS, Errno::PERM] {
+        assert_eq!(exclusive(Err(e)).is_ok(), cfg!(target_os = "android"));
+    }
+    assert!(exclusive(Err(Errno::BADF)).is_err());
+}
+
 impl SerialBackend for UnixTermiosBackend {
     fn list_ports(&self) -> Result<Vec<ALLBlueDevice>> {
         #[cfg(target_os = "android")]
@@ -66,10 +88,7 @@ impl SerialBackend for UnixTermiosBackend {
                     io_error(e)
                 }
             })?;
-        match termios::ioctl_tiocexcl(&file) {
-            Ok(()) | Err(rustix::io::Errno::NOTTY) => (),
-            Err(e) => return Err(errno(e)),
-        }
+        exclusive(termios::ioctl_tiocexcl(&file))?;
         let port = Port {
             file,
             wake,

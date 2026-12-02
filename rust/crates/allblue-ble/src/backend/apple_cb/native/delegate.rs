@@ -1,4 +1,8 @@
-use super::{event::Event, peripheral};
+use super::{
+    event::Event,
+    peripheral,
+    read::{Action, Reads},
+};
 use allblue_core::{Error, ErrorCode, Result};
 use allblue_pal::objc_ext::RetainedObjcPtr as Retained;
 use objc2::{
@@ -14,10 +18,12 @@ use std::{
 };
 
 pub(super) struct Fields {
+    scan: Option<super::interop::NativeScan>,
     pub emit: Arc<dyn Fn(Event) + Send + Sync>,
     pub target: RefCell<Option<String>>,
     pub peripheral: RefCell<Option<Retained<CBPeripheral>>>,
     pub handles: RefCell<Vec<Retained<CBCharacteristic>>>,
+    pub reads: RefCell<Reads>,
     pending: Cell<usize>,
     discovery_error: RefCell<Option<Error>>,
 }
@@ -79,6 +85,14 @@ define_class!(
                     c.stopScan();
                 }
                 self.connect(c, p);
+            } else if let Some(scan) = &self.ivars().scan {
+                let ad_view =
+                    super::super::state::advertisement(peripheral::advertisement(p, ad, rssi));
+                scan(
+                    ad_view,
+                    std::ptr::from_ref(p).cast_mut().cast(),
+                    std::ptr::from_ref(ad).cast_mut().cast(),
+                );
             } else {
                 self.emit(Event::Advertisement(peripheral::advertisement(p, ad, rssi)));
             }
@@ -137,33 +151,29 @@ define_class!(
             }
         }
         #[unsafe(method(peripheral:didUpdateNotificationStateForCharacteristic:error:))]
-        fn subscribed(&self, _: &CBPeripheral, c: &CBCharacteristic, error: Option<&NSError>) {
-            let result = status(error).and_then(|()| {
-                // SAFETY: CoreBluetooth supplies the characteristic after updating its CCCD.
-                if unsafe { c.isNotifying() } {
-                    Ok(())
-                } else {
-                    Err(Error::new(ErrorCode::Io, "Notifications were not enabled"))
-                }
-            });
-            self.emit(Event::Subscription(result));
+        fn subscribed(&self, p: &CBPeripheral, c: &CBCharacteristic, error: Option<&NSError>) {
+            if let Some(i) = self.index(c) {
+                // SAFETY: this characteristic was supplied by the delegate.
+                let notifying = unsafe { c.isNotifying() };
+                let action =
+                    self.ivars()
+                        .reads
+                        .borrow_mut()
+                        .subscription(i, notifying, status(error));
+                self.apply(i, p, c, action);
+            }
         }
         #[unsafe(method(peripheral:didUpdateValueForCharacteristic:error:))]
-        fn value(&self, _: &CBPeripheral, c: &CBCharacteristic, error: Option<&NSError>) {
-            let index = self
-                .ivars()
-                .handles
-                .borrow()
-                .iter()
-                .position(|old| std::ptr::eq(&**old, c));
-            if let Some(i) = index {
+        fn value(&self, p: &CBPeripheral, c: &CBCharacteristic, error: Option<&NSError>) {
+            if let Some(i) = self.index(c) {
                 let result = status(error).and_then(|()| {
                     // SAFETY: Copy the immutable value before returning from its delegate callback.
                     unsafe { c.value() }
                         .map(|b| b.to_vec())
                         .ok_or_else(|| Error::new(ErrorCode::Io, "Missing characteristic value"))
                 });
-                self.emit(Event::Data(i, result));
+                let action = self.ivars().reads.borrow_mut().value(i, result);
+                self.apply(i, p, c, action);
             }
         }
         #[unsafe(method(peripheral:didWriteValueForCharacteristic:error:))]
@@ -182,18 +192,42 @@ define_class!(
 );
 
 impl Delegate {
-    pub(super) fn new(emit: Arc<dyn Fn(Event) + Send + Sync>) -> Retained<Self> {
+    pub(super) fn new(
+        emit: Arc<dyn Fn(Event) + Send + Sync>,
+        scan: Option<super::interop::NativeScan>,
+    ) -> Retained<Self> {
         let fields = Fields {
+            scan,
             emit,
             target: Default::default(),
             peripheral: Default::default(),
             handles: Default::default(),
+            reads: Default::default(),
             pending: Cell::new(0),
             discovery_error: Default::default(),
         };
         let this = Self::alloc().set_ivars(fields);
         // SAFETY: All ivars are initialized before calling NSObject's initializer.
         unsafe { msg_send![super(this), init] }
+    }
+    fn index(&self, c: &CBCharacteristic) -> Option<usize> {
+        self.ivars()
+            .handles
+            .borrow()
+            .iter()
+            .position(|old| std::ptr::eq(&**old, c))
+    }
+    pub(super) fn apply(&self, i: usize, p: &CBPeripheral, c: &CBCharacteristic, action: Action) {
+        // SAFETY: p and c belong to this session on its serial queue.
+        unsafe {
+            match action {
+                Action::Read => p.readValueForCharacteristic(c),
+                Action::Notify(enabled) => p.setNotifyValue_forCharacteristic(enabled, c),
+                Action::Notification(value) => self.emit(Event::Data(i, value)),
+                Action::Complete(value) => self.emit(Event::Read(i, value)),
+                Action::Subscription(result) => self.emit(Event::Subscription(result)),
+            }
+        }
     }
     pub(super) fn emit(&self, event: Event) {
         (self.ivars().emit)(event);

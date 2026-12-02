@@ -14,6 +14,9 @@ pub(super) fn snapshot(p: &CBPeripheral) -> Peripheral {
         id: id(p),
         // SAFETY: Reading the name of the retained peripheral on its delegate queue.
         name: unsafe { p.name() }.map(|s| s.to_string()),
+        local_name: None,
+        tx_power_level: None,
+        service_data: Vec::new(),
         rssi: 0,
         connectable: true,
         services: vec![],
@@ -41,7 +44,7 @@ pub(super) fn advertisement(
         .objectForKey(name)
         .and_then(|o| o.downcast::<NSString>().ok())
     {
-        result.name = Some(name.to_string());
+        result.local_name = Some(name.to_string());
     }
     if let Some(list) = ad
         .objectForKey(services)
@@ -53,6 +56,34 @@ pub(super) fn advertisement(
                 result
                     .services
                     .push(unsafe { uuid.UUIDString() }.to_string());
+            }
+        }
+    }
+    // SAFETY: CoreBluetooth provides these keys in the discovery dictionary.
+    let (power, service_data) = unsafe {
+        (
+            CBAdvertisementDataTxPowerLevelKey,
+            CBAdvertisementDataServiceDataKey,
+        )
+    };
+    result.tx_power_level = ad
+        .objectForKey(power)
+        .and_then(|v| v.downcast::<NSNumber>().ok())
+        .map(|n| n.shortValue());
+    if let Some(fields) = ad
+        .objectForKey(service_data)
+        .and_then(|v| v.downcast::<NSDictionary>().ok())
+    {
+        let (keys, values) = fields.to_vecs();
+        for (key, value) in keys.iter().zip(values.iter()) {
+            if let (Some(uuid), Some(data)) =
+                (key.downcast_ref::<CBUUID>(), value.downcast_ref::<NSData>())
+            {
+                // SAFETY: the dictionary key was checked to be a CBUUID.
+                let id = unsafe { uuid.UUIDString() }.to_string();
+                if let Ok(id) = id.parse::<crate::Uuid>() {
+                    result.service_data.push((id.to_string(), data.to_vec()));
+                }
             }
         }
     }

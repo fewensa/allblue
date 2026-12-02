@@ -9,6 +9,9 @@ pub trait InboundSink: Send + Sync + 'static {
         self.push_data(bytes);
     }
     fn push_flow_control(&self, bytes: &[u8]);
+    fn push_flow_packet(&self, bytes: &[u8], _source: crate::PacketSource) {
+        self.push_flow_control(bytes);
+    }
     fn notify_write_ready(&self);
     fn notify_state_changed(&self, state: ConnectionState);
     fn report_error(&self, err: Error);

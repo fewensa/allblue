@@ -9,6 +9,7 @@ fn device(kind: Transport, id: &str) -> ALLBlueDevice {
             connectable: true,
             service_uuids: vec![],
             manufacturer_data: vec![],
+            ..Default::default()
         }),
         Transport::Classic => DeviceDetail::Classic(ClassicDetail {
             class_of_device: None,

@@ -254,6 +254,32 @@ mod enabled {
         Err(failure.unwrap_or_else(|| Error::new(ErrorCode::NotFound, "USB device not found")))
     }
 
+    // A successful OUT ZLP is progress only for an empty request. Retry a
+    // nonempty payload after a ZLP without advancing its offset.
+    fn completed_write(
+        result: rusb::Result<usize>,
+        empty: bool,
+        expired: bool,
+    ) -> Option<Result<usize>> {
+        match result {
+            Ok(0) if !empty && expired => Some(Err(Error::timeout())),
+            Ok(0) if !empty => None,
+            Err(rusb::Error::Timeout | rusb::Error::Interrupted) if !expired => None,
+            other => Some(other.map_err(error)),
+        }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn zero_length_bulk_completion() {
+        assert!(matches!(completed_write(Ok(0), true, false), Some(Ok(0))));
+        assert!(completed_write(Ok(0), false, false).is_none());
+        assert!(matches!(completed_write(Ok(2), false, false), Some(Ok(2))));
+        assert!(
+            matches!(completed_write(Ok(0), false, true), Some(Err(e)) if e.code() == ErrorCode::Timeout)
+        );
+    }
+
     const SLICE: Duration = Duration::from_millis(8);
     struct Connection {
         handle: Arc<DeviceHandle<Context>>,
@@ -267,10 +293,13 @@ mod enabled {
         fn write_packet(&self, bytes: &[u8]) -> Result<usize> {
             let start = Instant::now();
             while !self.worker.cancellation().is_closed() {
-                match self.handle.write_bulk(self.output, bytes, SLICE) {
-                    Err(rusb::Error::Timeout | rusb::Error::Interrupted)
-                        if start.elapsed() < Duration::from_secs(5) => {}
-                    result => return result.map_err(error),
+                let result = self.handle.write_bulk(self.output, bytes, SLICE);
+                if let Some(done) = completed_write(
+                    result,
+                    bytes.is_empty(),
+                    start.elapsed() >= Duration::from_secs(5),
+                ) {
+                    return done;
                 }
             }
             Err(Error::disconnected())

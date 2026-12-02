@@ -27,7 +27,7 @@ pub unsafe extern "C" fn allblue_channel_watch(
         }
     })
 }
-/// Packet callback data and canonical UUID strings are borrowed until the callback returns.
+/// Packet callbacks include BLE flow-control frames. Data and UUIDs are borrowed until return.
 /// Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_channel_watch_packets(

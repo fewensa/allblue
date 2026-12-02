@@ -10,8 +10,11 @@ pub enum Transport {
     Net = 5,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BleDetail {
+    pub local_name: Option<String>,
+    pub tx_power_level: Option<i16>,
+    pub service_data: Vec<(String, Vec<u8>)>,
     pub rssi: i16,
     pub connectable: bool,
     pub service_uuids: Vec<String>,

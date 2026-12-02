@@ -48,6 +48,8 @@ mod ble;
     )
 ))]
 mod classic;
+#[cfg(target_vendor = "apple")]
+mod corebluetooth;
 #[cfg(any(
     feature = "ble",
     feature = "classic",

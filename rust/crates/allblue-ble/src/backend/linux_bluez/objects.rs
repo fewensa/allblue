@@ -56,6 +56,9 @@ pub(super) fn advertisement(path: &str, props: &Props) -> Advertisement {
             connectable: true,
             service_uuids: strings(props, "UUIDs").to_vec(),
             manufacturer_data,
+            local_name: string(props, "Name").map(str::to_owned),
+            tx_power_level: props.get("TxPower").and_then(Property::rssi),
+            ..Default::default()
         },
     }
 }
