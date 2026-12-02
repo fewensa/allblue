@@ -44,6 +44,11 @@ android {
             all { test ->
                 test.jvmArgs("-Xcheck:jni")
                 test.maxParallelForks = 1
+                test.systemProperty(
+                    "robolectric.dependency.repo.url",
+                    "https://maven-central.storage-download.googleapis.com/maven2",
+                )
+                test.systemProperty("robolectric.dependency.repo.id", "central")
                 System.getProperty("allblue.lib.dir")?.let { dir ->
                     test.systemProperty("allblue.lib.dir", dir)
                 }
