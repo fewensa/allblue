@@ -119,7 +119,7 @@ class WebUsbAdapter implements WebTransportAdapter {
   constructor(
     private readonly device: WebUsbDevice,
     private readonly pipe: SelectedUsbPipe,
-    private readonly pullMode: boolean,
+    readonly pullMode: boolean,
   ) {}
 
   async start(callbacks: WebTransportCallbacks): Promise<void> {
@@ -138,15 +138,15 @@ class WebUsbAdapter implements WebTransportAdapter {
     if (!this.pullMode) this.requestRead();
   }
 
-  requestRead(length?: number): void {
+  requestRead(length?: number, onEmpty?: () => void): void {
     const endpoint = this.pipe.inEndpoint;
     if (this.reading || this.closed || !endpoint || !this.callbacks) return;
     this.reading = true;
     const size = this.pullMode && length !== undefined ? length : Math.max(endpoint.packetSize || 64, 512);
-    void this.readTransfer(endpoint, this.callbacks, size);
+    void this.readTransfer(endpoint, this.callbacks, size, onEmpty);
   }
 
-  private async readTransfer(endpoint: WebUsbEndpoint, callbacks: WebTransportCallbacks, length: number): Promise<void> {
+  private async readTransfer(endpoint: WebUsbEndpoint, callbacks: WebTransportCallbacks, length: number, onEmpty?: () => void): Promise<void> {
     try {
       const result = await this.device.transferIn(endpoint.endpointNumber, length);
       if (this.closed) return;
@@ -157,7 +157,9 @@ class WebUsbAdapter implements WebTransportAdapter {
         if (!this.closed) callbacks.onReadError(new IoError(`WebUSB transferIn failed with status ${result.status}`));
         return;
       }
-      callbacks.onData(result.data ? copyBuffer(result.data) : new Uint8Array());
+      const bytes = result.data ? copyBuffer(result.data) : new Uint8Array();
+      if (this.pullMode && !bytes.length) onEmpty?.();
+      callbacks.onData(bytes);
     } catch (error) {
       if (!this.closed) {
         const mapped = mapWebError(error, "WebUSB transferIn failed");

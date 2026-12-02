@@ -77,11 +77,24 @@ export interface NetDiscoveryOptions {
 }
 export type WifiSecurity = "open" | "wpa2Personal" | "wpa3Personal";
 export type SsidMatch = { kind: "exact" | "prefix"; value: string };
+export type WifiBand = "2.4ghz" | "5ghz" | "6ghz" | "unknown";
+export function wifiBandFromFrequencyMhz(mhz?: number): WifiBand {
+  if (mhz !== undefined) {
+    if (mhz >= 2400 && mhz <= 2500) return "2.4ghz";
+    if (mhz >= 4900 && mhz <= 5900) return "5ghz";
+    if (mhz >= 5925 && mhz <= 7125) return "6ghz";
+  }
+  return "unknown";
+}
 export interface WifiAccessPoint {
   readonly security?: WifiSecurity;
   readonly ssid: string;
   readonly bssid?: string;
   readonly secure?: boolean;
+  readonly rssiDbm?: number;
+  readonly frequencyMhz?: number;
+  readonly seenTimestampMs?: number;
+  readonly band?: WifiBand;
   readonly signalStrength?: number;
   readonly frequency?: number;
 }

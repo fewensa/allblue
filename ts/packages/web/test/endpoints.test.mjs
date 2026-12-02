@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
@@ -149,8 +150,7 @@ for (const pullMode of [false, true]) {
   });
 }
 
-test("WebUSB pull mode requests exactly the caller's read length", async t => {
-  const transfers = [];
+function pullUsb(t, transferIn) {
   const alt = { alternateSetting: 0, interfaceClass: 7, endpoints: [
     { type: "bulk", direction: "out", endpointNumber: 1 },
     { type: "bulk", direction: "in", endpointNumber: 2, packetSize: 64 },
@@ -158,15 +158,50 @@ test("WebUSB pull mode requests exactly the caller's read length", async t => {
   const device = {
     opened: true, async open() {}, configuration: { interfaces: [{ interfaceNumber: 0, alternate: alt, alternates: [alt] }] },
     async claimInterface() {}, async releaseInterface() {}, async close() {},
-    async transferIn(ep, length) {
-      transfers.push([ep, length]);
-      return { status: "ok", data: new DataView(new ArrayBuffer(length)) };
-    },
+    transferIn,
   };
   navigatorFor(t, { usb: {} });
+  return device;
+}
+
+test("WebUSB pull mode requests exactly the caller's read length", async t => {
+  const transfers = [];
+  const device = pullUsb(t, async (ep, length) => {
+    transfers.push([ep, length]);
+    return { status: "ok", data: new DataView(new ArrayBuffer(length)) };
+  });
   const channel = await ALLBlue.open({ transport: "usb", device, pullMode: true });
   t.after(() => channel.close());
   assert.deepEqual(transfers, []);
   for (const length of [7, 3]) assert.equal((await channel.read(length)).length, length);
   assert.deepEqual(transfers, [[2, 7], [2, 3]]);
 });
+
+for (const [format, sdk] of [
+  ["ESM", await import("@allbluex/web")],
+  ["CJS", createRequire(import.meta.url)("@allbluex/web")],
+]) {
+  sdk.configureWasm(await readFile(wasm));
+  test(`WebUSB ${format} pull reads preserve zero-length packets and surface zero-length stalls`, async t => {
+    const calls = [];
+    const replies = [
+      { status: "ok", data: new DataView(new ArrayBuffer(0)) },
+      { status: "ok", data: new DataView(Uint8Array.of(42).buffer) },
+      { status: "stall" },
+      { status: "ok", data: new DataView(new ArrayBuffer(0)) },
+    ];
+    const device = pullUsb(t, async (ep, length) => {
+      calls.push([ep, length]);
+      assert.ok(replies.length, "unexpected transferIn");
+      return replies.shift();
+    });
+    const channel = await sdk.ALLBlue.open({ transport: "usb", device, pullMode: true });
+    t.after(() => channel.close());
+    assert.deepEqual(await channel.read(64), new Uint8Array(0));
+    assert.deepEqual(calls, [[2, 64]]);
+    assert.deepEqual(await channel.read(8), Uint8Array.of(42));
+    await assert.rejects(channel.read(0), error => error instanceof sdk.IoError && /stall/.test(error.message));
+    assert.deepEqual(await channel.read(0), new Uint8Array(0));
+    assert.deepEqual(calls, [[2, 64], [2, 8], [2, 0], [2, 0]]);
+  });
+}

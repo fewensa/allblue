@@ -2,13 +2,19 @@ import { DisconnectedError, PacketTooBigError, UnsupportedError, type ALLBlueCha
   type ConnectionState, type CustomFlowConfig, type ReadOptions, type SignalOptions, type WatchOptions,
   type WriteMode, type WriteOptions } from "@allbluex/core";
 import { call, type MiniAppBleApi, type ValueEvent } from "./host.js";
-import { noResponse, notifies, uuid, type Handles } from "./profile.js";
+import { notifies, uuid, type Handles } from "./profile.js";
 import { Ring, size } from "./ring.js";
 import { router } from "./router.js";
 import { Broadcast, writable } from "./streams.js";
 import { bounded, check, Wakeup } from "./wait.js";
 
 const dispose: typeof Symbol.asyncDispose = Symbol.asyncDispose ?? Symbol.for("Symbol.asyncDispose");
+export type MiniAppWriteType = "write" | "writeNoResponse" | "omit";
+export interface MiniAppBleEndpoint extends BleEndpoint { writeType?: MiniAppWriteType }
+export interface MiniAppBleWriteOptions extends Omit<WriteOptions, "mode"> {
+  mode?: WriteMode | "passthrough";
+  writeType?: MiniAppWriteType;
+}
 type Balance = { credits: number; mtu: number | undefined };
 
 export class MiniAppBleChannel implements ALLBlueChannel {
@@ -21,13 +27,13 @@ export class MiniAppBleChannel implements ALLBlueChannel {
   private permits = new Wakeup();
   private ivt: Balance = { credits: 0, mtu: undefined };
   private custom: (Balance & { config: CustomFlowConfig }) | undefined;
-  private linkPayload = 20;
+  private linkPayload?: number;
   private mtuEvents = 0;
   private writes = Promise.resolve();
   private closing: Promise<void> | undefined;
   readonly writable: WritableStream<Uint8Array>;
 
-  constructor(private api: MiniAppBleApi, private deviceId: string, private ep: BleEndpoint,
+  constructor(private api: MiniAppBleApi, private deviceId: string, private ep: MiniAppBleEndpoint,
     private handles: Handles, private android: boolean) {
     this.ring = new Ring(ep.ringCapacity ?? 65536);
     if (ep.overrideChunkSize !== undefined) size(ep.overrideChunkSize, 1);
@@ -92,17 +98,29 @@ export class MiniAppBleChannel implements ALLBlueChannel {
   }
   private packetSize(mode: WriteMode) {
     const peer = mode === "ivt-ff03" ? this.ivt.mtu : mode === "custom-flow" ? this.custom?.mtu : undefined;
-    return Math.min(this.ep.overrideChunkSize ?? Infinity, this.linkPayload, peer ?? Infinity);
+    const limit = this.linkPayload ?? this.ep.overrideChunkSize ?? peer ?? 20;
+    return Math.min(limit, this.ep.overrideChunkSize ?? Infinity, peer ?? Infinity);
   }
   get maxPacketSize() { return this.packetSize(this.mode()); }
-  write(bytes: Uint8Array, { mode, signal }: WriteOptions = {}) {
-    const op = this.writes.then(() => this.send(bytes, this.mode(mode), signal));
+  write(bytes: Uint8Array, { mode, signal, writeType = this.ep.writeType }: MiniAppBleWriteOptions = {}) {
+    const op = this.writes.then(() => {
+      this.connected();
+      check(signal);
+      return mode === "passthrough" ? this.writePacket(bytes, writeType)
+        : this.send(bytes, this.mode(mode), writeType, signal);
+    });
     this.writes = op.catch(() => {});
     return bounded(() => op, signal);
   }
-  private async send(bytes: Uint8Array, mode: WriteMode, signal?: AbortSignal) {
-    this.connected();
-    check(signal);
+  private async writePacket(chunk: Uint8Array, requested?: MiniAppWriteType) {
+    const value = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength && chunk.buffer instanceof ArrayBuffer
+      ? chunk.buffer : chunk.slice().buffer;
+    const writeType = requested ?? (this.ep.writeWithResponse === false ? "writeNoResponse" : "omit");
+    await call(this.api, "writeBLECharacteristicValue", {
+      ...this.address(this.handles.write.uuid), value, ...(writeType !== "omit" && { writeType }),
+    });
+  }
+  private async send(bytes: Uint8Array, mode: WriteMode, writeType?: MiniAppWriteType, signal?: AbortSignal) {
     if (mode === "single-packet" && bytes.length > this.packetSize(mode)) throw new PacketTooBigError("Payload exceeds MTU");
     let offset = 0;
     while (offset < bytes.length) {
@@ -112,15 +130,9 @@ export class MiniAppBleChannel implements ALLBlueChannel {
       if (mode === "custom-flow" && !balance) throw new UnsupportedError("Custom flow is not configured");
       if (balance && balance.credits <= 0) { await this.permits.wait(signal); continue; }
       const chunk = bytes.subarray(offset, offset + this.packetSize(mode));
-      const value = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength && chunk.buffer instanceof ArrayBuffer
-        ? chunk.buffer : chunk.slice().buffer;
-      const char = this.handles.write;
-      const response = this.ep.writeWithResponse ?? !noResponse(char);
       if (balance) balance.credits--;
       try {
-        await call(this.api, "writeBLECharacteristicValue", {
-          ...this.address(char.uuid), value, writeType: response ? "write" : "writeNoResponse",
-        });
+        await this.writePacket(chunk, writeType);
       } catch (error) { if (balance) balance.credits++; throw error; }
       offset += chunk.length;
     }

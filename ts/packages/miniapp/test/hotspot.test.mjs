@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMiniAppALLBlue, DeviceUnavailableError, DisconnectedError, IoError, MiniAppWifiHotspot,
-  PermissionDeniedError, PermissionError, TimeoutError, UnsupportedError } from "../build/index.mjs";
+  PermissionDeniedError, PermissionError, TimeoutError, UnsupportedError, wifiBandFromFrequencyMhz } from "../build/index.mjs";
 import { events, fixture, tick } from "./net-host.mjs";
 
 const accessPoint = { SSID: "test network", BSSID: "test-bssid", secure: true, signalStrength: 64 };
@@ -25,7 +25,7 @@ test("wx Android scan listens before requesting, returns access points and relea
   globalThis.wx = api;
   t.after(() => delete globalThis.wx);
   const points = await new MiniAppWifiHotspot().scan();
-  assert.deepEqual(points, [{ ssid: accessPoint.SSID, bssid: accessPoint.BSSID, secure: true, signalStrength: 64 }]);
+  assert.deepEqual(points, [{ ssid: accessPoint.SSID, bssid: accessPoint.BSSID, secure: true, signalStrength: 64, rssiDbm: -68, band: "unknown" }]);
   assert.equal(api.listeners(), 0);
   assert.deepEqual(calls, ["start", "stop"]);
 });
@@ -110,4 +110,33 @@ test("Android TCP waits for native BSSID binding and cleans up a socket lost dur
   tcp[1].emit("Close");
   await assert.rejects(failed, DisconnectedError);
   assert.ok(tcp.every(socket => !socket.listeners() && !socket.bindingListeners()));
+});
+
+test("scan, current network, and session info share normalized radio measurements", async t => {
+  const { api } = radio();
+  const raw = { ...accessPoint, RSSI: -47, frequency: 5180, timestamp: 12345 };
+  const expected = { ssid: raw.SSID, bssid: raw.BSSID, secure: true, signalStrength: 64,
+    rssiDbm: -47, frequency: 5180, frequencyMhz: 5180, seenTimestampMs: 12345, band: "5ghz" };
+  api.getWifiList = async () => ({ wifiList: [raw, { SSID: "weak", signalStrength: -80, frequency: 2412 }] });
+  api.getConnectedWifi = async () => ({ wifi: raw });
+  api.connectWifi = async () => ({ wifi: { ...raw, frequency: 5955 } });
+  const helper = new MiniAppWifiHotspot({ api });
+  const [first, second] = await helper.scan();
+  assert.deepEqual(first, expected);
+  assert.deepEqual(second, { ssid: "weak", signalStrength: -80, rssiDbm: -80, frequency: 2412,
+    frequencyMhz: 2412, band: "2.4ghz" });
+  const binding = { bindWifi: true, bssid: raw.BSSID };
+  assert.deepEqual(await helper.currentNetwork(), { ...expected, binding });
+  const session = await helper.connect({ ssid: raw.SSID });
+  t.after(() => session.close());
+  assert.deepEqual(session.info, { ...expected, binding, frequency: 5955, frequencyMhz: 5955, band: "6ghz" });
+});
+
+test("Wi-Fi bands include their boundary frequencies and report unknown across gaps", () => {
+  for (const [band, frequencies] of [
+    ["2.4ghz", [2400, 2500]], ["5ghz", [4900, 5900]], ["6ghz", [5925, 7125]],
+    ["unknown", [undefined, 2399, 2501, 4899, 5901, 5924, 7126]],
+  ]) {
+    for (const frequency of frequencies) assert.equal(wifiBandFromFrequencyMhz(frequency), band);
+  }
 });
