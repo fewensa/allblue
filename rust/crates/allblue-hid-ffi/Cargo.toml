@@ -1,5 +1,6 @@
 [package]
 name = "allblue-hid-ffi"
+description = "C ABI for ALLBlue HID device discovery and report I/O"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +11,7 @@ repository.workspace = true
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
-allblue-hid = { path = "../allblue-hid" }
+allblue-hid = { version = "0.1.0", path = "../allblue-hid" }
 futures-core = "0.3"
 
 [lints.rust]

@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import test from "node:test";
-import { ALLBlue } from "@allblue/node";
+import { ALLBlue } from "@allbluex/node";
 
 test("Linux serial PTY exchanges binary bytes in both directions", { skip: process.platform !== "linux" }, async () => {
   const peer = spawn("python3", ["-u", "-c", [

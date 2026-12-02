@@ -25,7 +25,7 @@ case "${SDK_LANE:?missing SDK lane}" in
         done ;;
     python)
         python3 -m venv .venv-py
-        .venv-py/bin/pip install --upgrade pip pytest
+        .venv-py/bin/pip install --upgrade pip pytest hatchling
         .venv-py/bin/pip install -e python/allblue -e python/allblue-hid
         .venv-py/bin/pytest python/allblue/tests
         .venv-py/bin/pytest python/allblue-hid/tests ;;

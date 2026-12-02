@@ -182,7 +182,7 @@ def prepare_from_dist(repo_root, dist_dir, run_id, sync_mod):
     print(f"Prepared {len(sync_mod.OUTPUTS)} SDK hash-pin files for v{version} ({count} assets, commit {source_commit}).")
     print("\nNext steps:")
     print("  1. Review and commit only the synced SDK hash-pin files:")
-    print("     git add c/ dart/ go/ python/ ts/ jvm/ zig/ dotnet/ swift/")
+    print("     git add " + " ".join(path for _, path, _ in sync_mod.OUTPUTS))
     print(f'     git commit -m "chore(release): sync SDK SHA-256 pins for v{version}"')
     print("  2. Push main and tag (auto-promotes verified dry-run artifacts):")
     print(f"     git tag v{version} && git push origin main v{version}")
@@ -206,7 +206,7 @@ def main():
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     parser.add_argument("--run-id", help="Green release.yml dry-run workflow ID to download release-dist from")
     parser.add_argument("--dist-dir", type=Path, help="Local release-dist directory with manifest.json")
-    parser.add_argument("--check-populated", action="store_true", help="Verify all 13 SDK pin files are populated")
+    parser.add_argument("--check-populated", action="store_true", help="Verify all SDK pin files are populated")
     parser.add_argument("--version", help="Release SemVer X.Y.Z for --check-populated (default: rust/Cargo.toml)")
     parser.add_argument("--verify-promotion-diff", metavar="SOURCE..TARGET",
                         help="Verify only allowed release-metadata files changed between commits")

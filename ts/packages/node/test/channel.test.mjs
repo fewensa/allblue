@@ -3,12 +3,12 @@ import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import { ALLBlue, ALLBlueError, DisconnectedError, PacketTooBigError, TimeoutError,
-  bleProfiles, openCustomLoopback, writeModes } from "@allblue/node";
+  bleProfiles, openCustomLoopback, writeModes } from "@allbluex/node";
 
 test("ESM and CommonJS consumers share error classes and ABI codes", () => {
   const require = createRequire(import.meta.url);
-  assert.equal(ALLBlueError, require("@allblue/core").ALLBlueError);
-  assert.equal(ALLBlue, require("@allblue/node").ALLBlue);
+  assert.equal(ALLBlueError, require("@allbluex/core").ALLBlueError);
+  assert.equal(ALLBlue, require("@allbluex/node").ALLBlue);
   assert.deepEqual(Object.values(writeModes), [0, 1, 2, 3, 1000]);
   assert.deepEqual(Object.values(bleProfiles), [0, 1, 2, 1000]);
 });

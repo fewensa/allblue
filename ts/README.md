@@ -1,7 +1,7 @@
 # ALLBlue TypeScript SDK
 
-`@allblue/core` defines the transport, device, channel and error contracts.
-`@allblue/node` opens native channels through the ABI v1 shared library and a Node-API v8 addon. Both packages support ECMAScript modules and CommonJS.
+`@allbluex/core` defines the transport, device, channel and error contracts.
+`@allbluex/node` opens native channels through the ABI v1 shared library and a Node-API v8 addon. The `allbluex` package selects the Node.js or browser implementation. Both packages support ECMAScript modules and CommonJS.
 
 ## Build and test
 
@@ -23,7 +23,7 @@ The tests use Node 24 for native `await using` syntax. The Linux serial test use
 ## Open a serial channel
 
 ```ts
-import { ALLBlue } from "@allblue/node";
+import { ALLBlue } from "@allbluex/node";
 
 await using channel = await ALLBlue.open({ transport: "serial", path: "/dev/ttyUSB0", baudRate: 115200 });
 await channel.write(Uint8Array.of(0x10, 0x04, 0x01));
@@ -33,6 +33,8 @@ const reply = await channel.readExact(1, { timeoutMs: 2000 });
 Each `watch()` subscription receives its own copy of incoming packets. Reading or clearing the channel buffer affects only pull reads. Cancel a reader or abort its signal to unregister that subscription. Aborting an in-flight read or write closes its channel to interrupt the native operation. Pre-aborted operations leave the channel available. A custom flow parser runs synchronously on the JavaScript thread and returns a credit or MTU decision.
 
 ## Native library resolution
+
+The Node.js and HID packages load the Node-API v8 addon from `prebuilds/<platform>-<arch>/` when available, with the local addon in `build/` as a fallback.
 
 An explicit `ALLBLUE_LIB_DIR` takes precedence and accepts both release names and Cargo's `_ffi` names. Set `ALLBLUE_BUILD_FROM_SOURCE=1` in a checkout to compile the release-ffi profile from cached Cargo dependencies. Otherwise the resolver verifies the library against the shared cache's `.complete` marker. On a miss it locks the target, downloads the release archive and checks its pinned SHA-256 before extraction and atomic publication.
 

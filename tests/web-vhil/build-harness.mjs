@@ -18,10 +18,10 @@ await esbuild.build({
   conditions: ["browser", "import", "default"],
   nodePaths: [resolve(repoRoot, "ts/node_modules")],
   alias: {
-    allblue: resolve(repoRoot, "ts/packages/allblue/build/web/index.web.js"),
-    "@allblue/web": resolve(repoRoot, "ts/packages/web/build/esm/index.js"),
-    "@allblue/core": resolve(repoRoot, "ts/packages/core/build/index.js"),
-    "@allblue/hid": resolve(repoRoot, "ts/packages/hid/build/web/index.web.js"),
+    allbluex: resolve(repoRoot, "ts/packages/allblue/build/web/index.web.js"),
+    "@allbluex/web": resolve(repoRoot, "ts/packages/web/build/esm/index.js"),
+    "@allbluex/core": resolve(repoRoot, "ts/packages/core/build/index.js"),
+    "@allbluex/hid": resolve(repoRoot, "ts/packages/hid/build/web/index.web.js"),
   },
 });
 

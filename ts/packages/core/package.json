@@ -1,6 +1,15 @@
 {
-  "name": "@allblue/core",
+  "name": "@allbluex/core",
   "version": "0.1.0",
+  "description": "Shared ALLBlue device, transport, and channel interfaces",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fewensa/allblue.git",
+    "directory": "ts/packages/core"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=18"

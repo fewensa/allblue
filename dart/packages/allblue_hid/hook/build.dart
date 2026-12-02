@@ -1,9 +1,8 @@
 import 'dart:io';
 
+import 'package:allblue_hid/src/hook/resolver.dart';
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
-
-import 'resolver.dart';
 
 void main(List<String> args) async {
   await build(args, (input, output) async {

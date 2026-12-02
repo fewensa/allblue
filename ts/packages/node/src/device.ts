@@ -1,4 +1,4 @@
-import type { ALLBlueDevice, DeviceDetail, Endpoint } from "@allblue/core";
+import type { ALLBlueDevice, DeviceDetail, Endpoint } from "@allbluex/core";
 export interface RawDevice {
   transport: number; id: string; name: string | null; path: string | null;
   vid: number; pid: number; interfaceNumber: number; serialNumber: string | null;

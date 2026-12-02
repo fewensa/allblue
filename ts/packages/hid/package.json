@@ -1,6 +1,15 @@
 {
-  "name": "@allblue/hid",
+  "name": "@allbluex/hid",
   "version": "0.1.0",
+  "description": "HID device discovery and report I/O for Node.js and browsers",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fewensa/allblue.git",
+    "directory": "ts/packages/hid"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=18"
@@ -58,6 +67,7 @@
     "build/*.d.mts",
     "build/*.node",
     "build/web",
+    "prebuilds",
     "scripts/install.cjs"
   ],
   "scripts": {

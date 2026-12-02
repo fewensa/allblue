@@ -4,6 +4,7 @@ from __future__ import annotations
 from functools import lru_cache
 from importlib import import_module, util
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -116,14 +117,30 @@ def get_build_hook() -> Any:
                 return
             included[str(license_file)] = f"{MODULE}/LICENSE"
             included[str(_reference_path())] = f"{MODULE}/_release.py"
-            sys.path.insert(0, str(Path(self.root) / "src"))
-            try:
-                library = resolve()
-            finally:
-                sys.path.pop(0)
-            platform_tag = sysconfig.get_platform().replace("-", "_").replace(".", "_")
+            platform_tag = os.environ.get("ALLBLUE_WHEEL_TAG")
+            directory = os.environ.get("ALLBLUE_LIB_DIR")
+            filename = os.environ.get("ALLBLUE_LIB_FILENAME")
+            if platform_tag and not re.fullmatch(r"[a-z0-9]+(?:_[a-z0-9]+)*", platform_tag):
+                raise ValueError(f"Invalid wheel platform tag: {platform_tag}")
+            if platform_tag and not directory:
+                raise ValueError("ALLBLUE_WHEEL_TAG requires ALLBLUE_LIB_DIR")
+            if filename:
+                if not directory or filename in (".", "..") or "/" in filename or "\\" in filename:
+                    raise ValueError("ALLBLUE_LIB_FILENAME must name a file in ALLBLUE_LIB_DIR")
+                library = Path(directory).resolve() / filename
+                if not library.is_file():
+                    raise FileNotFoundError(library)
+            else:
+                filename = _member().name
+                sys.path.insert(0, str(root / "src"))
+                try:
+                    library = resolve()
+                finally:
+                    sys.path.pop(0)
+            if not platform_tag:
+                platform_tag = sysconfig.get_platform().replace("-", "_").replace(".", "_")
             build_data["tag"] = f"py3-none-{platform_tag}"
             build_data["pure_python"] = False
-            included[str(library)] = f"{MODULE}/_libs/{_member().name}"
+            included[str(library)] = f"{MODULE}/_libs/{filename}"
 
     return NativeBuild

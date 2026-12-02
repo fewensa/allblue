@@ -1,4 +1,6 @@
-import { errorFromStatus } from "@allblue/core";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { errorFromStatus } from "@allbluex/core";
 import type { RawDevice } from "./device.js";
 
 export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Clear, SetFlow, Close }
@@ -17,7 +19,9 @@ export interface Binding {
 }
 let binding: Binding | undefined;
 export function addon(): Binding {
-  return binding ??= require("./allblue_node.node") as Binding;
+  if (binding) return binding;
+  const prebuilt = join(__dirname, "../prebuilds", `${process.platform}-${process.arch}`, "allblue_node.node");
+  return binding = require(existsSync(prebuilt) ? prebuilt : "./allblue_node.node") as Binding;
 }
 export function translate(error: unknown): unknown {
   if (error instanceof Error && "status" in error && typeof error.status === "number") {

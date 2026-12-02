@@ -1,5 +1,5 @@
 import { writeModes, DisconnectedError, type ALLBlueChannel, type ConnectionState,
-  type CustomFlowConfig, type ReadOptions, type WriteOptions, type WatchOptions, type SignalOptions } from "@allblue/core";
+  type CustomFlowConfig, type ReadOptions, type WriteOptions, type WatchOptions, type SignalOptions } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind, type Handle } from "./binding.js";
 import { abortable } from "./abort.js";
 import { nativeFlow } from "./endpoint.js";

@@ -15,16 +15,16 @@
       "node"
     ],
     "paths": {
-      "allblue": [
+      "allbluex": [
         "../../ts/packages/allblue/build/web/index.web.d.ts"
       ],
-      "@allblue/web": [
+      "@allbluex/web": [
         "../../ts/packages/web/build/esm/index.d.ts"
       ],
-      "@allblue/core": [
+      "@allbluex/core": [
         "../../ts/packages/core/build/index.d.ts"
       ],
-      "@allblue/hid": [
+      "@allbluex/hid": [
         "../../ts/packages/hid/build/web/index.web.d.ts"
       ]
     },

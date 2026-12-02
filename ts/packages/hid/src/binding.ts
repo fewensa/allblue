@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { hidBusFromCode, hidErrorFromStatus, type ALLBlueHidInfo, type HidInputReport } from "./hid_types.js";
 
 export const enum HidOp {
@@ -54,7 +56,9 @@ export interface HidNativeBinding {
 let cachedBinding: HidNativeBinding | undefined;
 
 export function hidAddon(): HidNativeBinding {
-  return (cachedBinding ??= require("./allblue_hid_node.node") as HidNativeBinding);
+  if (cachedBinding) return cachedBinding;
+  const prebuilt = join(__dirname, "../prebuilds", `${process.platform}-${process.arch}`, "allblue_hid_node.node");
+  return cachedBinding = require(existsSync(prebuilt) ? prebuilt : "./allblue_hid_node.node") as HidNativeBinding;
 }
 
 export function translateHidError(error: unknown): unknown {

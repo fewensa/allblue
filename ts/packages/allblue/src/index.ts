@@ -1,2 +1,2 @@
-export * from "@allblue/core";
-export { ALLBlue, NodeALLBlueChannel, openCustomLoopback } from "@allblue/node";
+export * from "@allbluex/core";
+export { ALLBlue, NodeALLBlueChannel, openCustomLoopback } from "@allbluex/node";

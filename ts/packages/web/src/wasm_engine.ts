@@ -4,7 +4,7 @@ import {
   writeModes,
   type ConnectionState,
   type WriteMode,
-} from "@allblue/core";
+} from "@allbluex/core";
 
 export const WASM_ABI_VERSION = 1;
 

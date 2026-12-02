@@ -6,7 +6,7 @@ import {
   type ALLBlueDevice,
   type BleEndpoint,
   type WriteMode,
-} from "@allblue/core";
+} from "@allbluex/core";
 import {
   WebALLBlueChannel,
   type WebTransportAdapter,

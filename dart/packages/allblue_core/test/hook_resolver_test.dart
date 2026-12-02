@@ -1,14 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:allblue_core/src/hook/archive_extract.dart';
+import 'package:allblue_core/src/hook/resolver.dart';
 import 'package:archive/archive.dart';
 import 'package:code_assets/code_assets.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-
-import '../hook/archive_extract.dart';
-import '../hook/resolver.dart';
 
 List<int> _buildTarGz(Map<String, List<int>> files) {
   final archive = Archive();

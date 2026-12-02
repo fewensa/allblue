@@ -1,4 +1,4 @@
-import { bleProfiles, transports, writeModes, type CustomFlowConfig, type Endpoint } from "@allblue/core";
+import { bleProfiles, transports, writeModes, type CustomFlowConfig, type Endpoint } from "@allbluex/core";
 export function nativeFlow(flow: CustomFlowConfig) {
   return { initialMtu: flow.initialMtu, initialCredits: flow.initialCredits, parsePacket: flow.parsePacket.bind(flow) };
 }

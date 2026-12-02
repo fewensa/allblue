@@ -7,7 +7,7 @@ import {
   type ALLBlueDevice,
   type UsbEndpoint,
   type WriteMode,
-} from "@allblue/core";
+} from "@allbluex/core";
 import {
   WebALLBlueChannel,
   type WebTransportAdapter,

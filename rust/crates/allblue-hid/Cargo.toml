@@ -1,5 +1,6 @@
 [package]
 name = "allblue-hid"
+description = "Cross-platform HID device discovery and report I/O"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-allblue-pal = { path = "../allblue-pal" }
+allblue-pal = { version = "0.1.0", path = "../allblue-pal" }
 futures-core = "0.3"
 
 [target.'cfg(target_os = "android")'.dependencies]

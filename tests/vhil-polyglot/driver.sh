@@ -36,7 +36,7 @@ case "$1" in
     ts_node)
         cd ts
         pnpm install --frozen-lockfile --ignore-scripts
-        pnpm --filter @allblue/node... --filter @allblue/hid build
+        pnpm --filter @allbluex/node... --filter @allbluex/hid build
         run node "$suite/ts_node/smoke.mjs" ;;
     jvm)
         jvm/gradlew --max-workers=4 -p jvm :allblue-java:jar :allblue-hid:jar

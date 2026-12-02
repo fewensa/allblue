@@ -12,7 +12,7 @@ import {
   type WatchOptions,
   type WriteMode,
   type WriteOptions,
-} from "@allblue/core";
+} from "@allbluex/core";
 import { WasmChannelEngine, loadWasmRuntime, type WasmRuntime } from "./wasm_engine.js";
 
 export interface WebTransportCallbacks {

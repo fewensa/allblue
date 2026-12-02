@@ -3,29 +3,29 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:code_assets/code_assets.dart';
-import 'package:path/path.dart' as p;
 
 import 'archive_extract.dart';
 import 'native_hashes.dart';
+import 'sha256.dart';
 import 'target_spec.dart';
 
 export 'target_spec.dart';
 
 /// Callback signature for running `cargo` during source builds (injectable).
-typedef SourceBuildRunner = Future<ProcessResult> Function(
+typedef HidSourceBuildRunner = Future<ProcessResult> Function(
   String executable,
   List<String> arguments, {
   required String workingDirectory,
   required Map<String, String> environment,
 });
 
-/// Implements the RFC-0003 4-step pinned native library resolver.
-final class NativeBinaryResolver {
-  NativeBinaryResolver({
-    this.version = kAllblueNativeVersion,
+/// Implements the RFC-0003 4-step pinned native library resolver for `allblue-hid`.
+final class HidNativeBinaryResolver {
+  HidNativeBinaryResolver({
+    this.version = kAllblueHidNativeVersion,
     Map<String, String>? hashes,
     Map<String, String>? environment,
-    SourceBuildRunner? runProcess,
+    HidSourceBuildRunner? runProcess,
     HttpClient Function()? httpClientFactory,
   })  : hashes = hashes ?? nativeHashes,
         environment = environment ?? Platform.environment,
@@ -35,7 +35,7 @@ final class NativeBinaryResolver {
   final String version;
   final Map<String, String> hashes;
   final Map<String, String> environment;
-  final SourceBuildRunner _runProcess;
+  final HidSourceBuildRunner _runProcess;
   final HttpClient Function() _httpClientFactory;
 
   static Future<ProcessResult> _defaultRunProcess(
@@ -60,39 +60,40 @@ final class NativeBinaryResolver {
     }
     if (Platform.isMacOS) {
       final home = environment['HOME'] ?? '';
-      return Directory(p.join(home, 'Library', 'Caches', 'allblue'));
+      return Directory(
+          joinPath(<String>[home, 'Library', 'Caches', 'allblue']));
     }
     if (Platform.isWindows) {
       final localAppData =
           environment['LOCALAPPDATA'] ?? environment['USERPROFILE'] ?? '.';
-      return Directory(p.join(localAppData, 'allblue', 'cache'));
+      return Directory(joinPath(<String>[localAppData, 'allblue', 'cache']));
     }
     final home = environment['HOME'] ?? '.';
-    return Directory(p.join(home, '.cache', 'allblue'));
+    return Directory(joinPath(<String>[home, '.cache', 'allblue']));
   }
 
   /// Executes the 4-step resolver for [target] given [packageRoot].
-  Future<ResolvedNativeLibrary> resolve({
-    required NativeTargetSpec target,
+  Future<ResolvedHidNativeLibrary> resolve({
+    required HidNativeTargetSpec target,
     required Uri packageRoot,
   }) async {
     final libDir = environment['ALLBLUE_LIB_DIR']?.trim();
     if (libDir != null && libDir.isNotEmpty) {
       final found = _findInDirectory(Directory(libDir), target);
       if (found == null) {
-        throw NativeResolutionFailedException(
+        throw HidNativeResolutionFailedException(
           'ALLBLUE_LIB_DIR ($libDir) is missing ${target.libraryFileName} '
           'or ${target.ffiLibraryFileName}',
         );
       }
-      return ResolvedNativeLibrary(
+      return ResolvedHidNativeLibrary(
         linkMode: DynamicLoadingBundled(),
         file: found,
       );
     }
 
     if (target.useLookupInProcess) {
-      return ResolvedNativeLibrary(linkMode: LookupInProcess());
+      return ResolvedHidNativeLibrary(linkMode: LookupInProcess());
     }
 
     final cache = cacheDirectory();
@@ -104,37 +105,41 @@ final class NativeBinaryResolver {
         target: target,
         packageRoot: packageRoot,
       );
-      return ResolvedNativeLibrary(
+      return ResolvedHidNativeLibrary(
         linkMode: DynamicLoadingBundled(),
         file: built,
       );
     }
 
     final dest = Directory(
-      p.join(cache.path, 'v$version', 'allblue', target.targetId),
+      joinPath(
+          <String>[cache.path, 'v$version', 'allblue-hid', target.targetId]),
     );
     final primary = File(
-      p.joinAll([dest.path, ...target.primaryRelativePath.split('/')]),
+      joinPath(<String>[dest.path, ...target.primaryRelativePath.split('/')]),
     );
     if (await _isCacheVerified(dest, primary)) {
-      return ResolvedNativeLibrary(
+      return ResolvedHidNativeLibrary(
         linkMode: DynamicLoadingBundled(),
         file: primary,
       );
     }
 
     final lockFile = File(
-      p.join(cache.path, 'v$version-allblue-${target.targetId}.lock'),
+      joinPath(<String>[
+        cache.path,
+        'v$version-allblue-hid-${target.targetId}.lock',
+      ]),
     );
     return _withFileLock(lockFile, () async {
       if (await _isCacheVerified(dest, primary)) {
-        return ResolvedNativeLibrary(
+        return ResolvedHidNativeLibrary(
           linkMode: DynamicLoadingBundled(),
           file: primary,
         );
       }
       if (environment['ALLBLUE_OFFLINE']?.trim() == '1') {
-        throw OfflineCacheMissException(
+        throw HidOfflineCacheMissException(
           'No verified offline cache at ${dest.path}',
         );
       }
@@ -142,8 +147,8 @@ final class NativeBinaryResolver {
       final expectedSha = hashes[asset]?.trim().toLowerCase();
       if (expectedSha == null ||
           !RegExp(r'^[0-9a-f]{64}$').hasMatch(expectedSha)) {
-        throw MissingHashPinException(
-          'No pinned SHA-256 hash recorded for $asset in hook/native_hashes.dart',
+        throw HidMissingHashPinException(
+          'No pinned SHA-256 hash recorded for $asset in lib/src/hook/native_hashes.dart',
         );
       }
       await _downloadAndExtract(
@@ -153,7 +158,7 @@ final class NativeBinaryResolver {
         asset: asset,
         expectedSha: expectedSha,
       );
-      return ResolvedNativeLibrary(
+      return ResolvedHidNativeLibrary(
         linkMode: DynamicLoadingBundled(),
         file: primary,
       );
@@ -162,7 +167,7 @@ final class NativeBinaryResolver {
 
   /// Attempts to locate an already-built workspace library in a dev checkout.
   File? findWorkspaceDevLibrary({
-    required NativeTargetSpec target,
+    required HidNativeTargetSpec target,
     required Uri packageRoot,
   }) {
     final repoRoot = _findRepoRoot(packageRoot);
@@ -170,11 +175,13 @@ final class NativeBinaryResolver {
       return null;
     }
     final targetDir = environment['CARGO_TARGET_DIR'] ??
-        p.join(repoRoot.path, 'rust', 'target');
+        joinPath(<String>[repoRoot.path, 'rust', 'target']);
     final candidates = <Directory>[
-      Directory(p.join(targetDir, target.rustTriple, 'release-ffi')),
-      Directory(p.join(targetDir, 'release-ffi')),
-      Directory(p.join(targetDir, 'debug')),
+      Directory(
+          joinPath(<String>[targetDir, target.rustTriple, 'release-ffi'])),
+      Directory(joinPath(<String>[targetDir, 'release-ffi'])),
+      Directory(joinPath(<String>[targetDir, 'release'])),
+      Directory(joinPath(<String>[targetDir, 'debug'])),
     ];
     for (final dir in candidates) {
       final hit = _findInDirectory(dir, target);
@@ -185,11 +192,11 @@ final class NativeBinaryResolver {
     return null;
   }
 
-  File? _findInDirectory(Directory dir, NativeTargetSpec target) {
+  File? _findInDirectory(Directory dir, HidNativeTargetSpec target) {
     final candidates = <String>[
-      p.join(dir.path, target.libraryFileName),
-      p.join(dir.path, target.ffiLibraryFileName),
-      p.joinAll([dir.path, ...target.primaryRelativePath.split('/')]),
+      joinPath(<String>[dir.path, target.libraryFileName]),
+      joinPath(<String>[dir.path, target.ffiLibraryFileName]),
+      joinPath(<String>[dir.path, ...target.primaryRelativePath.split('/')]),
     ];
     for (final candidate in candidates) {
       final file = File(candidate);
@@ -203,7 +210,9 @@ final class NativeBinaryResolver {
   Directory? _findRepoRoot(Uri packageRoot) {
     var current = Directory.fromUri(packageRoot);
     for (var depth = 0; depth < 6; depth++) {
-      final manifest = File(p.join(current.path, 'rust', 'Cargo.toml'));
+      final manifest = File(
+        joinPath(<String>[current.path, 'rust', 'Cargo.toml']),
+      );
       if (manifest.existsSync()) {
         return current;
       }
@@ -218,26 +227,26 @@ final class NativeBinaryResolver {
 
   Future<File> _buildFromSource({
     required Directory cache,
-    required NativeTargetSpec target,
+    required HidNativeTargetSpec target,
     required Uri packageRoot,
   }) async {
     final repoRoot = _findRepoRoot(packageRoot);
     if (repoRoot == null) {
-      throw NativeResolutionFailedException(
+      throw HidNativeResolutionFailedException(
         'ALLBLUE_BUILD_FROM_SOURCE requires rust/Cargo.toml above '
         '${packageRoot.toFilePath()}',
       );
     }
-    final lockFile = File(p.join(cache.path, '.lock'));
+    final lockFile = File(joinPath(<String>[cache.path, '.lock']));
     return _withFileLock(lockFile, () async {
       final targetDir = environment['CARGO_TARGET_DIR'] ??
-          p.join(repoRoot.path, 'rust', 'target');
+          joinPath(<String>[repoRoot.path, 'rust', 'target']);
       final args = <String>[
         'build',
         '--manifest-path',
-        p.join(repoRoot.path, 'rust', 'Cargo.toml'),
+        joinPath(<String>[repoRoot.path, 'rust', 'Cargo.toml']),
         '-p',
-        'allblue-ffi',
+        'allblue-hid-ffi',
         '--profile',
         'release-ffi',
         '--target-dir',
@@ -254,27 +263,30 @@ final class NativeBinaryResolver {
         environment: env,
       );
       if (result.exitCode != 0) {
-        throw NativeResolutionFailedException(
+        throw HidNativeResolutionFailedException(
           'cargo build failed (${result.exitCode}): ${result.stderr}',
         );
       }
-      final outDir = Directory(p.join(targetDir, 'release-ffi'));
+      final outDir = Directory(joinPath(<String>[targetDir, 'release-ffi']));
       final built = _findInDirectory(outDir, target);
       if (built == null) {
-        throw NativeResolutionFailedException(
+        throw HidNativeResolutionFailedException(
           'cargo build did not produce ${target.ffiLibraryFileName} in '
           '${outDir.path}',
         );
       }
       final destDir = Directory(
-        p.join(cache.path, 'from-source', version, target.targetId),
+        joinPath(<String>[cache.path, 'from-source', version, target.targetId]),
       );
       await destDir.create(recursive: true);
       final nonce = _nonce();
       final temp = File(
-        p.join(destDir.path, '${target.libraryFileName}.$nonce.tmp'),
+        joinPath(
+            <String>[destDir.path, '${target.libraryFileName}.$nonce.tmp']),
       );
-      final finalFile = File(p.join(destDir.path, target.libraryFileName));
+      final finalFile = File(
+        joinPath(<String>[destDir.path, target.libraryFileName]),
+      );
       try {
         await built.copy(temp.path);
         await temp.rename(finalFile.path);
@@ -288,7 +300,7 @@ final class NativeBinaryResolver {
   }
 
   Future<bool> _isCacheVerified(Directory dest, File primary) async {
-    final marker = File(p.join(dest.path, '.complete'));
+    final marker = File(joinPath(<String>[dest.path, '.complete']));
     if (!marker.existsSync() || !primary.existsSync()) {
       return false;
     }
@@ -307,18 +319,20 @@ final class NativeBinaryResolver {
   Future<void> _downloadAndExtract({
     required Directory cache,
     required Directory dest,
-    required NativeTargetSpec target,
+    required HidNativeTargetSpec target,
     required String asset,
     required String expectedSha,
   }) async {
-    final staging = Directory(p.join(cache.path, 'staging'));
+    final staging = Directory(joinPath(<String>[cache.path, 'staging']));
     await staging.create(recursive: true);
     final nonce = _nonce();
-    final archiveFile = File(p.join(staging.path, '$asset.tmp.$nonce'));
-    final extractDir = Directory(p.join(staging.path, 'extract.$nonce'));
+    final archiveFile =
+        File(joinPath(<String>[staging.path, '$asset.tmp.$nonce']));
+    final extractDir =
+        Directory(joinPath(<String>[staging.path, 'extract.$nonce']));
 
-    final rawMirror =
-        environment['ALLBLUE_MIRROR_URL']?.trim() ?? kDefaultAllblueMirrorUrl;
+    final rawMirror = environment['ALLBLUE_MIRROR_URL']?.trim() ??
+        kDefaultAllblueHidMirrorUrl;
     final mirror = rawMirror.endsWith('/')
         ? rawMirror.substring(0, rawMirror.length - 1)
         : rawMirror;
@@ -328,7 +342,7 @@ final class NativeBinaryResolver {
       await _downloadWithRetry(url, archiveFile);
       final actualSha = await sha256File(archiveFile);
       if (actualSha != expectedSha) {
-        throw ChecksumMismatchException(
+        throw HidChecksumMismatchException(
           'Checksum mismatch for $asset: expected $expectedSha, got $actualSha',
         );
       }
@@ -340,10 +354,13 @@ final class NativeBinaryResolver {
         requiredPath: target.primaryRelativePath,
       );
       final extractedPrimary = File(
-        p.joinAll([extractDir.path, ...target.primaryRelativePath.split('/')]),
+        joinPath(<String>[
+          extractDir.path,
+          ...target.primaryRelativePath.split('/')
+        ]),
       );
       final primarySha = await sha256File(extractedPrimary);
-      final marker = File(p.join(extractDir.path, '.complete'));
+      final marker = File(joinPath(<String>[extractDir.path, '.complete']));
       await marker.writeAsString('$primarySha\n', flush: true);
 
       await dest.parent.create(recursive: true);
@@ -398,19 +415,19 @@ final class NativeBinaryResolver {
           }
         }
         await response.drain<void>();
-        final error = NativeResolutionFailedException(
+        final error = HidNativeResolutionFailedException(
           'HTTP ${response.statusCode} downloading $url',
         );
         if (response.statusCode < 500 || i == delays.length - 1) {
           throw error;
         }
         lastError = error;
-      } on NativeResolutionFailedException {
+      } on HidNativeResolutionFailedException {
         rethrow;
       } on Object catch (error) {
         lastError = error;
         if (i == delays.length - 1) {
-          throw NativeResolutionFailedException(
+          throw HidNativeResolutionFailedException(
             'Failed downloading $url: $error',
           );
         }
@@ -418,8 +435,9 @@ final class NativeBinaryResolver {
         client.close(force: true);
       }
     }
-    throw NativeResolutionFailedException(
-        'Failed downloading $url: $lastError');
+    throw HidNativeResolutionFailedException(
+      'Failed downloading $url: $lastError',
+    );
   }
 
   Future<T> _withFileLock<T>(File lockFile, Future<T> Function() action) async {

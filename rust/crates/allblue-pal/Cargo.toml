@@ -1,5 +1,6 @@
 [package]
 name = "allblue-pal"
+description = "Platform primitives for ALLBlue native transports"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

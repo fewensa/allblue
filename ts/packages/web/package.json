@@ -1,6 +1,15 @@
 {
-  "name": "@allblue/web",
+  "name": "@allbluex/web",
   "version": "0.1.0",
+  "description": "ALLBlue browser transports for Bluetooth, serial, and USB devices",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fewensa/allblue.git",
+    "directory": "ts/packages/web"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "engines": {
     "node": ">=18"
@@ -30,6 +39,6 @@
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
-    "@allblue/core": "workspace:*"
+    "@allbluex/core": "workspace:*"
   }
 }

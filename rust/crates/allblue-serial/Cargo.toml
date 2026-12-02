@@ -1,5 +1,6 @@
 [package]
 name = "allblue-serial"
+description = "Serial port transport for ALLBlue"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -7,8 +8,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-allblue-core = { path = "../allblue-core" }
-allblue-pal = { path = "../allblue-pal" }
+allblue-core = { version = "0.1.0", path = "../allblue-core" }
+allblue-pal = { version = "0.1.0", path = "../allblue-pal" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2"
@@ -36,4 +37,4 @@ expect_used = "deny"
 nix = { version = "0.31", features = ["term"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
-allblue-usb = { path = "../allblue-usb" }
+allblue-usb = { version = "0.1.0", path = "../allblue-usb" }
