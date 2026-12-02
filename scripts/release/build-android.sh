@@ -4,7 +4,8 @@ ndk_version="27.2.12479018"
 yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "ndk;${ndk_version}" "platforms;android-35"
 export ANDROID_NDK_HOME="${ANDROID_HOME}/ndk/${ndk_version}"
-readelf="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+llvm_bin="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+readelf="$llvm_bin/llvm-readelf"
 
 mkdir -p dist
 for pkg in allblue allblue-hid; do
@@ -25,10 +26,12 @@ for pkg in allblue allblue-hid; do
       build="$RUNNER_TEMP/jni-android-$abi"
       cmake -S jvm/allblue-jni/src/main/native -B "$build" -DCMAKE_BUILD_TYPE=MinSizeRel \
         -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-        -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-21 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+        -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-21 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
+        -DCMAKE_C_VISIBILITY_PRESET=hidden -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON
       cmake --build "$build" --parallel 4
       cp "$build/liballblue_jni.so" "$(dirname "$so")/"
     fi
+    "$llvm_bin/llvm-strip" --strip-unneeded "$(dirname "$so")"/*.so
     if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "x86_64" ]; then
       for library in "$(dirname "$so")"/*.so; do
         "$readelf" -l "$library" | awk '/^[[:space:]]*LOAD/{if ($NF != "0x4000") exit 1}'
@@ -58,6 +61,8 @@ for pkg in allblue allblue-hid; do
       exit 1
     fi
   fi
+  unzip -l "$aar"
+  unzip -v "$aar" | awk '/classes[.]jar|jni\/.*[.]so$/'
   python3 scripts/check-size-budgets.py --aar "$aar"
 done
 rm -rf platforms/android/src/main/jniLibs
