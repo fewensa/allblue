@@ -22,6 +22,10 @@ jint HID(write)(JNIEnv *env, jclass type, jlong token, jint id, jbyteArray array
     return (jint)sent;
 }
 
+void HID(clearReadBuffer)(JNIEnv *env, jclass type, jlong token) {
+    check(env, hid.clear_read_buffer(HANDLE(allblue_hid_device_t, token)), 1);
+}
+
 jbyteArray HID(read)(JNIEnv *env, jclass type, jlong token, jint capacity, jlong timeout, jint feature_id) {
     if (capacity < 0 || capacity == INT_MAX) {
         raise_java(env, "java/lang/IllegalArgumentException", "Invalid report capacity");

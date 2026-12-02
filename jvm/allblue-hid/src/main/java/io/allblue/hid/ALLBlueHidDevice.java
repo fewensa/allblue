@@ -65,6 +65,9 @@ public final class ALLBlueHidDevice implements AutoCloseable {
     public byte[] getFeatureReport(byte id, int capacity) {
         return handle.use(h -> HidNative.read(h, capacity, 0, Byte.toUnsignedInt(id)));
     }
+    public void clearReadBuffer() {
+        handle.use(h -> { HidNative.clearReadBuffer(h); return null; });
+    }
     public HidInputReport readInputReport(int capacity, Duration timeout) {
         if (timeout.isNegative()) throw new IllegalArgumentException("Negative timeout");
         byte[] report = handle.use(h -> HidNative.read(h, capacity, timeout.toMillis(), -1));
