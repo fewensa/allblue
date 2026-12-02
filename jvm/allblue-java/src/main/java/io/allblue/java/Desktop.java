@@ -5,7 +5,7 @@ import io.allblue.core.endpoint.*;
 import io.allblue.jni.*;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
+import java.util.Arrays;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
 
@@ -57,8 +57,8 @@ final class Desktop {
         Transport transport = Transport.values()[n[0]];
         DeviceDetail detail;
         switch (transport) {
-            case BLE: detail = new BleDetail(n[1], n[2] != 0, n[7], record.manufacturerData, List.of(record.services)); break;
-            case CLASSIC: detail = new ClassicDetail(n[3] != 0, n[1], List.of(record.services)); break;
+            case BLE: detail = new BleDetail(n[1], n[2] != 0, n[7], record.manufacturerData, Arrays.asList(record.services)); break;
+            case CLASSIC: detail = new ClassicDetail(n[3] != 0, n[1], Arrays.asList(record.services)); break;
             case USB: detail = new UsbDetail(n[4], n[5], n[6], t[2]); break;
             case SERIAL: detail = new SerialDetail(t[3] == null ? t[0] : t[3], n[4], n[5], t[2]); break;
             default: throw new IllegalArgumentException("Unknown device transport");

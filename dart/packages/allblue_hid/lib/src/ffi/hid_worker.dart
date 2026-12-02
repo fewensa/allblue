@@ -11,6 +11,7 @@ import '../hid_info.dart';
 import 'hid_bindings.dart';
 import 'hid_library_loader.dart';
 import 'hid_marshal.dart';
+import 'worker_start.dart';
 
 /// Result envelope sent back from a background HID worker Isolate.
 final class HidWorkerResult<T> {
@@ -56,6 +57,17 @@ final class HidIoWorker {
     final port = ReceivePort();
     _responsePort = port;
     _responseSub = port.listen((dynamic message) {
+      final failure = workerFailure(message);
+      if (failure != null) {
+        _sendPort = null;
+        if (!ready.isCompleted) ready.completeError(failure);
+        for (final call in _pending.values) {
+          call.completeError(failure);
+        }
+        _pending.clear();
+        port.close();
+        return;
+      }
       if (!ready.isCompleted && message is SendPort) {
         ready.complete(message);
         return;
@@ -65,12 +77,13 @@ final class HidIoWorker {
         _pending.remove(id)?.complete(message[1]);
       }
     });
-    await Isolate.spawn<SendPort>(
-      _hidIoWorkerMain,
-      port.sendPort,
-      debugName: 'allblue-hid-io-worker',
-    );
-    _sendPort = await ready.future;
+    try {
+      _sendPort = await startWorker(_hidIoWorkerMain, port.sendPort,
+          'allblue-hid-io-worker', port.sendPort, ready);
+    } catch (_) {
+      port.close();
+      rethrow;
+    }
   }
 
   Future<int> writeOutputReport(
@@ -208,6 +221,7 @@ final class HidIoWorker {
 }
 
 void _hidIoWorkerMain(SendPort parentPort) {
+  AllblueHidNativeLibrary.instance;
   final inbox = ReceivePort();
   parentPort.send(inbox.sendPort);
 

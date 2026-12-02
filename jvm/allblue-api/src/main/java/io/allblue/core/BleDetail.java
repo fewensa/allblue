@@ -1,6 +1,6 @@
 package io.allblue.core;
 
-import java.util.List;
+import java.util.*;
 
 public final class BleDetail implements DeviceDetail {
     private final int rssi;
@@ -14,7 +14,9 @@ public final class BleDetail implements DeviceDetail {
         this.connectable = connectable;
         this.manufacturerCompanyId = manufacturerCompanyId;
         this.manufacturerData = manufacturerData.clone();
-        this.serviceUuids = List.copyOf(serviceUuids);
+        List<String> copy = new ArrayList<>(serviceUuids);
+        copy.forEach(Objects::requireNonNull);
+        this.serviceUuids = Collections.unmodifiableList(copy);
     }
     public int rssi() { return rssi; }
     public boolean connectable() { return connectable; }

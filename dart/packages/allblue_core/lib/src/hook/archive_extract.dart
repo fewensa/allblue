@@ -101,6 +101,7 @@ Future<void> extractVerifiedArchive({
   required Directory destination,
   required bool isTarGz,
   required String requiredPath,
+  bool onlyRequired = false,
 }) async {
   final bytes = await archiveFile.readAsBytes();
   final Archive archive;
@@ -128,6 +129,7 @@ Future<void> extractVerifiedArchive({
       throw ArchiveSafetyException('Reserved .complete path in archive');
     }
     final relPosix = parts.join('/');
+    if (onlyRequired && relPosix != requiredPath) continue;
     final key = relPosix.toLowerCase();
     if (!seen.add(key)) {
       throw ArchiveSafetyException('Duplicate archive path: $relPosix');

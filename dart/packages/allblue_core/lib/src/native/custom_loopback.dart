@@ -13,6 +13,7 @@ import '../write_mode.dart';
 import 'bindings.dart';
 import 'ffi_channel.dart';
 import 'library_loader.dart';
+import 'worker_start.dart';
 
 /// Deterministic hardware-free loopback channel backed by `allblue_open_custom`.
 ///
@@ -74,7 +75,18 @@ final class CustomLoopbackChannel implements ALLBlueChannel {
 
     final parentPort = ReceivePort();
     late final StreamSubscription<dynamic> parentSub;
+    ALLBlueInternalException? terminalError;
     parentSub = parentPort.listen((dynamic message) {
+      final failure = workerFailure(message);
+      if (failure != null) {
+        terminalError ??= failure;
+        if (!readyCompleter.isCompleted) readyCompleter.completeError(failure);
+        for (final call in pendingCommands.values) {
+          call.completeError(failure);
+        }
+        pendingCommands.clear();
+        return;
+      }
       if (message is List && message.isNotEmpty) {
         final kind = message[0];
         if (kind == 'ready' && !readyCompleter.isCompleted) {
@@ -106,33 +118,40 @@ final class CustomLoopbackChannel implements ALLBlueChannel {
       }
     });
 
-    await Isolate.spawn<List<Object>>(
-      _customDriverIsolateMain,
-      <Object>[
+    late final _DriverOpenReply reply;
+    try {
+      reply = await startWorker(
+        _customDriverIsolateMain,
+        <Object>[
+          parentPort.sendPort,
+          mtuCell.address,
+          readyCell.address,
+          ringCapacity,
+          writeMode.code,
+          echoWrites,
+        ],
+        'allblue-custom-loopback',
         parentPort.sendPort,
-        mtuCell.address,
-        readyCell.address,
-        ringCapacity,
-        writeMode.code,
-        echoWrites,
-      ],
-      debugName: 'allblue-custom-loopback',
-    );
-
-    final reply = await readyCompleter.future;
-    if (reply.status != 0 || reply.sendPort == null) {
+        readyCompleter,
+      );
+      if (reply.status != 0 || reply.sendPort == null) {
+        throw ALLBlueException.fromStatus(reply.status, reply.errorMessage);
+      }
+    } catch (_) {
       await parentSub.cancel();
       parentPort.close();
       await writtenController.close();
       calloc.free(mtuCell);
       calloc.free(readyCell);
-      throw ALLBlueException.fromStatus(reply.status, reply.errorMessage);
+      rethrow;
     }
 
     final driverSendPort = reply.sendPort!;
     final sinkPtr = Pointer<AllblueCustomSink>.fromAddress(reply.sinkAddress);
 
     Future<Object?> sendDriverCmd(List<Object> payload) {
+      final error = terminalError;
+      if (error != null) return Future.error(error);
       final id = nextCmdId++;
       final completer = Completer<Object?>();
       pendingCommands[id] = completer;

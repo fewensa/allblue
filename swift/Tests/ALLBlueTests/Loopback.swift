@@ -8,7 +8,7 @@ final class Loopback: @unchecked Sendable {
     private var sink: UnsafeMutablePointer<allblue_custom_sink_t>?
     private let lock = NSLock()
     private var lengths: [Int] = []
-    var packets: [Int] { lock.withLock { lengths } }
+    var packets: [Int] { lock.whileLocked { lengths } }
 
     func open() throws -> ALLBlueChannel {
         var table = allblue_custom_driver_vtable_t()
@@ -21,7 +21,7 @@ final class Loopback: @unchecked Sendable {
         table.is_write_ready = { _ in 1 }
         table.write_packet = { ctx, bytes, n, written in
             let driver = Unmanaged<Loopback>.fromOpaque(ctx!).takeUnretainedValue()
-            driver.lock.withLock { driver.lengths.append(n) }
+            driver.lock.whileLocked { driver.lengths.append(n) }
             allblue_custom_sink_push_data(driver.sink, bytes, n)
             written?.pointee = n
             return ALLBLUE_OK

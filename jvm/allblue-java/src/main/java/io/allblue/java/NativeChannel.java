@@ -22,7 +22,7 @@ final class NativeChannel implements ALLBlueChannel {
     void pushFlow(byte[] packet) { handle.use(h -> { CoreNative.pushFlow(h, packet); return null; }); }
 
     private int transfer(int op, byte[] array, int offset, int length, Duration timeout, WriteMode mode) {
-        Objects.checkFromIndexSize(offset, length, array.length);
+        ChannelStreams.checkRange(offset, length, array.length);
         return handle.use(h -> CoreNative.transfer(h, op, array, null, offset, length, Desktop.millis(timeout), mode.code()));
     }
 

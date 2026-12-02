@@ -3,9 +3,12 @@ package io.allblue.java;
 import io.allblue.core.*;
 import java.io.*;
 import java.time.Duration;
-import java.util.Objects;
 
 final class ChannelStreams {
+    static void checkRange(int offset, int length, int size) {
+        if (offset < 0 || length < 0 || offset > size - length) throw new IndexOutOfBoundsException();
+    }
+
     static InputStream input(ALLBlueChannel channel, Duration timeout) {
         return new InputStream() {
             @Override public int read() throws IOException {
@@ -13,7 +16,7 @@ final class ChannelStreams {
                 return read(one, 0, 1) == -1 ? -1 : Byte.toUnsignedInt(one[0]);
             }
             @Override public int read(byte[] b, int off, int len) throws IOException {
-                Objects.checkFromIndexSize(off, len, b.length);
+                ChannelStreams.checkRange(off, len, b.length);
                 if (len == 0) return 0;
                 try {
                     int n = channel.read(b, off, len, timeout);

@@ -61,7 +61,7 @@ final class HidNativeTargetSpec {
     required this.primaryRelativePath,
     required this.libraryFileName,
     required this.ffiLibraryFileName,
-    this.useLookupInProcess = false,
+    this.appleSdk,
   });
 
   final String targetId;
@@ -71,12 +71,13 @@ final class HidNativeTargetSpec {
   final String primaryRelativePath;
   final String libraryFileName;
   final String ffiLibraryFileName;
-  final bool useLookupInProcess;
+  final String? appleSdk;
 
   String assetName(String version) => 'allblue-hid-v$version-$archiveSuffix';
 
   /// Maps Native Assets `(os, arch)` to the canonical RFC-0003 target layout.
-  static HidNativeTargetSpec? forTarget(OS os, Architecture arch) {
+  static HidNativeTargetSpec? forTarget(OS os, Architecture arch,
+      {IOSSdk? iosSdk}) {
     if (os == OS.linux) {
       final (targetId, triple) = switch (arch) {
         Architecture.x64 => ('linux-x86_64-gnu', 'x86_64-unknown-linux-gnu'),
@@ -101,20 +102,6 @@ final class HidNativeTargetSpec {
         primaryRelativePath: 'lib/liballblue_hid.so',
         libraryFileName: 'liballblue_hid.so',
         ffiLibraryFileName: 'liballblue_hid_ffi.so',
-      );
-    }
-    if (os == OS.macOS) {
-      final triple = arch == Architecture.x64
-          ? 'x86_64-apple-darwin'
-          : 'aarch64-apple-darwin';
-      return HidNativeTargetSpec(
-        targetId: 'macos-universal',
-        archiveSuffix: 'macos-universal.tar.gz',
-        isTarGz: true,
-        rustTriple: triple,
-        primaryRelativePath: 'lib/liballblue_hid.dylib',
-        libraryFileName: 'liballblue_hid.dylib',
-        ffiLibraryFileName: 'liballblue_hid_ffi.dylib',
       );
     }
     if (os == OS.windows) {
@@ -158,18 +145,38 @@ final class HidNativeTargetSpec {
         ffiLibraryFileName: 'liballblue_hid_ffi.so',
       );
     }
-    if (os == OS.iOS) {
-      final triple =
-          arch == Architecture.x64 ? 'x86_64-apple-ios' : 'aarch64-apple-ios';
+    if (os == OS.iOS || os == OS.macOS) {
+      final mac = os == OS.macOS;
+      final simulator = iosSdk == IOSSdk.iPhoneSimulator;
+      if (arch != Architecture.arm64 &&
+          !(arch == Architecture.x64 && (mac || simulator))) {
+        return null;
+      }
+      final cpu = arch == Architecture.arm64 ? 'aarch64' : 'x86_64';
+      final slice = mac
+          ? 'macos-arm64_x86_64'
+          : simulator
+              ? 'ios-arm64_x86_64-simulator'
+              : 'ios-arm64';
+      final binary = mac ? 'Versions/A/ALLBlueHid' : 'ALLBlueHid';
       return HidNativeTargetSpec(
-        targetId: 'apple-xcframework',
+        targetId: 'apple-$slice',
         archiveSuffix: 'apple-universal.xcframework.zip',
         isTarGz: false,
-        rustTriple: triple,
-        primaryRelativePath: 'ALLBlueHid.xcframework/Info.plist',
-        libraryFileName: 'liballblue_hid.a',
-        ffiLibraryFileName: 'liballblue_hid_ffi.a',
-        useLookupInProcess: true,
+        rustTriple: mac
+            ? '$cpu-apple-darwin'
+            : simulator && arch == Architecture.arm64
+                ? '$cpu-apple-ios-sim'
+                : '$cpu-apple-ios',
+        primaryRelativePath:
+            'ALLBlueHid.xcframework/$slice/ALLBlueHid.framework/$binary',
+        libraryFileName: 'liballblue_hid.dylib',
+        ffiLibraryFileName: 'liballblue_hid_ffi.dylib',
+        appleSdk: mac
+            ? 'macosx'
+            : simulator
+                ? 'iphonesimulator'
+                : 'iphoneos',
       );
     }
     return null;

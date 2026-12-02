@@ -33,7 +33,7 @@ public final class ALLBlueHidDevice implements AutoCloseable {
             ALLBlueHidInfo device = info(record);
             if (filter == null || filter.test(device)) result.add(device);
         }
-        return List.copyOf(result);
+        return Collections.unmodifiableList(result);
     }
 
     public static HidSubscription discover(Consumer<ALLBlueHidInfo> listener) {

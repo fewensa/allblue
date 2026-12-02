@@ -159,7 +159,7 @@ Future<void> openCustomSpp() async {
 
 - **Android 12+ (API 31+)**: Request `android.permission.BLUETOOTH_CONNECT` (and `BLUETOOTH_SCAN` if calling `ALLBlueClassic.discover()`) at runtime before opening a channel.
 - **Discovery Contention**: Native `ALLBlueClassicBridge` automatically calls `BluetoothAdapter.cancelDiscovery()` before `socket.connect()` so active inquiry scans never starve baseband connection setup.
-- **Host Lifecycle Helper**: Custom Android embeddings can wire context/activity via `io.allblue.flutter.classic.ALLBlueClassicPlugin.attachContext(context)`, `setActivity(activity)`, and `preflightPermissions()`.
+- **Android host**: Add `allblue_flutter` to register the application context and foreground activity automatically.
 
 ### iOS & macOS (Apple MFi `ExternalAccessory` & macOS SPP)
 

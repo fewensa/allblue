@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../exception.dart';
 import 'bindings.dart';
+import 'code_asset_library.dart';
 
 /// Loads `liballblue` once per Dart Isolate and verifies the ABI v1 handshake.
 final class AllblueNativeLibrary {
@@ -78,12 +79,13 @@ final class AllblueNativeLibrary {
       );
     }
 
-    if (Platform.isIOS) {
-      return DynamicLibrary.process();
-    }
-
     Object? lastError;
-    for (final name in names) {
+    try {
+      return openCodeAsset();
+    } on Object catch (error) {
+      lastError = error;
+    }
+    for (final name in [...stagedLibraryPaths(names), ...names]) {
       try {
         return DynamicLibrary.open(name);
       } on Object catch (error) {
@@ -91,7 +93,7 @@ final class AllblueNativeLibrary {
       }
     }
 
-    if (Platform.isMacOS) {
+    if (Platform.isMacOS || Platform.isIOS) {
       try {
         final proc = DynamicLibrary.process();
         if (proc.providesSymbol('allblue_abi_version')) {
@@ -113,7 +115,7 @@ final class AllblueNativeLibrary {
     if (Platform.isWindows) {
       return const ['allblue.dll', 'allblue_ffi.dll'];
     }
-    if (Platform.isMacOS) {
+    if (Platform.isMacOS || Platform.isIOS) {
       return const ['liballblue.dylib', 'liballblue_ffi.dylib'];
     }
     return const ['liballblue.so', 'liballblue_ffi.so'];

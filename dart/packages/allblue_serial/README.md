@@ -178,7 +178,7 @@ Future<void> initStandaloneSerialWeb(Uint8List wasmBytes) async {
 | **Linux** | Add your user to `dialout` (Debian/Ubuntu) or `uucp` (Arch/Fedora) so `/dev/ttyUSB*` and `/dev/ttyACM*` open without root: `sudo usermod -aG dialout $USER` (re-login after). Ports are locked exclusively with `ioctl(TIOCEXCL)`. |
 | **macOS** | Always use callout device paths `/dev/cu.*` (emitted automatically by `ALLBlueSerial.devices()`) rather than `/dev/tty.*`, which block on hardware carrier-detect (`DCD`). For sandboxed macOS apps, enable `<key>com.apple.security.device.serial</key><true/>` in `.entitlements`. |
 | **Windows** | Port names `COM1`..`COM256` are normalized to `\\.\COMx` automatically and opened exclusively (`dwShareMode = 0`) with dual-event `FILE_FLAG_OVERLAPPED`. |
-| **Android** | Bundled `AndroidManifest.xml` declares `android.hardware.usb.host` (`required="false"`). Attach context via `io.allblue.flutter.serial.ALLBlueSerialPlugin.attachContext(context)` and request USB OTG permission with `ALLBlueSerialPlugin.requestPermission(usbDevice, timeoutMs)`. |
+| **Android** | Add `allblue_flutter` to register the Android host and declare optional USB host support. Request USB device permission before opening a device. |
 | **iOS** | Not supported — iOS does not expose POSIX `/dev/cu.*` or USB Host UART bridges to third-party apps (use [`allblue_ble`](https://pub.dev/packages/allblue_ble) or [`allblue_classic`](https://pub.dev/packages/allblue_classic) MFi). |
 | **Native Assets** | Resolved via `allblue_core/hook/build.dart` (`ALLBLUE_LIB_DIR`, `ALLBLUE_BUILD_FROM_SOURCE=1`, `ALLBLUE_CACHE_DIR`, `ALLBLUE_MIRROR_URL`, `ALLBLUE_OFFLINE=1`). |
 

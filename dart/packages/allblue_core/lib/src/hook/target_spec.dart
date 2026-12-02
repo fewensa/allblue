@@ -60,7 +60,7 @@ final class NativeTargetSpec {
     required this.primaryRelativePath,
     required this.libraryFileName,
     required this.ffiLibraryFileName,
-    this.useLookupInProcess = false,
+    this.appleSdk,
   });
 
   final String targetId;
@@ -70,12 +70,13 @@ final class NativeTargetSpec {
   final String primaryRelativePath;
   final String libraryFileName;
   final String ffiLibraryFileName;
-  final bool useLookupInProcess;
+  final String? appleSdk;
 
   String assetName(String version) => 'allblue-v$version-$archiveSuffix';
 
   /// Maps Native Assets `(os, arch)` to the canonical RFC-0003 target layout.
-  static NativeTargetSpec? forTarget(OS os, Architecture arch) {
+  static NativeTargetSpec? forTarget(OS os, Architecture arch,
+      {IOSSdk? iosSdk}) {
     if (os == OS.linux) {
       final (targetId, triple) = switch (arch) {
         Architecture.x64 => ('linux-x86_64-gnu', 'x86_64-unknown-linux-gnu'),
@@ -100,20 +101,6 @@ final class NativeTargetSpec {
         primaryRelativePath: 'lib/liballblue.so',
         libraryFileName: 'liballblue.so',
         ffiLibraryFileName: 'liballblue_ffi.so',
-      );
-    }
-    if (os == OS.macOS) {
-      final triple = arch == Architecture.x64
-          ? 'x86_64-apple-darwin'
-          : 'aarch64-apple-darwin';
-      return NativeTargetSpec(
-        targetId: 'macos-universal',
-        archiveSuffix: 'macos-universal.tar.gz',
-        isTarGz: true,
-        rustTriple: triple,
-        primaryRelativePath: 'lib/liballblue.dylib',
-        libraryFileName: 'liballblue.dylib',
-        ffiLibraryFileName: 'liballblue_ffi.dylib',
       );
     }
     if (os == OS.windows) {
@@ -157,18 +144,38 @@ final class NativeTargetSpec {
         ffiLibraryFileName: 'liballblue_ffi.so',
       );
     }
-    if (os == OS.iOS) {
-      final triple =
-          arch == Architecture.x64 ? 'x86_64-apple-ios' : 'aarch64-apple-ios';
+    if (os == OS.iOS || os == OS.macOS) {
+      final mac = os == OS.macOS;
+      final simulator = iosSdk == IOSSdk.iPhoneSimulator;
+      if (arch != Architecture.arm64 &&
+          !(arch == Architecture.x64 && (mac || simulator))) {
+        return null;
+      }
+      final cpu = arch == Architecture.arm64 ? 'aarch64' : 'x86_64';
+      final slice = mac
+          ? 'macos-arm64_x86_64'
+          : simulator
+              ? 'ios-arm64_x86_64-simulator'
+              : 'ios-arm64';
+      final binary = mac ? 'Versions/A/ALLBlue' : 'ALLBlue';
       return NativeTargetSpec(
-        targetId: 'apple-xcframework',
+        targetId: 'apple-$slice',
         archiveSuffix: 'apple-universal.xcframework.zip',
         isTarGz: false,
-        rustTriple: triple,
-        primaryRelativePath: 'ALLBlue.xcframework/Info.plist',
-        libraryFileName: 'liballblue.a',
-        ffiLibraryFileName: 'liballblue_ffi.a',
-        useLookupInProcess: true,
+        rustTriple: mac
+            ? '$cpu-apple-darwin'
+            : simulator && arch == Architecture.arm64
+                ? '$cpu-apple-ios-sim'
+                : '$cpu-apple-ios',
+        primaryRelativePath:
+            'ALLBlue.xcframework/$slice/ALLBlue.framework/$binary',
+        libraryFileName: 'liballblue.dylib',
+        ffiLibraryFileName: 'liballblue_ffi.dylib',
+        appleSdk: mac
+            ? 'macosx'
+            : simulator
+                ? 'iphonesimulator'
+                : 'iphoneos',
       );
     }
     return null;

@@ -1,6 +1,6 @@
 package io.allblue.core;
 
-import java.util.List;
+import java.util.*;
 
 public final class ClassicDetail implements DeviceDetail {
     private final boolean paired;
@@ -10,7 +10,9 @@ public final class ClassicDetail implements DeviceDetail {
     public ClassicDetail(boolean paired, int rssi, List<String> serviceUuids) {
         this.paired = paired;
         this.rssi = rssi;
-        this.serviceUuids = List.copyOf(serviceUuids);
+        List<String> copy = new ArrayList<>(serviceUuids);
+        copy.forEach(Objects::requireNonNull);
+        this.serviceUuids = Collections.unmodifiableList(copy);
     }
     public boolean paired() { return paired; }
     public int rssi() { return rssi; }

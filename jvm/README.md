@@ -3,10 +3,10 @@
 # ALLBlue JVM & Android SDK
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Java 11+](https://img.shields.io/badge/JVM-Java%2011%2B%20%7C%20Kotlin%202.0-ed8b00.svg)](https://github.com/fewensa/allblue/tree/main/jvm)
+[![Java 8+](https://img.shields.io/badge/JVM-Java%208%2B%20%7C%20Kotlin%202.0-ed8b00.svg)](https://github.com/fewensa/allblue/tree/main/jvm)
 [![Android API 21+](https://img.shields.io/badge/Android-minSdk%2021%20%7C%204--ABI%20AAR-3ddc84.svg)](https://github.com/fewensa/allblue/releases)
 
-> **ALLBlue Marine Codename — The Legendary Sea (Java 11, Kotlin Coroutines/Flow & Android AAR)**: Zero-dependency Java 11 `AutoCloseable` + `CompletableFuture`, Kotlin `Flow` DSLs, and 4-ABI Android `.aar` bundles.
+> **ALLBlue Marine Codename — The Legendary Sea (Java 8, Kotlin Coroutines/Flow & Android AAR)**: Zero-dependency Java 8 `AutoCloseable` + `CompletableFuture`, Kotlin `Flow` DSLs, and 4-ABI Android `.aar` bundles.
 
 The `jvm/` and `platforms/android/` modules deliver **ALLBlue**'s compact zero-Tokio native engine across Desktop JVM (`linux`, `macos`, `windows`) and Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, `x86`, NDK r27 `0x4000` page-aligned for Android 15+). Every read and write operation provides 100% symmetric `byte[]`, `(byte[], int offset, int length)`, and `ByteBuffer` overloads (taking a zero-copy JNI fast path automatically when `buffer.isDirect()` is `true`).
 
@@ -23,7 +23,7 @@ The `jvm/` and `platforms/android/` modules deliver **ALLBlue**'s compact zero-T
 | **Serial (`USB-UART OTG` / `COM` / `termios`)** | ✅ | ✅ | ✅ | ✅ |
 | **HID (`allblue-hid` / `allblue-hid-android`)** | ✅ | ✅ | ✅ | ✅ |
 | **Broadcast-Tee (`watch` + `readExact`) & `IVT_FF03` / `CustomFlow`** | ✅ | ✅ | ✅ | ✅ |
-| **Java 11 `CompletableFuture`** | ✅ | ✅ | ✅ | ✅ |
+| **Java 8 `CompletableFuture`** | ✅ | ✅ | ✅ | ✅ |
 | **Kotlin `Flow` (`allblue-kotlin`)** | ✅ | ✅ | ✅ | ✅ |
 
 ---
@@ -32,9 +32,9 @@ The `jvm/` and `platforms/android/` modules deliver **ALLBlue**'s compact zero-T
 
 | Artifact (`group = io.allblue`) | Runtime Scope | Transports & Capabilities |
 | :--- | :--- | :--- |
-| `io.allblue:allblue-java` | Desktop Java 11+ *(zero 3rd-party deps)* | `ALLBlue` (`open`, `devices`, `discover`), `ALLBlueChannel`, `CompletableFuture`, `InputStream` / `OutputStream` |
+| `io.allblue:allblue-java` | Desktop Java 8+ *(zero 3rd-party deps)* | `ALLBlue` (`open`, `devices`, `discover`), `ALLBlueChannel`, `CompletableFuture`, `InputStream` / `OutputStream` |
 | `io.allblue:allblue-kotlin` | Desktop & Android Kotlin (`kotlinx-coroutines-core`) | `io.allblue.kotlin.ALLBlue`, `CoroutinesALLBlueChannel`, cold `Flow` streams, endpoint DSL builders, `ALLBlueHid` |
-| `io.allblue:allblue-hid` | Desktop Java 11+ *(standalone Anglerfish HID)* | `ALLBlueHidDevice` (`Output`, `Input`, and `Feature` reports with explicit `byte` report IDs) |
+| `io.allblue:allblue-hid` | Desktop Java 8+ *(standalone Anglerfish HID)* | `ALLBlueHidDevice` (`Output`, `Input`, and `Feature` reports with explicit `byte` report IDs) |
 | `io.allblue:allblue-android` | Android `minSdk 21` (`.aar`, 4 ABIs) | `ALLBlueAndroid` host init, runtime permission preflight, BLE GATT, Classic RFCOMM, USB OTG & USB-Serial |
 | `io.allblue:allblue-hid-android` | Android `minSdk 21` (`.aar`, 4 ABIs) | Standalone 4-ABI Android native `liballblue_hid.so` bundle (`io.allblue.hid.android`) |
 
@@ -128,7 +128,7 @@ flowchart LR
 
 ## Quick Start
 
-### Java 11 (`io.allblue.java.ALLBlue` & Zero-Copy Direct `ByteBuffer`)
+### Java 8 (`io.allblue.java.ALLBlue` & Zero-Copy Direct `ByteBuffer`)
 
 ```java
 import io.allblue.core.*;

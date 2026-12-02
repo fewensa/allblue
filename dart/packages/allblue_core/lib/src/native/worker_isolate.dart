@@ -12,6 +12,7 @@ import '../transport.dart';
 import 'bindings.dart';
 import 'device_marshal.dart';
 import 'library_loader.dart';
+import 'worker_start.dart';
 
 export 'transport_openers.dart';
 
@@ -62,6 +63,17 @@ final class ChannelIoWorker {
     final port = ReceivePort();
     _responsePort = port;
     _responseSub = port.listen((dynamic message) {
+      final failure = workerFailure(message);
+      if (failure != null) {
+        _sendPort = null;
+        if (!ready.isCompleted) ready.completeError(failure);
+        for (final call in _pending.values) {
+          call.completeError(failure);
+        }
+        _pending.clear();
+        port.close();
+        return;
+      }
       if (!ready.isCompleted && message is SendPort) {
         ready.complete(message);
         return;
@@ -72,12 +84,13 @@ final class ChannelIoWorker {
         completer?.complete(message[1]);
       }
     });
-    await Isolate.spawn<SendPort>(
-      _ioWorkerMain,
-      port.sendPort,
-      debugName: 'allblue-io-worker',
-    );
-    _sendPort = await ready.future;
+    try {
+      _sendPort = await startWorker(_ioWorkerMain, port.sendPort,
+          'allblue-io-worker', port.sendPort, ready);
+    } catch (_) {
+      port.close();
+      rethrow;
+    }
   }
 
   Future<void> write(int chAddress, Uint8List data, int writeMode) async {
@@ -181,6 +194,7 @@ final class ChannelIoWorker {
 }
 
 void _ioWorkerMain(SendPort parentPort) {
+  AllblueNativeLibrary.instance;
   final inbox = ReceivePort();
   parentPort.send(inbox.sendPort);
 

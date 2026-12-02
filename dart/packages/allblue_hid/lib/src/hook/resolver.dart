@@ -92,10 +92,6 @@ final class HidNativeBinaryResolver {
       );
     }
 
-    if (target.useLookupInProcess) {
-      return ResolvedHidNativeLibrary(linkMode: LookupInProcess());
-    }
-
     final cache = cacheDirectory();
     final fromSource =
         environment['ALLBLUE_BUILD_FROM_SOURCE']?.trim().toLowerCase() ?? '';
@@ -120,7 +116,8 @@ final class HidNativeBinaryResolver {
     );
     if (await _isCacheVerified(dest, primary)) {
       return ResolvedHidNativeLibrary(
-        linkMode: DynamicLoadingBundled(),
+        linkMode:
+            target.appleSdk == null ? DynamicLoadingBundled() : StaticLinking(),
         file: primary,
       );
     }
@@ -134,7 +131,9 @@ final class HidNativeBinaryResolver {
     return _withFileLock(lockFile, () async {
       if (await _isCacheVerified(dest, primary)) {
         return ResolvedHidNativeLibrary(
-          linkMode: DynamicLoadingBundled(),
+          linkMode: target.appleSdk == null
+              ? DynamicLoadingBundled()
+              : StaticLinking(),
           file: primary,
         );
       }
@@ -159,7 +158,8 @@ final class HidNativeBinaryResolver {
         expectedSha: expectedSha,
       );
       return ResolvedHidNativeLibrary(
-        linkMode: DynamicLoadingBundled(),
+        linkMode:
+            target.appleSdk == null ? DynamicLoadingBundled() : StaticLinking(),
         file: primary,
       );
     });
@@ -352,6 +352,7 @@ final class HidNativeBinaryResolver {
         destination: extractDir,
         isTarGz: target.isTarGz,
         requiredPath: target.primaryRelativePath,
+        onlyRequired: target.appleSdk != null,
       );
       final extractedPrimary = File(
         joinPath(<String>[
