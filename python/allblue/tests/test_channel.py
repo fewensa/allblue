@@ -185,3 +185,19 @@ def test_flow_replacement_drains_active_parser(loopback):
         draining.result(1)
     gc.collect()
     assert retained() is None
+
+
+def test_cancel_pending_async_read_preserves_next_byte(loopback):
+    sync, _, _ = loopback
+
+    async def run():
+        ch = allblue.AsyncChannel(sync)
+        pending = asyncio.create_task(ch.read(1, timeout=None))
+        await asyncio.sleep(0.02)
+        assert pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+        await ch.write(b"x")
+        assert await ch.read(1, timeout=0.5) == b"x"
+
+    asyncio.run(run())

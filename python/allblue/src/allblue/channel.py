@@ -8,7 +8,7 @@ from weakref import WeakSet
 
 from ._cdefs import ffi
 from ._loader import native
-from .errors import DisconnectedError, check
+from .errors import DisconnectedError, TimeoutError, check
 from .types import Buffer, ConnectionState, CustomFlowConfig, WriteMode
 from .watcher import StateWatcher, Watcher, _Inbox, _Subscription
 
@@ -178,10 +178,31 @@ class AsyncChannel:
         await asyncio.to_thread(self._channel.write, data, mode)
 
     async def read(self, max_bytes: int, timeout: float | None = 2.0) -> bytes:
-        return await asyncio.to_thread(self._channel.read, max_bytes, timeout)
+        return await self._read(max_bytes, timeout, exact=False)
 
     async def read_exact(self, length: int, timeout: float = 2.0) -> bytes:
-        return await asyncio.to_thread(self._channel.read_exact, length, timeout)
+        return await self._read(length, timeout, exact=True)
+
+    async def _read(self, length: int, timeout: float | None, *, exact: bool) -> bytes:
+        loop = asyncio.get_running_loop()
+        deadline = None if timeout is None else loop.time() + _milliseconds(timeout) / 1000
+        received = bytearray()
+        while True:
+            # Only the awaiting task consumes the pull ring. The native broadcast
+            # callback fires before ring insertion, so it cannot signal readability.
+            chunk = self._channel.try_read(length - len(received))
+            if not exact and (chunk or length == 0):
+                return chunk
+            received.extend(chunk)
+            if len(received) == length:
+                return bytes(received)
+            wait = 0.0 if chunk else 0.01
+            if deadline is not None:
+                remaining = deadline - loop.time()
+                if remaining <= 0:
+                    raise TimeoutError("Read timed out")
+                wait = min(wait, remaining)
+            await asyncio.sleep(wait)
 
     def try_read(self, max_bytes: int = 4096) -> bytes:
         return self._channel.try_read(max_bytes)
