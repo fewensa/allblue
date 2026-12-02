@@ -87,7 +87,7 @@ export class ContractWebPeer {
     const input = new Set();
     const hostEvents = new EventTarget();
     const device = {
-      vendorId: 1, productId: 1, productName: "Contract HID", opened: false,
+      vendorId: 1, productId: 1, productName: "Contract HID", collections: [], opened: false,
       async open() { this.opened = true; },
       async close() { this.opened = false; },
       async sendReport(id, payload) {
@@ -127,7 +127,7 @@ export class ContractWebPeer {
       },
     });
   }
-  miniAppHost() {
+  miniAppHost({ flow = true } = {}) {
     const host = {};
     for (const event of ["BLECharacteristicValueChange", "BLEConnectionStateChange", "BLEMTUChange",
                          "BluetoothDeviceFound"]) {
@@ -145,11 +145,17 @@ export class ContractWebPeer {
     host.getBLEDeviceServices = ({ success }) => success({ services: [{ uuid: "ff00" }] });
     host.getBLEDeviceCharacteristics = ({ success }) => success({ characteristics: [
       { uuid: "ff01", properties: { notify: true } }, { uuid: "ff02", properties: { write: true } },
-      { uuid: "ff03", properties: { notify: true } },
+      ...(flow ? [{ uuid: "ff03", properties: { notify: true } }] : []),
     ] });
     host.setBLEMTU = ({ success }) => success({ mtu: this.initialMaxPacketSize + 3 });
+    // Inject platform-native BLE errors where the host defines a matching
+    // status. Custom hosts can also reject with a typed SDK error.
+    const hostCode = new Map([[-2, 10004], [-3, 10001], [-4, 10012], [-5, 10006], [-9, 10003]]);
     host.writeBLECharacteristicValue = ({ value, success, fail }) =>
-      this.sendPacket(new Uint8Array(value)).then(() => success({}), fail);
+      this.sendPacket(new Uint8Array(value)).then(() => success({}), error => {
+        const code = hostCode.get(error.status);
+        fail(code === undefined ? error : { errCode: code, errMsg: error.message });
+      });
     return host;
   }
 }

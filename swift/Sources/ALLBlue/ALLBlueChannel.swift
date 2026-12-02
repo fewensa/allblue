@@ -44,15 +44,25 @@ public final class ALLBlueChannel: @unchecked Sendable {
     }
 
     public func readExact(length: Int, timeout: TimeInterval = 2) async throws -> Data {
-        try await offload { [self] in
-            let ms = try milliseconds(timeout)
-            return try native.use { pointer in
-                try readBuffer(length) { bytes, count in
-                    count = length
-                    return allblue_channel_read_exact(pointer, bytes, length, ms)
-                }
+        try Task.checkCancellation()
+        let ms = try milliseconds(timeout)
+        guard length >= 0 else { throw ALLBlueError.invalid("Negative buffer length") }
+        let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(ms) * 1_000_000
+        var result = Data()
+        result.reserveCapacity(length)
+        repeat {
+            let now = DispatchTime.now().uptimeNanoseconds
+            let remaining = now < deadline ? Double(deadline - now) / 1e9 : 0
+            do {
+                let chunk = try await read(maxBytes: min(65536, length - result.count), timeout: min(remaining, 0.02))
+                result.append(chunk)
+            } catch let error as ALLBlueError where error.code == .timeout {
+                try Task.checkCancellation()
+                if DispatchTime.now().uptimeNanoseconds >= deadline { throw error }
             }
-        }
+            try Task.checkCancellation()
+        } while result.count < length
+        return result
     }
 
     public func tryRead(maxBytes: Int = 4096) throws -> Data {

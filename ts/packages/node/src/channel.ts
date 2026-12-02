@@ -1,4 +1,4 @@
-import { writeModes, DisconnectedError, type ALLBlueChannel, type ConnectionState,
+import { writeModes, DisconnectedError, TimeoutError, type ALLBlueChannel, type ConnectionState,
   type CustomFlowConfig, type Packet, type ReadOptions, type WriteOptions, type WatchOptions, type SignalOptions } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind, type Handle } from "./binding.js";
 import { abortable } from "./abort.js";
@@ -22,8 +22,38 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
       () => { void this.close().catch(() => {}); });
   }
   private readBytes(op: Op.Read | Op.Exact, n: number, { timeoutMs = 30000, signal }: ReadOptions) {
-    return abortable(signal, () => nativeCall(() => addon().run(op, this.handle, n, timeoutMs)),
-      () => { void this.close().catch(() => {}); });
+    if (!signal || !Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 0xffffffff) {
+      signal?.throwIfAborted();
+      return nativeCall(() => addon().run(op, this.handle, n, timeoutMs));
+    }
+    return this.readCancellable(op, n, timeoutMs, signal);
+  }
+  private async readCancellable(op: Op.Read | Op.Exact, n: number, timeoutMs: number, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const deadline = performance.now() + timeoutMs;
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    do {
+      // Only a bounded native read is outstanding. When cancellation returns,
+      // no abandoned read can steal the caller's next packet.
+      const remaining = Math.max(0, Math.ceil(deadline - performance.now()));
+      let chunk: Uint8Array;
+      try {
+        chunk = await nativeCall(() => addon().run(Op.Read, this.handle, n - received, Math.min(20, remaining)));
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error instanceof TimeoutError && performance.now() < deadline) continue;
+        throw error;
+      }
+      signal.throwIfAborted();
+      if (op === Op.Read || chunk.length === n) return chunk;
+      chunks.push(chunk);
+      received += chunk.length;
+    } while (received < n);
+    const result = new Uint8Array(received);
+    let offset = 0;
+    for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.length; }
+    return result;
   }
   read(maxBytes = 65536, options: ReadOptions = {}) { return this.readBytes(Op.Read, maxBytes, options); }
   readExact(length: number, options: ReadOptions = {}) { return this.readBytes(Op.Exact, length, options); }
