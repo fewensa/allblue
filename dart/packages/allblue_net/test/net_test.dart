@@ -1,0 +1,105 @@
+@TestOn('vm')
+library;
+
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:allblue_net/allblue_net.dart';
+import 'package:test/test.dart';
+
+const host = '127.0.0.1';
+const timeout = Duration(seconds: 5);
+
+Future<ServerSocket> tcpPeer() async {
+  final server = await ServerSocket.bind(host, 0);
+  server.listen((socket) {
+    socket.listen(socket.add, onDone: socket.destroy);
+  });
+  addTearDown(server.close);
+  return server;
+}
+
+Future<RawDatagramSocket> udpPeer(
+    void Function(RawDatagramSocket, Datagram) reply) async {
+  final server = await RawDatagramSocket.bind(host, 0);
+  server.listen((event) {
+    if (event != RawSocketEvent.read) return;
+    final packet = server.receive();
+    if (packet != null) reply(server, packet);
+  });
+  addTearDown(server.close);
+  return server;
+}
+
+void main() {
+  test('TCP streams binary data through the native channel', () async {
+    final peer = await tcpPeer();
+    final channel =
+        await ALLBlueNet.open(TcpEndpoint(host: host, port: peer.port));
+    addTearDown(channel.close);
+    final data = Uint8List.fromList([0, 3, 255]);
+    await channel.write(data);
+    expect(await channel.readExact(data.length, timeout: timeout), data);
+  });
+
+  test('UDP preserves native packet boundaries', () async {
+    final peer = await udpPeer((s, d) => s.send(d.data, d.address, d.port));
+    final channel = await ALLBlueNet.open(
+        UdpEndpoint(remoteHost: host, remotePort: peer.port));
+    addTearDown(channel.close);
+    final packets = channel
+        .watchPackets()
+        .take(2)
+        .map((p) => p.data)
+        .toList()
+        .timeout(timeout);
+    final first = Uint8List.fromList([0, 255]);
+    final second = Uint8List.fromList([5]);
+    await channel.write(first);
+    await channel.write(second);
+    expect(await packets, [first, second]);
+  });
+
+  for (final protocol in NetProtocol.values) {
+    test('${protocol.name} discovery round-trips the endpoint', () async {
+      final payload = Uint8List.fromList([0, 1, 200]);
+      final response = Uint8List.fromList([200, 1, 0]);
+      final port = protocol == NetProtocol.tcp
+          ? (await tcpPeer()).port
+          : (await udpPeer((s, d) {
+              expect(d.data, payload);
+              s.send(response, d.address, d.port);
+            }))
+              .port;
+      final options = NetDiscoveryOptions(
+          bind: const NetworkBinding(localIp: host),
+          tcpCandidates: protocol == NetProtocol.tcp ? [(host, port)] : [],
+          udpProbes: protocol == NetProtocol.udp
+              ? [
+                  UdpProbeSpec(
+                      target: const UdpProbeTarget.unicast(host),
+                      port: port,
+                      payload: payload)
+                ]
+              : []);
+      final device = await ALLBlueNet.discover(options).timeout(timeout).first;
+      final detail = device.detail as NetDetail;
+      expect(detail.protocol, protocol);
+      expect(detail.host, host);
+      expect(detail.port, port);
+      expect(detail.bind?.interfaceIndex, isPositive);
+      if (protocol == NetProtocol.udp) {
+        expect(detail.rawProbeResponse, response);
+      }
+      final endpoint = device.toEndpoint() as NetEndpoint;
+      expect(endpoint.bind, same(detail.bind));
+      if (endpoint is TcpEndpoint) {
+        expect((endpoint.host, endpoint.port), (host, port));
+      } else {
+        final udp = endpoint as UdpEndpoint;
+        expect((udp.remoteHost, udp.remotePort), (host, port));
+      }
+    });
+  }
+}

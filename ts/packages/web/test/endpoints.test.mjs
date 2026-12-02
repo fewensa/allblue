@@ -148,3 +148,25 @@ for (const pullMode of [false, true]) {
     assert.equal(channel.state, "connected");
   });
 }
+
+test("WebUSB pull mode requests exactly the caller's read length", async t => {
+  const transfers = [];
+  const alt = { alternateSetting: 0, interfaceClass: 7, endpoints: [
+    { type: "bulk", direction: "out", endpointNumber: 1 },
+    { type: "bulk", direction: "in", endpointNumber: 2, packetSize: 64 },
+  ] };
+  const device = {
+    opened: true, async open() {}, configuration: { interfaces: [{ interfaceNumber: 0, alternate: alt, alternates: [alt] }] },
+    async claimInterface() {}, async releaseInterface() {}, async close() {},
+    async transferIn(ep, length) {
+      transfers.push([ep, length]);
+      return { status: "ok", data: new DataView(new ArrayBuffer(length)) };
+    },
+  };
+  navigatorFor(t, { usb: {} });
+  const channel = await ALLBlue.open({ transport: "usb", device, pullMode: true });
+  t.after(() => channel.close());
+  assert.deepEqual(transfers, []);
+  for (const length of [7, 3]) assert.equal((await channel.read(length)).length, length);
+  assert.deepEqual(transfers, [[2, 7], [2, 3]]);
+});

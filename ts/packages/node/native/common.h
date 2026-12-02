@@ -15,6 +15,14 @@ typedef struct {
     int loaded;
 } Binding;
 
+typedef struct Allocation Allocation;
+typedef struct { Allocation *head; bool failed; } Arena;
+typedef struct {
+    allblue_wifi_config_t config;
+    allblue_wifi_info_t *info;
+    struct AccessPoint *points;
+    allblue_wifi_session_t *session;
+} RadioJob;
 typedef struct Parser Parser;
 typedef struct {
     Api api;
@@ -29,7 +37,7 @@ typedef struct {
 } Channel;
 
 typedef enum { OPEN, LOOPBACK, DEVICES, WRITE, READ, EXACT, TRY_READ, CLEAR,
-               SET_FLOW, CLOSE } Operation;
+               SET_FLOW, CLOSE, WIFI_SCAN, WIFI_CURRENT, WIFI_CONNECT, WIFI_CLOSE } Operation;
 typedef struct {
     napi_async_work work;
     napi_deferred promise;
@@ -54,7 +62,12 @@ typedef struct {
         allblue_classic_open_opts_t classic;
         allblue_usb_open_opts_t usb;
         allblue_serial_open_opts_t serial;
+        allblue_tcp_endpoint_t tcp;
+        allblue_udp_endpoint_t udp;
     } endpoint;
+    bool udp;
+    Arena arena;
+    RadioJob radio;
     char *strings[6];
 } Job;
 
@@ -83,4 +96,20 @@ napi_value lock_file(napi_env env, napi_callback_info info);
 napi_value device_value(napi_env env, const allblue_device_t *device);
 allblue_device_t *copy_device(const allblue_device_t *device);
 void drop_device(allblue_device_t *device);
+void *arena_alloc(Arena *a, size_t count, size_t size);
+void arena_free(Arena *a);
+void *arena_copy(Arena *a, const void *p, size_t n);
+const char *arena_text(Arena *a, const char *s);
+char *net_string(napi_env env, Arena *a, napi_value value);
+uint32_t net_number(napi_env env, napi_value obj, const char *key, uint32_t max);
+allblue_network_binding_t *net_bind(napi_env env, Arena *a, napi_value obj);
+int parse_net(napi_env env, Job *j, napi_value obj);
+int start_net(napi_env env, Api *api, napi_value obj, allblue_net_device_fn cb, void *ctx, allblue_discoverer_t **out);
+allblue_net_detail_t *copy_net(Arena *a, const allblue_net_detail_t *src);
+napi_value net_value(napi_env env, const allblue_net_detail_t *d);
+napi_value binding_value(napi_env env, const allblue_network_binding_t *b);
+void set_text(napi_env env, napi_value obj, const char *key, const char *value);
+int prepare_radio(napi_env env, Job *j, napi_value arg);
+void execute_radio(Job *j);
+napi_value radio_value(napi_env env, Job *j);
 #endif

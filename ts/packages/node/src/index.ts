@@ -1,3 +1,4 @@
+export { WifiHotspot } from "./hotspot.js";
 export * from "@allbluex/core";
 export { ALLBlue, openCustomLoopback } from "./entry.js";
 export { NodeALLBlueChannel } from "./channel.js";

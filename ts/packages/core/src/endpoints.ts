@@ -63,4 +63,5 @@ export interface SerialEndpoint extends BufferOptions {
   vid?: number;
   pid?: number;
 }
-export type Endpoint = BleEndpoint | ClassicEndpoint | UsbEndpoint | SerialEndpoint;
+export type Endpoint = BleEndpoint | ClassicEndpoint | UsbEndpoint | SerialEndpoint
+  | import("./net.js").TcpEndpoint | import("./net.js").UdpEndpoint;

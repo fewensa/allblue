@@ -1,8 +1,9 @@
 import type { Endpoint } from "./endpoints.js";
 
-export const transports = { all: 0, ble: 1, classic: 2, usb: 3, serial: 4 } as const;
+export const transports = { all: 0, ble: 1, classic: 2, usb: 3, serial: 4, net: 5 } as const;
 export type Transport = keyof typeof transports;
 export type DeviceDetail =
+  | import("./net.js").NetDetail
   | { readonly kind: "ble"; readonly rssi: number; readonly connectable: boolean;
       readonly serviceUuids: readonly string[];
       readonly manufacturerData: ReadonlyArray<{ companyId: number; data: Uint8Array }> }

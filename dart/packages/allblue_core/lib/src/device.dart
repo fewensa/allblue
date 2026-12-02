@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:meta/meta.dart';
 
 import 'endpoint.dart';
+import 'net.dart';
 import 'transport.dart';
 
 /// Transport-specific metadata attached to an [ALLBlueDevice].
@@ -75,6 +76,26 @@ final class SerialDetail extends DeviceDetail {
   final String? serialNumber;
 }
 
+final class NetDetail extends DeviceDetail {
+  const NetDetail(
+      {required this.protocol,
+      required this.host,
+      required this.port,
+      this.bind,
+      this.hostname,
+      this.serviceType,
+      this.txtRecords = const [],
+      required this.rawProbeResponse});
+  final NetProtocol protocol;
+  final String host;
+  final int port;
+  final NetworkBinding? bind;
+  final String? hostname;
+  final String? serviceType;
+  final List<(String key, Uint8List value)> txtRecords;
+  final Uint8List rawProbeResponse;
+}
+
 /// Unified device envelope returned by [ALLBlue.devices] and [ALLBlue.discover].
 @immutable
 final class ALLBlueDevice {
@@ -100,6 +121,10 @@ final class ALLBlueDevice {
   /// Constructs a default-configured [ALLBlueEndpoint] matching this device.
   ALLBlueEndpoint toEndpoint() {
     return switch (detail) {
+      NetDetail(:final protocol, :final host, :final port, :final bind) =>
+        protocol == NetProtocol.tcp
+            ? TcpEndpoint(host: host, port: port, bind: bind)
+            : UdpEndpoint(remoteHost: host, remotePort: port, bind: bind),
       BleDetail() => BleEndpoint(deviceId: id),
       ClassicDetail(:final sppUuids, :final mfiProtocols) => ClassicEndpoint(
           deviceId: id,

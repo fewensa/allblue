@@ -5,6 +5,7 @@ environment:
   sdk: ^3.6.0
 
 workspace:
+  - packages/allblue_net
   - packages/allblue_core
   - packages/allblue_ble
   - packages/allblue_classic

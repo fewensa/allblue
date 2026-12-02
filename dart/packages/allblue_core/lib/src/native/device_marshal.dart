@@ -66,6 +66,8 @@ ALLBlueDevice marshalNativeDevice(AllblueDeviceNative native) {
         pid: native.pid == 0 ? null : native.pid,
         serialNumber: serialNumber,
       );
+    case Transport.net:
+      throw StateError('Net discovery requires a native net detail');
     case Transport.all:
       throw StateError('Device cannot report Transport.all');
   }

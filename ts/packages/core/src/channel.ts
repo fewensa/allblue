@@ -6,6 +6,7 @@ export type ConnectionState = "connecting" | "connected" | "disconnecting" | "di
 export interface SignalOptions { signal?: AbortSignal }
 export interface DeviceOptions extends SignalOptions {
   transport?: Transport;
+  net?: import("./net.js").NetDiscoveryOptions;
   filter?: (device: ALLBlueDevice) => boolean;
 }
 export interface ReadOptions extends SignalOptions { timeoutMs?: number }

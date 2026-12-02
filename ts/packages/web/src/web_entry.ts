@@ -140,6 +140,7 @@ async function openEndpoint(endpoint: Endpoint, options?: SignalOptions): Promis
       return openWebUsb(endpoint, options?.signal);
     case "serial":
       return openWebSerial(endpoint, options?.signal);
+    case "net": throw new UnsupportedError("Raw network sockets are unavailable in browsers");
     case "classic":
       throw new UnsupportedError(
         "Bluetooth Classic RFCOMM is not supported in browser Web APIs",

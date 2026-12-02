@@ -70,14 +70,17 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
     }
     try {
       for (const probe of udpProbes) {
-        address(probe.target, probe.port);
+        const target = typeof probe.target === "string" ? probe.target :
+          "host" in probe.target ? probe.target.host : undefined;
+        if (!target) throw new UnsupportedError("The host requires an explicit broadcast address");
+        address(target, probe.port);
         if (!(probe.payload instanceof Uint8Array)) throw new InvalidArgumentError("UDP probes need a byte payload");
         if (probe.intervalMs !== undefined) size(probe.intervalMs, 1);
         const socket = receiver(probe.responsePort ?? 0);
         const send = () => {
           if (stopped) return;
           try {
-            const sent = socket.send({ address: probe.target, port: probe.port, message: exactBuffer(probe.payload) });
+            const sent = socket.send({ address: target, port: probe.port, message: exactBuffer(probe.payload) });
             Promise.resolve(sent).catch(failed);
           } catch (error) { failed(error); }
         };

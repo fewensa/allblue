@@ -58,6 +58,13 @@ char *string_copy(napi_env env, napi_value value) {
     free(s);
     return NULL;
 }
+// ABI v1 gained these optional operations after the original release.
+static bool optional_symbol(const char *name) {
+    return strcmp(name, "allblue_channel_watch_packets") == 0 ||
+        strcmp(name, "allblue_channel_write_report") == 0 ||
+        strcmp(name, "allblue_open_tcp") == 0 || strcmp(name, "allblue_open_udp") == 0 ||
+        strcmp(name, "allblue_discover_net") == 0 || strncmp(name, "allblue_wifi_", 13) == 0;
+}
 static napi_value load(napi_env env, napi_callback_info info) {
     napi_value path, result;
     void *ctx;
@@ -77,7 +84,7 @@ static napi_value load(napi_env env, napi_callback_info info) {
 #define LOAD(symbol) do { \
     void *address; \
     if (uv_dlsym(&b->library, #symbol, &address)) { \
-        if (strcmp(#symbol, "allblue_channel_watch_packets") == 0 || strcmp(#symbol, "allblue_channel_write_report") == 0) break; \
+        if (optional_symbol(#symbol)) break; \
         uv_dlclose(&b->library); return fail(env, "Missing " #symbol); \
     } \
     _Static_assert(sizeof(address) == sizeof(b->api.symbol), "Unsupported pointer size"); \

@@ -7,10 +7,14 @@ export 'src/connection_state.dart';
 export 'src/device.dart';
 export 'src/endpoint.dart';
 export 'src/exception.dart';
+export 'src/net.dart';
 export 'src/options.dart';
 export 'src/platform/custom_loopback_stub.dart'
     if (dart.library.ffi) 'src/native/custom_loopback.dart'
     show CustomLoopbackChannel;
+export 'src/platform/net_stub.dart'
+    if (dart.library.ffi) 'src/native/net_api.dart'
+    show discoverNet, WifiHotspot;
 export 'src/runtime.dart';
 export 'src/transport.dart';
 export 'src/write_mode.dart';

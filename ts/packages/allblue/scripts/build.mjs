@@ -12,5 +12,6 @@ writeFileSync("build/index.d.mts", 'export * from "./index.js";\n');
 mkdirSync("build/web", { recursive: true });
 writeFileSync("build/web/package.json", '{"type":"module"}\n');
 for (const ext of ["mjs", "d.mts"]) {
+  writeFileSync(`build/net.${ext}`, 'export * from "@allbluex/net";\n');
   writeFileSync(`build/miniapp.${ext}`, 'export * from "@allbluex/miniapp";\n');
 }

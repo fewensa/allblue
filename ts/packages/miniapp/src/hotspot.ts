@@ -102,6 +102,10 @@ export class MiniAppWifiHotspot {
     } finally { await release(radio, signal, deadline); }
   }
   async connect({ ssid, passphrase, partialInfo, signal, timeoutMs = 30000 }: WifiHotspotConfig): Promise<WifiHotspotSession> {
+    if (typeof ssid !== "string") {
+      if (ssid.kind === "prefix") throw new UnsupportedError("The host requires an exact SSID");
+      ssid = ssid.value;
+    }
     if (!ssid) throw new InvalidArgumentError("A hotspot SSID is required");
     const api = host(this.config);
     const deadline = Date.now() + size(timeoutMs);
