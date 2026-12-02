@@ -29,8 +29,9 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
   readExact(length: number, options: ReadOptions = {}) { return this.readBytes(Op.Exact, length, options); }
   tryRead(maxBytes = 65536) { return nativeCall(() => addon().run(Op.TryRead, this.handle, maxBytes, 0)); }
   clearReadBuffer() { return nativeCall(() => addon().run(Op.Clear, this.handle, null, 0)); }
-  setCustomFlow(flow: CustomFlowConfig) {
-    return nativeCall(() => addon().run(Op.SetFlow, this.handle, nativeFlow(flow), 0));
+  setCustomFlow(flow: CustomFlowConfig | null, { signal }: SignalOptions = {}) {
+    return abortable(signal, () => nativeCall(() =>
+      addon().run(Op.SetFlow, this.handle, flow === null ? null : nativeFlow(flow), 0)));
   }
   private observe<T, R>(kind: StreamKind, signal: AbortSignal | undefined, capacity: number | undefined,
     convert: (raw: R) => T) {

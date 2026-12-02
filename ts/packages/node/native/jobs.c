@@ -32,7 +32,9 @@ static void execute(napi_env env, void *data) {
         j->status = j->api.allblue_channel_try_read(ch, j->bytes, j->length, &j->count);
         break;
     case CLEAR: j->status = j->api.allblue_channel_clear_read_buffer(ch); break;
-    case SET_FLOW: j->status = j->api.allblue_channel_set_custom_flow(ch, &j->flow); break;
+    case SET_FLOW:
+        j->status = j->api.allblue_channel_set_custom_flow(ch, j->parser ? &j->flow : NULL);
+        break;
     case CLOSE:
         if (j->interrupt) {
             uv_sem_wait(&j->ready);
@@ -72,7 +74,7 @@ static void complete(napi_env env, napi_status status, void *data) {
         value = js_error(env, j->status ? j->status : ALLBLUE_ERR_INTERNAL, j->diagnostic);
         napi_reject_deferred(env, j->promise, value);
     } else {
-        if (j->parser) {
+        if (j->op == SET_FLOW || j->parser) {
             release_parser(j->channel->flow);
             j->channel->flow = j->parser;
             j->parser = NULL;
@@ -115,7 +117,9 @@ static int prepare(napi_env env, Job *j, napi_value *args) {
     ++c->users;
     if (j->op == SET_FLOW) {
         if (c->changing_flow) { napi_throw(env, js_error(env, -8, "Flow change pending")); return 0; }
-        return parse_flow(env, j, args[2]);
+        napi_valuetype type;
+        if (napi_typeof(env, args[2], &type) != napi_ok) return 0;
+        return type == napi_null || parse_flow(env, j, args[2]);
     }
     if (j->op == WRITE) {
         napi_typedarray_type type;

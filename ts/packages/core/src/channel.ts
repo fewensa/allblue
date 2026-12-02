@@ -22,7 +22,7 @@ export interface ALLBlueChannel extends AsyncDisposable {
   clearReadBuffer(): Promise<void>;
   watch(options?: WatchOptions): ReadableStream<Uint8Array>;
   watchState(options?: SignalOptions): ReadableStream<ConnectionState>;
-  setCustomFlow(flow: CustomFlowConfig): Promise<void>;
+  setCustomFlow(config: CustomFlowConfig | null, options?: SignalOptions): Promise<void>;
   close(): Promise<void>;
   [Symbol.asyncDispose](): Promise<void>;
 }

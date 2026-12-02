@@ -49,6 +49,22 @@ test("two watchers receive both writes while clear affects only the reader", asy
   }
 });
 
+test("clearing custom flow releases the parser and preserves the channel", async () => {
+  await using ch = await openCustomLoopback();
+  let calls = 0;
+  await ch.setCustomFlow({ initialCredits: 1, parsePacket() {
+    ++calls;
+    return {};
+  } });
+  await assert.rejects(ch.setCustomFlow(null, { signal: AbortSignal.abort() }), { name: "AbortError" });
+  await ch.write(Uint8Array.of(1));
+  assert.equal(calls, 1);
+  await ch.setCustomFlow(null);
+  await ch.write(Uint8Array.of(2));
+  assert.equal(calls, 1);
+  assert.deepEqual(await ch.readExact(2), Uint8Array.of(1, 2));
+});
+
 test("512 KiB chunked transfer, IVT credits and custom parser rendezvous", async () => {
   await using ch = await openCustomLoopback();
   const payload = Uint8Array.from({ length: 512 * 1024 }, (_, i) => i % 251);

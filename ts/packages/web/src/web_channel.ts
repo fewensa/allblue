@@ -516,9 +516,16 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     });
   }
 
-  async setCustomFlow(flow: CustomFlowConfig): Promise<void> {
+  async setCustomFlow(flow: CustomFlowConfig | null, { signal }: SignalOptions = {}): Promise<void> {
+    signal?.throwIfAborted();
     if (this.engine.isFreed || this.currentState !== "connected") {
       throw new DisconnectedError("Channel disconnected");
+    }
+    if (flow === null) {
+      this.engine.clearCustomFlow();
+      this.customFlow = undefined;
+      this.notifyWriteWaiters();
+      return;
     }
     if (!Number.isSafeInteger(flow.initialCredits) || flow.initialCredits < 0) {
       throw new InvalidArgumentError("initialCredits must be a non-negative integer");

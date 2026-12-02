@@ -197,5 +197,11 @@ test("WebALLBlueChannel supports CustomFlow (1000) dynamic credits and MTU", asy
     [24, 32, 14],
   );
   assert.equal(ch.maxPacketSize, 32);
+  await assert.rejects(ch.setCustomFlow(null, { signal: AbortSignal.abort() }), { name: "AbortError" });
+  cbs.onFlowControl(Uint8Array.of(0xaa, 1, 0, 40));
+  assert.equal(ch.maxPacketSize, 40);
+  await ch.setCustomFlow(null);
+  cbs.onFlowControl(Uint8Array.of(0xaa, 1, 0, 48));
+  assert.equal(ch.maxPacketSize, 40);
   await ch.close();
 });
