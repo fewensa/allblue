@@ -5,11 +5,14 @@ import 'package:allblue_ble/allblue_ble.dart';
 import 'package:allblue_core/allblue_core.dart';
 import 'package:test/test.dart';
 
-final class _FakeBleGattAdapter implements BleWebGattAdapter {
-  _FakeBleGattAdapter({this.maxPacketSize = 20});
+final class _FakeBleGattAdapter implements BleWebGattFlowSupport {
+  _FakeBleGattAdapter(
+      {this.maxPacketSize = 20, this.hasFlowCharacteristic = true});
 
   @override
   final int maxPacketSize;
+  @override
+  final bool hasFlowCharacteristic;
 
   final List<Uint8List> sentFrames = <Uint8List>[];
   final StreamController<Uint8List> _sentStream =
@@ -73,6 +76,27 @@ final class _FakeBleHost implements BleWebHostAdapter {
 }
 
 void main() {
+  test('IVT writes fall back to chunked when GATT discovery finds no FF03',
+      () async {
+    final adapter =
+        _FakeBleGattAdapter(maxPacketSize: 2, hasFlowCharacteristic: false);
+    final driver = BleWebDriver(
+        wasm: BleInMemoryWasmAbi(), host: _FakeBleHost([], adapter));
+    final channel = await driver.open(
+        const BleEndpoint(deviceId: 'peer', writeMode: WriteMode.ivtFf03));
+    try {
+      await channel
+          .write(Uint8List.fromList([1, 2, 3]))
+          .timeout(const Duration(seconds: 1));
+      expect(adapter.sentFrames, [
+        [1, 2],
+        [3]
+      ]);
+    } finally {
+      await channel.close();
+    }
+  });
+
   group('BleWasmChannel (26 allblue_wasm_* exports)', () {
     test(
         'Broadcast-Tee: dual watch() + clearReadBuffer() + readExact() zero byte theft',

@@ -15,6 +15,11 @@ abstract interface class BleWebGattAdapter implements BleWebFrameDriver {
   Stream<void> get disconnects;
 }
 
+/// Optional capability reported by GATT adapters after characteristic discovery.
+abstract interface class BleWebGattFlowSupport implements BleWebGattAdapter {
+  bool get hasFlowCharacteristic;
+}
+
 /// Host adapter representing `navigator.bluetooth` device lookup & GATT open.
 abstract interface class BleWebHostAdapter {
   Future<List<ALLBlueDevice>> getDevices();
@@ -54,7 +59,11 @@ final class BleWebDriver implements ALLBlueRuntime {
       wasm: wasm,
       driver: frameDriver,
       ringCapacity: endpoint.ringCapacity,
-      writeMode: endpoint.writeMode,
+      writeMode: endpoint.writeMode == WriteMode.ivtFf03 &&
+              adapter is BleWebGattFlowSupport &&
+              !adapter.hasFlowCharacteristic
+          ? WriteMode.chunked
+          : endpoint.writeMode,
       overrideChunkSize: endpoint.overrideChunkSize,
       initialCustomFlow: endpoint.customFlow,
     );

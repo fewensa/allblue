@@ -1,3 +1,4 @@
+import { BusyError } from "@allbluex/core";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -161,4 +162,14 @@ test("socket drivers remain disposable on hosts without Symbol.asyncDispose", ()
       if (typeof driver.prototype[dispose] !== "function") throw Error("Missing socket disposal");
     }
   `], { cwd: new URL("../", import.meta.url) });
+});
+
+test("a typed BLE host write failure keeps its SDK status and identity", async () => {
+  const f = fixture();
+  const channel = await open(f, { writeMode: "chunked" });
+  try {
+    const error = new BusyError("Peripheral busy");
+    f.handlers.writeBLECharacteristicValue = options => options.fail(error);
+    await assert.rejects(channel.write(Uint8Array.of(1)), actual => actual === error);
+  } finally { await channel.close(); }
 });
