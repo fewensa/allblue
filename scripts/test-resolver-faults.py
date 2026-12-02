@@ -367,6 +367,11 @@ def sdk_pins(root, manifest):
         pkg = "allblue-hid" if any(k in name for k in ("allblue_hid", "allblue-hid", "packages/hid")) else PKG
         pin = digests[pkg]["targets"]["apple-xcframework"]["sha256"].encode()
         assert pin in before and before.isascii() and len(before.splitlines()) < 120, name
+        if path.suffix == ".dart":
+            assert b'"' not in before, name
+            lines = before.decode().splitlines()
+            for entry in digests[pkg]["targets"].values():
+                assert f"  '{entry['asset']}': '{entry['sha256']}'," in lines, name
         changed = before.replace(pin, b"0" * 64)
         path.write_bytes(changed)
         assert str(path) in cli(script, *args, "--check", error="Hash pin drift")

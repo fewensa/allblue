@@ -92,11 +92,12 @@ def render(path, rows, base):
                  "    internal static readonly System.Collections.Generic.IReadOnlyDictionary<string, string> Pins =",
                  "        new System.Collections.Generic.Dictionary<string, string>", "        {",
                  *(f'            ["{a}"] = "{h}",' for a, h in pairs), "        };", "}"]
+    elif suffix == ".dart":
+        lines = ["const nativeHashes = <String, String>{", *(f"  '{a}': '{h}'," for a, h in pairs), "};"]
     else:
         start, end = {
             ".py": ("NATIVE_HASHES = {", "}"),
             ".ts": ("export const nativeHashes = {", "} as const;"),
-            ".dart": ("const nativeHashes = <String, String>{", "};"),
             ".go": ("package nativefetch\n\nvar NativeHashes = map[string]string{", "}"),
         }[suffix]
         indent = "\t" if suffix == ".go" else "    "
