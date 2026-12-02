@@ -66,15 +66,15 @@ public final class ALLBlueChannel: @unchecked Sendable {
     public func setCustomFlow(_ config: CustomFlowConfig?) throws {
         let handle = try native.acquire()
         defer { withExtendedLifetime(handle) {} }
-        try lock.withLock {
+        try lock.whileLocked {
             guard !closed else { throw ALLBlueError.disconnected }
             guard !replacing else { throw ALLBlueError(code: .busy, message: "Flow update in progress") }
             replacing = true
         }
-        defer { lock.withLock { replacing = false } }
+        defer { lock.whileLocked { replacing = false } }
         let next = try withFlow(config) { try check(allblue_channel_set_custom_flow(handle.pointer, $0)) }
         let reentrant = FlowBox.inCallback
-        let (drained, alreadyClosed) = lock.withLock {
+        let (drained, alreadyClosed) = lock.whileLocked {
             if let parser { retired.append(parser) }
             parser = closed ? nil : next
             let drained = reentrant ? [] : retired
@@ -104,7 +104,7 @@ public final class ALLBlueChannel: @unchecked Sendable {
 
     public func close() {
         guard let handle = native.takeForClose() else { return }
-        let boxes = lock.withLock {
+        let boxes = lock.whileLocked {
             closed = true
             if let parser { retired.append(parser) }
             parser = nil

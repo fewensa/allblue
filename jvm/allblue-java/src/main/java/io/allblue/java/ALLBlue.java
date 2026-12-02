@@ -25,7 +25,7 @@ public final class ALLBlue {
             ALLBlueDevice device = Desktop.device(record);
             if (filter == null || filter.test(device)) result.add(device);
         }
-        return List.copyOf(result);
+        return Collections.unmodifiableList(result);
     }
     public static CompletableFuture<List<ALLBlueDevice>> devicesAsync() { return devicesAsync(Transport.ALL); }
     public static CompletableFuture<List<ALLBlueDevice>> devicesAsync(Transport transport) {
@@ -51,5 +51,31 @@ public final class ALLBlue {
             @Override public void device(DeviceRecord record) { delivery.offer(Desktop.device(record)); }
         }));
         return delivery.subscription(() -> CoreNative.stop(token))::run;
+    }
+
+    /** Delivers ordered device events until cancellation, disconnection, or a terminal failure. */
+    public static WatchSubscription discover(Transport transport, Predicate<ALLBlueDevice> filter,
+            Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
+        Objects.requireNonNull(transport);
+        Objects.requireNonNull(listener);
+        Objects.requireNonNull(onComplete);
+        Objects.requireNonNull(onError);
+        long handle;
+        try { handle = Desktop.call(() -> CoreNative.openDiscovery(transport.code())); }
+        catch (RuntimeException error) {
+            onError.accept(error);
+            return () -> {};
+        }
+        return Discovery.start(() -> {
+            DeviceRecord record = Desktop.call(() -> CoreNative.nextDevice(handle));
+            return record == null ? null : Desktop.device(record);
+        }, () -> CoreNative.closeDiscovery(handle), device -> {
+            if (filter == null || filter.test(device)) listener.accept(device);
+        }, onComplete, onError);
+    }
+
+    public static WatchSubscription discover(Transport transport, Consumer<ALLBlueDevice> listener,
+            Runnable onComplete, Consumer<Throwable> onError) {
+        return discover(transport, null, listener, onComplete, onError);
     }
 }

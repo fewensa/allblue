@@ -196,11 +196,12 @@ All native `allblue_status_t` failures translate into exhaustive Dart 3 `sealed`
 | Variable | Priority & Behavior |
 | :--- | :--- |
 | `ALLBLUE_LIB_DIR` | **Step 1**: Uses local `liballblue.so` / `liballblue.dylib` / `allblue.dll` from this directory directly. |
-| *(iOS XCFramework)* | **Step 1b**: Uses `LookupInProcess()` against `ALLBlue.xcframework` linked by Darwin CocoaPods / SwiftPM. |
 | `ALLBLUE_BUILD_FROM_SOURCE=1` | **Step 2**: Invokes `cargo build -p allblue-ffi --profile release-ffi` from a monorepo checkout. |
 | `ALLBLUE_CACHE_DIR` | **Step 3**: Overrides the local SHA-256 verified cache root (`~/.cache/allblue`, `~/Library/Caches/allblue`, or `%LOCALAPPDATA%\allblue\cache`). |
 | `ALLBLUE_MIRROR_URL` | **Step 4**: Overrides `https://github.com/fewensa/allblue/releases/download` when downloading pinned archives. |
 | `ALLBLUE_OFFLINE=1` | Disables network downloads; throws `OfflineCacheMissException` if Steps 1–3 do not resolve. |
+
+On iOS and macOS, the hook verifies the release XCFramework, selects the SDK slice, and bundles its native code with the app.
 
 ## License
 

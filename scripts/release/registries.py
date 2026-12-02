@@ -127,6 +127,12 @@ def publish_dart(version, dry):
         root = Path(temp)
         shutil.copytree("dart", root / "dart", ignore=shutil.ignore_patterns(
             ".git", ".dart_tool", "build", "pubspec.lock"))
+        # Take the platform bridge from the release commit, including any fixes
+        # made after the checkout copies in allblue_flutter were refreshed.
+        android = Path("platforms/android/src/main/java/io/allblue/android")
+        bridge = root / "dart/packages/allblue_flutter/android/src/main/java/io/allblue/android"
+        shutil.rmtree(bridge)
+        shutil.copytree(android, bridge)
         run(sys.executable, "scripts/sync-sdk-hashes.py", "--manifest", "dist/manifest.json", "--repo-root", root)
         run("dart", "pub", "get", cwd=root / "dart")
         hashes = {}

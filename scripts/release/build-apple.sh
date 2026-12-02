@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export IPHONEOS_DEPLOYMENT_TARGET=13.0
+export MACOSX_DEPLOYMENT_TARGET=10.15
 rm -rf stage-xcf dist
 ./scripts/build-xcframework.sh --out-dir stage-xcf
 mkdir -p dist
@@ -25,6 +27,8 @@ for pkg in allblue allblue-hid; do
   mkdir -p "$stage/lib" "$stage/include/allblue"
   xcrun lipo -create "$arm_dir/lib${stem}_ffi.dylib" "$x64_dir/lib${stem}_ffi.dylib" \
     -output "$stage/lib/lib${stem}.dylib"
+  xcrun install_name_tool -id "@rpath/lib${stem}.dylib" "$stage/lib/lib${stem}.dylib"
+  codesign --force --sign - "$stage/lib/lib${stem}.dylib"
   xcrun lipo -create "$arm_dir/lib${stem}.a" "$x64_dir/lib${stem}.a" \
     -output "$stage/lib/lib${stem}.a"
   xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64

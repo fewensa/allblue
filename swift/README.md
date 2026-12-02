@@ -4,17 +4,17 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Swift 6.0](https://img.shields.io/badge/Swift-6.0%20Strict%20Concurrency-f05138.svg)](https://github.com/fewensa/allblue-swift)
-[![Platforms](https://img.shields.io/badge/Platforms-iOS%2014%2B%20%7C%20macOS%2012%2B%20%7C%20Linux-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Platforms](https://img.shields.io/badge/Platforms-iOS%2013%2B%20%7C%20macOS%2010.15%2B%20%7C%20Linux-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
 > **ALLBlue Marine Codename — The Legendary Sea (Apple & Linux SwiftPM)**: Swift 6 `Sendable` `async/await` & `AsyncThrowingStream` SDK with SHA-256 pinned 5-slice Apple `XCFramework` bundles and `PrivacyInfo.xcprivacy`.
 
-**ALLBlue for Swift** (`https://github.com/fewensa/allblue-swift.git`) delivers strict-concurrency-clean (`-strict-concurrency=complete`) Swift 6 bindings over **ALLBlue**'s compact zero-Tokio native library. It ships two independent SwiftPM library products in one package — `ALLBlue` for unified byte streams and `ALLBlueHid` for discrete HID report devices — backed by prebuilt 5-slice Apple `XCFramework`s on iOS 14+ and macOS 12+, plus native shared/static linking on Linux.
+**ALLBlue for Swift** (`https://github.com/fewensa/allblue-swift.git`) delivers strict-concurrency-clean (`-strict-concurrency=complete`) Swift 6 bindings over **ALLBlue**'s compact zero-Tokio native library. It ships two independent SwiftPM library products in one package — `ALLBlue` for unified byte streams and `ALLBlueHid` for discrete HID report devices — backed by prebuilt 5-slice Apple `XCFramework`s on iOS 13+ and macOS 10.15+, plus native shared/static linking on Linux.
 
 ---
 
 ## Platform & Capability Support
 
-| Capability | iOS 14+ | macOS 12+ | Linux |
+| Capability | iOS 13+ | macOS 10.15+ | Linux |
 | :--- | :---: | :---: | :---: |
 | **`ALLBlue` — BLE** | ✅ | ✅ | ✅ |
 | **`ALLBlue` — Classic MFi** | ✅ | ✅ | — |

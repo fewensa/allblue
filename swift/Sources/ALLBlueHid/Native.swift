@@ -1,6 +1,14 @@
 import CALLBlueHid
 import Foundation
 
+extension NSLock {
+    func whileLocked<T>(_ body: () throws -> T) rethrows -> T {
+        lock()
+        defer { unlock() }
+        return try body()
+    }
+}
+
 let ioQueue = DispatchQueue(label: "io.allblue.hid", attributes: .concurrent)
 
 func offload<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
@@ -27,7 +35,7 @@ final class HandleSlot: @unchecked Sendable {
     init(_ pointer: OpaquePointer) { owned = NativeHandle(pointer) }
 
     func acquire() throws -> NativeHandle {
-        try lock.withLock {
+        try lock.whileLocked {
             guard let owned else { throw ALLBlueHidError.disconnected }
             return owned
         }
@@ -39,7 +47,7 @@ final class HandleSlot: @unchecked Sendable {
     }
 
     func takeForClose() -> NativeHandle? {
-        lock.withLock {
+        lock.whileLocked {
             if let owned {
                 closing = owned
                 self.owned = nil
@@ -88,12 +96,12 @@ final class Subscriptions: @unchecked Sendable {
     }
 
     func remove(_ id: UInt64) {
-        let stop = lock.withLock { active.removeValue(forKey: id) }
+        let stop = lock.whileLocked { active.removeValue(forKey: id) }
         stop?()
     }
 
     func close() {
-        let stops = lock.withLock {
+        let stops = lock.whileLocked {
             closed = true
             let current = active
             active.removeAll()

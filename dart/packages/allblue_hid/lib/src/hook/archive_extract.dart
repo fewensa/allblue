@@ -128,6 +128,7 @@ Future<void> extractVerifiedArchive({
   required Directory destination,
   required bool isTarGz,
   required String requiredPath,
+  bool onlyRequired = false,
 }) async {
   final rawBytes = await archiveFile.readAsBytes();
   final entries = isTarGz ? _decodeTarGz(rawBytes) : _decodeZip(rawBytes);
@@ -151,6 +152,7 @@ Future<void> extractVerifiedArchive({
       );
     }
     final relPosix = parts.join('/');
+    if (onlyRequired && relPosix != requiredPath) continue;
     final key = relPosix.toLowerCase();
     if (!seen.add(key)) {
       throw HidArchiveSafetyException('Duplicate archive path: $relPosix');

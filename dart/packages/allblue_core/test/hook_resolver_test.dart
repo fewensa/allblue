@@ -53,8 +53,9 @@ void main() {
       expect(winX64.primaryRelativePath, 'bin/allblue.dll');
 
       final macArm = NativeTargetSpec.forTarget(OS.macOS, Architecture.arm64)!;
-      expect(macArm.targetId, 'macos-universal');
-      expect(macArm.primaryRelativePath, 'lib/liballblue.dylib');
+      expect(macArm.targetId, 'apple-macos-arm64_x86_64');
+      expect(macArm.primaryRelativePath,
+          'ALLBlue.xcframework/macos-arm64_x86_64/ALLBlue.framework/Versions/A/ALLBlue');
 
       final androidArm64 = NativeTargetSpec.forTarget(
         OS.android,
@@ -64,7 +65,7 @@ void main() {
       expect(androidArm64.primaryRelativePath, 'jni/arm64-v8a/liballblue.so');
 
       final iosArm64 = NativeTargetSpec.forTarget(OS.iOS, Architecture.arm64)!;
-      expect(iosArm64.useLookupInProcess, isTrue);
+      expect(iosArm64.appleSdk, 'iphoneos');
     });
   });
 

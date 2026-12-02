@@ -177,7 +177,7 @@ Future<void> initStandaloneUsbWeb(Uint8List wasmBytes) async {
 | **Windows** | **Zero third-party driver replacement required** for USB Class `0x07` printers (`UsbBackend.usbPrint` opens `usbprint.sys` directly with `FILE_FLAG_OVERLAPPED`) and Microsoft OS 2.0 WCID `WinUSB` peripherals. |
 | **Linux** | Grant non-root `usbfs` access via `/etc/udev/rules.d/99-allblue-usb.rules`:<br>`SUBSYSTEM=="usb", ATTR{idVendor}=="0fe6", MODE="0660", GROUP="plugdev"`<br>Run `sudo udevadm control --reload-rules && sudo udevadm trigger`. Conflicting `usblp` kernel bindings are detached automatically. |
 | **macOS** | If App Sandbox is enabled, add `<key>com.apple.security.device.usb</key><true/>` to `macos/Runner/*.entitlements`. Bundled `PrivacyInfo.xcprivacy` is included. |
-| **Android** | Bundled `AndroidManifest.xml` declares `<uses-feature android:name="android.hardware.usb.host" android:required="false" />`. Initialize host context via `io.allblue.flutter.usb.ALLBlueUsbPlugin.attachContext(context)` and request runtime OTG permission via `ALLBlueUsbPlugin.requestPermission(usbDevice, timeoutMs)` (Android 12–15 `FLAG_MUTABLE` safe) or pass `androidFd` directly. |
+| **Android** | Add `allblue_flutter` to register the Android host and declare optional USB host support. Request USB device permission before opening a device. |
 | **iOS** | Not supported — iOS does not expose generic USB Host bulk endpoints to apps (use [`allblue_classic`](https://pub.dev/packages/allblue_classic) MFi or [`allblue_ble`](https://pub.dev/packages/allblue_ble)). |
 | **Native Assets** | Resolved automatically by `allblue_core/hook/build.dart` (`ALLBLUE_LIB_DIR`, `ALLBLUE_BUILD_FROM_SOURCE=1`, `ALLBLUE_CACHE_DIR`, `ALLBLUE_MIRROR_URL`, `ALLBLUE_OFFLINE=1`). |
 

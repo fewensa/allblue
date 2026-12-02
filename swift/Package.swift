@@ -1,4 +1,4 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 5.9
 import Foundation
 import PackageDescription
 
@@ -21,10 +21,9 @@ let releaseTargets: [Target] = [
 
 // The framework and its Swift overlay have the same public name. Give only
 // the package graph node a different name. The archive keeps its original name.
-@MainActor
-func binary(_ name: String) -> Target {
+func binary(_ name: String, pins: [Target]) -> Target {
     let node = name + "Native"
-    guard let pin = releaseTargets.first(where: { $0.name == name }),
+    guard let pin = pins.first(where: { $0.name == name }),
           let source = pin.url.flatMap(URL.init(string:)), let checksum = pin.checksum else {
         // Development checkouts can use the bundles produced by build-xcframework.sh
         // before the first release has populated the hash block.
@@ -71,8 +70,8 @@ func targets(_ name: String, library: String) -> [Target] {
 
 let package = Package(
     name: "ALLBlue",
-    platforms: [.macOS(.v12), .iOS(.v14)],
+    platforms: [.macOS(.v10_15), .iOS(.v13)],
     products: [.library(name: "ALLBlue", targets: ["ALLBlue"]),
                .library(name: "ALLBlueHid", targets: ["ALLBlueHid"])],
-    targets: (local ? [] : [binary("ALLBlue"), binary("ALLBlueHid")]) + targets("ALLBlue", library: "allblue") + targets("ALLBlueHid", library: "allblue_hid")
+    targets: (local ? [] : [binary("ALLBlue", pins: releaseTargets), binary("ALLBlueHid", pins: releaseTargets)]) + targets("ALLBlue", library: "allblue") + targets("ALLBlueHid", library: "allblue_hid")
 )

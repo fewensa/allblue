@@ -34,8 +34,9 @@ void main() {
         ios.assetName('0.1.0'),
         'allblue-hid-v0.1.0-apple-universal.xcframework.zip',
       );
-      expect(ios.primaryRelativePath, 'ALLBlueHid.xcframework/Info.plist');
-      expect(ios.useLookupInProcess, isTrue);
+      expect(ios.primaryRelativePath,
+          'ALLBlueHid.xcframework/ios-arm64/ALLBlueHid.framework/ALLBlueHid');
+      expect(ios.appleSdk, 'iphoneos');
 
       final android =
           HidNativeTargetSpec.forTarget(OS.android, Architecture.arm64)!;

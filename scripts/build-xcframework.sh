@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export IPHONEOS_DEPLOYMENT_TARGET=13.0
+export MACOSX_DEPLOYMENT_TARGET=10.15
 export CARGO_BUILD_JOBS=4
 root=$(cd "$(dirname "$0")/.." && pwd)
 assets="$root/platforms/apple"
@@ -50,7 +52,12 @@ bundle() {
     cp "$header" "$base/Headers/$stem.h"
     cp "$assets/$module.modulemap" "$base/Modules/module.modulemap"
     cp "$assets/PrivacyInfo.xcprivacy" "$resources/"
-    sed -e "s/@MODULE@/$module/g" -e "s/@PLATFORM@/$platform/g" \
+    local minimum_key=MinimumOSVersion minimum=$IPHONEOS_DEPLOYMENT_TARGET
+    if [[ "$platform" == MacOSX ]]; then
+        minimum_key=LSMinimumSystemVersion
+        minimum=$MACOSX_DEPLOYMENT_TARGET
+    fi
+    sed -e "s/@MINIMUM_KEY@/$minimum_key/g" -e "s/@MINIMUM@/$minimum/g" -e "s/@MODULE@/$module/g" -e "s/@PLATFORM@/$platform/g" \
         "$assets/Info.plist.template" > "$resources/Info.plist"
     if [[ $# == 1 ]]; then
         cp "$1" "$base/$module"

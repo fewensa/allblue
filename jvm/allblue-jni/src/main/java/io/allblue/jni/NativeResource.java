@@ -1,36 +1,34 @@
 package io.allblue.jni;
 
-import java.lang.ref.Cleaner;
-import java.lang.ref.Reference;
 import java.util.*;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.*;
 
 /** Keeps a handle allocated while calls run. Native close wakes blocked I/O before free. */
 public final class NativeResource implements AutoCloseable {
-    private static final Cleaner CLEANER = Cleaner.create();
+    private volatile boolean reachable;
     private final State state;
-    private final Cleaner.Cleanable cleanable;
+    private final ResourceCleanup cleanable;
 
     public NativeResource(long handle, LongConsumer close, LongConsumer free,
                           Function<NativeFailure, RuntimeException> errors) {
         if (handle == 0) throw new IllegalStateException("Missing native handle");
         this.state = new State(handle, close, free, errors);
-        this.cleanable = CLEANER.register(this, state);
+        this.cleanable = new ResourceCleanup(this, state);
     }
 
     public <T> T use(LongFunction<T> op) {
         state.life.readLock().lock();
         try { return op.apply(state.open()); }
         catch (NativeFailure e) { throw state.errors.apply(e); }
-        finally { state.life.readLock().unlock(); Reference.reachabilityFence(this); }
+        finally { state.life.readLock().unlock(); reachable = true; }
     }
 
     public void configure(LongConsumer op) {
         synchronized (state) {
             try { op.accept(state.open()); }
             catch (NativeFailure e) { throw state.errors.apply(e); }
-            finally { Reference.reachabilityFence(this); }
+            finally { reachable = true; }
         }
     }
 
@@ -42,7 +40,7 @@ public final class NativeResource implements AutoCloseable {
                 state.watches.put(id, new Watch(delivery, () -> unwatch.accept(handle, id)));
                 return () -> cancel(id, delivery);
             } catch (NativeFailure e) { throw state.errors.apply(e); }
-            finally { Reference.reachabilityFence(this); }
+            finally { reachable = true; }
         }
     }
 
@@ -82,7 +80,7 @@ public final class NativeResource implements AutoCloseable {
         final Function<NativeFailure, RuntimeException> errors;
         final long handle;
         volatile boolean closed;
-        List<Watch> closing = List.of();
+        List<Watch> closing = Collections.emptyList();
 
         State(long handle, LongConsumer close, LongConsumer free, Function<NativeFailure, RuntimeException> errors) {
             this.handle = handle;
@@ -122,7 +120,7 @@ public final class NativeResource implements AutoCloseable {
             }
             for (Watch watch : drains) watch.delivery.drain();
             synchronized (this) {
-                if (drains.stream().allMatch(watch -> watch.delivery.finished())) closing = List.of();
+                if (drains.stream().allMatch(watch -> watch.delivery.finished())) closing = Collections.emptyList();
             }
         }
     }

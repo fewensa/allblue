@@ -76,6 +76,38 @@ subprojects {
         }
         configurePublishing()
         tasks.withType<JavaCompile>().configureEach { options.release.set(11) }
+        if (name != "allblue-kotlin") {
+            val moduleName = "io.allblue." + name.removePrefix("allblue-")
+            extensions.configure<JavaPluginExtension> {
+                sourceCompatibility = JavaVersion.VERSION_1_8
+                targetCompatibility = JavaVersion.VERSION_1_8
+            }
+            val main = tasks.named<JavaCompile>("compileJava") { options.release.set(8) }
+            val libraries = configurations.named("compileClasspath") {
+                attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+                    objects.named(LibraryElements.JAR))
+            }
+            // Java 8 loads the base classes. Java 9+ also sees the original module exports.
+            val descriptor = tasks.register<JavaCompile>("compileModuleDescriptor") {
+                dependsOn(main, libraries)
+                source("src/main/java9/module-info.java")
+                classpath = files()
+                inputs.files(main.map { it.destinationDirectory }, libraries)
+                destinationDirectory.set(layout.buildDirectory.dir("classes/java9"))
+                options.release.set(9)
+                doFirst {
+                    options.compilerArgs.addAll(listOf("--patch-module",
+                        "$moduleName=" + main.get().destinationDirectory.get().asFile))
+                    if (!libraries.get().isEmpty) {
+                        options.compilerArgs.addAll(listOf("--module-path", libraries.get().asPath))
+                    }
+                }
+            }
+            tasks.named<Jar>("jar") {
+                manifest.attributes("Multi-Release" to "true")
+                into("META-INF/versions/9") { from(descriptor) }
+            }
+        }
         dependencies {
             "testImplementation"("org.junit.jupiter:junit-jupiter-api:5.10.1")
             "testRuntimeOnly"("org.junit.jupiter:junit-jupiter-engine:5.10.1")

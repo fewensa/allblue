@@ -101,3 +101,22 @@ void HID(stop)(JNIEnv *env, jclass type, jlong token) {
     hid.discover_stop(sub->discoverer);
     release(env, sub);
 }
+
+jlong CORE(openDiscovery)(JNIEnv *env, jclass type, jint transport) {
+    allblue_discover_watcher_t *watcher = NULL;
+    if (!check(env, core.discover_watcher_open(transport, 256, NULL, NULL, &watcher), 0)) return 0;
+    return TOKEN(watcher);
+}
+
+jobject CORE(nextDevice)(JNIEnv *env, jclass type, jlong token) {
+    allblue_device_t *device = NULL;
+    if (!check(env, core.discover_watcher_try_next(HANDLE(allblue_discover_watcher_t, token), &device), 0)
+            || !device) return NULL;
+    jobject result = core_record(env, device);
+    core.devices_free(device, 1);
+    return result;
+}
+
+void CORE(closeDiscovery)(JNIEnv *env, jclass type, jlong token) {
+    core.discover_watcher_close(HANDLE(allblue_discover_watcher_t, token));
+}

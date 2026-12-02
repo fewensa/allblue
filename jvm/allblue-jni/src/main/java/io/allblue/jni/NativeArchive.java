@@ -20,10 +20,11 @@ final class NativeArchive {
                     }
                 }
             } else {
-                try (InputStream in = new GZIPInputStream(raw)) {
+                try (DataInputStream in = new DataInputStream(new GZIPInputStream(raw))) {
                     for (;;) {
-                        byte[] header = in.readNBytes(512);
-                        if (header.length != 512 || header[0] == 0) break;
+                        byte[] header = new byte[512];
+                        in.readFully(header);
+                        if (header[0] == 0) break;
                         String name = field(header, 0, 100);
                         long size;
                         try { size = Long.parseLong(field(header, 124, 12).trim(), 8); }
@@ -33,8 +34,8 @@ final class NativeArchive {
                             try (OutputStream stream = Files.newOutputStream(out)) { copy(in, stream, size); }
                             return;
                         }
-                        copy(in, OutputStream.nullOutputStream(), size);
-                        copy(in, OutputStream.nullOutputStream(), (512 - size % 512) % 512);
+                        copy(in, null, size);
+                        copy(in, null, (512 - size % 512) % 512);
                     }
                 }
             }
@@ -55,7 +56,7 @@ final class NativeArchive {
         while (count > 0) {
             int read = in.read(buffer, 0, (int) Math.min(count, buffer.length));
             if (read < 0) throw new EOFException("Truncated tar member");
-            out.write(buffer, 0, read);
+            if (out != null) out.write(buffer, 0, read);
             count -= read;
         }
     }

@@ -14,6 +14,7 @@ void main(List<String> args) async {
     final target = NativeTargetSpec.forTarget(
       codeConfig.targetOS,
       codeConfig.targetArchitecture,
+      iosSdk: codeConfig.targetOS == OS.iOS ? codeConfig.iOS.targetSdk : null,
     );
     if (target == null) {
       return;
@@ -40,12 +41,62 @@ void main(List<String> args) async {
         target: target,
         packageRoot: input.packageRoot,
       );
+      var library = resolved.file;
+      if (resolved.linkMode is StaticLinking) {
+        // Flutter embeds dynamic code assets. Link just this architecture of
+        // the verified static framework with its platform dependencies.
+        final sdk = target.appleSdk!;
+        final arch = codeConfig.targetArchitecture == Architecture.arm64
+            ? 'arm64'
+            : 'x86_64';
+        final triple = switch (sdk) {
+          'macosx' => '$arch-apple-macos10.15',
+          'iphoneos' => '$arch-apple-ios13.0',
+          _ => '$arch-apple-ios13.0-simulator',
+        };
+        final dylib =
+            File.fromUri(input.outputDirectory.resolve(target.libraryFileName));
+        await dylib.parent.create(recursive: true);
+        final result = await Process.run('xcrun', [
+          '--sdk',
+          sdk,
+          'clang',
+          '-target',
+          triple,
+          '-dynamiclib',
+          '-Xlinker',
+          '-force_load',
+          '-Xlinker',
+          library!.path,
+          '-install_name',
+          '@rpath/${target.libraryFileName}',
+          '-framework',
+          'Foundation',
+          '-framework',
+          'CoreFoundation',
+          '-lobjc',
+          '-framework',
+          'CoreBluetooth',
+          '-framework',
+          'Security',
+          if (sdk == 'macosx') ...['-framework', 'IOBluetooth'],
+          '-framework',
+          'ExternalAccessory',
+          if (sdk == 'macosx') ...['-framework', 'IOKit'],
+          '-o',
+          dylib.path,
+        ]);
+        if (result.exitCode != 0) {
+          throw StateError('Apple native asset link failed: ${result.stderr}');
+        }
+        library = dylib;
+      }
       output.assets.code.add(
         CodeAsset(
           package: input.packageName,
           name: kAllblueAssetName,
-          linkMode: resolved.linkMode,
-          file: resolved.file?.uri,
+          linkMode: DynamicLoadingBundled(),
+          file: library?.uri,
         ),
       );
     } on MissingHashPinException {

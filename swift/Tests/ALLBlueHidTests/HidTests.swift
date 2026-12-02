@@ -21,12 +21,12 @@ private final class Driver: @unchecked Sendable {
         }
         table.send_feature = { ctx, id, bytes, n in
             let driver = Unmanaged<Driver>.fromOpaque(ctx!).takeUnretainedValue()
-            driver.lock.withLock { driver.features[id] = bytes.map { Data(bytes: $0, count: n) } ?? Data() }
+            driver.lock.whileLocked { driver.features[id] = bytes.map { Data(bytes: $0, count: n) } ?? Data() }
             return 0
         }
         table.get_feature = { ctx, id, buffer, cap, length in
             let driver = Unmanaged<Driver>.fromOpaque(ctx!).takeUnretainedValue()
-            guard let data = driver.lock.withLock({ driver.features[id] }) else { return -2 }
+            guard let data = driver.lock.whileLocked({ driver.features[id] }) else { return -2 }
             guard cap >= data.count else { return -6 }
             if !data.isEmpty { data.copyBytes(to: buffer!, count: data.count) }
             length?.pointee = data.count

@@ -72,12 +72,12 @@ final class NativeLibraryLoader {
     }
 
     private static Path fromSource(String pkg, String stem, Map<String, String> env) throws IOException {
-        Path root = Path.of("").toAbsolutePath();
+        Path root = Paths.get("").toAbsolutePath();
         while (root != null && !Files.exists(root.resolve("rust/crates/" + pkg + "-ffi/Cargo.toml"))) {
             root = root.getParent();
         }
         if (root == null) throw new IOException("Building from source requires an ALLBlue checkout");
-        Path target = Path.of(env.getOrDefault("CARGO_TARGET_DIR", root.resolve("rust/target").toString())).toAbsolutePath();
+        Path target = Paths.get(env.getOrDefault("CARGO_TARGET_DIR", root.resolve("rust/target").toString())).toAbsolutePath();
         ProcessBuilder build = new ProcessBuilder("cargo", "build", "--profile", "release-ffi", "--offline",
                 "--target-dir", target.toString(), "-p", pkg + "-ffi").directory(root.resolve("rust").toFile());
         build.environment().put("CARGO_BUILD_JOBS", "4");
@@ -105,9 +105,9 @@ final class NativeLibraryLoader {
     }
 
     private static Path defaultCache(Map<String, String> env) {
-        Path home = Path.of(System.getProperty("user.home"));
+        Path home = Paths.get(System.getProperty("user.home"));
         if (platform().equals("macos")) return home.resolve("Library/Caches/allblue");
-        if (platform().equals("windows")) return Path.of(env.getOrDefault("LOCALAPPDATA",
+        if (platform().equals("windows")) return Paths.get(env.getOrDefault("LOCALAPPDATA",
                 home.resolve("AppData/Local").toString()), "allblue/cache");
         return home.resolve(".cache/allblue");
     }
@@ -115,9 +115,9 @@ final class NativeLibraryLoader {
     static synchronized Path resolve(String pkg, String override, Map<String, String> env, Properties pins)
             throws IOException {
         String stem = pkg.replace('-', '_');
-        if (override != null && !override.isEmpty()) return directory(Path.of(override), stem);
+        if (override != null && !override.isEmpty()) return directory(Paths.get(override), stem);
         if ("1".equals(env.get("ALLBLUE_BUILD_FROM_SOURCE"))) return fromSource(pkg, stem, env);
-        Path cache = Path.of(env.getOrDefault("ALLBLUE_CACHE_DIR", defaultCache(env).toString()));
+        Path cache = Paths.get(env.getOrDefault("ALLBLUE_CACHE_DIR", defaultCache(env).toString()));
         String target = target();
         boolean zip = target.startsWith("windows");
         String asset = pkg + "-" + VERSION + "-" + target + (zip ? ".zip" : ".tar.gz");
@@ -142,7 +142,7 @@ final class NativeLibraryLoader {
                 try (InputStream in = open(env, asset)) { Files.copy(in, archive, REPLACE_EXISTING); }
                 if (!digest(archive).equalsIgnoreCase(pin)) throw new IOException("SHA-256 mismatch for " + asset);
                 NativeArchive.extract(archive, zip, member, staged);
-                Files.writeString(stamp, digest(staged) + "\n");
+                Files.write(stamp, (digest(staged) + "\n").getBytes(StandardCharsets.US_ASCII));
                 Files.move(staged, library, REPLACE_EXISTING, ATOMIC_MOVE);
                 Files.move(stamp, marker, REPLACE_EXISTING, ATOMIC_MOVE);
                 return library;
@@ -188,14 +188,15 @@ final class NativeLibraryLoader {
 
     private static boolean verified(Path file, Path marker) throws IOException {
         return Files.isRegularFile(file) && Files.isRegularFile(marker) && Files.size(marker) <= 66
-                && digest(file).equals(Files.readString(marker).trim());
+                && digest(file).equals(new String(Files.readAllBytes(marker), StandardCharsets.US_ASCII).trim());
     }
 
     static String digest(Path file) throws IOException {
         try {
             MessageDigest hash = MessageDigest.getInstance("SHA-256");
-            try (InputStream in = new DigestInputStream(Files.newInputStream(file), hash)) {
-                in.transferTo(OutputStream.nullOutputStream());
+            try (InputStream in = Files.newInputStream(file)) {
+                byte[] buffer = new byte[8192];
+                for (int n; (n = in.read(buffer)) != -1;) hash.update(buffer, 0, n);
             }
             StringBuilder result = new StringBuilder(64);
             for (byte b : hash.digest()) result.append(String.format("%02x", b));

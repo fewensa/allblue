@@ -25,6 +25,8 @@ def pins(doc, version):
 
 
 def verify_manifest(text, doc, version):
+    require(text.startswith("// swift-tools-version: 5.9\n") and ".iOS(.v13)" in text
+            and ".macOS(.v10_15)" in text, "Unexpected Swift package compatibility floors")
     pattern = r'\.binaryTarget\(name: "([^"]+)", url: "([^"]+)", checksum: "([^"]+)"\)'
     actual = re.findall(pattern, text)
     expected = [(name, *pin) for name, pin in pins(doc, version).items()]

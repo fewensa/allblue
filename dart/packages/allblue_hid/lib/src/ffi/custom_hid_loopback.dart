@@ -12,6 +12,7 @@ import '../hid_info.dart';
 import 'ffi_hid_device.dart';
 import 'hid_bindings.dart';
 import 'hid_library_loader.dart';
+import 'worker_start.dart';
 
 /// Hardware-free native HID loopback device backed by `allblue_hid_open_custom`.
 final class CustomHidLoopbackDevice implements ALLBlueHidDevice {
@@ -52,7 +53,18 @@ final class CustomHidLoopbackDevice implements ALLBlueHidDevice {
 
     final parentPort = ReceivePort();
     late final StreamSubscription<dynamic> parentSub;
+    ALLBlueHidInternalException? terminalError;
     parentSub = parentPort.listen((dynamic message) {
+      final failure = workerFailure(message);
+      if (failure != null) {
+        terminalError ??= failure;
+        if (!readyCompleter.isCompleted) readyCompleter.completeError(failure);
+        for (final call in pending.values) {
+          call.completeError(failure);
+        }
+        pending.clear();
+        return;
+      }
       if (message is List && message.isNotEmpty) {
         final kind = message[0];
         if (kind == 'ready' && !readyCompleter.isCompleted) {
@@ -89,23 +101,30 @@ final class CustomHidLoopbackDevice implements ALLBlueHidDevice {
       }
     });
 
-    await Isolate.spawn<List<Object>>(
-      _hidDriverIsolateMain,
-      <Object>[parentPort.sendPort, echoOutputToInput],
-      debugName: 'allblue-hid-custom-loopback',
-    );
-
-    final reply = await readyCompleter.future;
-    if (reply.status != 0 || reply.sendPort == null) {
+    late final _HidDriverOpenReply reply;
+    try {
+      reply = await startWorker(
+        _hidDriverIsolateMain,
+        <Object>[parentPort.sendPort, echoOutputToInput],
+        'allblue-hid-custom-loopback',
+        parentPort.sendPort,
+        readyCompleter,
+      );
+      if (reply.status != 0 || reply.sendPort == null) {
+        throw ALLBlueHidException.fromStatus(reply.status, reply.errorMessage);
+      }
+    } catch (_) {
       await parentSub.cancel();
       parentPort.close();
-      throw ALLBlueHidException.fromStatus(reply.status, reply.errorMessage);
+      rethrow;
     }
 
     final driverSendPort = reply.sendPort!;
     final sinkPtr = Pointer<AllblueHidInputSink>.fromAddress(reply.sinkAddress);
 
     Future<Object?> sendCmd(List<Object> payload) {
+      final error = terminalError;
+      if (error != null) return Future.error(error);
       final id = nextId++;
       final completer = Completer<Object?>();
       pending[id] = completer;

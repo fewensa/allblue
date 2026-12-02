@@ -190,8 +190,8 @@ Future<void> initStandaloneBleWeb(Uint8List wasmBytes) async {
 
 | Platform | Native Stack | Required App Configuration |
 | :--- | :--- | :--- |
-| **Android** | `BluetoothLeScanner` + single-in-flight `BluetoothGatt` (`ALLBlueBlePlugin`) | Bundled `AndroidManifest.xml` declares `BLUETOOTH_SCAN` (`neverForLocation`) and `BLUETOOTH_CONNECT` (plus API <= 30 `BLUETOOTH`, `BLUETOOTH_ADMIN`, `ACCESS_FINE_LOCATION`). Request runtime permissions before scanning/opening, and bind context/activity via `io.allblue.flutter.ble.ALLBlueBlePlugin.attachContext(context)` / `setActivity(activity)` in custom host setups. |
-| **iOS** | `CoreBluetooth` (`io.allblue.ble` serial GCD queue + `canSendWriteWithoutResponse`) | Add `NSBluetoothAlwaysUsageDescription` to `ios/Runner/Info.plist`. Bundled `PrivacyInfo.xcprivacy` included. |
+| **Android** | Android BLE scanner and GATT | Add `allblue_flutter` to register the Android host. Declare and request Bluetooth scan and connect permissions, plus location permission on Android 11 and older. |
+| **iOS** | `CoreBluetooth` (`io.allblue.ble` serial GCD queue + `canSendWriteWithoutResponse`) | Add `NSBluetoothAlwaysUsageDescription` to `ios/Runner/Info.plist`.  |
 | **macOS** | `CoreBluetooth` (`ALLBlue.xcframework`) | Add `NSBluetoothAlwaysUsageDescription` to `macos/Runner/Info.plist` and `<key>com.apple.security.device.bluetooth</key><true/>` to `DebugProfile.entitlements` & `Release.entitlements`. |
 | **Windows** | WinRT `BluetoothLEDevice` + `GattSession` (`MaxPduSizeChanged`) | Windows 10 (1809+) or Windows 11 with Bluetooth radio enabled; no driver installation required. |
 | **Linux** | BlueZ D-Bus (`AcquireWrite` / `AcquireNotify` `SOCK_SEQPACKET` fast path) | Running `bluetoothd` service (`bluez` package) and D-Bus access to `org.bluez`. |

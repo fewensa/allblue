@@ -25,6 +25,9 @@ typedef struct {
     void (*devices_free)(struct allblue_device_t *p, size_t count);
     allblue_status_t (*devices)(int32_t transport, allblue_device_filter_fn filter, void *user_data, struct allblue_device_t **out_devices, size_t *out_count);
     allblue_status_t (*discover)(int32_t transport, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
+    allblue_status_t (*discover_watcher_open)(int32_t, size_t, allblue_doorbell_fn, void *, allblue_discover_watcher_t **);
+    allblue_status_t (*discover_watcher_try_next)(allblue_discover_watcher_t *, allblue_device_t **);
+    void (*discover_watcher_close)(allblue_discover_watcher_t *);
     void (*discover_stop)(allblue_discoverer_t *p);
     allblue_status_t (*open_ble)(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
     allblue_status_t (*open_classic)(const struct allblue_classic_open_opts_t *opts, allblue_channel_t **out_ch);
@@ -58,6 +61,9 @@ extern core_api core;
     X(devices_free) \
     X(devices) \
     X(discover) \
+    X(discover_watcher_open) \
+    X(discover_watcher_try_next) \
+    X(discover_watcher_close) \
     X(discover_stop) \
     X(open_ble) \
     X(open_classic) \

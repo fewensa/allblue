@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:ffi/ffi.dart';
 
 import '../hid_exception.dart';
+import 'code_asset_library.dart';
 import 'hid_bindings.dart';
 
 /// Loads `liballblue_hid` once per Dart Isolate.
@@ -65,12 +66,13 @@ final class AllblueHidNativeLibrary {
       );
     }
 
-    if (Platform.isIOS) {
-      return DynamicLibrary.process();
-    }
-
     Object? lastError;
-    for (final name in names) {
+    try {
+      return openCodeAsset();
+    } on Object catch (error) {
+      lastError = error;
+    }
+    for (final name in [...stagedLibraryPaths(names), ...names]) {
       try {
         return DynamicLibrary.open(name);
       } on Object catch (error) {
@@ -78,7 +80,7 @@ final class AllblueHidNativeLibrary {
       }
     }
 
-    if (Platform.isMacOS) {
+    if (Platform.isMacOS || Platform.isIOS) {
       try {
         final proc = DynamicLibrary.process();
         if (proc.providesSymbol('allblue_hid_devices')) {
@@ -100,7 +102,7 @@ final class AllblueHidNativeLibrary {
     if (Platform.isWindows) {
       return const <String>['allblue_hid.dll', 'allblue_hid_ffi.dll'];
     }
-    if (Platform.isMacOS) {
+    if (Platform.isMacOS || Platform.isIOS) {
       return const <String>['liballblue_hid.dylib', 'liballblue_hid_ffi.dylib'];
     }
     return const <String>['liballblue_hid.so', 'liballblue_hid_ffi.so'];
