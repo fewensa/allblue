@@ -41,7 +41,7 @@ func (d ALLBlueDevice) ToEndpoint() (Endpoint, error) {
 		}
 	case TransportUsb:
 		if u := d.Usb; u != nil {
-			return usb.Endpoint{VID: u.VID, PID: u.PID, InterfaceNumber: u.InterfaceNumber, SerialNumber: u.SerialNumber}, nil
+			return usb.Endpoint{DeviceID: d.ID, VID: u.VID, PID: u.PID, InterfaceNumber: u.InterfaceNumber, SerialNumber: u.SerialNumber}, nil
 		}
 	case TransportSerial:
 		if s := d.Serial; s != nil && s.Path != "" {

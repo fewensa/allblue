@@ -7,7 +7,7 @@ from typing import Any, Callable, Generic, TypeVar
 from weakref import finalize
 
 from .endpoints import ALLBlueDevice
-from .types import ConnectionState
+from .types import ConnectionState, Packet
 
 T = TypeVar("T")
 W = TypeVar("W", bound="_Subscription[Any]")
@@ -111,7 +111,11 @@ class _Subscription(Generic[T]):
 
 
 class Watcher(_Subscription[bytes]):
-    """Receive independent copies of incoming packets."""
+    """Receive independent byte-stream chunks."""
+
+
+class PacketWatcher(_Subscription[Packet]):
+    """Receive one event per incoming packet."""
 
 
 class StateWatcher(_Subscription[ConnectionState]):

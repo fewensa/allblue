@@ -54,6 +54,7 @@ from .types import (
     ConnectionState,
     CustomFlowConfig,
     FlowDecision,
+    Packet,
     SerialFlowControl,
     SerialParity,
     Transport,
@@ -63,6 +64,7 @@ from .types import (
 )
 from .watcher import (
     DeviceWatcher,
+    PacketWatcher,
     StateWatcher,
     Watcher,
 )
@@ -103,6 +105,8 @@ __all__ = [
     "InvalidArgError",
     "IoError",
     "NotFoundError",
+    "Packet",
+    "PacketWatcher",
     "PacketTooBigError",
     "PermissionError",
     "SerialDetail",

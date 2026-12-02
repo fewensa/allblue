@@ -19,6 +19,12 @@ type CustomFlowConfig struct {
 }
 type ConnectionState int32
 
+type Packet struct {
+	Data               []byte
+	ServiceUUID        string
+	CharacteristicUUID string
+}
+
 const Disconnected ConnectionState = 3
 
 type BleDetail struct {

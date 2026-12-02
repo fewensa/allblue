@@ -69,10 +69,20 @@ pub const UsbEndpoint = struct {
     android_fd: i32 = -1,
     open_timeout_ms: u32 = 0,
     ring_capacity: usize = 0,
+    device_id: ?[:0]const u8 = null,
+    configuration_value: ?u8 = null,
+    alternate_setting: ?u8 = null,
+    detach_kernel_driver: ?bool = null,
 
     pub fn toNative(self: UsbEndpoint) c.allblue_usb_open_opts_t {
         return .{
             .struct_size = @sizeOf(c.allblue_usb_open_opts_t),
+            .device_id = if (self.device_id) |s| s.ptr else null,
+            .has_configuration_value = @intFromBool(self.configuration_value != null),
+            .configuration_value = self.configuration_value orelse 0,
+            .has_alternate_setting = @intFromBool(self.alternate_setting != null),
+            .alternate_setting = self.alternate_setting orelse 0,
+            .detach_kernel_driver = if (self.detach_kernel_driver) |detach| (if (detach) @as(i8, 1) else -1) else 0,
             .vid = self.vid,
             .pid = self.pid,
             .serial_number = if (self.serial_number) |s| s.ptr else null,

@@ -53,7 +53,7 @@ pub const ALLBlueDevice = struct {
         return switch (self.detail) {
             .ble => .{ .ble = .{ .device_id = self.id } },
             .classic => .{ .classic = .{ .device_id = self.id } },
-            .usb => |d| .{ .usb = .{ .vid = d.vid, .pid = d.pid, .serial_number = d.serial_number, .interface_number = d.interface_number } },
+            .usb => |d| .{ .usb = .{ .device_id = self.id, .vid = d.vid, .pid = d.pid, .serial_number = d.serial_number, .interface_number = d.interface_number } },
             .serial => |d| .{ .serial = .{ .path = d.path, .vid = d.vid, .pid = d.pid } },
         };
     }

@@ -7,6 +7,15 @@ from typing import Callable, Union
 Buffer = Union[bytes, bytearray, memoryview]
 
 
+@dataclass(frozen=True)
+class Packet:
+    """One incoming payload with its BLE source when available."""
+
+    data: bytes
+    service_uuid: str | None = None
+    characteristic_uuid: str | None = None
+
+
 class Transport(IntEnum):
     ALL = 0
     BLE = 1

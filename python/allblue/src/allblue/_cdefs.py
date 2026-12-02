@@ -161,6 +161,12 @@ typedef struct allblue_usb_open_opts_t {
   int32_t android_fd;
   uint32_t open_timeout_ms;
   size_t ring_capacity;
+  const char *device_id;
+  uint8_t has_configuration_value;
+  uint8_t configuration_value;
+  uint8_t has_alternate_setting;
+  uint8_t alternate_setting;
+  int8_t detach_kernel_driver;
 } allblue_usb_open_opts_t;
 
 typedef struct allblue_serial_open_opts_t {
@@ -178,6 +184,8 @@ typedef struct allblue_serial_open_opts_t {
 } allblue_serial_open_opts_t;
 
 typedef void (*allblue_watch_data_fn)(const uint8_t*, size_t, void*);
+
+typedef void (*allblue_packet_watcher_t)(const uint8_t*, size_t, const char*, const char*, void*);
 
 typedef void (*allblue_watch_state_fn)(int32_t, void*);
 
@@ -283,6 +291,11 @@ allblue_status_t allblue_channel_watch(allblue_channel_t *ch,
                                        allblue_watch_data_fn cb,
                                        void *user_data,
                                        uint64_t *out_watch_id);
+
+allblue_status_t allblue_channel_watch_packets(allblue_channel_t *ch,
+                                               allblue_packet_watcher_t cb,
+                                               void *user_data,
+                                               uint64_t *out_watch_id);
 
 allblue_status_t allblue_channel_watch_state(allblue_channel_t *ch,
                                              allblue_watch_state_fn cb,
