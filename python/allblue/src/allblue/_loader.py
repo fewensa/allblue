@@ -93,9 +93,15 @@ def resolve() -> Path:
 
 
 @lru_cache(maxsize=1)
+def native_path() -> Path:
+    """Pin one resolved library for both the CFFI and ctypes handles."""
+    return resolve()
+
+
+@lru_cache(maxsize=1)
 def native() -> Any:
     ffi = import_module(f"{MODULE}._cdefs").ffi
-    library = ffi.dlopen(str(resolve()))
+    library = ffi.dlopen(str(native_path()))
     if library.allblue_abi_version() != 1:
         raise OSError("Unsupported ALLBlue ABI version")
     return library

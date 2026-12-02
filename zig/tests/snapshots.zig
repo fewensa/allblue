@@ -193,3 +193,7 @@ test "discovery filters receive borrowed devices and each stop is idempotent" {
     try t.expectEqual(@as(usize, 6), counter.n);
     try t.expectEqual(@as(usize, 1), hid_stops);
 }
+
+test {
+    _ = @import("hotspot.zig");
+}

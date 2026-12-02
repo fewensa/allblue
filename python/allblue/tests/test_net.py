@@ -1,0 +1,120 @@
+import asyncio
+import socket
+from contextlib import contextmanager
+from threading import Timer
+
+import pytest
+
+import allblue as ab
+
+
+HOST = "127.0.0.1"
+QUERY = b"q\x00?"
+REPLY = b"r\x00!"
+
+
+@contextmanager
+def peer(udp):
+    kind = socket.SOCK_DGRAM if udp else socket.SOCK_STREAM
+    with socket.socket(socket.AF_INET, kind) as sock:
+        sock.bind((HOST, 0))
+        sock.settimeout(4)
+        if not udp:
+            sock.listen()
+        yield sock, sock.getsockname()[1]
+
+
+def reply(sock, udp):
+    if udp:
+        data, address = sock.recvfrom(1024)
+        assert data == QUERY
+        sock.sendto(REPLY, address)
+    else:
+        conn, _ = sock.accept()
+        with conn:
+            conn.settimeout(4)
+            data = bytearray()
+            while len(data) < len(QUERY):
+                part = conn.recv(len(QUERY) - len(data))
+                assert part
+                data.extend(part)
+            assert data == QUERY
+            conn.sendall(REPLY)
+
+
+def endpoint(udp, port):
+    binding = ab.NetworkBinding(local_ip=HOST)
+    if udp:
+        return ab.UdpEndpoint(HOST, port, bind=binding)
+    return ab.TcpEndpoint(HOST, port, bind=binding)
+
+
+@pytest.mark.parametrize("udp", [False, True], ids=["tcp", "udp"])
+def test_open(udp):
+    with peer(udp) as (sock, port):
+        opener = ab.open_udp if udp else ab.open_tcp
+        with opener(endpoint(udp, port)) as ch:
+            ch.write(QUERY)
+            reply(sock, udp)
+            assert ch.read_exact(len(REPLY)) == REPLY
+
+
+@pytest.mark.parametrize("udp", [False, True], ids=["tcp", "udp"])
+def test_async_open(udp):
+    async def run():
+        with peer(udp) as (sock, port):
+            opener = ab.async_open_udp if udp else ab.async_open_tcp
+            async with await opener(endpoint(udp, port)) as ch:
+                await ch.write(QUERY)
+                await asyncio.to_thread(reply, sock, udp)
+                assert await ch.read_exact(len(REPLY)) == REPLY
+
+    asyncio.run(run())
+
+
+def options(udp, port):
+    binding = ab.NetworkBinding(local_ip=HOST)
+    if udp:
+        probe = ab.UdpProbeSpec(port, QUERY, ab.UdpProbeTarget.UNICAST, HOST)
+        return ab.NetDiscoveryOptions(bind=binding, udp_probes=(probe,))
+    return ab.NetDiscoveryOptions(bind=binding, tcp_candidates=((HOST, port),))
+
+
+def verify(device, udp, port):
+    assert device.transport == ab.Transport.NET
+    detail = device.detail
+    assert (detail.host, detail.port) == (HOST, port)
+    if udp:
+        assert detail.protocol == ab.NetProtocol.UDP
+        assert detail.raw_probe_response == REPLY
+        assert device.to_endpoint() == ab.UdpEndpoint(HOST, port, bind=detail.bind)
+    else:
+        assert detail.protocol == ab.NetProtocol.TCP
+        assert device.to_endpoint() == ab.TcpEndpoint(HOST, port, bind=detail.bind)
+
+
+@pytest.mark.parametrize("udp", [False, True], ids=["tcp_candidate", "udp_probe"])
+def test_discovery(udp):
+    with peer(udp) as (sock, port), ab.discover_net(options(udp, port)) as devices:
+        if udp:
+            reply(sock, udp)
+        timer = Timer(4, devices.close)
+        timer.start()
+        try:
+            dev = next(devices)
+        finally:
+            timer.cancel()
+    verify(dev, udp, port)
+
+
+@pytest.mark.parametrize("udp", [False, True], ids=["tcp_candidate", "udp_probe"])
+def test_async_discovery(udp):
+    async def run():
+        with peer(udp) as (sock, port):
+            async with await ab.async_discover_net(options(udp, port)) as devices:
+                if udp:
+                    await asyncio.to_thread(reply, sock, udp)
+                dev = await asyncio.wait_for(devices.__anext__(), 4)
+            verify(dev, udp, port)
+
+    asyncio.run(run())

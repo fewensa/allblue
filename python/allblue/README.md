@@ -6,7 +6,7 @@
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20%7C%20PyPy-3776ab.svg)](https://pypi.org/project/allblue/)
 [![Typed: PEP 561](https://img.shields.io/badge/Typing-PEP%20561%20Strict-0a7ea4.svg)](https://github.com/fewensa/allblue/tree/main/python/allblue)
 
-> **ALLBlue Marine Codename — The Legendary Sea (Python Sync & `asyncio`)**: BLE, Bluetooth Classic, USB, and Serial unified in one typed Python `3.9+` interface with 7-platform ABI wheels.
+> **ALLBlue Marine Codename — The Legendary Sea (Python Sync & `asyncio`)**: BLE, Bluetooth Classic, USB, Serial, and TCP/UDP unified in one typed Python `3.9+` interface with 7-platform ABI wheels.
 
 `allblue` is the official Python byte-stream SDK for **ALLBlue**. Built on ABI-mode `cffi` (`py3-none-<platform>` wheels compatible across CPython `3.9`–`3.14+` and PyPy without recompilation) over a compact zero-Tokio native library, it pairs synchronous `with` context managers and `asyncio` (`open_async`) with zero-copy `memoryview` writes and non-stealing Broadcast-Tee watchers.
 
@@ -25,6 +25,20 @@
 | **`IVT_FF03` & `CustomFlow` Flow Control** | ✅ | ✅ | ✅ |
 | **Broadcast-Tee (`watch` + `read_exact`)** | ✅ | ✅ | ✅ |
 | **Sync (`with`) + `asyncio` (`open_async`) APIs** | ✅ | ✅ | ✅ |
+
+## Network channels and discovery
+
+Use `with open_tcp(TcpEndpoint(host, port)) as channel` or
+`with open_udp(UdpEndpoint(host, port)) as channel` with a caller-supplied address.
+The async equivalents are `async_open_tcp` and `async_open_udp`.
+Iterate `discover_net(options)` in a `with` block, or use
+`async with await async_discover_net(options) as devices` and `async for`.
+`NetDiscoveryOptions` accepts UDP probes, mDNS service types, and TCP candidates.
+`device.to_endpoint()` carries the discovered binding into the next connection.
+
+`WifiHotspot` and `AsyncWifiHotspot` provide `scan_access_points`, `current_network`,
+and `connect`. Use the session as a context manager and read its `info.gateway_ip`
+and `info.bind` to open a socket on the associated network.
 
 ---
 

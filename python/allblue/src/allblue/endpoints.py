@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Union
 
+from .net_types import NetDetail, NetProtocol, TcpEndpoint, UdpEndpoint
 from .types import (BleProfile, CustomFlowConfig, SerialFlowControl, SerialParity,
                     Transport, UsbBackend, WriteMode, WriteWithResponse)
 
@@ -65,7 +66,7 @@ class SerialEndpoint:
     ring_capacity: int = 0
 
 
-Endpoint = Union[BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint]
+Endpoint = Union[BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint, TcpEndpoint, UdpEndpoint]
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,7 @@ class SerialDetail:
     serial_number: str | None
 
 
-DeviceDetail = Union[BleDetail, ClassicDetail, UsbDetail, SerialDetail]
+DeviceDetail = Union[BleDetail, ClassicDetail, UsbDetail, SerialDetail, NetDetail]
 
 
 @dataclass(frozen=True)
@@ -119,4 +120,8 @@ class ALLBlueDevice:
         if isinstance(detail, UsbDetail):
             return UsbEndpoint(detail.vid, detail.pid, detail.serial_number, detail.interface_number,
                                device_id=self.id)
+        if isinstance(detail, NetDetail):
+            if detail.protocol == NetProtocol.TCP:
+                return TcpEndpoint(detail.host, detail.port, detail.bind)
+            return UdpEndpoint(detail.host, detail.port, detail.bind)
         return SerialEndpoint(detail.path, vid=detail.vid, pid=detail.pid)

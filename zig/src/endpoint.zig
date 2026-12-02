@@ -127,6 +127,8 @@ pub const SerialEndpoint = struct {
 };
 
 pub const Endpoint = union(enum) {
+    tcp: @import("net.zig").TcpEndpoint,
+    udp: @import("net.zig").UdpEndpoint,
     ble: BleEndpoint,
     classic: ClassicEndpoint,
     usb: UsbEndpoint,
@@ -135,6 +137,8 @@ pub const Endpoint = union(enum) {
     pub fn open(self: Endpoint) errors.Error!Channel {
         var handle: ?*c.allblue_channel_t = null;
         const status = switch (self) {
+            .tcp => |ep| ep.open(&handle),
+            .udp => |ep| ep.open(&handle),
             .ble => |ep| c.allblue_open_ble(&ep.toNative(), &handle),
             .classic => |ep| c.allblue_open_classic(&ep.toNative(), &handle),
             .usb => |ep| c.allblue_open_usb(&ep.toNative(), &handle),

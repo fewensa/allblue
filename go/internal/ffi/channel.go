@@ -6,6 +6,9 @@ package ffi
 #cgo linux,amd64 LDFLAGS: -L${SRCDIR}/lib/linux_amd64
 #cgo linux,arm64 LDFLAGS: -L${SRCDIR}/lib/linux_arm64
 #cgo linux,arm LDFLAGS: -L${SRCDIR}/lib/linux_arm
+#cgo darwin,!ios LDFLAGS: -framework CoreWLAN
+#cgo ios LDFLAGS: -framework NetworkExtension -framework SystemConfiguration
+#cgo windows LDFLAGS: -lws2_32 -liphlpapi -lwlanapi
 #cgo darwin,amd64 LDFLAGS: -L${SRCDIR}/lib/darwin_amd64
 #cgo darwin,arm64 LDFLAGS: -L${SRCDIR}/lib/darwin_arm64
 #cgo windows,amd64 LDFLAGS: -L${SRCDIR}/lib/windows_amd64

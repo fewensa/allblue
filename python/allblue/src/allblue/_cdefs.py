@@ -23,6 +23,7 @@ typedef enum allblue_transport_t {
     ALLBLUE_TRANSPORT_CLASSIC = 2,
     ALLBLUE_TRANSPORT_USB     = 3,
     ALLBLUE_TRANSPORT_SERIAL  = 4,
+    ALLBLUE_TRANSPORT_NET     = 5,
 } allblue_transport_t;
 
 typedef enum allblue_conn_state_t {

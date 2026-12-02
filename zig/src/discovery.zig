@@ -24,6 +24,7 @@ fn filterDevice(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.
 
 pub const ALLBlue = struct {
     pub const open = Endpoint.open;
+    pub const discoverNet = @import("net_discovery.zig").discoverNet;
 
     pub fn devices(a: Allocator, transport: Transport, filter: ?Filter) (Allocator.Error || errors.Error)![]ALLBlueDevice {
         var list: [*c]c.allblue_device_t = null;
