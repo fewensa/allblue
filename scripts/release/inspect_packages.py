@@ -17,6 +17,9 @@ from catalog import (ADDONS, DESKTOP, MAVEN, NPM, NUGET, PACKAGES, PLATFORMS, SU
                      asset_name, layout, maven_path, member, require, sha256)
 
 
+from publish_maven_repo import checksums
+
+
 def exact(actual, expected, what):
     actual, expected = sorted(actual), sorted(expected)
     require(actual == expected, f"{what}: missing {set(expected)-set(actual)}, extra or duplicate {set(actual)-set(expected)}")
@@ -182,12 +185,26 @@ def maven_package(repo, artifact, version, dist):
     with zipfile.ZipFile(path) as archive:
         if ext == "aar":
             pkg = artifact.removesuffix("-android")
-            require(not pom.findall("{*}dependencies/{*}dependency"), f"Unexpected AAR dependencies: {artifact}")
+            deps = pom.findall("{*}dependencies/{*}dependency")
+            if artifact == "allblue-hid-android":
+                fields = ("groupId", "artifactId", "version", "scope")
+                require(len(deps) == 1 and [deps[0].findtext("{*}" + key) for key in fields] ==
+                        ["io.allblue", "allblue-hid", version, "compile"] and
+                        deps[0].findtext("{*}optional", "false") == "false",
+                        "Expected compile dependency on the matching io.allblue:allblue-hid")
+                if "classes.jar" in archive.namelist():
+                    with zipfile.ZipFile(io.BytesIO(archive.read("classes.jar"))) as classes:
+                        require(not any(n.startswith("io/allblue/hid/") and n.endswith(".class")
+                                        for n in classes.namelist()), "Duplicate HID API in Android AAR")
+            else:
+                require(not deps, f"Unexpected AAR dependencies: {artifact}")
             android_payload(archive, pkg)
             require(sha256(path) == sha256(dist / asset_name(pkg, version, "android-universal")),
                     f"Wrong release AAR: {artifact}")
         else:
             require(any(n.endswith(".class") for n in archive.namelist()), f"Empty JAR: {artifact}")
+            if artifact == "allblue-hid":
+                require("io/allblue/hid/ALLBlueHidDevice.class" in archive.namelist(), "Missing Java HID API")
             if artifact == "allblue-jni":
                 expected = sorted(f"{name}={digest}" for pkg in PACKAGES
                                   for name, digest in package_hashes(dist, pkg).items())
@@ -200,10 +217,15 @@ def maven_package(repo, artifact, version, dist):
 def maven_repo(repo, version, dist):
     for artifact, ext in MAVEN.items():
         maven_package(repo, artifact, version, dist)
-        for suffix in ("pom", ext):
-            path = repo / maven_path(artifact, version, suffix)
-            require(Path(str(path) + ".sha256").read_text().strip() == sha256(path),
-                    f"Wrong Maven checksum: {path.name}")
+        payload = repo / maven_path(artifact, version, ext)
+        metadata = payload.parent.parent / "maven-metadata.xml"
+        doc = ElementTree.parse(metadata)
+        versions = [node.text for node in doc.findall("versioning/versions/version")]
+        require(doc.findtext("groupId") == "io.allblue" and doc.findtext("artifactId") == artifact
+                and version in versions, f"Invalid Maven metadata: {artifact}")
+        for path in (payload, payload.with_suffix(".pom"), metadata):
+            for sidecar, digest in checksums(path):
+                require(sidecar.read_text().strip() == digest, f"Wrong Maven checksum: {sidecar.name}")
 
 
 def npm_dependencies(name, dependencies, version):

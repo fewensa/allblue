@@ -32,6 +32,7 @@ import catalog
 import inspect_packages as inspect
 import jitpack_install
 import publish_maven
+import publish_maven_repo as public
 import registries
 import stage
 import swift_dist
@@ -254,6 +255,26 @@ class Packages(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True), self.assertRaisesRegex(ValueError, "read:packages"):
             catalog.fetch(url)
 
+    def test_anonymous_maven_checks_every_pom_and_binary(self):
+        checks = dict(verify.published(self.root, V))
+        with patch.dict(os.environ, {"GITHUB_TOKEN": "fixture", "GH_TOKEN": "fixture"}), \
+                patch.object(live, "urlopen") as opener:
+            response = opener.return_value.__enter__.return_value
+            response.status = 200
+            for artifact, ext in catalog.MAVEN.items():
+                self.assertIn(f"GitHub Packages Maven {artifact}", checks)
+                checks[f"Anonymous Maven {artifact}"]()
+                requests = [row.args[0] for row in opener.call_args_list[-2:]]
+                for request, suffix in zip(requests, ("pom", ext)):
+                    self.assertEqual(request.full_url, "https://raw.githubusercontent.com/fewensa/allblue/"
+                                     "maven-repo/" + catalog.maven_path(artifact, V, suffix))
+                    self.assertEqual(request.get_method(), "HEAD")
+                    self.assertFalse(request.has_header("Authorization"))
+            self.assertEqual(opener.call_count, 14)
+            response.status = 204
+            with self.assertRaisesRegex(ValueError, "204"):
+                checks["Anonymous Maven allblue-hid-android"]()
+
     def test_jitpack_install(self):
         # JSON is a YAML subset, so the build config needs no extra parser.
         config = json.loads((SCRIPTS.parent / "jitpack.yml").read_text())
@@ -321,27 +342,45 @@ class Packages(unittest.TestCase):
             path = repo / catalog.maven_path(artifact, V, ext)
             path.parent.mkdir(parents=True)
             pom = path.with_suffix(".pom")
+            dependency = (f"<dependencies><dependency><groupId>io.allblue</groupId><artifactId>allblue-hid</artifactId>"
+                          f"<version>{V}</version><scope>compile</scope></dependency></dependencies>"
+                          if artifact == "allblue-hid-android" else "")
             pom.write_text(f"""<project xmlns="http://maven.apache.org/POM/4.0.0">
               <groupId>io.allblue</groupId><artifactId>{artifact}</artifactId><version>{V}</version>
               <packaging>{ext}</packaging><name>{artifact}</name><description>Fixture</description>
               <url>https://github.com/fewensa/allblue</url><scm><connection>git</connection></scm>
               <licenses><license><name>MIT License</name></license></licenses>
-              <developers><developer><id>fewensa</id></developer></developers></project>""")
+              <developers><developer><id>fewensa</id></developer></developers>{dependency}</project>""")
             if ext == "aar":
                 name = catalog.asset_name(artifact.removesuffix("-android"), V, "android-universal")
                 path.write_bytes((self.dist / name).read_bytes())
             else:
                 with zipfile.ZipFile(path, "w") as archive:
                     archive.writestr("Fixture.class", b"fixture")
+                    if artifact == "allblue-hid":
+                        archive.writestr("io/allblue/hid/ALLBlueHidDevice.class", b"fixture")
                     if artifact == "allblue-jni":
                         archive.writestr("io/allblue/native-hashes.properties", pins)
                         for name, platform in inspect.JNI_TARGETS.items():
                             archive.writestr("io/allblue/jni/" + name, packaging.native_header(platform))
             for file in (path, pom):
-                Path(str(file) + ".sha256").write_text(catalog.sha256(file))
-        check = dict(verify.staged(self.root, V))["GitHub Packages Maven"]
+                public.write_checksums(file)
+            public.merge_metadata(path.parent.parent, V)
+        check = dict(verify.staged(self.root, V))["Public Maven repository"]
         check()
         aar = repo / catalog.maven_path("allblue-hid-android", V, "aar")
+        pom = aar.with_suffix(".pom")
+        original = pom.read_text()
+        for invalid in ("runtime", "provided"):
+            pom.write_text(original.replace("<scope>compile", "<scope>" + invalid))
+            with self.assertRaisesRegex(ValueError, "Expected compile dependency"):
+                check()
+        pom.write_text(original)
+        checksum = Path(f"{pom}.md5")
+        checksum.write_text("invalid")
+        with self.assertRaisesRegex(ValueError, "Wrong Maven checksum"):
+            check()
+        public.write_checksums(pom)
         with zipfile.ZipFile(aar, "a") as archive:
             archive.writestr("unexpected", b"changed")
         with self.assertRaisesRegex(ValueError, "Wrong release AAR"):

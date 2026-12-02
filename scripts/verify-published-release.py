@@ -22,7 +22,7 @@ def staged(root, version):
     yield "Release archives", lambda: release_dist(dist, version)
     yield "Native library linkage", lambda: native_linkage(dist, version)
     yield "Node addons", lambda: prebuilds(nodes)
-    yield "GitHub Packages Maven", lambda: maven_repo(root / "maven-dryrun-dist", version, dist)
+    yield "Public Maven repository", lambda: maven_repo(root / "maven-dryrun-dist", version, dist)
 
     def packages():
         directory = root / "npm-dryrun-dist"
@@ -72,7 +72,8 @@ def published(temp, version):
     dist.mkdir()
     yield "GitHub Release", lambda: live.github(dist, version)
     for artifact in MAVEN:
-        yield f"Maven {artifact}", lambda artifact=artifact: live.maven(artifact, version, dist, temp)
+        yield f"Anonymous Maven {artifact}", lambda artifact=artifact: live.anonymous_maven(artifact, version)
+        yield f"GitHub Packages Maven {artifact}", lambda artifact=artifact: live.maven(artifact, version, dist, temp)
     for registry, waves, check in (("crates.io", CRATES, live.crate), ("pub.dev", DART, live.dart)):
         for wave in waves:
             for pkg in wave:

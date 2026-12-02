@@ -6,15 +6,16 @@ import sys
 import tempfile
 from urllib.error import HTTPError
 
-from catalog import MAVEN, PACKAGES, asset_name, maven_path, sha256
+from catalog import MAVEN, PACKAGES, asset_name
 from inspect_packages import desktop_jni, maven_repo, release_dist
 import live
+import publish_maven_repo as public
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def gradle_args(version=None, group=None, aars=()):
-    args = [str(ROOT / "jvm/gradlew"), "--max-workers=4", "-p", str(ROOT / "jvm"), "-PallbluePublishing=true"]
+    args = [str(ROOT / "jvm/gradlew"), "--max-workers=2", "-p", str(ROOT / "jvm"), "-PallbluePublishing=true"]
     if version:
         args.append(f"-Pversion={version}")
     if group:
@@ -45,7 +46,7 @@ def missing_tasks(version, dist, cache):
     return tasks
 
 
-def publish(version, dist, staging=None):
+def publish(version, dist, staging, dry_run):
     release_dist(dist, version)
     sync_hashes(dist / "manifest.json")
     args = gradle_args(version, aars=[dist / asset_name(pkg, version, "android-universal") for pkg in PACKAGES])
@@ -53,21 +54,19 @@ def publish(version, dist, staging=None):
     desktop_jni({p.relative_to(resources).as_posix(): p.read_bytes()
                  for p in resources.rglob("*") if p.is_file()})
     args.append(f"-PallblueJniResourcesDir={resources}")
-    if staging is None:
+    public.checkout(staging)
+    with tempfile.TemporaryDirectory() as cache:
+        local = Path(cache)
+        subprocess.run([*args, f"-Dmaven.repo.local={local}", "publishToMavenLocal"], check=True)
+        public.stage(local, staging, version, dry_run)
+        maven_repo(staging, version, dist)
+    if not dry_run:
         with tempfile.TemporaryDirectory() as cache:
             tasks = missing_tasks(version, dist, Path(cache))
         if tasks:
             subprocess.run([*args, *tasks], check=True)
-        return
-    staging.mkdir(parents=True)
-    subprocess.run([*args, f"-Dmaven.repo.local={staging.resolve()}", "publishToMavenLocal"], check=True)
-    # Maven local omits checksum sidecars. Include them in the uploaded repository.
-    for artifact, ext in MAVEN.items():
-        for suffix in ("pom", ext):
-            path = staging / maven_path(artifact, version, suffix)
-            Path(str(path) + ".sha256").write_text(sha256(path) + "\n")
-    maven_repo(staging, version, dist)
+        public.push(staging, version)
 
 
 if __name__ == "__main__":
-    publish(os.environ["VERSION"], Path("dist"), Path("maven-repo") if os.environ["DRY_RUN"] == "true" else None)
+    publish(os.environ["VERSION"], Path("dist"), Path("maven-repo"), os.environ["DRY_RUN"] == "true")

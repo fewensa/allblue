@@ -57,6 +57,15 @@ for ((artifact, property) in mapOf("allblue-android" to "allblueAndroidAar",
             artifactId = artifact
             artifact(file(path))
             pom.packaging = "aar"
+            if (artifact == "allblue-hid-android") {
+                pom.withXml {
+                    val dependency = asNode().appendNode("dependencies").appendNode("dependency")
+                    dependency.appendNode("groupId", project.group.toString())
+                    dependency.appendNode("artifactId", "allblue-hid")
+                    dependency.appendNode("version", project.version.toString())
+                    dependency.appendNode("scope", "compile")
+                }
+            }
         }
     }
 }
