@@ -25,7 +25,7 @@ import zipfile
 import allblue_resolver as resolver
 
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 PKG = "allblue"
 TARGET = resolver.host_target()
 ASSET = resolver.asset_name(PKG, VERSION, TARGET)
@@ -86,16 +86,16 @@ def build_archive(archive):
     output = resolver.build_ffi(target_dir, offline=True)
     layout, _ = resolver.layout(PKG, TARGET)
     shared = Path(layout["shared_lib"])
-    files = {layout["shared_lib"]: output / shared.name.replace(".", "_ffi.", 1),
+    files = {layout["shared_lib"]: output / shared.name,
              "include/allblue/allblue.h": root / "c/include/allblue/allblue.h"}
     if os.name == "nt":
-        files[layout["static_lib"]] = output / "allblue_ffi.lib"
-        files[layout["import_lib"]] = output / "allblue_ffi.dll.lib"
+        files[layout["static_lib"]] = output / "allblue.lib"
+        files[layout["import_lib"]] = output / "allblue.dll.lib"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
             for name, path in files.items():
                 writer.write(path, name)
     else:
-        files[layout["static_lib"]] = output / "liballblue.a"
+        files[layout["static_lib"]] = output / "liballblue.slim.a"
         with tarfile.open(archive, "w:gz") as writer:
             for name, path in files.items():
                 writer.add(path, name)
@@ -352,7 +352,7 @@ def manifests(dist):
     metadata = json.loads(first)
     assert metadata["schema_version"] == metadata["abi_version"] == 1
     assert metadata["published_at"] == "2026-12-01T00:00:00Z"
-    assert metadata["tag"] == "v0.1.0"
+    assert metadata["tag"] == "v0.1.1"
     assert len(expected) == 19
     actual = {}
     for package in metadata["packages"].values():

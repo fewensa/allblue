@@ -56,6 +56,15 @@ impl ClassicEndpoint {
 /// Parse the display order used in device IDs, most significant octet first.
 pub fn parse_address(id: &str) -> Result<[u8; 6]> {
     let invalid = || Error::new(ErrorCode::InvalidArg, "Invalid Bluetooth device address");
+    let id = if let Some(winrt) = id.strip_prefix("Bluetooth#") {
+        winrt
+            .rsplit_once('-')
+            .map(|(_, remote)| remote)
+            .filter(|remote| remote.len() == 17 && remote.as_bytes()[2] == b':')
+            .ok_or_else(invalid)?
+    } else {
+        id
+    };
     let bytes = id.as_bytes();
     let stride = match bytes.len() {
         12 => 2,

@@ -14,6 +14,7 @@ import (
 	"github.com/fewensa/allblue/go/ble"
 	"github.com/fewensa/allblue/go/internal/ffi"
 	"github.com/fewensa/allblue/go/serial"
+	"github.com/fewensa/allblue/go/usb"
 )
 
 func loop(t *testing.T) (*Channel, func([]byte)) {
@@ -111,6 +112,38 @@ func TestBroadcastTeeWatchAndReadExact(t *testing.T) {
 	cancel()
 	ended(t, a)
 	ended(t, b)
+}
+
+func TestWatchPackets(t *testing.T) {
+	c, _ := loop(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	events := c.WatchPackets(ctx)
+	packets := [][]byte{{1, 2}, {3, 4, 5}}
+	for _, data := range packets {
+		if _, err := c.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, want := range packets {
+		got := next(t, events)
+		if !bytes.Equal(got.Data, want) || got.ServiceUUID != "" || got.CharacteristicUUID != "" {
+			t.Fatalf("got %+v, want untagged packet %v", got, want)
+		}
+	}
+	cancel()
+	ended(t, events)
+}
+
+func TestUsbDiscoveryPreservesDeviceID(t *testing.T) {
+	device := ALLBlueDevice{ID: "port-2", Transport: TransportUsb, Usb: &UsbDetail{VID: 2, PID: 3}}
+	ep, err := device.ToEndpoint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ep.(usb.Endpoint); got.DeviceID != device.ID || got.VID != 2 || got.PID != 3 {
+		t.Fatalf("unexpected USB endpoint: %+v", got)
+	}
 }
 
 func TestCustomAndIvtFlow(t *testing.T) {

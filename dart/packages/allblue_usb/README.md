@@ -3,7 +3,7 @@
 # allblue_usb
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.0-0a7ea4.svg)](https://pub.dev/packages/allblue_usb)
+[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_usb)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Remora (Driverless Desktop USB, Android OTG & WebUSB)**: Suction-pad plug-and-attach USB Bulk, Vendor-class, and Printer-class I/O across Windows (`UsbPrint` + `WinUSB` + `libusb`), macOS (`IOKit`), Linux (`usbfs`), Android USB Host OTG, and Flutter Web (`navigator.usb`).

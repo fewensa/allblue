@@ -56,7 +56,7 @@ cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --profile release-ffi
 
 # Pre-link and strip static archive so only public allblue_* symbols remain exported
 ./scripts/slim-staticlib.sh --crate allblue \
-  --input rust/target/release-ffi/liballblue_ffi.a \
+  --input rust/target/release-ffi/liballblue.a \
   --output dist/liballblue.a
 
 # Regenerate / verify c/include/allblue/allblue.h under -std=c11 and -std=c++17 -Wpedantic -Werror

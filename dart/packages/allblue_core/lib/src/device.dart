@@ -113,6 +113,7 @@ final class ALLBlueDevice {
         :final interfaceNumber
       ) =>
         UsbEndpoint(
+          deviceId: id,
           vid: vid,
           pid: pid,
           serialNumber: serialNumber,

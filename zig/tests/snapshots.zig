@@ -95,6 +95,7 @@ fn coreSnapshot(a: std.mem.Allocator) !void {
     try t.expect(list[1].detail.classic.paired);
     try t.expectEqualStrings("classic", list[1].toEndpoint().classic.device_id);
     const usb = list[2].toEndpoint().usb;
+    try t.expectEqualStrings("usb", usb.device_id.?);
     try t.expectEqual(@as(i32, 4), usb.interface_number);
     try t.expectEqualStrings("unit-a", usb.serial_number.?);
     const serial = list[3].toEndpoint().serial;

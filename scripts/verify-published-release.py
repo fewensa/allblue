@@ -6,11 +6,12 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+import tarfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
 from catalog import CRATES, DART, MAVEN, NPM, NUGET, PACKAGES, VERSION, require
-from inspect_packages import exact, maven_repo, npm_tarball, nuget, prebuilds, release_dist, wheels
+from inspect_packages import dart_archive, native_linkage, exact, maven_repo, npm_tarball, nuget, prebuilds, release_dist, wheels
 import live
 import swift_dist
 
@@ -19,6 +20,7 @@ def staged(root, version):
     dist = root / "release-dist"
     nodes = root / "node-prebuilds"
     yield "Release archives", lambda: release_dist(dist, version)
+    yield "Native library linkage", lambda: native_linkage(dist, version)
     yield "Node addons", lambda: prebuilds(nodes)
     yield "GitHub Packages Maven", lambda: maven_repo(root / "maven-dryrun-dist", version, dist)
 
@@ -52,6 +54,9 @@ def staged(root, version):
             receipt = json.loads((root / file / (file + ".json")).read_bytes())
             expected = {"version": version, "packages": sum(map(list, waves), [])}
             if registry == "dart":
+                for pkg in expected["packages"]:
+                    with tarfile.open(root / file / (pkg + ".tar.gz")) as archive:
+                        dart_archive(archive, pkg)
                 doc = json.loads((dist / "manifest.json").read_bytes())
                 expected["hashes"] = {pkg: {r["asset"]: r["sha256"] for r in info["targets"].values()}
                                       for pkg, info in doc["packages"].items()}

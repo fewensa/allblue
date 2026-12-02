@@ -20,6 +20,7 @@ pub struct BleDetail {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassicDetail {
+    pub class_of_device: Option<u32>,
     pub paired: bool,
     pub rssi: Option<i16>,
     pub spp_uuids: Vec<String>,

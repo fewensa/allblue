@@ -59,6 +59,8 @@ interface BleGattTransport {
 
         void onWriteReady(long connHandle);
 
+        default void onRead(long handle, byte[] value, int status) {}
+
         void onRssiRead(long connHandle, int rssi, int status);
     }
 
@@ -72,6 +74,8 @@ interface BleGattTransport {
 
     int writeCharacteristic(
             String serviceUuid, String charUuid, int writeType, byte[] payload, int sdkInt);
+
+    default boolean readCharacteristic(String service, String characteristic) { return false; }
 
     boolean readRemoteRssi();
 
@@ -135,6 +139,17 @@ interface BleGattTransport {
                             characteristic,
                             characteristic != null ? characteristic.getValue() : null);
                 }
+            }
+
+            @Override
+            public void onCharacteristicRead(BluetoothGatt gatt, BluetoothGattCharacteristic chr, byte[] value, int status) {
+                if (ALLBlueAndroidHost.currentSdkInt() >= ALLBlueAndroidHost.API_ANDROID_13_TIRAMISU) session.handleRead(value, status);
+            }
+
+            @Override
+            @SuppressWarnings("deprecation")
+            public void onCharacteristicRead(BluetoothGatt gatt, BluetoothGattCharacteristic chr, int status) {
+                if (ALLBlueAndroidHost.currentSdkInt() < ALLBlueAndroidHost.API_ANDROID_13_TIRAMISU) session.handleRead(chr.getValue(), status);
             }
 
             @Override
@@ -250,6 +265,12 @@ interface BleGattTransport {
             return gatt.writeCharacteristic(chr)
                     ? BleGattSession.STATUS_SUCCESS
                     : ALLBlueBleBridge.ERR_IO;
+        }
+
+        @Override
+        public boolean readCharacteristic(String service, String characteristic) {
+            BluetoothGattCharacteristic chr = findCharacteristic(service, characteristic);
+            return chr != null && gatt.readCharacteristic(chr);
         }
 
         @Override

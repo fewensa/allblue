@@ -45,6 +45,10 @@ class UsbEndpoint:
     android_fd: int = -1
     open_timeout: float = 0
     ring_capacity: int = 0
+    device_id: str | None = None
+    configuration_value: int | None = None
+    alternate_setting: int | None = None
+    detach_kernel_driver: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -113,5 +117,6 @@ class ALLBlueDevice:
         if isinstance(detail, ClassicDetail):
             return ClassicEndpoint(self.id)
         if isinstance(detail, UsbDetail):
-            return UsbEndpoint(detail.vid, detail.pid, detail.serial_number, detail.interface_number)
+            return UsbEndpoint(detail.vid, detail.pid, detail.serial_number, detail.interface_number,
+                               device_id=self.id)
         return SerialEndpoint(detail.path, vid=detail.vid, pid=detail.pid)

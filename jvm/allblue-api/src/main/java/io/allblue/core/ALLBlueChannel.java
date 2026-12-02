@@ -38,6 +38,9 @@ public interface ALLBlueChannel extends AutoCloseable {
     int tryRead(ByteBuffer buffer);
     void clearReadBuffer();
     WatchSubscription watch(Consumer<byte[]> listener);
+    default WatchSubscription watchPackets(Consumer<ALLBluePacket> listener) {
+        throw new UnsupportedOperationException("This channel does not support packet watching");
+    }
     WatchSubscription watchState(Consumer<ConnectionState> listener);
     void setCustomFlow(CustomFlowConfig flow);
     InputStream asInputStream(Duration timeout);

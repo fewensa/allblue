@@ -41,7 +41,6 @@ allblue-pal = { path = "../allblue-pal" }
 allblue-ble = { path = "../allblue-ble" }
 allblue-classic = { path = "../allblue-classic" }
 allblue-usb = { path = "../allblue-usb", features = ["libusb"] }
-allblue-ffi = { path = "../allblue-ffi" }
 
 [lints]
 workspace = true

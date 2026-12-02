@@ -120,6 +120,11 @@ internal static unsafe partial class Native
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int Unwatch(nint channel, ulong id);
 
+    [LibraryImport("allblue", EntryPoint = "allblue_channel_watch_packets")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int WatchPackets(SafeChannelHandle channel,
+        delegate* unmanaged[Cdecl]<byte*, nuint, nint, nint, nint, void> callback, nint context, out ulong id);
+
     [LibraryImport("allblue", EntryPoint = "allblue_channel_watch")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int Watch(SafeChannelHandle channel, delegate* unmanaged[Cdecl]<byte*, nuint, nint, void> callback,

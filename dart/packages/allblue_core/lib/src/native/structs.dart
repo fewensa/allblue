@@ -229,6 +229,18 @@ final class AllblueUsbOpenOpts extends Struct {
 
   @Size()
   external int ringCapacity;
+
+  external Pointer<Utf8> deviceId;
+  @Uint8()
+  external int hasConfigurationValue;
+  @Uint8()
+  external int configurationValue;
+  @Uint8()
+  external int hasAlternateSetting;
+  @Uint8()
+  external int alternateSetting;
+  @Int8()
+  external int detachKernelDriver;
 }
 
 final class AllblueSerialOpenOpts extends Struct {

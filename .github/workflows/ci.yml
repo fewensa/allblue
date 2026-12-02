@@ -154,20 +154,20 @@ jobs:
           version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
           scripts/build-slim-ffi.sh x86_64-unknown-linux-gnu allblue-ffi allblue-hid-ffi
           out=rust/target/x86_64-unknown-linux-gnu/release-ffi
-          ./scripts/slim-staticlib.sh --crate allblue --input "$out/liballblue_ffi.a" --output "$out/liballblue.a"
-          ./scripts/slim-staticlib.sh --crate allblue-hid --input "$out/liballblue_hid_ffi.a" --output "$out/liballblue_hid.a"
+          ./scripts/slim-staticlib.sh --crate allblue --input "$out/liballblue.a" --output "$out/liballblue.slim.a"
+          ./scripts/slim-staticlib.sh --crate allblue-hid --input "$out/liballblue_hid.a" --output "$out/liballblue_hid.slim.a"
           cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features \
             --profile release-ffi --target-dir rust/target-core-only
           core_out=rust/target-core-only/release-ffi
-          ./scripts/slim-staticlib.sh --crate allblue --input "$core_out/liballblue_ffi.a" --output "$core_out/liballblue.a"
+          ./scripts/slim-staticlib.sh --crate allblue --input "$core_out/liballblue.a" --output "$core_out/liballblue.slim.a"
           python3 scripts/check-size-budgets.py \
-            --shared "$core_out/liballblue_ffi.so" \
-            --static "$core_out/liballblue.a"
+            --shared "$core_out/liballblue.so" \
+            --static "$core_out/liballblue.slim.a"
           python3 scripts/check-size-budgets.py \
-            --shared "$out/liballblue_ffi.so" \
-            --static "$out/liballblue.a" \
-            --shared "$out/liballblue_hid_ffi.so" \
-            --static "$out/liballblue_hid.a"
+            --shared "$out/liballblue.so" \
+            --static "$out/liballblue.slim.a" \
+            --shared "$out/liballblue_hid.so" \
+            --static "$out/liballblue_hid.slim.a"
           cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p allblue-wasm --profile release-ffi
           wasm=rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
           wasm-opt -Oz --all-features --strip-debug --strip-producers "$wasm" -o "$wasm.opt"
@@ -178,8 +178,8 @@ jobs:
             stem=${pkg//-/_}
             stage=$(mktemp -d)
             mkdir -p "$stage/lib" "$stage/include/allblue"
-            cp "$out/lib${stem}_ffi.so" "$stage/lib/lib${stem}.so"
-            cp "$out/lib${stem}.a" "$stage/lib/lib${stem}.a"
+            cp "$out/lib${stem}.so" "$stage/lib/lib${stem}.so"
+            cp "$out/lib${stem}.slim.a" "$stage/lib/lib${stem}.a"
             cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
             tar -C "$stage" -czf "dist/${pkg}-v${version}-linux-x86_64-gnu.tar.gz" lib include
             rm -rf "$stage"
@@ -206,11 +206,11 @@ jobs:
             --profile release-ffi --target-dir rust/target-core-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-size-budgets.py `
-            --shared "rust/target-core-only/release-ffi/allblue_ffi.dll" `
-            --shared "$out/allblue_hid_ffi.dll"
+            --shared "rust/target-core-only/release-ffi/allblue.dll" `
+            --shared "$out/allblue_hid.dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/check-size-budgets.py --profile linux-full `
-            --shared "$out/allblue_ffi.dll"
+            --shared "$out/allblue.dll"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           foreach ($pkg in @("allblue", "allblue-hid")) {
@@ -218,9 +218,9 @@ jobs:
             $stage = Join-Path $env:RUNNER_TEMP "stage-$pkg"
             Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
             New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/lib", "$stage/include/allblue" | Out-Null
-            Copy-Item "$out/${stem}_ffi.dll" "$stage/bin/${stem}.dll"
-            Copy-Item "$out/${stem}_ffi.dll.lib" "$stage/lib/${stem}.dll.lib"
-            Copy-Item "$out/${stem}_ffi.lib" "$stage/lib/${stem}_static.lib"
+            Copy-Item "$out/${stem}.dll" "$stage/bin/${stem}.dll"
+            Copy-Item "$out/${stem}.dll.lib" "$stage/lib/${stem}.dll.lib"
+            Copy-Item "$out/${stem}.lib" "$stage/lib/${stem}_static.lib"
             Copy-Item "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
             $archive = "dist/${pkg}-v${version}-windows-x86_64.zip"
             python -c "import pathlib, zipfile; root = pathlib.Path(r'$stage'); z = zipfile.ZipFile(r'$archive', 'w', zipfile.ZIP_DEFLATED); [z.write(p, p.relative_to(root).as_posix()) for p in sorted(root.rglob('*')) if p.is_file()]; z.close()"
@@ -247,18 +247,20 @@ jobs:
             arm_dir="rust/target/aarch64-apple-darwin/release-ffi"
             x64_dir="rust/target/x86_64-apple-darwin/release-ffi"
             ./scripts/slim-staticlib.sh --crate "$pkg" --target aarch64-apple-darwin \
-              --input "$arm_dir/lib${stem}_ffi.a" --output "$arm_dir/lib${stem}.a"
+              --input "$arm_dir/lib${stem}.a" --output "$arm_dir/lib${stem}.slim.a"
             ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
-              --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
+              --input "$x64_dir/lib${stem}.a" --output "$x64_dir/lib${stem}.slim.a"
             budgets+=(--xcframework "stage-xcf/${module}.xcframework" \
-              --shared "$arm_dir/lib${stem}_ffi.dylib" --shared "$x64_dir/lib${stem}_ffi.dylib" \
-              --static "$arm_dir/lib${stem}.a" --static "$x64_dir/lib${stem}.a")
+              --shared "$arm_dir/lib${stem}.dylib" --shared "$x64_dir/lib${stem}.dylib" \
+              --static "$arm_dir/lib${stem}.slim.a" --static "$x64_dir/lib${stem}.slim.a")
             (cd stage-xcf && zip -9rqy "../dist/${pkg}-v${version}-apple-universal.xcframework.zip" "${module}.xcframework")
             stage=$(mktemp -d)
             mkdir -p "$stage/lib" "$stage/include/allblue"
-            xcrun lipo -create "$arm_dir/lib${stem}_ffi.dylib" "$x64_dir/lib${stem}_ffi.dylib" \
+            xcrun lipo -create "$arm_dir/lib${stem}.dylib" "$x64_dir/lib${stem}.dylib" \
               -output "$stage/lib/lib${stem}.dylib"
-            xcrun lipo -create "$arm_dir/lib${stem}.a" "$x64_dir/lib${stem}.a" \
+            xcrun install_name_tool -id "@rpath/lib${stem}.dylib" "$stage/lib/lib${stem}.dylib"
+            codesign --force --sign - "$stage/lib/lib${stem}.dylib"
+            xcrun lipo -create "$arm_dir/lib${stem}.slim.a" "$x64_dir/lib${stem}.slim.a" \
               -output "$stage/lib/lib${stem}.a"
             xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64
             xcrun lipo "$stage/lib/lib${stem}.a" -verify_arch arm64 x86_64
@@ -270,8 +272,8 @@ jobs:
             ./scripts/build-slim-ffi.sh aarch64-apple-darwin --no-default-features allblue-ffi
           core_arm="rust/target-core-only/aarch64-apple-darwin/release-ffi"
           ./scripts/slim-staticlib.sh --crate allblue --target aarch64-apple-darwin \
-            --input "$core_arm/liballblue_ffi.a" --output "$core_arm/liballblue.a"
-          budgets+=(--shared "$core_arm/liballblue_ffi.dylib" --static "$core_arm/liballblue.a")
+            --input "$core_arm/liballblue.a" --output "$core_arm/liballblue.slim.a"
+          budgets+=(--shared "$core_arm/liballblue.dylib" --static "$core_arm/liballblue.slim.a")
           python3 scripts/check-size-budgets.py "${budgets[@]}"
           python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)

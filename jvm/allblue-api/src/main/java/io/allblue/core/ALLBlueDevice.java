@@ -26,7 +26,7 @@ public final class ALLBlueDevice {
             case USB:
                 UsbDetail usb = (UsbDetail)detail;
                 return UsbEndpoint.builder(usb.vid(), usb.pid()).interfaceNumber(usb.interfaceNumber())
-                        .serialNumber(usb.serialNumber()).build();
+                        .serialNumber(usb.serialNumber()).deviceId(id).build();
             case SERIAL:
                 SerialDetail serial = (SerialDetail)detail;
                 return SerialEndpoint.builder(serial.path()).vid(serial.vid()).pid(serial.pid()).build();

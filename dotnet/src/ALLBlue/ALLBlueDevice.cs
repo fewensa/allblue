@@ -26,7 +26,7 @@ public sealed record ALLBlueDevice(string Id, string? Name, Transport Transport,
         DeviceDetail.BleDetail => new BleEndpoint(Id),
         DeviceDetail.ClassicDetail classic => new ClassicEndpoint(Id, classic.SppUuids.FirstOrDefault(),
             classic.MfiProtocols.FirstOrDefault()),
-        DeviceDetail.UsbDetail usb => new UsbEndpoint(usb.Vid, usb.Pid, usb.SerialNumber, usb.InterfaceNumber),
+        DeviceDetail.UsbDetail usb => new UsbEndpoint(usb.Vid, usb.Pid, usb.SerialNumber, usb.InterfaceNumber) { DeviceId = Id },
         DeviceDetail.SerialDetail port => new SerialEndpoint(port.Path, Vid: port.Vid ?? 0, Pid: port.Pid ?? 0),
         _ => throw new NotSupportedException()
     };

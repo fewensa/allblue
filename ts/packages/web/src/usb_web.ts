@@ -112,14 +112,18 @@ class WebUsbAdapter implements WebTransportAdapter {
   readonly defaultWriteMode: WriteMode = "chunked";
 
   private closed = false;
+  private reading = false;
+  private callbacks?: WebTransportCallbacks;
   private onDisconnectEvent: ((event: WebUsbConnectionEvent) => void) | undefined;
 
   constructor(
     private readonly device: WebUsbDevice,
     private readonly pipe: SelectedUsbPipe,
+    private readonly pullMode: boolean,
   ) {}
 
   async start(callbacks: WebTransportCallbacks): Promise<void> {
+    this.callbacks = callbacks;
     const usb = getWebNavigator().usb;
     if (usb?.addEventListener) {
       this.onDisconnectEvent = event => {
@@ -131,38 +135,39 @@ class WebUsbAdapter implements WebTransportAdapter {
       usb.addEventListener("disconnect", this.onDisconnectEvent);
     }
 
-    if (this.pipe.inEndpoint) {
-      void this.pumpReads(this.pipe.inEndpoint, callbacks);
-    }
+    if (!this.pullMode) this.requestRead();
   }
 
-  private async pumpReads(
-    inEndpoint: WebUsbEndpoint,
-    callbacks: WebTransportCallbacks,
-  ): Promise<void> {
-    const transferSize = Math.max(inEndpoint.packetSize || 64, 512);
-    while (!this.closed) {
-      try {
-        const result = await this.device.transferIn(inEndpoint.endpointNumber, transferSize);
-        if (this.closed) {
-          return;
+  requestRead(): void {
+    const endpoint = this.pipe.inEndpoint;
+    if (this.reading || this.closed || !endpoint || !this.callbacks) return;
+    this.reading = true;
+    void this.readTransfer(endpoint, this.callbacks);
+  }
+
+  private async readTransfer(endpoint: WebUsbEndpoint, callbacks: WebTransportCallbacks): Promise<void> {
+    try {
+      const result = await this.device.transferIn(endpoint.endpointNumber, Math.max(endpoint.packetSize || 64, 512));
+      if (this.closed) return;
+      if (result.status !== "ok") {
+        if (result.status === "stall") {
+          await this.device.clearHalt?.("in", endpoint.endpointNumber).catch(() => {});
         }
-        if (result.status !== "ok") {
-          this.closed = true;
-          callbacks.onDisconnected();
-          return;
-        }
-        if (result.data && result.data.byteLength > 0) {
-          callbacks.onData(copyBuffer(result.data));
-        }
-      } catch {
-        if (!this.closed) {
-          this.closed = true;
-          callbacks.onDisconnected();
-        }
+        if (!this.closed) callbacks.onReadError(new IoError(`WebUSB transferIn failed with status ${result.status}`));
         return;
       }
+      callbacks.onData(result.data ? copyBuffer(result.data) : new Uint8Array());
+    } catch (error) {
+      if (!this.closed) {
+        const mapped = mapWebError(error, "WebUSB transferIn failed");
+        if (mapped instanceof DisconnectedError) callbacks.onDisconnected();
+        else callbacks.onReadError(mapped);
+      }
+      return;
+    } finally {
+      this.reading = false;
     }
+    if (!this.pullMode) this.requestRead();
   }
 
   async sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void> {
@@ -175,6 +180,9 @@ class WebUsbAdapter implements WebTransportAdapter {
         this.device.transferOut(this.pipe.outEndpoint.endpointNumber, toArrayBuffer(slice)),
       );
       if (result.status !== "ok") {
+        if (result.status === "stall") {
+          await this.device.clearHalt?.("out", this.pipe.outEndpoint.endpointNumber).catch(() => {});
+        }
         throw new IoError(`WebUSB transferOut failed with status ${result.status}`);
       }
     } catch (error) {
@@ -238,8 +246,9 @@ async function acquireUsbDevice(
 ): Promise<WebUsbDevice> {
   if (endpoint.device !== undefined) {
     const device = endpoint.device as Partial<WebUsbDevice> | null;
-    if (!device || typeof device.open !== "function" || device.vendorId !== endpoint.vid ||
-        device.productId !== endpoint.pid ||
+    if (!device || typeof device.open !== "function" ||
+        (endpoint.vid !== undefined && device.vendorId !== endpoint.vid) ||
+        (endpoint.pid !== undefined && device.productId !== endpoint.pid) ||
         (endpoint.serialNumber !== undefined && device.serialNumber !== endpoint.serialNumber)) {
       throw new InvalidArgumentError("USB handle does not match endpoint");
     }
@@ -248,6 +257,16 @@ async function acquireUsbDevice(
   const usb = getWebNavigator().usb;
   if (!usb) {
     throw new UnsupportedError("WebUSB API (navigator.usb) is unavailable");
+  }
+  if (endpoint.filters?.length) {
+    try {
+      return await raceAbort(signal, usb.requestDevice({ filters: endpoint.filters }));
+    } catch (error) {
+      throw mapWebError(error, "WebUSB device selection failed");
+    }
+  }
+  if (endpoint.vid === undefined || endpoint.pid === undefined) {
+    throw new InvalidArgumentError("Specify USB vid and pid, a device, or chooser filters");
   }
   const granted = await raceAbort(signal, usb.getDevices());
   const existing = granted.find(
@@ -293,7 +312,7 @@ export async function openWebUsb(
       if (!device.selectAlternateInterface) throw new UnsupportedError("USB alternate selection unavailable");
       await raceAbort(signal, device.selectAlternateInterface(pipe.interfaceNumber, pipe.alternateSetting));
     }
-    const adapter = new WebUsbAdapter(device, pipe);
+    const adapter = new WebUsbAdapter(device, pipe, endpoint.pullMode === true);
     return await WebALLBlueChannel.create(
       adapter,
       endpoint.ringCapacity !== undefined ? { ringCapacity: endpoint.ringCapacity } : {},

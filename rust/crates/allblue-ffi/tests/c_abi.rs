@@ -79,10 +79,10 @@ fn c11_loopback() {
             cc.arg(format!("-DHAS_{}=1", name.to_ascii_uppercase()));
         }
         if archive {
-            cc.arg(lib.join("liballblue_ffi.a"))
+            cc.arg(lib.join("liballblue.a"))
                 .args(native_libs.split_whitespace());
         } else {
-            cc.arg("-L").arg(&lib).arg("-lallblue_ffi");
+            cc.arg("-L").arg(&lib).arg("-lallblue");
         }
         #[cfg(target_os = "linux")]
         cc.arg("-lutil");

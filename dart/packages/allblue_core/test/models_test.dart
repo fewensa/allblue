@@ -165,6 +165,7 @@ void main() {
       final usbEp = usb.toEndpoint();
       expect(usbEp, isA<UsbEndpoint>());
       expect((usbEp as UsbEndpoint).vid, 0x0FE6);
+      expect(usbEp.deviceId, usb.id);
       expect(usbEp.pid, 0x811E);
       expect(usbEp.serialNumber, 'SN123');
       expect(usbEp.interfaceNumber, 0);

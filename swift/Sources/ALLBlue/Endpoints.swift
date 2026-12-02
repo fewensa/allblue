@@ -19,7 +19,8 @@ public enum ALLBlueEndpoint: Sendable {
                  secure: Bool = true, connectTimeout: TimeInterval = 0)
     case usb(vid: UInt16, pid: UInt16, serialNumber: String? = nil, interfaceNumber: UInt8? = nil,
              inEndpoint: UInt8? = nil, outEndpoint: UInt8? = nil, backend: UsbBackend = .auto,
-             openTimeout: TimeInterval = 0)
+             openTimeout: TimeInterval = 0, deviceId: String? = nil, configurationValue: UInt8? = nil,
+             alternateSetting: UInt8? = nil, detachKernelDriver: Bool? = nil)
     case serial(path: String, baudRate: UInt32 = 115_200, dataBits: UInt8 = 8, parity: Parity = .none,
                 stopBits: StopBits = .one, flowControl: SerialFlowControl = .none)
 }
@@ -71,9 +72,15 @@ extension ALLBlueEndpoint {
             options.secure = secure ? 1 : 0
             options.connect_timeout_ms = try milliseconds(timeout)
             try check(allblue_open_classic(&options, &pointer))
-        case let .usb(vid, pid, serial, interface, input, output, backend, timeout):
+        case let .usb(vid, pid, serial, interface, input, output, backend, timeout, id, configuration, alternate, detach):
             var options = allblue_usb_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
+            options.device_id = try strings.copy(id)
+            options.has_configuration_value = configuration == nil ? 0 : 1
+            options.configuration_value = configuration ?? 0
+            options.has_alternate_setting = alternate == nil ? 0 : 1
+            options.alternate_setting = alternate ?? 0
+            options.detach_kernel_driver = detach.map { $0 ? 1 : -1 } ?? 0
             options.vid = vid
             options.pid = pid
             options.serial_number = try strings.copy(serial)

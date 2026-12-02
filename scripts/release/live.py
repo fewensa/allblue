@@ -1,5 +1,7 @@
 """Read back published registry metadata and verify downloadable payloads."""
 import base64
+import io
+import tarfile
 import hashlib
 import json
 from pathlib import Path
@@ -8,7 +10,7 @@ import subprocess
 from swift_dist import verify_manifest
 
 from catalog import CRATES, DART, MAVEN, MAVEN_URL, NPM, NUGET, PACKAGES, fetch, maven_path, metadata, require
-from inspect_packages import assets, exact, maven_package, miniapp_dependencies, npm_tarball, nuget, release_dist, wheels
+from inspect_packages import dart_archive, native_linkage, assets, exact, maven_package, miniapp_dependencies, npm_tarball, nuget, release_dist, wheels
 
 
 def document(url):
@@ -43,6 +45,7 @@ def github(dist, version):
         expected = digest.removeprefix("sha256:") if digest.startswith("sha256:") else None
         checked_file(dist, entry["name"], entry["browser_download_url"], expected)
     release_dist(dist, version)
+    native_linkage(dist, version)
 
 
 def crate(pkg, version):
@@ -55,7 +58,10 @@ def crate(pkg, version):
 def dart(pkg, version):
     row = document(f"https://pub.dev/api/packages/{pkg}")["latest"]
     require(row["version"] == version and not row.get("retracted") and row["pubspec"]["name"] == pkg, pkg)
-    require(hashlib.sha256(fetch(row["archive_url"])).hexdigest() == row["archive_sha256"], pkg)
+    data = fetch(row["archive_url"])
+    require(hashlib.sha256(data).hexdigest() == row["archive_sha256"], pkg)
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        dart_archive(archive, pkg)
 
 
 def npm(pkg, version, dist, temp):

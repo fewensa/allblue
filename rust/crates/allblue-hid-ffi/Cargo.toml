@@ -9,10 +9,11 @@ repository.workspace = true
 readme = "README.md"
 
 [lib]
-crate-type = ["cdylib", "staticlib", "rlib"]
+name = "allblue_hid"
+crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-allblue-hid = { version = "0.1.0", path = "../allblue-hid" }
+allblue-hid = { version = "0.1.1", path = "../allblue-hid" }
 futures-core = "0.3"
 
 [lints.rust]

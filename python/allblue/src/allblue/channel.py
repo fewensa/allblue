@@ -9,10 +9,10 @@ from weakref import WeakSet
 from ._cdefs import ffi
 from ._loader import native
 from .errors import DisconnectedError, TimeoutError, check
-from .types import Buffer, ConnectionState, CustomFlowConfig, WriteMode
-from .watcher import StateWatcher, Watcher, _Inbox, _Subscription
+from .types import Buffer, ConnectionState, CustomFlowConfig, Packet, WriteMode
+from .watcher import PacketWatcher, StateWatcher, Watcher, _Inbox, _Subscription
 
-S = TypeVar("S", Watcher, StateWatcher)
+S = TypeVar("S", Watcher, PacketWatcher, StateWatcher)
 
 
 def _milliseconds(seconds: float) -> int:
@@ -42,6 +42,14 @@ def _flow(config: CustomFlowConfig) -> tuple[Any, ...]:
 
 def _data(data: Any, length: int, context: Any) -> None:
     ffi.from_handle(context).push(ffi.buffer(data, length)[:])
+
+
+def _packet(data: Any, length: int, service: Any, characteristic: Any, context: Any) -> None:
+    ffi.from_handle(context).push(Packet(
+        bytes(ffi.buffer(data, length)),
+        bytes(ffi.string(service)).decode("ascii") if service else None,
+        bytes(ffi.string(characteristic)).decode("ascii") if characteristic else None,
+    ))
 
 
 def _state(state: int, context: Any) -> None:
@@ -135,6 +143,10 @@ class Channel:
         return self._watch(Watcher, self._lib.allblue_channel_watch,
                            ffi.callback("allblue_watch_data_fn", _data))
 
+    def watch_packets(self) -> PacketWatcher:
+        return self._watch(PacketWatcher, self._lib.allblue_channel_watch_packets,
+                           ffi.callback("allblue_packet_watcher_t", _packet))
+
     def watch_state(self) -> StateWatcher:
         return self._watch(StateWatcher, self._lib.allblue_channel_watch_state,
                            ffi.callback("allblue_watch_state_fn", _state))
@@ -212,6 +224,9 @@ class AsyncChannel:
 
     def watch(self) -> Watcher:
         return self._channel.watch()
+
+    def watch_packets(self) -> PacketWatcher:
+        return self._channel.watch_packets()
 
     def watch_state(self) -> StateWatcher:
         return self._channel.watch_state()

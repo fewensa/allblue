@@ -63,7 +63,7 @@ public struct ALLBlueDevice: Sendable {
         case .ble: .ble(deviceId: id)
         case .classic: .classic(deviceId: id)
         case .usb(let usb): .usb(vid: usb.vid, pid: usb.pid, serialNumber: usb.serialNumber,
-                                 interfaceNumber: usb.interfaceNumber)
+                                 interfaceNumber: usb.interfaceNumber, deviceId: id)
         case .serial(let serial): .serial(path: serial.path)
         }
     }

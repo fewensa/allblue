@@ -67,6 +67,10 @@ PY
 
 verify() {
     if [[ "$family" == apple ]]; then
+        xcrun nm -uj "$1" > "$tmp/undefined"
+        if grep -E '^_?rust_' "$tmp/undefined" >&2; then
+            die "Undefined Rust symbols in $1"
+        fi
         xcrun nm -gjU "$1"
     else
         "${NM:-nm}" -g --defined-only -j "$1"
@@ -123,12 +127,12 @@ else
     fi
     # Feed the archive lazily. Only members reachable from the API roots enter
     # the partial link. Classic ld64 defers atom-level dead stripping to final link.
-    link+=(-exported_symbols_list "$tmp/api" "${roots[@]}" "$input" -o "$tmp/api.o")
-    if ! xcrun ld -dead_strip "${link[@]}" 2>"$tmp/ld.log"; then
+    api_link=("${link[@]}" -exported_symbols_list "$tmp/api" "${roots[@]}" "$input" -o "$tmp/api.o")
+    if ! xcrun ld -dead_strip "${api_link[@]}" 2>"$tmp/ld.log"; then
         if ! grep -E '(-r.*-dead_strip|-dead_strip.*-r)' "$tmp/ld.log" | grep -Eiq "cannot|can't|incompatib|not supported"; then
             cat "$tmp/ld.log" >&2; exit 1
         fi
-        xcrun ld "${link[@]}"
+        xcrun ld "${api_link[@]}"
     fi
     # Inspect the native object before packaging. Older symbol readers may try
     # to decode embedded bitcode even when the native symbol table is present.
@@ -148,6 +152,20 @@ else
         fi
     fi
     xcrun strip -S -x "$tmp/api.o"
+    # Some standard libraries supply the personality themselves. Only link the fallback
+    # after stripping: compact-unwind relocations in the final native object may still need it.
+    xcrun nm -uj "$tmp/api.o" > "$tmp/undefined"
+    if grep -Fxq '_rust_eh_personality' "$tmp/undefined"; then
+        case "$target" in
+            *-apple-*) rust_target=$target ;;
+            *) rust_target="${arch/arm64/aarch64}-apple-darwin" ;;
+        esac
+        source="$root/rust/crates/${stem//_/-}-ffi/src/personality.rs"
+        rustc --target "$rust_target" --crate-type lib --emit=obj -C panic=abort -C opt-level=z \
+            "$source" -o "$tmp/personality.o"
+        xcrun ld "${link[@]}" -exported_symbols_list "$tmp/api" "$tmp/api.o" "$tmp/personality.o" -o "$tmp/resolved.o"
+        mv "$tmp/resolved.o" "$tmp/api.o"
+    fi
     xcrun libtool -static -o "$tmp/slim.a" "$tmp/api.o"
 fi
 verify "$tmp/slim.a"

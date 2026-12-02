@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:allblue_core/src/hook/resolver.dart';
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
+import 'package:native_toolchain_c/native_toolchain_c.dart';
 
 void main(List<String> args) async {
   await build(args, (input, output) async {
@@ -19,6 +20,14 @@ void main(List<String> args) async {
     if (target == null) {
       return;
     }
+
+    final dartBin = File(Platform.resolvedExecutable).parent;
+    await CBuilder.library(
+      name: 'allblue_packet_port',
+      assetName: 'packet_port',
+      sources: ['src/packet_port.c'],
+      includes: [dartBin.parent.uri.resolve('include/').toFilePath()],
+    ).run(input: input, output: output);
 
     final mergedEnv = <String, String>{...Platform.environment};
     for (final key in const <String>[

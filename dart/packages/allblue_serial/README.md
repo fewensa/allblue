@@ -3,7 +3,7 @@
 # allblue_serial
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.0-0a7ea4.svg)](https://pub.dev/packages/allblue_serial)
+[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_serial)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Electric Eel (Desktop TTY/COM, Android USB-UART & Web Serial)**: 8-bit clean binary UART and USB-Serial square-wave streams across Windows (`OVERLAPPED` `COMx`), Linux (`termios2` `BOTHER`), macOS (`IOSerialBSDClient` `/dev/cu.*`), rootless Android OTG (`CDC-ACM` / `FTDI` / `CP210x` / `CH34x`), and Flutter Web (`navigator.serial`).

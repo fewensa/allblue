@@ -52,18 +52,29 @@ pub(super) unsafe fn endpoint(opts: allblue_ble_open_opts_t) -> Result<(BleEndpo
             1 => WritePropertyMode::WithResponse,
             _ => return Err(invalid("Invalid write response mode")),
         };
-        if ep.profile == BleProfile::Custom {
-            ep.custom_profile = Some(CustomProfile {
-                service_uuid: string(opts.service_uuid)?
-                    .ok_or_else(|| invalid("Missing service UUID"))?
-                    .parse()?,
-                write_uuid: string(opts.write_uuid)?
-                    .ok_or_else(|| invalid("Missing write UUID"))?
-                    .parse()?,
-                notify_uuid: string(opts.notify_uuid)?.map(|s| s.parse()).transpose()?,
-                flow_uuid: string(opts.flow_uuid)?.map(|s| s.parse()).transpose()?,
-                write_property,
-            });
+        if ep.profile == BleProfile::Custom
+            || (ep.profile == BleProfile::Auto && !opts.service_uuid.is_null())
+        {
+            let service_uuid = string(opts.service_uuid)?
+                .ok_or_else(|| invalid("Missing service UUID"))?
+                .parse()?;
+            let notify_uuid = string(opts.notify_uuid)?.map(|s| s.parse()).transpose()?;
+            let flow_uuid = string(opts.flow_uuid)?.map(|s| s.parse()).transpose()?;
+            if let Some(write) = string(opts.write_uuid)? {
+                ep.profile = BleProfile::Custom;
+                ep.custom_profile = Some(CustomProfile {
+                    service_uuid,
+                    write_uuid: write.parse()?,
+                    notify_uuid,
+                    flow_uuid,
+                    write_property,
+                });
+            } else {
+                ep.service_uuid = Some(service_uuid);
+                ep.write_property = write_property;
+                ep.notify_uuid = notify_uuid;
+                ep.flow_uuid = flow_uuid;
+            }
         }
         ep.channel.write_mode = mode(opts.write_mode)?;
         ep.channel.override_chunk_size =

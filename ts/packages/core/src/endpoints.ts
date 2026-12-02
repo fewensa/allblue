@@ -31,8 +31,13 @@ export interface ClassicEndpoint extends BufferOptions {
 }
 export interface UsbEndpoint extends BufferOptions {
   transport: "usb";
-  vid: number;
-  pid: number;
+  vid?: number;
+  pid?: number;
+  /** Browser chooser filters, using WebUSB device filter fields. */
+  filters?: Array<{ vendorId?: number; productId?: number; serialNumber?: string;
+    classCode?: number; subclassCode?: number; protocolCode?: number }>;
+  /** Start USB input transfers only when a reader requests data. */
+  pullMode?: boolean;
   device?: unknown;
   deviceId?: string;
   configurationValue?: number;

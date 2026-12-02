@@ -19,6 +19,15 @@ func goAllblueData(p *C.uint8_t, n C.size_t, token C.uintptr_t) {
 	cgo.Handle(token).Value().(func([]byte))(copyBytes(p, n))
 }
 
+//export goAllbluePacket
+func goAllbluePacket(p *C.uint8_t, n C.size_t, service, characteristic *C.char, token C.uintptr_t) {
+	cgo.Handle(token).Value().(func(model.Packet))(model.Packet{
+		Data:               copyBytes(p, n),
+		ServiceUUID:        C.GoString(service),
+		CharacteristicUUID: C.GoString(characteristic),
+	})
+}
+
 //export goAllblueState
 func goAllblueState(v C.int32_t, token C.uintptr_t) {
 	cgo.Handle(token).Value().(func(model.ConnectionState))(model.ConnectionState(v))

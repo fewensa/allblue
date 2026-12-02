@@ -3,6 +3,8 @@ using AllBlue.Interop;
 
 namespace AllBlue;
 
+public sealed record ALLBluePacket(ReadOnlyMemory<byte> Data, string? ServiceUuid = null, string? CharacteristicUuid = null);
+
 public sealed partial class ALLBlueChannel
 {
     public async IAsyncEnumerable<ReadOnlyMemory<byte>> WatchAsync([EnumeratorCancellation] CancellationToken ct = default)
@@ -10,7 +12,23 @@ public sealed partial class ALLBlueChannel
         ct.ThrowIfCancellationRequested();
         using var events = new DataEvents();
         using var watcher = new SafeWatcherHandle(handle, events);
-        watcher.Start(data: true);
+        watcher.Start(WatchKind.Data);
+        using var cancellation = watcher.DrainOnCancellation(ct);
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (events.Take(out var chunk)) yield return chunk;
+            else if (events.Ended) yield break;
+            else await events.WaitAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    public async IAsyncEnumerable<ALLBluePacket> WatchPacketsAsync([EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var events = new PacketEvents();
+        using var watcher = new SafeWatcherHandle(handle, events);
+        watcher.Start(WatchKind.Packets);
         using var cancellation = watcher.DrainOnCancellation(ct);
         while (true)
         {
@@ -26,7 +44,7 @@ public sealed partial class ALLBlueChannel
         ct.ThrowIfCancellationRequested();
         using var events = new StateEvents();
         using var watcher = new SafeWatcherHandle(handle, events);
-        watcher.Start(data: false);
+        watcher.Start(WatchKind.State);
         using var cancellation = watcher.DrainOnCancellation(ct);
         while (true)
         {

@@ -14,22 +14,22 @@ for pkg in allblue allblue-hid; do
   arm_dir="rust/target/aarch64-apple-darwin/release-ffi"
   x64_dir="rust/target/x86_64-apple-darwin/release-ffi"
   ./scripts/slim-staticlib.sh --crate "$pkg" --target aarch64-apple-darwin \
-    --input "$arm_dir/lib${stem}_ffi.a" --output "$arm_dir/lib${stem}.a"
+    --input "$arm_dir/lib${stem}.a" --output "$arm_dir/lib${stem}.slim.a"
   ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
-    --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
+    --input "$x64_dir/lib${stem}.a" --output "$x64_dir/lib${stem}.slim.a"
 
   budgets+=(--xcframework "stage-xcf/${module}.xcframework" \
-    --shared "$arm_dir/lib${stem}_ffi.dylib" --shared "$x64_dir/lib${stem}_ffi.dylib" \
-    --static "$arm_dir/lib${stem}.a" --static "$x64_dir/lib${stem}.a")
+    --shared "$arm_dir/lib${stem}.dylib" --shared "$x64_dir/lib${stem}.dylib" \
+    --static "$arm_dir/lib${stem}.slim.a" --static "$x64_dir/lib${stem}.slim.a")
   (cd stage-xcf && zip -9rqy "../dist/${pkg}-v${VERSION}-apple-universal.xcframework.zip" "${module}.xcframework")
 
   stage=$(mktemp -d)
   mkdir -p "$stage/lib" "$stage/include/allblue"
-  xcrun lipo -create "$arm_dir/lib${stem}_ffi.dylib" "$x64_dir/lib${stem}_ffi.dylib" \
+  xcrun lipo -create "$arm_dir/lib${stem}.dylib" "$x64_dir/lib${stem}.dylib" \
     -output "$stage/lib/lib${stem}.dylib"
   xcrun install_name_tool -id "@rpath/lib${stem}.dylib" "$stage/lib/lib${stem}.dylib"
   codesign --force --sign - "$stage/lib/lib${stem}.dylib"
-  xcrun lipo -create "$arm_dir/lib${stem}.a" "$x64_dir/lib${stem}.a" \
+  xcrun lipo -create "$arm_dir/lib${stem}.slim.a" "$x64_dir/lib${stem}.slim.a" \
     -output "$stage/lib/lib${stem}.a"
   xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64
   xcrun lipo "$stage/lib/lib${stem}.a" -verify_arch arm64 x86_64

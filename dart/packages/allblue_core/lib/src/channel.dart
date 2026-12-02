@@ -3,6 +3,30 @@ import 'dart:typed_data';
 import 'connection_state.dart';
 import 'write_mode.dart';
 
+/// One incoming packet. BLE notifications can carry canonical source UUIDs.
+final class ALLBluePacket {
+  const ALLBluePacket(this.data, {this.serviceUuid, this.characteristicUuid});
+
+  final Uint8List data;
+  final String? serviceUuid;
+  final String? characteristicUuid;
+}
+
+/// Implemented by channels that receive individual packets from their transport.
+abstract interface class ALLBluePacketChannel implements ALLBlueChannel {
+  Stream<ALLBluePacket> watchPackets();
+}
+
+extension ALLBluePacketWatching on ALLBlueChannel {
+  /// Streams complete packets from a packet-capable channel.
+  Stream<ALLBluePacket> watchPackets() {
+    final channel = this;
+    if (channel is ALLBluePacketChannel) return channel.watchPackets();
+    return Stream.error(
+        UnsupportedError('This channel does not expose packets'));
+  }
+}
+
 /// Unified 11-member bidirectional byte channel contract.
 ///
 /// Inbound traffic follows Broadcast-Tee semantics:

@@ -4,6 +4,10 @@ import json
 from pathlib import Path
 import re
 import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import PurePosixPath
 import tarfile
 import zipfile
 from xml.etree import ElementTree
@@ -42,6 +46,63 @@ def release_dist(dist, version):
     exact((dist / "SHA256SUMS.txt").read_text().splitlines(),
           (f"{digest}  {name}" for name, digest in sums.items()), "SHA256SUMS.txt")
     return doc
+
+
+def windows_linkage(archive, stem):
+    for member_name in (f"bin/{stem}.dll", f"lib/{stem}.dll.lib"):
+        data = archive.read(member_name).lower()
+        for stale in (b"allblue_ffi.dll", b"allblue_hid_ffi.dll"):
+            require(stale not in data, f"{member_name} references {stale.decode()}")
+
+
+def macos_linkage(archive, stem):
+    dylib, static = f"lib{stem}.dylib", f"lib{stem}.a"
+    with tempfile.TemporaryDirectory() as temp:
+        for name in (dylib, static):
+            (Path(temp) / name).write_bytes(archive.extractfile("lib/" + name).read())
+        for arch in ("arm64", "x86_64"):
+            if sys.platform == "darwin":
+                id_command = ["xcrun", "otool", "-arch", arch, "-D"]
+                nm_command = ["xcrun", "nm", "-arch", arch, "-uj"]
+            else:
+                id_command = ["llvm-objdump", "--macho", "--arch=" + arch, "--dylib-id"]
+                nm_command = ["llvm-nm", "--arch=" + arch, "--undefined-only", "--format=just-symbols"]
+            ids = subprocess.check_output([*id_command, dylib], cwd=temp, text=True).splitlines()
+            require(ids[1:] == ["@rpath/" + dylib], f"Wrong {arch} install name: {ids}")
+            symbols = subprocess.check_output([*nm_command, static], cwd=temp, text=True)
+            require(not re.search(r"^_?rust_\w+", symbols, re.M), f"Undefined Rust symbol in {arch} {static}")
+
+
+def native_linkage(dist, version):
+    for pkg in PACKAGES:
+        stem = pkg.replace("-", "_")
+        for target in SUFFIXES:
+            path = dist / asset_name(pkg, version, target)
+            if target.startswith("windows-"):
+                with zipfile.ZipFile(path) as archive:
+                    windows_linkage(archive, stem)
+            elif target == "macos-universal":
+                with tarfile.open(path) as archive:
+                    macos_linkage(archive, stem)
+
+
+def dart_archive(archive, pkg):
+    entries = {m.name.removeprefix("./"): m for m in archive.getmembers() if m.isfile()}
+    require("pubspec.yaml" in entries, f"Missing {pkg} pubspec")
+    if pkg == "allblue_flutter":
+        java = "android/src/main/java/io/allblue/"
+        for source in ("flutter/ALLBlueFlutterPlugin", "android/ALLBlueAndroidHost",
+                       "android/ALLBlueClassicBridge", "android/BleGattOperations"):
+            require(java + source + ".java" in entries, f"Missing {pkg} bridge: {source}")
+    for name, entry in entries.items():
+        path = PurePosixPath(name)
+        if path.suffix not in (".gradle", ".kts", ".podspec", ".swift", ".yaml", ".dart"):
+            continue
+        source = archive.extractfile(entry).read().decode()
+        require("../../../../" not in source.replace(chr(92), "/"), f"Out-of-archive path in {pkg}/{name}")
+        for framework in re.findall(r"Frameworks/[\w.+-]+\.xcframework", source):
+            prefix = str(path.parent / framework) + "/"
+            require(prefix + "Info.plist" in entries, f"Missing {framework} in {pkg}/{name}")
 
 
 def addon(data, platform):
@@ -193,3 +254,7 @@ def nuget(path, pkg, version, dist):
         for target, (_, rid) in DESKTOP.items():
             name, data = member(dist, pkg, version, target)
             require(archive.read(f"runtimes/{rid}/native/{name}") == data, f"Wrong NuGet payload: {pkg} {rid}")
+
+
+if __name__ == "__main__":
+    native_linkage(Path(sys.argv[1]), sys.argv[2])

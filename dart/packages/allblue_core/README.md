@@ -3,7 +3,7 @@
 # allblue_core
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.0-0a7ea4.svg)](https://pub.dev/packages/allblue_core)
+[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_core)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Ocean Core (Dart FFI Runtime, Native Assets & Models)**: Zero-jank Worker-Isolate `dart:ffi` runtime, SHA-256 verified `hook/build.dart` binary resolver, unified channel/endpoint models, and hardware-free loopback harness for ALLBlue.

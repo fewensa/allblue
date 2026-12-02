@@ -21,7 +21,13 @@ public sealed record ClassicEndpoint(string DeviceId, string? SppUuid = null, st
 
 public sealed record UsbEndpoint(ushort Vid, ushort Pid, string? SerialNumber = null,
     int InterfaceNumber = -1, int InEndpoint = -1, int OutEndpoint = -1, UsbBackend Backend = UsbBackend.Auto,
-    int AndroidFd = -1, TimeSpan OpenTimeout = default) : Endpoint;
+    int AndroidFd = -1, TimeSpan OpenTimeout = default) : Endpoint
+{
+    public string? DeviceId { get; init; }
+    public byte? ConfigurationValue { get; init; }
+    public byte? AlternateSetting { get; init; }
+    public bool? DetachKernelDriver { get; init; }
+}
 
 public sealed record SerialEndpoint(string Path, uint BaudRate = 115200, byte DataBits = 8,
     SerialParity Parity = SerialParity.None, SerialStopBits StopBits = SerialStopBits.One,

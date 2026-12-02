@@ -34,6 +34,7 @@ typedef struct {
     allblue_status_t (*open_usb)(const struct allblue_usb_open_opts_t *opts, allblue_channel_t **out_ch);
     allblue_status_t (*open_serial)(const struct allblue_serial_open_opts_t *opts, allblue_channel_t **out_ch);
     allblue_status_t (*channel_watch)(allblue_channel_t *ch, allblue_watch_data_fn cb, void *user_data, uint64_t *out_watch_id);
+    allblue_status_t (*channel_watch_packets)(allblue_channel_t *, allblue_packet_watcher_t, void *, uint64_t *);
     allblue_status_t (*channel_watch_state)(allblue_channel_t *ch, allblue_watch_state_fn cb, void *user_data, uint64_t *out_watch_id);
     allblue_status_t (*channel_unwatch)(allblue_channel_t *ch, uint64_t watch_id);
 } core_api;

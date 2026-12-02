@@ -11,6 +11,31 @@ public class StreamTests
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
 
     [Fact]
+    public async Task WatchPacketsPreservesBoundaries()
+    {
+        using var loop = new Loopback();
+        using var timeout = new CancellationTokenSource(Limit);
+        await using var packets = loop.Channel.WatchPacketsAsync(timeout.Token).GetAsyncEnumerator();
+        var first = packets.MoveNextAsync();
+        byte[] a = [1, 2], b = [3, 4, 5];
+        loop.Channel.Write(a);
+        loop.Channel.Write(b);
+        Assert.True(await first);
+        Assert.Equal(a, packets.Current.Data.ToArray());
+        Assert.Null(packets.Current.ServiceUuid);
+        Assert.Null(packets.Current.CharacteristicUuid);
+        Assert.True(await packets.MoveNextAsync());
+        Assert.Equal(b, packets.Current.Data.ToArray());
+    }
+
+    [Fact]
+    public void DiscoveredUsbEndpointPreservesId()
+    {
+        var device = new ALLBlueDevice("usb:port-2", null, Transport.Usb, new DeviceDetail.UsbDetail(1, 2, null, 0));
+        Assert.Equal(device.Id, Assert.IsType<UsbEndpoint>(device.ToEndpoint()).DeviceId);
+    }
+
+    [Fact]
     public async Task TeeSurvivesCollectionAndClear()
     {
         using var loop = new Loopback();
