@@ -149,6 +149,21 @@ impl Characteristic {
     fn value(&self) -> Vec<u8> {
         Vec::new()
     }
+    fn read_value(&self, _options: HashMap<String, OwnedValue>) -> fdo::Result<Vec<u8>> {
+        let twin = self.twin.lock().map_err(dbus_error)?;
+        if self.uuid != twin.layout().1 {
+            return Err(fdo::Error::NotSupported(
+                "Characteristic is not readable".into(),
+            ));
+        }
+        let bytes = match &*twin {
+            GattPeripheral::Ivt(t) => t.received_payload(),
+            GattPeripheral::Chunked(t) => t.received_payload(),
+            GattPeripheral::Fsc(t) => t.received_payload(),
+            GattPeripheral::Custom(t) => t.received_payload(),
+        };
+        Ok(bytes.to_vec())
+    }
     fn write_value(&self, bytes: Vec<u8>, options: HashMap<String, OwnedValue>) -> fdo::Result<()> {
         let mtu = options.get("mtu").and_then(|v| u16::try_from(v).ok());
         self.twin
@@ -208,7 +223,7 @@ fn export_objects(
 
     // serve_at starts method dispatch before the socket reader can receive a call.
     let mut builder = bus.client_builder()?.serve_at(SERVICE, Service(service))?;
-    let mut chars = vec![(write, vec!["write", "write-without-response"])];
+    let mut chars = vec![(write, vec!["read", "write", "write-without-response"])];
     if write == notify {
         chars[0].1.push("notify");
     } else {

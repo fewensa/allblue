@@ -106,6 +106,7 @@ impl Table {
                         .fold(0, |bits, s| {
                             bits | match s.as_str() {
                                 "write-without-response" => Characteristic::WRITE_WITHOUT_RESPONSE,
+                                "read" => Characteristic::READ,
                                 "write" => Characteristic::WRITE,
                                 "notify" => Characteristic::NOTIFY,
                                 "indicate" => Characteristic::INDICATE,

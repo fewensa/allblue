@@ -164,6 +164,18 @@ impl Central {
             Ok(())
         })
     }
+    pub fn read(&self, index: usize) -> Result<()> {
+        self.peripheral(|p, d| {
+            let handles = d.ivars().handles.borrow();
+            let c = handles.get(index).ok_or_else(closed)?;
+            // SAFETY: discovery retained this characteristic on the peripheral's owner queue.
+            unsafe {
+                p.readValueForCharacteristic(c);
+            }
+            Ok(())
+        })
+    }
+
     pub fn subscribe(&self, index: usize) -> Result<()> {
         self.peripheral(|p, d| {
             let c = d

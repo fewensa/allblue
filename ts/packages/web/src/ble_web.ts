@@ -103,31 +103,16 @@ async function resolveFscService(
   service: WebBluetoothService,
   endpoint: BleEndpoint,
 ): Promise<ResolvedBleHandles> {
-  const splitWrite = await tryGetCharacteristic(
-    service,
-    endpoint.writeUuid ?? FSC_WRITE_UUID,
-  );
-  const splitNotify = await tryGetCharacteristic(
-    service,
-    endpoint.notifyUuid ?? FSC_NOTIFY_UUID,
-  );
-  if (splitWrite && splitNotify) {
-    return {
-      writeChar: splitWrite,
-      notifyChar: splitNotify,
-      flowChar: undefined,
-      defaultWriteMode:
-        endpoint.writeMode && endpoint.writeMode !== "default" ? endpoint.writeMode : "chunked",
-      initialMaxPacketSize: endpoint.overrideChunkSize ?? 20,
-    };
-  }
-  const combined = await tryGetCharacteristic(service, FSC_COMBINED_UUID);
-  if (!combined) {
-    throw new NotFoundError("FSC UART characteristics not found");
-  }
+  const writeUuid = normalizeUuid(endpoint.writeUuid ?? FSC_WRITE_UUID);
+  const notifyUuid = normalizeUuid(endpoint.notifyUuid ?? FSC_NOTIFY_UUID);
+  const splitWrite = await tryGetCharacteristic(service, writeUuid);
+  const splitNotify = notifyUuid === writeUuid ? splitWrite : await tryGetCharacteristic(service, notifyUuid);
+  const combined = splitWrite && splitNotify ? undefined : await tryGetCharacteristic(service, FSC_COMBINED_UUID);
+  const writeChar = combined ?? splitWrite;
+  if (!writeChar) throw new NotFoundError("FSC UART write characteristic not found");
   return {
-    writeChar: combined,
-    notifyChar: combined,
+    writeChar,
+    notifyChar: combined ?? splitNotify,
     flowChar: undefined,
     defaultWriteMode:
       endpoint.writeMode && endpoint.writeMode !== "default" ? endpoint.writeMode : "chunked",
@@ -151,7 +136,9 @@ async function resolveCustomService(
     throw new NotFoundError(`BLE custom write characteristic ${endpoint.writeUuid} not found`);
   }
   const notifyChar = endpoint.notifyUuid
-    ? await tryGetCharacteristic(service, endpoint.notifyUuid)
+    ? normalizeUuid(endpoint.notifyUuid) === normalizeUuid(endpoint.writeUuid)
+      ? writeChar
+      : await tryGetCharacteristic(service, endpoint.notifyUuid)
     : undefined;
   const flowChar = endpoint.flowUuid
     ? await tryGetCharacteristic(service, endpoint.flowUuid)
@@ -364,7 +351,7 @@ async function acquireBluetoothDevice(
     return await raceAbort(
       signal,
       bluetooth.requestDevice({
-        filters,
+        ...(endpoint.acceptAllDevices ? { acceptAllDevices: true } : { filters }),
         optionalServices: Array.from(optionalServices),
       }),
     );

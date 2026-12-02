@@ -267,6 +267,22 @@ class ALLBlueBleBridgeTest {
         assertTrue(session2.isClosed());
     }
 
+    @Test
+    void preferredMtuAndOneShotReadUseTheGattQueue() {
+        RecordingCallbacks callbacks = new RecordingCallbacks();
+        FakeGattTransport transport = new FakeGattTransport(sampleServices());
+        BleGattSession session = new BleGattSession(70L, callbacks, () -> {}, 185);
+        session.attachTransport(transport);
+        session.handleConnectionStateChange(0, BluetoothProfile.STATE_CONNECTED);
+        assertEquals(List.of("requestMtu:185"), transport.events);
+        session.handleMtuChanged(185, 0);
+        session.handleServicesDiscovered(0);
+        assertNull(session.readCharacteristic(SVC_FF00, CHR_FF02));
+        assertEquals("read:" + CHR_FF02, transport.events.get(transport.events.size() - 1));
+        session.handleRead(new byte[]{1, 2}, 0);
+        assertArrayEquals(new byte[]{1, 2}, callbacks.readValue);
+    }
+
     private static BleGattSession connectedSession(
             long handle, RecordingCallbacks cb, FakeGattTransport gatt) {
         BleGattSession session = new BleGattSession(handle, cb, () -> {});
@@ -287,7 +303,7 @@ class ALLBlueBleBridgeTest {
                                 new CharacteristicSnapshot(
                                         CHR_FF02,
                                         BleGattSession.PROPERTY_WRITE_NO_RESPONSE
-                                                | BleGattSession.PROPERTY_WRITE),
+                                                | BleGattSession.PROPERTY_WRITE | BluetoothGattCharacteristic.PROPERTY_READ),
                                 new CharacteristicSnapshot(
                                         CHR_FF03, BleGattSession.PROPERTY_NOTIFY),
                                 new CharacteristicSnapshot(
@@ -402,6 +418,12 @@ class ALLBlueBleBridgeTest {
         }
 
         @Override
+        public boolean readCharacteristic(String service, String characteristic) {
+            events.add("read:" + characteristic);
+            return true;
+        }
+
+        @Override
         public boolean readRemoteRssi() {
             events.add("readRssi");
             return true;
@@ -419,6 +441,8 @@ class ALLBlueBleBridgeTest {
     }
 
     private static final class RecordingCallbacks implements BleGattTransport.SessionCallbacks {
+        byte[] readValue;
+        public void onRead(long handle, byte[] value, int status) { readValue = value; }
         int connectedCount;
         int connectedMtu;
         int connectFailedCount;

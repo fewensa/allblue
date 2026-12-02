@@ -32,9 +32,18 @@ fn custom_endpoint_owns_uuids_and_drains_its_parser() -> Result<()> {
         custom_flow: &flow,
         connect_timeout_ms: 750,
         ring_capacity: 1024,
+        preferred_mtu: 185,
+        ivt_fallback_on_credit_timeout: 1,
+        write_stall_timeout_ms: 20,
     };
     // SAFETY: the descriptor and all strings outlive conversion and the synchronous parser calls.
     let (ep, parsers) = unsafe { endpoint(opts)? };
+    assert_eq!(ep.preferred_mtu, Some(185));
+    assert!(ep.channel.ivt_fallback_on_credit_timeout);
+    assert_eq!(
+        ep.channel.write_stall_timeout,
+        Some(Duration::from_millis(20))
+    );
     assert_eq!(ep.profile, BleProfile::Custom);
     let custom = ep
         .custom_profile

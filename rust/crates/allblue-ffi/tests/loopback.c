@@ -21,6 +21,7 @@ struct driver {
     size_t lengths[16], writes;
     uint8_t seen[32];
     size_t seen_len;
+    int fail_write;
 };
 
 static void bind_sink(void *ctx, allblue_custom_sink_t *sink) {
@@ -31,6 +32,7 @@ static size_t mtu(void *ctx) { (void)ctx; return 512; }
 static uint8_t ready(void *ctx) { (void)ctx; return 1; }
 static allblue_status_t write_packet(void *ctx, const uint8_t *bytes, size_t n, size_t *written) {
     struct driver *d = ctx;
+    if (d->fail_write) { *written = 2; return ALLBLUE_ERR_IO; }
     assert(d->writes < 16);
     d->lengths[d->writes++] = n;
     allblue_custom_sink_push_data(d->sink, bytes, n);
@@ -211,6 +213,11 @@ int main(void) {
     assert(allblue_channel_max_packet_size(d.ch) == 512);
     tee(&d);
     writes(&d);
+    size_t progress = 0;
+    d.fail_write = 1;
+    assert(allblue_channel_write_report(d.ch, (const uint8_t *)"xyz", 3, ALLBLUE_WRITE_CHUNKED, &progress) == ALLBLUE_ERR_IO);
+    assert(progress == 2);
+    d.fail_write = 0;
     test_parser_drain(d.ch, d.sink);
     disconnect(&d);
     allblue_channel_free(d.ch);

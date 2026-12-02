@@ -234,10 +234,24 @@ pub(crate) fn io_error(err: std::io::Error) -> Error {
         None => error,
     }
 }
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    windows
+))]
 pub(crate) fn pal_error(err: allblue_pal::PalError) -> Error {
     match err.os_code {
         Some(n) => io_error(std::io::Error::from_raw_os_error(n)),
         None => Error::new(ErrorCode::Io, err.context),
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "linux"))]
+pub fn serial_backend(endpoint: &SerialEndpoint) -> &'static dyn SerialBackend {
+    if endpoint.android_fd.is_some() {
+        &crate::backend::AndroidUsbSerialBackend
+    } else {
+        &crate::backend::UnixTermiosBackend
     }
 }

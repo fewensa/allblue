@@ -103,14 +103,25 @@ impl BleBackend for MockBleBackend {
         }))
     }
 
-    fn connect(&self, device_id: &str, _: Duration) -> Result<Arc<dyn BleConnection>> {
+    fn connect(&self, device_id: &str, timeout: Duration) -> Result<Arc<dyn BleConnection>> {
+        self.connect_with_mtu(device_id, timeout, None)
+    }
+
+    fn connect_with_mtu(
+        &self,
+        device_id: &str,
+        _: Duration,
+        preferred: Option<u16>,
+    ) -> Result<Arc<dyn BleConnection>> {
         if self.peripheral.device.id != device_id {
             return Err(Error::new(ErrorCode::NotFound, "Unknown peripheral"));
         }
         let connection = Arc::new(MockConnection {
             peripheral: self.peripheral.clone(),
             state: Mutex::new(Link {
-                att_mtu: self.peripheral.att_mtu,
+                att_mtu: preferred.map_or(self.peripheral.att_mtu, |n| {
+                    usize::from(n.clamp(23, 517)).min(self.peripheral.att_mtu)
+                }),
                 slots: self.peripheral.write_slots,
                 ..Link::default()
             }),
@@ -130,6 +141,7 @@ struct Link {
     handlers: BTreeMap<(Uuid, Uuid), NotificationHandler>,
     subscriptions: Vec<Uuid>,
     writes: Vec<Vec<u8>>,
+    values: BTreeMap<(Uuid, Uuid), Vec<u8>>,
     readiness_checks: usize,
 }
 
@@ -157,6 +169,13 @@ impl MockConnection {
     }
     pub fn subscriptions(&self) -> Vec<Uuid> {
         lock(&self.state).subscriptions.clone()
+    }
+
+    pub fn set_read_value(&self, service: Uuid, characteristic: Uuid, value: Vec<u8>) {
+        lock(&self.state)
+            .values
+            .insert((service, characteristic), value);
+        self.changed.notify_all();
     }
 
     pub fn set_att_mtu(&self, mtu: usize) {
@@ -251,6 +270,36 @@ impl BleConnection for MockConnection {
     fn negotiated_mtu(&self) -> usize {
         lock(&self.state).att_mtu
     }
+    fn read_characteristic(&self, s: Uuid, c: Uuid, timeout: Duration) -> Result<Vec<u8>> {
+        let chr = self
+            .peripheral
+            .services
+            .iter()
+            .find(|entry| entry.uuid == s)
+            .and_then(|service| service.characteristics.iter().find(|entry| entry.uuid == c))
+            .ok_or_else(|| Error::new(ErrorCode::NotFound, "Unknown GATT characteristic"))?;
+        if !chr.can_read() {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "Characteristic is not readable",
+            ));
+        }
+        let (state, _) = self
+            .changed
+            .wait_timeout_while(self.open_state()?, timeout, |state| {
+                !state.closed && !state.values.contains_key(&(s, c))
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        if state.closed {
+            return Err(Error::disconnected());
+        }
+        state
+            .values
+            .get(&(s, c))
+            .cloned()
+            .ok_or_else(Error::timeout)
+    }
+
     fn read_rssi(&self) -> Result<i16> {
         drop(self.open_state()?);
         Ok(self.peripheral.device.detail.rssi)

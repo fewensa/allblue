@@ -14,10 +14,18 @@ pub struct ChannelConfig {
     pub overflow_policy: OverflowPolicy,
     pub write_mode: WriteMode,
     pub override_chunk_size: Option<usize>,
+    pub ivt_fallback_on_credit_timeout: bool,
     pub ivt_initial_credits: u32,
     pub ivt_initial_mtu: Option<usize>,
     pub custom_flow: Option<CustomFlowConfig>,
     pub write_stall_timeout: Option<Duration>,
+}
+
+impl ChannelConfig {
+    pub fn with_ivt_fallback_on_credit_timeout(mut self, enabled: bool) -> Self {
+        self.ivt_fallback_on_credit_timeout = enabled;
+        self
+    }
 }
 
 impl Default for ChannelConfig {
@@ -27,6 +35,7 @@ impl Default for ChannelConfig {
             overflow_policy: OverflowPolicy::DropOldest,
             write_mode: WriteMode::Chunked,
             override_chunk_size: None,
+            ivt_fallback_on_credit_timeout: false,
             ivt_initial_credits: 0,
             ivt_initial_mtu: None,
             custom_flow: None,
@@ -151,7 +160,8 @@ impl ChannelShared {
     pub(crate) fn write(&self, mut data: &[u8], mode: WriteMode) -> Result<()> {
         let _turn = self.write_gate.enter(&self.state)?;
         let driver = self.driver.get().ok_or_else(Error::disconnected)?;
-        let mode = mode.resolve(self.config.write_mode);
+        let mut written = 0;
+        let mut mode = mode.resolve(self.config.write_mode);
         if mode == WriteMode::SinglePacket {
             next_chunk(data, mode, driver.max_packet_size(), None, None)?;
         } else if data.is_empty() {
@@ -163,20 +173,36 @@ impl ChannelShared {
             if driver.is_write_ready() {
                 self.flow.set_write_ready(true);
             }
-            let permit = self.flow.reserve(mode, self.config.write_stall_timeout)?;
+            let permit = self
+                .flow
+                .reserve_write(
+                    mode,
+                    self.config.write_stall_timeout,
+                    self.config.ivt_fallback_on_credit_timeout,
+                )
+                .map_err(|e| e.with_bytes_written(written))?;
+            mode = permit.mode();
             let chunk = next_chunk(
                 data,
                 mode,
                 driver.max_packet_size(),
                 self.config.override_chunk_size,
                 permit.peer_mtu(),
-            )?;
-            let n = permit.write_packet(driver.as_ref(), chunk)?;
+            )
+            .map_err(|e| e.with_bytes_written(written))?;
+            let n = permit.write_packet(driver.as_ref(), chunk).map_err(|e| {
+                let progress = written + e.bytes_written().min(chunk.len());
+                e.with_bytes_written(progress)
+            })?;
+            if n <= chunk.len() {
+                written += n;
+            }
             if n == data.len() && n == chunk.len() {
                 return Ok(());
             }
             if n == 0 || n > chunk.len() || mode == WriteMode::SinglePacket {
-                return Err(Error::new(ErrorCode::Io, "Invalid driver write length"));
+                return Err(Error::new(ErrorCode::Io, "Invalid driver write length")
+                    .with_bytes_written(written));
             }
             data = &data[n..];
         }
@@ -288,6 +314,10 @@ impl Channel {
 
     pub fn write(&self, data: &[u8], mode: WriteMode) -> Result<()> {
         self.shared().write(data, mode)
+    }
+
+    pub fn write_report(&self, data: &[u8], mode: WriteMode) -> Result<usize> {
+        self.write(data, mode).map(|()| data.len())
     }
 
     pub fn read(&self, buf: &mut [u8], timeout: Option<Duration>) -> Result<usize> {

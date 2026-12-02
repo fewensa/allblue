@@ -28,7 +28,7 @@ export function toDevice(d: RawDevice): ALLBlueDevice {
       switch (detail.kind) {
         case "ble": return { transport: "ble", deviceId: d.id };
         case "classic": return { transport: "classic", deviceId: d.id };
-        case "usb": { const { kind, ...options } = detail; return { transport: kind, ...options }; }
+        case "usb": { const { kind, ...options } = detail; return { transport: kind, deviceId: d.id, ...options }; }
         case "serial": return { transport: "serial", path: detail.path,
           ...(detail.vid === undefined ? {} : { vid: detail.vid }),
           ...(detail.pid === undefined ? {} : { pid: detail.pid }) };

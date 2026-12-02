@@ -96,7 +96,9 @@ fn fallback_keeps_first_notification_and_selects_write_type() -> TestResult {
     assert_eq!(services.len(), 1);
     assert_eq!(services[0].uuid, SERVICE);
     assert_eq!(services[0].characteristics[0].uuid, CHAR);
-    assert_eq!(services[0].characteristics[0].properties, 0x3c);
+    assert_eq!(services[0].characteristics[0].properties, 0x3e);
+    assert!(services[0].characteristics[0].can_read());
+    assert_eq!(link.read_characteristic(SERVICE, CHAR, WAIT)?, [1, 2, 3]);
     assert_eq!(link.read_rssi()?, -57);
     let (tx, rx) = mpsc::channel();
     link.subscribe(

@@ -105,13 +105,9 @@ pub(crate) fn open_classic(ep: crate::classic::ClassicEndpoint) -> Result<allblu
 pub(crate) use allblue_usb::open_usb;
 #[cfg(feature = "serial")]
 pub(crate) fn open_serial(ep: allblue_serial::SerialEndpoint) -> Result<allblue_core::Channel> {
-    #[cfg(target_os = "linux")]
-    if ep.android_fd.is_some() {
-        return crate::serial::SerialDriver::open(
-            &allblue_serial::backend::AndroidUsbSerialBackend,
-            ep,
-        );
-    }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    return crate::serial::SerialDriver::open(allblue_serial::backend::serial_backend(&ep), ep);
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     crate::serial::SerialDriver::open(serial()?, ep)
 }
 

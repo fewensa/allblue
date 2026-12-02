@@ -88,16 +88,22 @@ pub struct CustomProfile {
 pub struct BleEndpoint {
     pub device_id: String,
     pub profile: BleProfile,
+    pub preferred_mtu: Option<u16>,
     pub custom_profile: Option<CustomProfile>,
     pub connect_timeout: Duration,
     pub channel: ChannelConfig,
 }
 
 impl BleEndpoint {
+    pub fn with_preferred_mtu(mut self, mtu: u16) -> Self {
+        self.preferred_mtu = Some(mtu);
+        self
+    }
     pub fn new(device_id: impl Into<String>) -> Self {
         Self {
             device_id: device_id.into(),
             profile: BleProfile::Auto,
+            preferred_mtu: None,
             custom_profile: None,
             connect_timeout: Duration::from_secs(10),
             channel: ChannelConfig {

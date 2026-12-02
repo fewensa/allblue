@@ -29,6 +29,11 @@ pub struct Characteristic {
 }
 
 impl Characteristic {
+    pub const READ: u8 = 0x02;
+    pub fn can_read(&self) -> bool {
+        self.properties & Self::READ != 0
+    }
+
     pub const WRITE_WITHOUT_RESPONSE: u8 = 0x04;
     pub const WRITE: u8 = 0x08;
     pub const NOTIFY: u8 = 0x10;

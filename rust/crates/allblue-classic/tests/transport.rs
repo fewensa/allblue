@@ -117,3 +117,24 @@ fn predicate_filters_both_snapshot_and_live_results() -> Result<()> {
     backend.advertise(device("include-late"));
     Ok(())
 }
+
+#[test]
+fn explicit_channel_range_and_sdp_defaults() -> allblue_core::Result<()> {
+    let ep = allblue_classic::ClassicEndpoint::new("peer");
+    assert_eq!(ep.direct_channel()?, None);
+    for channel in 0..=u8::MAX {
+        let result = ep.clone().with_rfcomm_channel(channel).direct_channel();
+        match channel {
+            0 => assert_eq!(result?, None),
+            1..=30 => assert_eq!(result?, Some(channel)),
+            _ => assert_eq!(
+                result
+                    .err()
+                    .unwrap_or_else(|| panic!("Expected an error"))
+                    .code(),
+                allblue_core::ErrorCode::InvalidArg
+            ),
+        }
+    }
+    Ok(())
+}

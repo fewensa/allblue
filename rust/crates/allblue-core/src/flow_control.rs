@@ -153,6 +153,15 @@ impl FlowGate {
     /// Waits for OS readiness and, for credit-based modes, reserves one credit.
     /// Pass a resolved mode. The permit carries the MTU at reservation time.
     pub fn reserve(&self, mode: WriteMode, timeout: Option<Duration>) -> Result<WritePermit<'_>> {
+        self.reserve_write(mode, timeout, false)
+    }
+
+    pub(crate) fn reserve_write(
+        &self,
+        mode: WriteMode,
+        timeout: Option<Duration>,
+        fallback: bool,
+    ) -> Result<WritePermit<'_>> {
         let started = Instant::now();
         let mut inner = self.lock();
         loop {
@@ -187,8 +196,18 @@ impl FlowGate {
                 });
             }
             inner = if let Some(timeout) = timeout {
+                let elapsed = started.elapsed();
+                if fallback && mode == WriteMode::IvtFf03 && ready && elapsed >= timeout {
+                    return Ok(WritePermit {
+                        gate: self,
+                        mode: WriteMode::Chunked,
+                        custom: None,
+                        peer_mtu: None,
+                        committed: false,
+                    });
+                }
                 let remaining = timeout
-                    .checked_sub(started.elapsed())
+                    .checked_sub(elapsed)
                     .filter(|d| !d.is_zero())
                     .ok_or_else(|| Error::new(ErrorCode::Timeout, "Write readiness timed out"))?;
                 self.changed
@@ -215,6 +234,10 @@ pub struct WritePermit<'a> {
 }
 
 impl WritePermit<'_> {
+    pub(crate) fn mode(&self) -> WriteMode {
+        self.mode
+    }
+
     pub fn peer_mtu(&self) -> Option<usize> {
         self.peer_mtu
     }

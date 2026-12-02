@@ -165,6 +165,25 @@ impl BleConnection for GattConnection {
         self.link.mtu.load(Ordering::Acquire)
     }
 
+    fn read_characteristic(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        timeout: Duration,
+    ) -> Result<Vec<u8>> {
+        self.link.revision()?;
+        let path = self.table.path(service, characteristic)?;
+        if timeout.is_zero() {
+            return Err(Error::timeout());
+        }
+        let mut proxy = self.bus.proxy(path);
+        proxy.timeout = timeout;
+        let (bytes,) = proxy
+            .method_call(CHARACTERISTIC, "ReadValue", (Options::Empty,))
+            .map_err(bus::error)?;
+        Ok(bytes)
+    }
+
     fn read_rssi(&self) -> Result<i16> {
         self.link.revision()?;
         self.bus

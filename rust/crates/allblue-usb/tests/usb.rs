@@ -216,3 +216,48 @@ fn disabled_libusb_returns_unsupported() {
     };
     assert!(matches!(open_usb(ep), Err(e) if e.code() == ErrorCode::Unsupported));
 }
+
+#[test]
+fn exact_identity_configuration_alternate_and_driver_policy() -> Result<()> {
+    let bus = MockUsbBackend::default();
+    let detail = UsbDetail {
+        vid: 0x1209,
+        pid: 1,
+        serial_number: None,
+        interface_number: None,
+    };
+    let iface = UsbInterface {
+        alternate: 2,
+        ..interface(1, 7, &[1, 0x81])
+    };
+    bus.plug_configuration("one", detail.clone(), 3, vec![iface.clone()], false)?;
+    bus.plug_configuration("two", detail, 3, vec![iface], true)?;
+    let mut ep = endpoint()
+        .with_device_id("two".into())
+        .with_configuration_value(3)
+        .with_alternate_setting(2)
+        .with_detach_kernel_driver(false);
+    assert_eq!(
+        UsbChannelDriver::open(&bus, ep.clone())
+            .err()
+            .map(|e| e.code()),
+        Some(ErrorCode::Busy)
+    );
+    ep.detach_kernel_driver = None;
+    let ch = UsbChannelDriver::open(&bus, ep.clone())?;
+    bus.push("one", b"A")?;
+    bus.push("two", b"B")?;
+    let mut byte = [0];
+    assert_eq!(ch.try_read(&mut byte)?, 1);
+    assert_eq!(byte, [b'B']);
+    for bad in [
+        ep.clone().with_configuration_value(4),
+        ep.with_alternate_setting(0),
+    ] {
+        assert_eq!(
+            UsbChannelDriver::open(&bus, bad).err().map(|e| e.code()),
+            Some(ErrorCode::NotFound)
+        );
+    }
+    Ok(())
+}

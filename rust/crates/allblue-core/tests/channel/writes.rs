@@ -205,3 +205,34 @@ fn single_packet_passthrough_and_oversize_rejection() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn credit_stall_preserves_the_exact_prefix_and_fallback_sends_only_the_suffix() -> Result<()> {
+    for fallback in [false, true] {
+        let config = ChannelConfig {
+            ivt_initial_credits: 2,
+            ivt_initial_mtu: Some(3),
+            write_stall_timeout: Some(Duration::ZERO),
+            ..Default::default()
+        };
+        assert!(!config.ivt_fallback_on_credit_timeout);
+        let ch = open(config.with_ivt_fallback_on_credit_timeout(fallback))?;
+        let data = b"abc123DEF456";
+        let result = ch.write_report(data, WriteMode::IvtFf03);
+        let packets = driver(&ch)
+            .packets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if fallback {
+            assert_eq!(result?, data.len());
+            assert_eq!(packets.concat(), data);
+            assert_eq!(packets.len(), 3);
+        } else {
+            let err = result.err().unwrap_or_else(|| panic!("Expected an error"));
+            assert_eq!(err.code(), ErrorCode::Timeout);
+            assert_eq!(err.bytes_written(), 6);
+            assert_eq!(packets.concat(), &data[..6]);
+        }
+    }
+    Ok(())
+}

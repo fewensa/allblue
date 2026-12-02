@@ -339,7 +339,8 @@ mod platform {
                 continue;
             };
             if target.is_some_and(|t| {
-                t.vid != usb.vid
+                !t.matches_id(&id)
+                    || t.vid != usb.vid
                     || t.pid != usb.pid
                     || t.interface_number
                         .is_some_and(|n| n != usb.interface_number.unwrap_or(0))
@@ -385,13 +386,14 @@ mod platform {
                     == Some(ERROR_NO_MORE_ITEMS as i32))
                 .then_some(status);
             }
-            let Some((_, _, usb)) = identity(info.DevInst) else {
+            let Some((id, _, usb)) = identity(info.DevInst) else {
                 continue;
             };
             if (endpoint.vid, endpoint.pid) != (usb.vid, usb.pid) {
                 continue;
             }
-            if !endpoint.matches(usb.vid, usb.pid, usb.serial_number.as_deref())
+            if !endpoint.matches_id(&id)
+                || !endpoint.matches(usb.vid, usb.pid, usb.serial_number.as_deref())
                 || endpoint
                     .interface_number
                     .is_some_and(|n| n != usb.interface_number.unwrap_or(0))
@@ -500,6 +502,12 @@ mod platform {
             endpoint: &UsbEndpoint,
             sink: Arc<dyn InboundSink>,
         ) -> Result<Arc<dyn UsbConnection>> {
+            if endpoint.configuration_value.is_some() || endpoint.alternate_setting.is_some() {
+                return Err(Error::new(
+                    ErrorCode::Unsupported,
+                    "USB printer driver manages configuration and alternate setting",
+                ));
+            }
             let options = endpoint.clone();
             let stream = claim_with_timeout(endpoint.open_timeout, move || {
                 let printer = enumerate(Some(&options))?

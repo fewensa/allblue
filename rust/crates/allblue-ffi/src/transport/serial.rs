@@ -59,12 +59,14 @@ pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHan
     ep.vid = (opts.vid != 0).then_some(opts.vid);
     ep.pid = (opts.pid != 0).then_some(opts.pid);
     ep.channel.ring_capacity = capacity(opts.ring_capacity);
-    if ep.android_fd.is_some() {
-        #[cfg(any(target_os = "android", target_os = "linux"))]
-        return SerialChannelDriver::open(&allblue_serial::backend::AndroidUsbSerialBackend, ep)
-            .map(ChannelHandle::new);
-        #[cfg(not(any(target_os = "android", target_os = "linux")))]
-        return Err(unsupported());
+    #[cfg(any(target_os = "android", target_os = "linux"))]
+    return SerialChannelDriver::open(allblue_serial::backend::serial_backend(&ep), ep)
+        .map(ChannelHandle::new);
+    #[cfg(not(any(target_os = "android", target_os = "linux")))]
+    {
+        if ep.android_fd.is_some() {
+            return Err(unsupported());
+        }
+        SerialChannelDriver::open(desktop()?, ep).map(ChannelHandle::new)
     }
-    SerialChannelDriver::open(desktop()?, ep).map(ChannelHandle::new)
 }

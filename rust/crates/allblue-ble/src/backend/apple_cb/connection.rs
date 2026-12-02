@@ -69,7 +69,16 @@ impl BleConnection for Connection {
         let _request = lock(&self.operation);
         let id = self.handle(s, c)?;
         let state = &self.session.state;
-        let old = lock(&state.pending).handlers.insert(id, handler);
+        let old = {
+            let mut p = lock(&state.pending);
+            if p.reads.contains_key(&id) {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    "Characteristic read is pending",
+                ));
+            }
+            p.handlers.insert(id, handler)
+        };
         let result = self
             .session
             .central
@@ -84,6 +93,41 @@ impl BleConnection for Connection {
         }
         result
     }
+    fn read_characteristic(
+        &self,
+        s: Uuid,
+        c: Uuid,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<u8>> {
+        let started = std::time::Instant::now();
+        let id = self.handle(s, c)?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        {
+            let mut p = lock(&self.session.state.pending);
+            if let Some(e) = &p.closed {
+                return Err(e.clone());
+            }
+            // CoreBluetooth uses the same callback for reads and notifications.
+            if p.handlers.contains_key(&id) {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    "Notifications active on read characteristic",
+                ));
+            }
+            if p.reads.contains_key(&id) {
+                return Err(Error::new(ErrorCode::Busy, "Read already pending"));
+            }
+            p.reads.insert(id, tx);
+        }
+        if let Err(e) = self.session.central.read(id) {
+            lock(&self.session.state.pending).reads.remove(&id);
+            return Err(e);
+        }
+        // Keep a timed-out slot until the native callback drains its outstanding request.
+        rx.recv_timeout(timeout.saturating_sub(started.elapsed()))
+            .map_err(|_| Error::timeout())?
+    }
+
     fn read_rssi(&self) -> Result<i16> {
         let _request = lock(&self.operation);
         self.session.central.rssi()?;

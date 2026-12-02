@@ -43,7 +43,7 @@ static void serial_pty(void) {
 #define CHECK_OPTIONS(name, opts, expected) do { \
     assert(allblue_open_##name(NULL, &channel) == ALLBLUE_ERR_INVALID_ARG && !channel); \
     assert(allblue_open_##name(&(opts), NULL) == ALLBLUE_ERR_INVALID_ARG); \
-    (opts).struct_size = sizeof(opts) - 1; \
+    (opts).struct_size = offsetof(allblue_##name##_open_opts_t, ring_capacity) + sizeof(size_t) - 1; \
     assert(allblue_open_##name(&(opts), &channel) == ALLBLUE_ERR_INVALID_ARG && !channel); \
     assert(strlen(allblue_last_error_message()) > 0); \
     (opts).struct_size = sizeof(opts); \
