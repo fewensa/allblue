@@ -9,7 +9,12 @@ build_target() {
   ln -s "/usr/lib/$multiarch/libdbus-1.so" "$dbus_dir/libdbus-1.so"
   sed "s|^libdir=.*|libdir=$dbus_dir|" "/usr/lib/$multiarch/pkgconfig/dbus-1.pc" > "$dbus_dir/dbus-1.pc"
   export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_LIBDIR="$dbus_dir"
-  scripts/build-slim-ffi.sh "${triple}.2.17" allblue-ffi allblue-hid-ffi
+  local rustflags=${RUSTFLAGS:-}
+  if [[ $triple == x86_64-unknown-linux-gnu ]]; then
+    # Match the native GNU build: resolve unwinding through the system libgcc ABI.
+    rustflags+=" -Clink-arg=$(gcc -print-file-name=libgcc_s.so.1)"
+  fi
+  RUSTFLAGS="$rustflags" scripts/build-slim-ffi.sh "${triple}.2.17" allblue-ffi allblue-hid-ffi
   local out="rust/target/${triple}/release-ffi"
   for pkg in allblue allblue-hid; do
     local stem=${pkg//-/_}
