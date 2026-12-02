@@ -1,0 +1,63 @@
+export interface MiniAppHostApi {
+  getDeviceInfo?(): { platform?: string };
+  getSystemInfoSync?(): { platform?: string };
+}
+export interface SocketMessage {
+  message: ArrayBuffer;
+  remoteInfo?: { address: string; port: number };
+}
+export interface HostSocket {
+  onMessage(listener: (event: SocketMessage) => void): void;
+  offMessage?(listener: (event: SocketMessage) => void): void;
+  onError(listener: (error: unknown) => void): void;
+  offError?(listener: (error: unknown) => void): void;
+  onClose(listener: () => void): void;
+  offClose?(listener: () => void): void;
+  close(): void;
+}
+export interface TcpSocket extends HostSocket {
+  bindWifi?(options: { BSSID: string }): void | PromiseLike<void>;
+  onBindWifi?(listener: () => void): void;
+  offBindWifi?(listener: () => void): void;
+  onConnect(listener: () => void): void;
+  offConnect?(listener: () => void): void;
+  connect(options: { address: string; port: number; bindWifi?: boolean; timeout?: number }): void | PromiseLike<void>;
+  write(data: ArrayBuffer): void;
+}
+export interface UdpSocket extends HostSocket {
+  bind(port?: number): number;
+  setBroadcast?(enabled: boolean): void;
+  send(options: { address: string; port: number; message: ArrayBuffer }): void;
+}
+export interface MiniAppNetApi extends MiniAppHostApi {
+  createTCPSocket?(): TcpSocket;
+  createUDPSocket?(): UdpSocket;
+}
+export interface HostAccessPoint {
+  SSID: string;
+  BSSID?: string;
+  secure?: boolean;
+  signalStrength?: number;
+  frequency?: number;
+  gatewayIp?: string;
+  localIp?: string;
+}
+export type WifiList = { wifiList: HostAccessPoint[] };
+export type WifiResult = { wifi?: HostAccessPoint; wifiList?: HostAccessPoint[]; errMsg?: string };
+export type WifiParams = {
+  startWifi: object;
+  stopWifi: object;
+  getWifiList: object;
+  getConnectedWifi: { partialInfo?: boolean };
+  connectWifi: { SSID: string; password: string; partialInfo?: boolean };
+};
+type WifiCalls = {
+  [K in keyof WifiParams]?: (options: WifiParams[K] & {
+    success: (value: WifiResult) => void;
+    fail: (error: unknown) => void;
+  }) => unknown;
+};
+export interface MiniAppWifiApi extends MiniAppHostApi, WifiCalls {
+  onGetWifiList?(listener: (event: WifiList) => void): void;
+  offGetWifiList?(listener: (event: WifiList) => void): void;
+}

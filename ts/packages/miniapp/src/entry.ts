@@ -1,14 +1,17 @@
-import { InvalidArgumentError, IoError, TimeoutError, UnsupportedError, type ALLBlueNamespace,
-  type Endpoint, type SignalOptions } from "@allbluex/core";
+import { InvalidArgumentError, IoError, TimeoutError, UnsupportedError, type ALLBlueChannel,
+  type ALLBlueDevice as CoreDevice, type DeviceOptions as CoreOptions, type Endpoint as CoreEndpoint, type SignalOptions } from "@allbluex/core";
 import { MiniAppBleChannel } from "./channel.js";
 import { devices, discover, scan } from "./discovery.js";
 import { adapter, call, host, type MiniAppConfig } from "./host.js";
 import { resolveProfile } from "./profile.js";
 import { router } from "./router.js";
 import { bounded, check } from "./wait.js";
+import { MiniAppTcpDriver, MiniAppUdpDriver } from "./net-sockets.js";
+import { discoverNet } from "./net-discovery.js";
+import type { ALLBlueDevice, DeviceOptions, Endpoint, NetDevice, NetDeviceOptions, TcpEndpoint, UdpEndpoint } from "./net-types.js";
 
-async function open(config: MiniAppConfig, ep: Endpoint, { signal }: SignalOptions = {}) {
-  if (ep.transport !== "ble") throw new UnsupportedError("Mini-program hosts support BLE only");
+async function openBle(config: MiniAppConfig, ep: CoreEndpoint, { signal }: SignalOptions = {}) {
+  if (ep.transport !== "ble") throw new UnsupportedError("Unsupported mini-program transport");
   const api = host(config);
   const deviceId = ep.deviceId;
   if (!deviceId) throw new InvalidArgumentError("A BLE deviceId is required");
@@ -51,16 +54,39 @@ async function open(config: MiniAppConfig, ep: Endpoint, { signal }: SignalOptio
     throw error;
   }
 }
-function namespace(config: () => MiniAppConfig): ALLBlueNamespace {
+function namespace(config: () => MiniAppConfig) {
+  function open(ep: TcpEndpoint, options?: SignalOptions): Promise<MiniAppTcpDriver>;
+  function open(ep: UdpEndpoint, options?: SignalOptions): Promise<MiniAppUdpDriver>;
+  function open(ep: TcpEndpoint | UdpEndpoint, options?: SignalOptions): Promise<MiniAppTcpDriver | MiniAppUdpDriver>;
+  function open(ep: Endpoint, options?: SignalOptions): Promise<ALLBlueChannel>;
+  async function open(ep: Endpoint, options?: SignalOptions) {
+    const settings = config();
+    if (ep.transport !== "net") return openBle(settings, ep, options);
+    const api = host(settings);
+    if (ep.protocol === "tcp") {
+      return MiniAppTcpDriver.open(api, ep, { ...options, ...(settings.platform && { platform: settings.platform }) });
+    }
+    if (ep.protocol === "udp") return MiniAppUdpDriver.open(api, ep, options);
+    throw new UnsupportedError("Unknown net socket protocol");
+  }
+  function find(options: NetDeviceOptions): ReadableStream<NetDevice>;
+  function find(options?: CoreOptions): ReadableStream<CoreDevice>;
+  function find(options?: DeviceOptions): ReadableStream<ALLBlueDevice>;
+  function find(options?: DeviceOptions) {
+    const settings = config();
+    const api = host(settings);
+    return options?.transport === "net" ? discoverNet(api, options) : discover(api, settings, options);
+  }
   return {
-    open: (ep, options) => open(config(), ep, options),
-    devices: async options => devices(host(config()), options),
-    discover: options => discover(host(config()), config(), options),
+    open: open,
+    devices: async (options?: CoreOptions) => devices(host(config()), options),
+    discover: find,
   };
 }
-export function createMiniAppALLBlue(config: MiniAppConfig = {}): ALLBlueNamespace {
+export type MiniAppNamespace = ReturnType<typeof namespace>;
+export function createMiniAppALLBlue(config: MiniAppConfig = {}): MiniAppNamespace {
   return namespace(() => config);
 }
 let current: MiniAppConfig = {};
 export function configureMiniApp(config: MiniAppConfig): void { current = config; }
-export const ALLBlue: ALLBlueNamespace = namespace(() => current);
+export const ALLBlue = namespace(() => current);

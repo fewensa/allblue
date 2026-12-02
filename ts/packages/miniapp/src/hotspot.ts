@@ -1,0 +1,125 @@
+import { DisconnectedError, InvalidArgumentError, UnsupportedError, type ReadOptions } from "@allbluex/core";
+import { host, type MiniAppConfig } from "./host.js";
+import { invoke, netError } from "./host-call.js";
+import type { HostAccessPoint, MiniAppWifiApi, WifiList, WifiParams, WifiResult } from "./net-host.js";
+import type { WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession } from "./net-types.js";
+import { size } from "./ring.js";
+import { bounded, check } from "./wait.js";
+
+function call<K extends keyof WifiParams>(api: MiniAppWifiApi, key: K, params: WifiParams[K]) {
+  const method = api[key] as ((options: WifiParams[K] & {
+    success: (value: WifiResult) => void; fail: (error: unknown) => void;
+  }) => unknown) | undefined;
+  if (!method) return Promise.reject(new UnsupportedError(`Host does not implement ${key}`));
+  return invoke<WifiResult>((success, fail) => method.call(api, { ...params, success, fail }), netError);
+}
+
+// startWifi/stopWifi affect the entire host. Keep it started until the last user releases it.
+class WifiManager {
+  private users = 0;
+  private queue = Promise.resolve();
+  constructor(private api: MiniAppWifiApi) {}
+  private schedule(op: () => Promise<void>) {
+    const next = this.queue.then(op);
+    this.queue = next.catch(() => {});
+    return next;
+  }
+  acquire() {
+    let acquired = false;
+    let closing: Promise<void> | undefined;
+    const ready = this.schedule(async () => {
+      if (!this.users) await call(this.api, "startWifi", {});
+      acquired = true;
+      this.users++;
+    });
+    return { ready, release: () => closing ??= this.schedule(async () => {
+      if (acquired && --this.users === 0) await call(this.api, "stopWifi", {});
+    }) };
+  }
+}
+const managers = new WeakMap<MiniAppWifiApi, WifiManager>();
+function lease(api: MiniAppWifiApi) {
+  let manager = managers.get(api);
+  if (!manager) { manager = new WifiManager(api); managers.set(api, manager); }
+  return manager.acquire();
+}
+function point(raw: HostAccessPoint): WifiAccessPoint {
+  return { ssid: raw.SSID, ...(raw.BSSID !== undefined && { bssid: raw.BSSID }),
+    ...(raw.secure !== undefined && { secure: raw.secure }),
+    ...(raw.signalStrength !== undefined && { signalStrength: raw.signalStrength }),
+    ...(raw.frequency !== undefined && { frequency: raw.frequency }) };
+}
+function info(raw: HostAccessPoint): WifiHotspotInfo {
+  return { ...point(raw), binding: { bindWifi: true, ...(raw.BSSID && { bssid: raw.BSSID }) }, ...(raw.gatewayIp && { gatewayIp: raw.gatewayIp }),
+    ...(raw.localIp && { localIp: raw.localIp }) };
+}
+async function current(api: MiniAppWifiApi, partialInfo?: boolean) {
+  try {
+    const response = await call(api, "getConnectedWifi", partialInfo === undefined ? {} : { partialInfo });
+    return response.wifi ? info(response.wifi) : null;
+  } catch (error) {
+    if (error instanceof DisconnectedError) return null;
+    throw error;
+  }
+}
+export class MiniAppWifiHotspot {
+  constructor(private config: MiniAppConfig = {}) {}
+
+  async scan({ signal, timeoutMs = 30000 }: ReadOptions = {}): Promise<WifiAccessPoint[]> {
+    const api = host(this.config);
+    const platform = this.config.platform ?? api.getDeviceInfo?.().platform ?? api.getSystemInfoSync?.().platform;
+    if (platform?.toLowerCase() === "ios") throw new UnsupportedError("iOS does not expose nearby Wi-Fi scans");
+    const deadline = Date.now() + size(timeoutMs);
+    check(signal, deadline);
+    const radio = lease(api);
+    let receive: ((event: WifiList) => void) | undefined;
+    try {
+      await bounded(() => radio.ready, signal, deadline);
+      const points = await bounded(async () => {
+        const list = new Promise<HostAccessPoint[]>(resolve => {
+          receive = event => resolve(event.wifiList);
+          api.onGetWifiList?.(receive);
+        });
+        const result = await call(api, "getWifiList", {});
+        if (result?.wifiList) return result.wifiList;
+        if (!api.onGetWifiList) throw new UnsupportedError("Wi-Fi list events are unavailable");
+        return list;
+      }, signal, deadline);
+      return points.map(point);
+    } finally {
+      if (receive) api.offGetWifiList?.(receive);
+      await release(radio, signal, deadline);
+    }
+  }
+  async currentNetwork({ signal, timeoutMs = 30000 }: ReadOptions = {}): Promise<WifiHotspotInfo | null> {
+    const api = host(this.config);
+    const deadline = Date.now() + size(timeoutMs);
+    check(signal, deadline);
+    const radio = lease(api);
+    try {
+      await bounded(() => radio.ready, signal, deadline);
+      return await bounded(() => current(api), signal, deadline);
+    } finally { await release(radio, signal, deadline); }
+  }
+  async connect({ ssid, passphrase, partialInfo, signal, timeoutMs = 30000 }: WifiHotspotConfig): Promise<WifiHotspotSession> {
+    if (!ssid) throw new InvalidArgumentError("A hotspot SSID is required");
+    const api = host(this.config);
+    const deadline = Date.now() + size(timeoutMs);
+    check(signal, deadline);
+    const radio = lease(api);
+    try {
+      await bounded(() => radio.ready, signal, deadline);
+      const result = await bounded(() => call(api, "connectWifi", { SSID: ssid, password: passphrase ?? "", ...(partialInfo !== undefined && { partialInfo }),
+      }), signal, deadline);
+      const network = result?.wifi ? info(result.wifi) : await bounded(() => current(api, partialInfo), signal, deadline);
+      if (!network) throw new DisconnectedError("No connected Wi-Fi network");
+      return { info: network, close: radio.release };
+    } catch (error) { await release(radio, signal, deadline); throw error; }
+  }
+}
+async function release(radio: ReturnType<typeof lease>, signal: AbortSignal | undefined, deadline: number) {
+  const closing = radio.release();
+  // Cleanup stays queued even if a stalled startWifi outlives the caller.
+  void closing.catch(() => {});
+  if (!signal?.aborted && Date.now() < deadline) await bounded(() => closing, signal, deadline);
+}
