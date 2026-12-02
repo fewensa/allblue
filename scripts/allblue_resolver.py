@@ -262,7 +262,7 @@ def download(url, archive):
 
 
 def resolve(version, pkg, target, pinned_sha256):
-    """Return the host library path. The caller supplies its trusted release pin."""
+    """Return the host library path. A missing static pin selects the release checksum file."""
     asset = asset_name(pkg, version, target)
     fields, _ = layout(pkg, target)
     if "shared_lib" not in fields:
@@ -290,8 +290,18 @@ def resolve(version, pkg, target, pinned_sha256):
         archive = staging / f"{asset}.tmp.{nonce}"
         mirror = os.environ.get("ALLBLUE_MIRROR_URL", MIRROR).rstrip("/")
         try:
-            download(f"{mirror}/v{version}/{asset}", archive)
-            if sha256(archive) != pinned_sha256:
+            base = f"{mirror}/v{version}"
+            if pinned_sha256 is None:
+                download(f"{base}/SHA256SUMS.txt", archive)
+                matches = [line.partition("  ")[0] for line in archive.read_text("ascii").splitlines()
+                           if line.partition("  ")[2] == asset]
+                if len(matches) != 1:
+                    raise ChecksumMismatchError(f"Expected one checksum for {asset}")
+                pinned_sha256 = matches[0]
+            if not re.fullmatch("[0-9a-fA-F]{64}", pinned_sha256) or pinned_sha256 == "0"*64:
+                raise ChecksumMismatchError(f"Invalid SHA-256 for {asset}")
+            download(f"{base}/{asset}", archive)
+            if sha256(archive) != pinned_sha256.lower():
                 raise ChecksumMismatchError(f"Checksum mismatch for {asset}")
             with tempfile.TemporaryDirectory(dir=staging, prefix=f"extract.{nonce}.") as folder:
                 extracted = Path(folder)

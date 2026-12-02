@@ -6,6 +6,3 @@ python3 scripts/gen-manifest.py \
   --dist-dir dist \
   --require-complete-matrix
 (cd dist && sha256sum -c SHA256SUMS.txt)
-if [ "$DRY_RUN" != "true" ]; then
-  python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --check
-fi

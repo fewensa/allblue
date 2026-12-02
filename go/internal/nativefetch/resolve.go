@@ -94,13 +94,20 @@ func digest(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), err
 }
 
+func validPin(pin string) bool {
+	b, err := hex.DecodeString(pin)
+	return err == nil && len(b) == sha256.Size && pin != strings.Repeat("0", 64)
+}
+
 func verified(dir, name, pin string) bool {
 	marker, err := os.ReadFile(filepath.Join(dir, ".complete"))
 	if err != nil {
 		return false
 	}
 	sum, err := digest(filepath.Join(dir, name))
-	return err == nil && string(marker) == pin+" "+sum+"\n"
+	cached, _, ok := strings.Cut(string(marker), " ")
+	return err == nil && ok && validPin(cached) && (pin == "" || pin == cached) &&
+		string(marker) == cached+" "+sum+"\n"
 }
 
 func locked(path string, fn func() error) error {
@@ -140,21 +147,22 @@ func (cfg Config) Resolve(ctx context.Context, pkg string) (string, error) {
 	if cfg.Source {
 		return cfg.build(ctx, a)
 	}
-	pin := NativeHashes[a.asset]
+	pin, pinned := NativeHashes[a.asset]
+	if pinned && !validPin(pin) {
+		return "", fmt.Errorf("invalid release pin for %s", a.asset)
+	}
+	pin = strings.ToLower(pin)
 	dir := filepath.Join(cfg.Cache, "v"+Version, pkg, a.target, "go-static")
 	p := filepath.Join(dir, a.name)
-	if len(pin) == 64 && verified(dir, a.name, pin) {
+	if verified(dir, a.name, pin) {
 		return p, nil
 	}
 	err = locked(filepath.Join(cfg.Cache, "v"+Version+"-"+pkg+"-"+a.target+".lock"), func() error {
-		if len(pin) == 64 && verified(dir, a.name, pin) {
+		if verified(dir, a.name, pin) {
 			return nil
 		}
 		if cfg.Offline {
 			return fmt.Errorf("%w: %s", ErrOffline, dir)
-		}
-		if b, err := hex.DecodeString(pin); err != nil || len(b) != sha256.Size {
-			return fmt.Errorf("no trusted release pin for %s", a.asset)
 		}
 		return cfg.fetch(ctx, a, dir, pin)
 	})
@@ -171,7 +179,30 @@ func (cfg Config) fetch(ctx context.Context, a artifact, dir, pin string) error 
 	}
 	defer os.RemoveAll(temp)
 	archive := filepath.Join(temp, "archive")
-	url := strings.TrimRight(cfg.Mirror, "/") + "/v" + Version + "/" + a.asset
+	base := strings.TrimRight(cfg.Mirror, "/") + "/v" + Version + "/"
+	if pin == "" {
+		sums := filepath.Join(temp, "SHA256SUMS.txt")
+		if err := download(ctx, base+"SHA256SUMS.txt", sums); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(sums)
+		if err != nil {
+			return err
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			digest, name, ok := strings.Cut(strings.TrimSuffix(line, "\r"), "  ")
+			if ok && name == a.asset {
+				if pin != "" || !validPin(digest) {
+					return fmt.Errorf("invalid checksum entry for %s", a.asset)
+				}
+				pin = strings.ToLower(digest)
+			}
+		}
+		if pin == "" {
+			return fmt.Errorf("missing checksum for %s", a.asset)
+		}
+	}
+	url := base + a.asset
 	if err := download(ctx, url, archive); err != nil {
 		return err
 	}

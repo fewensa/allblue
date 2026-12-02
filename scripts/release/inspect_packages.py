@@ -1,6 +1,8 @@
 """Inspect final package payloads, including native data and target architectures."""
+import ast
 import json
 from pathlib import Path
+import re
 import struct
 import tarfile
 import zipfile
@@ -61,6 +63,11 @@ def prebuilds(directory):
         addon((directory / path).read_bytes(), path.parts[1])
 
 
+def package_hashes(dist, pkg):
+    rows = json.loads((dist / "manifest.json").read_bytes())["packages"][pkg]["targets"]
+    return {row["asset"]: row["sha256"] for row in rows.values()}
+
+
 def npm_tarball(path, name, version, dist, nodes=None):
     pkg = next(key for key, value in NPM.items() if value == name)
     with tarfile.open(path) as archive:
@@ -68,6 +75,12 @@ def npm_tarball(path, name, version, dist, nodes=None):
         doc = json.loads(manifest)
         require((doc["name"], doc["version"]) == (name, version) and b"workspace:*" not in manifest,
                 f"Invalid npm manifest: {name}")
+        if pkg in ADDONS:
+            native = "allblue" if pkg == "node" else "allblue-hid"
+            expected = package_hashes(dist, native).items()
+            for ext in ("js", "mjs"):
+                text = archive.extractfile(f"package/build/native_hashes.{ext}").read().decode()
+                exact(re.findall(r'"([^"]+)":\s*"([^"]+)"', text), expected, f"{name} native hashes")
         for platform in PLATFORMS if pkg in ADDONS else ():
             file = Path(platform, ADDONS[pkg])
             data = archive.extractfile("package/prebuilds/" + file.as_posix()).read()
@@ -84,11 +97,21 @@ def wheels(directory, pkg, version, dist):
     prefix = f"{stem}-{version}"
     sdist = prefix + ".tar.gz"
     exact((p.name for p in directory.iterdir()), [sdist, *(f"{prefix}-py3-none-{tag}.whl" for tag, _ in DESKTOP.values())], pkg)
+    expected = package_hashes(dist, pkg)
+
+    def verify_hashes(source):
+        module = ast.parse(source)
+        assignment, = module.body
+        require(isinstance(assignment, ast.Assign) and assignment.targets[0].id == "NATIVE_HASHES"
+                and ast.literal_eval(assignment.value) == expected, f"Wrong Python hash table: {pkg}")
+
     with tarfile.open(directory / sdist) as archive:
+        verify_hashes(archive.extractfile(f"{prefix}/src/{stem}/_native_hashes.py").read())
         require(f"Version: {version}" in archive.extractfile(f"{prefix}/PKG-INFO").read().decode().splitlines(), sdist)
     for target, (tag, _) in DESKTOP.items():
         name, data = member(dist, pkg, version, target)
         with zipfile.ZipFile(directory / f"{prefix}-py3-none-{tag}.whl") as archive:
+            verify_hashes(archive.read(f"{stem}/_native_hashes.py"))
             require(f"Tag: py3-none-{tag}" in archive.read(f"{prefix}.dist-info/WHEEL").decode().splitlines(), tag)
             require(archive.read(f"{stem}/_libs/{name}") == data, f"Wrong wheel payload: {pkg} {tag}")
 
@@ -99,6 +122,10 @@ def nuget(path, pkg, version, dist):
         spec = ElementTree.fromstring(archive.read(NUGET[pkg] + ".nuspec"))
         for key, value in (("id", NUGET[pkg]), ("version", version)):
             require(spec.findtext("{*}metadata/{*}" + key) == value, f"Wrong NuGet {key}")
+        assembly = archive.read(f"lib/net8.0/{NUGET[pkg]}.dll")
+        for asset, digest in package_hashes(dist, pkg).items():
+            require(all(value.encode("utf-16le") in assembly for value in (asset, digest)),
+                    f"Missing compiled release pin in {NUGET[pkg]}: {asset}")
         for target, (_, rid) in DESKTOP.items():
             name, data = member(dist, pkg, version, target)
             require(archive.read(f"runtimes/{rid}/native/{name}") == data, f"Wrong NuGet payload: {pkg} {rid}")

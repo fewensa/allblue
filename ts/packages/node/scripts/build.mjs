@@ -1,3 +1,4 @@
-import { buildNative } from "../../../scripts/native-build.mjs";
+import { buildNative, writeHashModule } from "../../../scripts/native-build.mjs";
 
+writeHashModule();
 buildNative("node");

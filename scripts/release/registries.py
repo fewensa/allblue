@@ -2,7 +2,10 @@
 import json
 import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
+import tempfile
 import sys
 import time
 import tomllib
@@ -31,7 +34,7 @@ def wait_wave(registry, wave, version):
         delay = min(delay * 2, 20)
 
 
-def publish(registry, version, dry):
+def publish(registry, version, dry, root=Path("."), hashes=None):
     waves = CRATES if registry == "crates" else DART
     packages = [pkg for wave in waves for pkg in wave]
     if registry == "crates":
@@ -47,7 +50,7 @@ def publish(registry, version, dry):
         for wave in waves:
             for pkg in wave:
                 if registry == "dart":
-                    path = Path("dart/packages") / pkg
+                    path = root / "dart/packages" / pkg
                     spec = (path / "pubspec.yaml").read_text().splitlines()
                     require(f"version: {version}" in spec and f"name: {pkg}" in spec, f"Invalid {pkg} manifest")
                 if not dry and ready(registry, pkg, version):
@@ -59,14 +62,40 @@ def publish(registry, version, dry):
             if not dry:
                 wait_wave(registry, wave, version)
     if dry:
-        Path(f"{registry}-readiness.json").write_text(json.dumps({"version": version, "packages": packages}))
+        receipt = {"version": version, "packages": packages}
+        if registry == "dart":
+            receipt["hashes"] = hashes
+        Path(f"{registry}-readiness.json").write_text(json.dumps(receipt))
+
+
+def publish_dart(version, dry):
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        shutil.copytree("dart", root / "dart", ignore=shutil.ignore_patterns(
+            ".git", ".dart_tool", "build", "pubspec.lock"))
+        run(sys.executable, "scripts/sync-sdk-hashes.py", "--manifest", "dist/manifest.json", "--repo-root", root)
+        run("dart", "pub", "get", cwd=root / "dart")
+        hashes = {}
+        doc = json.loads(Path("dist/manifest.json").read_bytes())
+        for name, pkg in (("allblue_core", "allblue"), ("allblue_hid", "allblue-hid")):
+            path = root / "dart/packages" / name
+            run("dart", "analyze", "--fatal-infos", cwd=path)
+            text = (path / "lib/src/hook/native_hashes.dart").read_text()
+            hashes[pkg] = dict(re.findall(r"^  '([^']+)': '([0-9a-f]{64})',$", text, re.M))
+            expected = {r["asset"]: r["sha256"] for r in doc["packages"][pkg]["targets"].values()}
+            require(hashes[pkg] == expected, f"Incorrect staged Dart hashes for {name}")
+        publish("dart", version, dry, root, hashes)
 
 
 if __name__ == "__main__":
     lock = Path("rust/Cargo.lock")
     cleanup = sys.argv[1] == "crates" and not lock.exists()
     try:
-        publish(sys.argv[1], os.environ["VERSION"], os.environ["DRY_RUN"] == "true")
+        version, dry = os.environ["VERSION"], os.environ["DRY_RUN"] == "true"
+        if sys.argv[1] == "dart":
+            publish_dart(version, dry)
+        else:
+            publish(sys.argv[1], version, dry)
     finally:
         if cleanup:
             lock.unlink(missing_ok=True)

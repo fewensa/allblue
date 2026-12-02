@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
 from catalog import CRATES, DART, NPM, NUGET, PACKAGES, VERSION, require
 from inspect_packages import exact, npm_tarball, nuget, prebuilds, release_dist, wheels
 import live
+import swift_dist
 
 
 def staged(root, version):
@@ -36,11 +37,23 @@ def staged(root, version):
         for pkg, id in NUGET.items():
             nuget(directory / f"{id}.{version}.nupkg", pkg, version, dist)
     yield "NuGet", nupkgs
+    def swift():
+        directory = root / "swift-dist-readiness"
+        receipt = json.loads((directory / "swift-dist-readiness.json").read_bytes())
+        require(receipt == {"version": version, "products": list(swift_dist.NAMES)}, "Invalid Swift readiness")
+        swift_dist.verify_manifest((directory / "Package.swift").read_text(),
+                                   json.loads((dist / "manifest.json").read_bytes()), version)
+    yield "SwiftPM mirror", swift
     for registry, waves in (("crates", CRATES), ("dart", DART)):
         def readiness(registry=registry, waves=waves):
             file = registry + "-readiness"
             receipt = json.loads((root / file / (file + ".json")).read_bytes())
-            require(receipt == {"version": version, "packages": sum(map(list, waves), [])},
+            expected = {"version": version, "packages": sum(map(list, waves), [])}
+            if registry == "dart":
+                doc = json.loads((dist / "manifest.json").read_bytes())
+                expected["hashes"] = {pkg: {r["asset"]: r["sha256"] for r in info["targets"].values()}
+                                      for pkg, info in doc["packages"].items()}
+            require(receipt == expected,
                     f"Incomplete {registry} packaging checks")
         yield registry, readiness
 
@@ -57,7 +70,8 @@ def published(temp, version):
                                       ("NuGet", PACKAGES, live.dotnet)):
         for pkg in packages:
             yield f"{registry} {pkg}", lambda check=check, pkg=pkg: check(pkg, version, dist, temp)
-    yield "Go tags, proxy and Swift checksums", lambda: live.go_swift(version, dist)
+    yield "Go tags and proxy", lambda: live.go(version)
+    yield "SwiftPM mirror", lambda: live.swift(version, dist)
 
 
 class Deadline(BaseException):

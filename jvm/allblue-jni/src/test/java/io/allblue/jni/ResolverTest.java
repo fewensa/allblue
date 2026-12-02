@@ -86,15 +86,30 @@ class ResolverTest {
     }
 
     @Test void rejectsMissingPinsHashMismatchAndMissingMemberBeforePublication() throws Exception {
-        assertTrue(assertThrows(IOException.class, this::resolve).getMessage().contains("pin"));
+        assertThrows(IOException.class, this::resolve);
         serve(member);
-        pins.setProperty(asset, "0".repeat(64));
+        pins.setProperty(asset, "1".repeat(64));
         assertTrue(assertThrows(IOException.class, this::resolve).getMessage().contains("SHA-256 mismatch"));
         serve("../" + name);
         assertTrue(assertThrows(IOException.class, this::resolve).getMessage().contains("Missing archive member"));
         try (java.util.stream.Stream<Path> files = Files.walk(temp.resolve("cache"))) {
             assertFalse(files.anyMatch(p -> p.endsWith(".complete") || p.endsWith(name) || p.toString().endsWith(".tmp")));
         }
+    }
+
+    @Test void releaseChecksumRequiresOneExactValidAsset() throws IOException {
+        serve(member);
+        String sum = pins.getProperty(asset);
+        pins.clear();
+        Path sums = temp.resolve("mirror").resolve(NativeLibraryLoader.VERSION).resolve("SHA256SUMS.txt");
+        for (String entry : List.of(sum + "  other", sum + " " + asset, "bad  " + asset,
+                "0".repeat(64) + "  " + asset, "1".repeat(64) + "  " + asset,
+                sum + "  " + asset + "\n" + sum + "  " + asset)) {
+            Files.writeString(sums, entry);
+            assertThrows(IOException.class, this::resolve);
+        }
+        Files.writeString(sums, sum.toUpperCase(Locale.ROOT) + "  " + asset + "\n");
+        assertArrayEquals(payload, Files.readAllBytes(resolve()));
     }
 
     @Test void normalizesTrailingSlashesOnMirrorUrl() throws IOException {

@@ -14,10 +14,6 @@ on:
         description: "Version override for dry-run (X.Y.Z); defaults to rust/Cargo.toml"
         type: string
         default: ""
-      promote_run_id:
-        description: "Optional green dry-run workflow ID whose verified release-dist artifacts match committed SDK hash pins"
-        type: string
-        default: ""
 
 permissions:
   actions: read
@@ -40,7 +36,6 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
       dry_run: ${{ steps.meta.outputs.dry_run }}
-      promote_run_id: ${{ steps.promote.outputs.promote_run_id }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,18 +55,9 @@ jobs:
       - name: Test release packaging and verification
         run: python3 scripts/test-published-release.py
 
-      - name: Verify SDK hash pins and locate promotable dry-run
-        id: promote
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.meta.outputs.version }}
-          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
-          INPUT_PROMOTE_RUN_ID: ${{ inputs.promote_run_id }}
-        run: bash scripts/release/find-promotion.sh
   build-linux:
     name: Build Linux (glibc 2.17 Multi-Arch)
     needs: [verify-tag]
-    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -109,7 +95,6 @@ jobs:
   build-windows:
     name: Build Windows (MSVC Multi-Arch)
     needs: [verify-tag]
-    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -142,7 +127,6 @@ jobs:
   build-apple:
     name: Build Apple (5-Slice XCFramework & Universal macOS)
     needs: [verify-tag]
-    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -172,7 +156,6 @@ jobs:
   build-android:
     name: Build Android (NDK r27, 16 KB Page-Aligned AAR)
     needs: [verify-tag]
-    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -207,7 +190,6 @@ jobs:
   build-wasm:
     name: Build WASM (wasm-opt -Oz)
     needs: [verify-tag]
-    if: needs.verify-tag.outputs.promote_run_id == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -238,7 +220,6 @@ jobs:
   publish-release:
     name: Verify Matrix, Attest & Publish Release
     needs: [verify-tag, build-linux, build-windows, build-apple, build-android, build-wasm]
-    if: always() && needs.verify-tag.result == 'success' && (needs.verify-tag.outputs.promote_run_id != '' || (needs.build-linux.result == 'success' && needs.build-windows.result == 'success' && needs.build-apple.result == 'success' && needs.build-android.result == 'success' && needs.build-wasm.result == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -252,33 +233,22 @@ jobs:
           fetch-depth: 0
 
       - uses: actions/download-artifact@v8
-        if: needs.verify-tag.outputs.promote_run_id == ''
         with:
           pattern: release-*
           path: dist
           merge-multiple: true
 
       - uses: actions/download-artifact@v8
-        if: needs.verify-tag.outputs.promote_run_id == ''
         with: {pattern: addons-*, path: node-prebuilds, merge-multiple: true}
 
-      - name: Download and verify promoted release-dist artifacts
-        if: needs.verify-tag.outputs.promote_run_id != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PROMOTE_RUN_ID: ${{ needs.verify-tag.outputs.promote_run_id }}
-          VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: bash scripts/release/download-promotion.sh
       - name: Enforce size budgets across staged release archives
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
         run: bash scripts/release/check-budgets.sh
       - name: Generate manifest and verify SHA-256 checksums
-        if: needs.verify-tag.outputs.promote_run_id == ''
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
           COMMIT_SHA: ${{ github.sha }}
-          DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
         run: bash scripts/release/manifest.sh
       - uses: actions/upload-artifact@v7
         with:
@@ -315,6 +285,29 @@ jobs:
       - uses: actions/checkout@v7
       - run: bash scripts/release/go-tag.sh
 
+  publish-swift-dist:
+    needs: [verify-tag, publish-release]
+    runs-on: macos-latest
+    permissions: {contents: read}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@v8
+        with: {name: release-dist, path: dist}
+      - run: python3 scripts/release/swift_dist.py
+      - run: swift package --package-path swift-dist dump-package > /dev/null
+      - uses: actions/upload-artifact@v7
+        if: needs.verify-tag.outputs.dry_run == 'true'
+        with: {name: swift-dist-readiness, path: swift-dist-readiness/, if-no-files-found: error, overwrite: true}
+      - if: needs.verify-tag.outputs.dry_run != 'true'
+        env:
+          SWIFT_DIST_DEPLOY_KEY: ${{ secrets.SWIFT_DIST_DEPLOY_KEY }}
+        run: bash scripts/release/publish-swift.sh
+      - if: always()
+        run: rm -f ~/.ssh/swift_dist_ed25519
+
   publish-crates:
     needs: [verify-tag, publish-release]
     if: "!cancelled() && needs.publish-release.result == 'success'"
@@ -347,6 +340,8 @@ jobs:
       DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: release-dist, path: dist}
       - uses: dart-lang/setup-dart@v1
       - name: Configure pub credentials
         if: needs.verify-tag.outputs.dry_run != 'true'
@@ -383,6 +378,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: {node-version: '24', package-manager-cache: false}
       - run: pnpm --dir ts install --frozen-lockfile --ignore-scripts
+      - run: python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json
       - run: pnpm --dir ts build
       - run: python3 scripts/release/stage.py npm
       - uses: actions/upload-artifact@v7
@@ -406,6 +402,7 @@ jobs:
       - uses: actions/setup-python@v7
         with: {python-version: '3.13'}
       - run: python -m pip install build hatchling twine
+      - run: python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json
       - run: python scripts/release/stage.py pypi allblue
       - uses: actions/upload-artifact@v7
         if: needs.verify-tag.outputs.dry_run == 'true'
@@ -430,6 +427,7 @@ jobs:
       - uses: actions/setup-python@v7
         with: {python-version: '3.13'}
       - run: python -m pip install build hatchling twine
+      - run: python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json
       - run: python scripts/release/stage.py pypi allblue-hid
       - uses: actions/upload-artifact@v7
         if: needs.verify-tag.outputs.dry_run == 'true'
@@ -453,6 +451,7 @@ jobs:
         with: {name: release-dist, path: dist}
       - uses: actions/setup-dotnet@v6
         with: {dotnet-version: '8.0.x'}
+      - run: python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json
       - run: python3 scripts/release/stage.py nuget
       - uses: actions/upload-artifact@v7
         if: needs.verify-tag.outputs.dry_run == 'true'
@@ -461,14 +460,14 @@ jobs:
         if: needs.verify-tag.outputs.dry_run != 'true'
         id: login
         with:
-          user: ${{ vars.NUGET_USER }}
+          user: ${{ vars.NUGET_USER || secrets.NUGET_USER }}
       - if: needs.verify-tag.outputs.dry_run != 'true'
         env:
           API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: dotnet nuget push 'packages/*.nupkg' --source https://api.nuget.org/v3/index.json --api-key "$API_KEY" --skip-duplicate
 
   verify-published:
-    needs: [verify-tag, publish-release, publish-go-tag, publish-crates, publish-dart, publish-npm, publish-pypi-allblue, publish-pypi-hid, publish-nuget]
+    needs: [verify-tag, publish-release, publish-go-tag, publish-swift-dist, publish-crates, publish-dart, publish-npm, publish-pypi-allblue, publish-pypi-hid, publish-nuget]
     if: "!cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'skipped')"
     runs-on: ubuntu-24.04
     timeout-minutes: 15

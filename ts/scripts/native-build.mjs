@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 
 // Both source builds and release cross-builds derive the symbol list from the C ABI.
@@ -18,4 +19,10 @@ export function buildNative(pkg, directory = "build/native", options = []) {
   execFileSync("cmake", ["-S", ".", "-B", directory, "-DCMAKE_BUILD_TYPE=Release",
     "-DALLBLUE_INCLUDE=" + include, "-DNODE_INCLUDE=" + nodeInclude, ...options], { stdio: "inherit" });
   execFileSync("cmake", ["--build", directory, "--config", "Release", "--parallel", "4"], { stdio: "inherit" });
+}
+
+export function writeHashModule() {
+  const require = createRequire(resolve("package.json"));
+  const { nativeHashes } = require("./build/native_hashes.js");
+  writeFileSync("build/native_hashes.mjs", `export const nativeHashes = ${JSON.stringify(nativeHashes, null, 2)};\n`);
 }

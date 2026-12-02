@@ -219,6 +219,12 @@ var reply = await ch.ReadAsync(256, TimeSpan.FromSeconds(2));
 
 ### Swift (`swift/`)
 
+Add the binary distribution to your Swift package dependencies:
+
+```swift
+.package(url: "https://github.com/fewensa/allblue-swift", from: "0.1.0")
+```
+
 ```swift
 import ALLBlue
 import Foundation
@@ -265,7 +271,7 @@ ALLBLUE_OFFLINE=1 ALLBLUE_CACHE_DIR=/opt/allblue-cache <sdk-command>
 
 ### Hash-Pin Sync & Binary Size Budgets
 
-Release SHA-256 digests are synchronized across all 9 non-Rust SDK manifests (`c/`, `dart/`, `go/`, `python/`, `ts/`, `jvm/`, `zig/`, `dotnet/`, `swift/`) via `scripts/sync-sdk-hashes.py`, and release binaries are gated against strict RFC-0002 raw and compressed budgets:
+The release workflow injects SHA-256 hashes into registry packages and the SwiftPM mirror from the verified release manifest. Go, Zig, C, and JVM downloads use a static pin when available and otherwise verify against the exact asset entry in the release mirror’s `SHA256SUMS.txt`. Release binaries must meet these size budgets:
 
 - **Core shared library**: `<= 450 KiB` raw / `<= 220 KiB` gzip (`linux-full` 4-transport bundle uses `--profile linux-full`)
 - **Slimmed static archive**: `<= 650 KiB` raw / `<= 250 KiB` gzip
@@ -273,23 +279,10 @@ Release SHA-256 digests are synchronized across all 9 non-Rust SDK manifests (`c
 - **Android AAR**: `<= 1.8 MiB` raw / `<= 900 KiB` gzip
 - **WebAssembly (`allblue_wasm.wasm`)**: `<= 90 KiB` raw / `<= 40 KiB` gzip
 
-Release operator hash-pin workflow before pushing a release tag (`vX.Y.Z`):
+From the versioned commit on main, replace X.Y.Z with the workspace version and push the release tag:
 
 ```sh
-# 1. Trigger a dry-run release build on main to generate verified release-dist artifacts
-gh workflow run release.yml --ref main -f dry_run=true
-
-# 2. Download release-dist, verify manifest/checksums, and sync all 14 SDK hash-pin files
-python3 scripts/prepare-release.py --run-id <run-id>
-# (or: just prepare-release <run-id>)
-
-# 3. Commit only the synced SDK hash-pin manifests to main
-git add Package.swift c/ dart/ go/ python/ ts/ jvm/ zig/ dotnet/ swift/
-git commit -m "chore(release): sync SDK SHA-256 pins for vX.Y.Z"
-
-# 4. Push the pure SemVer release tag (auto-promotes verified dry-run artifacts;
-#    or trigger explicitly with -f dry_run=false -f promote_run_id=<run-id>)
-git tag vX.Y.Z && git push origin main vX.Y.Z
+git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
 ---
