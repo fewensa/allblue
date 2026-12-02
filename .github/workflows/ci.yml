@@ -23,13 +23,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/allblue/cbindgen-0.29.2
           key: cbindgen-0.29.2-${{ runner.os }}-${{ runner.arch }}
@@ -67,7 +67,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux native development dependencies
         if: matrix.os == 'ubuntu-24.04'
         run: |
@@ -98,13 +98,13 @@ jobs:
           else
             cargo test --manifest-path rust/Cargo.toml --workspace --all-features
           fi
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         if: matrix.os == 'ubuntu-24.04'
         with: &java-with
           distribution: temurin
           java-version: "17"
           cache: gradle
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         if: matrix.os == 'ubuntu-24.04'
         with:
           gradle-version: "8.10.2"
@@ -132,9 +132,9 @@ jobs:
             targets: ""
           - os: macos-latest
             artifact: dist-macos-universal
-            targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
+            targets: ""
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux build dependencies and binaryen
         if: matrix.os == 'ubuntu-24.04'
         run: |
@@ -239,6 +239,7 @@ jobs:
           rm -rf stage-xcf dist
           ./scripts/build-xcframework.sh --out-dir stage-xcf
           mkdir -p dist
+          budgets=()
           for pkg in allblue allblue-hid; do
             stem=${pkg//-/_}
             module=ALLBlue
@@ -249,42 +250,32 @@ jobs:
               --input "$arm_dir/lib${stem}_ffi.a" --output "$arm_dir/lib${stem}.a"
             ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
               --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
-            if [ "$pkg" = "allblue" ]; then
-              cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features \
-                --profile release-ffi --target aarch64-apple-darwin --target-dir rust/target-core-only
-              core_arm="rust/target-core-only/aarch64-apple-darwin/release-ffi"
-              ./scripts/slim-staticlib.sh --crate allblue --target aarch64-apple-darwin \
-                --input "$core_arm/liballblue_ffi.a" --output "$core_arm/liballblue.a"
-              python3 scripts/check-size-budgets.py --shared "$core_arm/liballblue_ffi.dylib"
-              python3 scripts/check-size-budgets.py --profile linux-full \
-                --static "$core_arm/liballblue.a" \
-                --shared "$arm_dir/liballblue_ffi.dylib" \
-                --shared "$x64_dir/liballblue_ffi.dylib" \
-                --static "$arm_dir/liballblue.a" \
-                --static "$x64_dir/liballblue.a"
-            else
-              python3 scripts/check-size-budgets.py --profile linux-full \
-                --shared "$arm_dir/lib${stem}_ffi.dylib" \
-                --shared "$x64_dir/lib${stem}_ffi.dylib" \
-                --static "$arm_dir/lib${stem}.a" \
-                --static "$x64_dir/lib${stem}.a"
-            fi
-            python3 scripts/check-size-budgets.py --xcframework "stage-xcf/${module}.xcframework" \
-              || echo "::warning::${module}.xcframework exceeds RFC-0002 pending Issue #90 (-Zbuild-std)"
-            (cd stage-xcf && zip -rqy "../dist/${pkg}-v${version}-apple-universal.xcframework.zip" "${module}.xcframework")
+            budgets+=(--xcframework "stage-xcf/${module}.xcframework" \
+              --shared "$arm_dir/lib${stem}_ffi.dylib" --shared "$x64_dir/lib${stem}_ffi.dylib" \
+              --static "$arm_dir/lib${stem}.a" --static "$x64_dir/lib${stem}.a")
+            (cd stage-xcf && zip -9rqy "../dist/${pkg}-v${version}-apple-universal.xcframework.zip" "${module}.xcframework")
             stage=$(mktemp -d)
             mkdir -p "$stage/lib" "$stage/include/allblue"
             xcrun lipo -create "$arm_dir/lib${stem}_ffi.dylib" "$x64_dir/lib${stem}_ffi.dylib" \
               -output "$stage/lib/lib${stem}.dylib"
             xcrun lipo -create "$arm_dir/lib${stem}.a" "$x64_dir/lib${stem}.a" \
               -output "$stage/lib/lib${stem}.a"
+            xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64
+            xcrun lipo "$stage/lib/lib${stem}.a" -verify_arch arm64 x86_64
             cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
             tar -C "$stage" -czf "dist/${pkg}-v${version}-macos-universal.tar.gz" lib include
             rm -rf "$stage"
           done
+          CARGO_TARGET_DIR="$PWD/rust/target-core-only" \
+            ./scripts/build-slim-ffi.sh aarch64-apple-darwin --no-default-features allblue-ffi
+          core_arm="rust/target-core-only/aarch64-apple-darwin/release-ffi"
+          ./scripts/slim-staticlib.sh --crate allblue --target aarch64-apple-darwin \
+            --input "$core_arm/liballblue_ffi.a" --output "$core_arm/liballblue.a"
+          budgets+=(--shared "$core_arm/liballblue_ffi.dylib" --static "$core_arm/liballblue.a")
+          python3 scripts/check-size-budgets.py "${budgets[@]}"
           python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: dist/
@@ -296,7 +287,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux native development dependencies
         run: |
           sudo apt-get update
@@ -305,7 +296,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - *cargo-cache
       - &release-artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dist-linux-x86_64-gnu
           path: dist
@@ -320,7 +311,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Linux vHIL build and KVM dependencies
         run: |
           sudo apt-get update
@@ -340,7 +331,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: i686-pc-windows-msvc
@@ -356,7 +347,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - *cargo-cache
       - name: Run macOS PAL and hardware-twin tests
@@ -372,7 +363,7 @@ jobs:
       matrix:
         lang: [c_cpp, go, dart, python, ts, jvm, zig, dotnet, swift]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - &linux-sdk-deps
         name: Install Linux native and C/C++ build dependencies
         run: |
@@ -382,7 +373,7 @@ jobs:
             libdbus-1-dev libudev-dev libusb-1.0-0-dev
       - uses: dtolnay/rust-toolchain@stable
       - *cargo-cache
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: matrix.lang == 'go'
         with:
           go-version: "^1.22"
@@ -392,58 +383,56 @@ jobs:
         if: matrix.lang == 'dart'
         with:
           sdk: stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.lang == 'dart'
         with:
           path: ~/.pub-cache
           key: dart-pub-${{ runner.os }}-${{ hashFiles('dart/pubspec.yaml', 'dart/packages/*/pubspec.yaml') }}
           restore-keys: dart-pub-${{ runner.os }}-
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: matrix.lang == 'python'
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: python/*/pyproject.toml
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: matrix.lang == 'ts'
         with:
           version: "10.32.1"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: matrix.lang == 'ts'
         with:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: ts/pnpm-lock.yaml
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         if: matrix.lang == 'jvm'
         with: *java-with
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.lang == 'jvm'
         with: &m2-cache-with
           path: ~/.m2/repository
           key: m2-robolectric-${{ runner.os }}-${{ hashFiles('jvm/allblue-android/build.gradle.kts') }}
           restore-keys: m2-robolectric-${{ runner.os }}-
-      - uses: mlugg/setup-zig@v2
+      - uses: ./.github/actions/setup-zig
         if: matrix.lang == 'zig'
-        with:
-          version: "0.14.1"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.lang == 'zig'
         with:
           path: ~/.cache/zig
           key: zig-${{ runner.os }}-0.14.1-${{ hashFiles('zig/build.zig', 'zig/build.zig.zon') }}
           restore-keys: zig-${{ runner.os }}-0.14.1-
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         if: matrix.lang == 'dotnet'
         with:
           dotnet-version: "8.0.x"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.lang == 'dotnet'
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('dotnet/**/*.csproj', 'dotnet/Directory.Build.props') }}
           restore-keys: nuget-${{ runner.os }}-
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.lang == 'swift'
         with:
           path: swift/.build
@@ -470,12 +459,12 @@ jobs:
       matrix:
         suite: [web, android]
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         if: matrix.suite == 'web'
         with:
           version: "10.32.1"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: matrix.suite == 'web'
         with:
           node-version: "24"
@@ -483,16 +472,16 @@ jobs:
           cache-dependency-path: |
             ts/pnpm-lock.yaml
             tests/web-vhil/pnpm-lock.yaml
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.suite == 'web'
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('tests/web-vhil/pnpm-lock.yaml') }}
           restore-keys: playwright-${{ runner.os }}-
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         if: matrix.suite == 'android'
         with: *java-with
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.suite == 'android'
         with: *m2-cache-with
       - *release-artifacts
@@ -521,11 +510,11 @@ jobs:
       matrix:
         sdk: [rust, c_cpp, go, python, zig, dart, ts_node, jvm, dotnet, swift]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - *linux-sdk-deps
       - uses: dtolnay/rust-toolchain@stable
       - *cargo-cache
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         if: matrix.sdk == 'go'
         with:
           go-version: "^1.22"
@@ -535,51 +524,49 @@ jobs:
         if: matrix.sdk == 'dart'
         with:
           sdk: stable
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.sdk == 'dart'
         with:
           path: ~/.pub-cache
           key: dart-pub-${{ runner.os }}-${{ hashFiles('dart/pubspec.yaml', 'dart/packages/*/pubspec.yaml') }}
           restore-keys: dart-pub-${{ runner.os }}-
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: matrix.sdk == 'ts_node'
         with:
           version: "10.32.1"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: matrix.sdk == 'ts_node'
         with:
           node-version: "24"
           cache: pnpm
           cache-dependency-path: ts/pnpm-lock.yaml
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         if: matrix.sdk == 'jvm'
         with: *java-with
-      - uses: mlugg/setup-zig@v2
+      - uses: ./.github/actions/setup-zig
         if: matrix.sdk == 'zig'
-        with:
-          version: "0.14.1"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.sdk == 'zig'
         with:
           path: ~/.cache/zig
           key: zig-${{ runner.os }}-0.14.1-${{ hashFiles('zig/build.zig', 'zig/build.zig.zon') }}
           restore-keys: zig-${{ runner.os }}-0.14.1-
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         if: matrix.sdk == 'dotnet'
         with:
           dotnet-version: "8.0.x"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.sdk == 'dotnet'
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ hashFiles('dotnet/**/*.csproj', 'dotnet/Directory.Build.props') }}
           restore-keys: nuget-${{ runner.os }}-
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.4.1
         if: matrix.sdk == 'python'
         with:
           enable-cache: true
           cache-dependency-glob: python/*/pyproject.toml
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         if: matrix.sdk == 'swift'
         with:
           path: |

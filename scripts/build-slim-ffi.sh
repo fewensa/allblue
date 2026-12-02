@@ -4,6 +4,12 @@ set -euo pipefail
 export CARGO_BUILD_JOBS=4
 target=${1:?expected a Rust target triple}
 shift
+features=()
+if [[ ${1:-} == --no-default-features ]]; then
+    features+=(--no-default-features)
+    shift
+fi
+root=$(cd "$(dirname "$0")/.." && pwd)
 toolchain=nightly-2026-10-13
 rustup toolchain install "$toolchain" --profile minimal --component rust-src
 
@@ -15,7 +21,8 @@ case "$target" in
         linker="${ANDROID_NDK_HOME:?}/toolchains/llvm/prebuilt/linux-x86_64/bin/${cc_target}21-clang"
         export RUSTFLAGS="$RUSTFLAGS -Clinker=$linker -Clink-arg=-Wl,-z,max-page-size=16384"
         ;;
-    *-linux-gnu*) types=staticlib,cdylib ;;
+    *-linux-gnu*|*-apple-darwin) types=staticlib,cdylib ;;
+    *-apple-ios*) types=staticlib ;;
     *) echo "Unsupported native package target: $target" >&2; exit 2 ;;
 esac
 compiler=(cargo +"$toolchain" rustc)
@@ -24,7 +31,7 @@ if [[ "$target" == *-linux-gnu*.2.17 ]]; then
     compiler=(cargo-zigbuild rustc)
 fi
 for package in "$@"; do
-    "${compiler[@]}" --manifest-path rust/Cargo.toml --profile release-ffi \
-        --target "$target" -p "$package" --lib --crate-type="$types" \
+    "${compiler[@]}" --manifest-path "$root/rust/Cargo.toml" --profile release-ffi \
+        --target "$target" -p "$package" --lib --crate-type="$types" ${features[@]+"${features[@]}"} \
         -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size
 done

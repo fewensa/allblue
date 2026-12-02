@@ -33,8 +33,6 @@ build_slice() {
     if "$layout"; then
         echo "$target" > "$binary"
     else
-        cargo build --manifest-path "$root/rust/Cargo.toml" --target-dir "$target_dir" \
-            --profile release-ffi --target "$target" -p "$pkg-ffi"
         "$root/scripts/slim-staticlib.sh" --crate "$pkg" --target "$target" \
             --input "$target_dir/$target/release-ffi/lib${stem}_ffi.a" --output "$binary"
     fi
@@ -102,9 +100,14 @@ PY
 }
 
 if ! "$layout"; then
+    ffi_packages=()
     for pkg in "${packages[@]}"; do
         header="$root/c/include/allblue/${pkg//-/_}.h"
         if [[ ! -f "$header" ]]; then echo "Missing public header: $header" >&2; exit 1; fi
+        ffi_packages+=("$pkg-ffi")
+    done
+    for target in "${targets[@]}"; do
+        CARGO_TARGET_DIR="$target_dir" "$root/scripts/build-slim-ffi.sh" "$target" "${ffi_packages[@]}"
     done
 fi
 for pkg in "${packages[@]}"; do
