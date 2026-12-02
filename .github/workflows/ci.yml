@@ -231,6 +231,7 @@ jobs:
       - name: Build XCFrameworks, universal macOS, and check sizes (macOS)
         if: matrix.os == 'macos-latest'
         env:
+          MACOSX_DEPLOYMENT_TARGET: "10.15"
           COMMIT_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail

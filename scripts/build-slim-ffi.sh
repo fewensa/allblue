@@ -26,6 +26,11 @@ case "$target" in
     *) echo "Unsupported native package target: $target" >&2; exit 2 ;;
 esac
 compiler=(cargo +"$toolchain" rustc)
+if [[ "$target" == *-apple-* ]]; then
+    # Darwin's relocatable link loads whole archive members. Separate compiler
+    # builtins so one arithmetic helper does not retain the entire runtime.
+    compiler+=(--config 'profile.release-ffi.package.compiler_builtins.codegen-units=256')
+fi
 if [[ "$target" == *-linux-gnu*.2.17 ]]; then
     export RUSTUP_TOOLCHAIN="$toolchain"
     compiler=(cargo-zigbuild rustc)
