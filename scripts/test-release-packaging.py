@@ -3,17 +3,20 @@
 import io
 import json
 from pathlib import Path
+import subprocess
 import struct
 import sys
 import tarfile
 import tempfile
 import unittest
+from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/release"))
 import catalog
 import inspect_packages as inspect
 import stage
+import publish_maven_repo as public
 
 
 def native_header(platform):
@@ -55,6 +58,47 @@ class Packaging(unittest.TestCase):
         files[key] = native_header("darwin-arm64")
         with self.assertRaisesRegex(ValueError, "architecture"):
             inspect.desktop_jni(files)
+
+    def test_public_maven_branch_accumulates_releases(self):
+        for fmt in ("sha1", "sha256"):
+            with self.subTest(fmt=fmt), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                remote = root / "origin"
+                subprocess.run(["git", "init", "-b", "main", "--object-format=" + fmt, remote], check=True)
+                git = ["git", "-C", remote]
+                subprocess.run([*git, "-c", "user.name=Publisher", "-c", "user.email=publisher@example.org",
+                                "commit", "--allow-empty", "-m", "Source"], check=True)
+                ref = "refs/heads/maven-repo"
+                for index, version in enumerate(("0.2.1", "0.2.10", "0.2.2", "0.2.2")):
+                    local = root / "artifacts"
+                    repo = root / str(index)
+                    public.checkout(repo, remote.as_uri())
+                    for artifact, ext in catalog.MAVEN.items():
+                        path = local / catalog.maven_path(artifact, version, ext)
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text(version)
+                        path.with_suffix(".pom").write_text(artifact)
+                    public.stage(local, repo, version, dry_run=(index == 0))
+                    if index == 0:
+                        self.assertEqual(subprocess.run([*git, "show-ref", "--verify", "--quiet", ref]).returncode, 1)
+                    public.push(repo, version, remote.as_uri())
+                self.assertEqual(subprocess.check_output([*git, "rev-list", "--count", ref], text=True).strip(), "3")
+                self.assertEqual(subprocess.run([*git, "merge-base", "--is-ancestor", "main", ref]).returncode, 1)
+                for artifact, ext in catalog.MAVEN.items():
+                    metadata = repo / "io/allblue" / artifact / "maven-metadata.xml"
+                    doc = ET.parse(metadata)
+                    self.assertEqual(doc.findtext("versioning/release"), "0.2.10")
+                    self.assertEqual(doc.findtext("versioning/latest"), "0.2.10")
+                    versions = [n.text for n in doc.findall("versioning/versions/version")]
+                    self.assertEqual(versions, ["0.2.1", "0.2.2", "0.2.10"])
+                    for version in versions:
+                        path = repo / catalog.maven_path(artifact, version, ext)
+                        self.assertEqual(path.read_text(), version)
+                        for file in (path, path.with_suffix(".pom"), metadata):
+                            self.assertEqual({side.suffix for side, _ in public.checksums(file)},
+                                             {".md5", ".sha1", ".sha256"})
+                            for side, expected in public.checksums(file):
+                                self.assertEqual(side.read_text().strip(), expected)
 
     def test_net_npm_tarball(self):
         pkg = ROOT / "ts/packages/net/package.json"

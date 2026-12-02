@@ -146,6 +146,45 @@ Every ecosystem lives at the repository root as a first-class citizen:
 
 ### JVM (Java / Kotlin)
 
+Starting with `0.2.1`, all seven `io.allblue` artifacts are available without credentials.
+For Android HID, `io.allblue:allblue-hid-android:0.2.1` brings in the Java HID API and the native libraries.
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven {
+            url = uri("https://raw.githubusercontent.com/fewensa/allblue/maven-repo")
+            content { includeGroup("io.allblue") }
+        }
+    }
+}
+```
+
+```groovy
+// settings.gradle
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven {
+            url = uri('https://raw.githubusercontent.com/fewensa/allblue/maven-repo')
+            content { includeGroup 'io.allblue' }
+        }
+    }
+}
+```
+
+```xml
+<!-- pom.xml -->
+<repositories>
+  <repository>
+    <id>allblue</id>
+    <url>https://raw.githubusercontent.com/fewensa/allblue/maven-repo</url>
+  </repository>
+</repositories>
+```
+
 After the `v0.2.0` release, choose one repository and its matching coordinates.
 For GitHub Packages, use a GitHub username and a token with package read access.
 

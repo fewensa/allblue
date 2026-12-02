@@ -5,6 +5,7 @@ import tarfile
 import hashlib
 import json
 from pathlib import Path
+from urllib.request import Request, urlopen
 import subprocess
 
 from swift_dist import verify_manifest
@@ -15,6 +16,14 @@ from inspect_packages import dart_archive, native_linkage, assets, exact, maven_
 
 def document(url):
     return json.loads(fetch(url))
+
+
+def anonymous_maven(artifact, version):
+    base = "https://raw.githubusercontent.com/fewensa/allblue/maven-repo"
+    for ext in ("pom", MAVEN[artifact]):
+        url = f"{base}/{maven_path(artifact, version, ext)}"
+        with urlopen(Request(url, method="HEAD"), timeout=20) as response:
+            require(response.status == 200, f"Unexpected response for {url}: {response.status}")
 
 
 def maven(artifact, version, dist, repo):

@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v') }}
 
 env:
-  CARGO_BUILD_JOBS: "4"
+  CARGO_BUILD_JOBS: "2"
   GIT_DEFAULT_HASH: sha256
 
 jobs:
@@ -497,7 +497,7 @@ jobs:
     needs: [verify-tag, publish-release]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions: {contents: read, packages: write}
+    permissions: {contents: write, packages: write}
     steps:
       - uses: actions/checkout@v7
         with: {persist-credentials: false}
