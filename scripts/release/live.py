@@ -13,9 +13,10 @@ def document(url):
     return json.loads(fetch(url))
 
 
-def checked_file(directory, name, url, digest):
+def checked_file(directory, name, url, digest=None):
     data = fetch(url)
-    require(hashlib.sha256(data).hexdigest() == digest, f"SHA-256 mismatch: {name}")
+    if digest is not None:
+        require(hashlib.sha256(data).hexdigest() == digest, f"SHA-256 mismatch: {name}")
     path = directory / name
     path.write_bytes(data)
     return path
@@ -27,7 +28,9 @@ def github(dist, version):
     require(release["tag_name"] == tag and release["draft"] is False, "Release tag or visibility mismatch")
     exact((e["name"] for e in release["assets"]), [*assets(version), "manifest.json", "SHA256SUMS.txt"], tag)
     for entry in release["assets"]:
-        checked_file(dist, entry["name"], entry["browser_download_url"], entry["digest"].removeprefix("sha256:"))
+        digest = entry.get("digest") or ""
+        expected = digest.removeprefix("sha256:") if digest.startswith("sha256:") else None
+        checked_file(dist, entry["name"], entry["browser_download_url"], expected)
     release_dist(dist, version)
 
 

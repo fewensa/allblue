@@ -1,10 +1,12 @@
 """Registry package order and the desktop archive to package-platform mappings."""
+import gzip
 import json
+import os
 from pathlib import Path
 import sys
 import tarfile
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -56,9 +58,18 @@ def member(dist, pkg, version, target):
 
 
 def fetch(url):
-    with urlopen(url, timeout=20) as response:
+    request = Request(url, headers={"User-Agent": "allblue-release-verifier/1.0"})
+    if url.startswith("https://api.github.com/"):
+        request.add_header("Accept", "application/vnd.github+json")
+        token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+        if token:
+            request.add_unredirected_header("Authorization", "Bearer " + token)
+    with urlopen(request, timeout=20) as response:
         require(response.status == 200, f"Unexpected response for {url}: {response.status}")
-        return response.read()
+        data = response.read()
+        if response.headers.get("Content-Encoding", "").lower() == "gzip":
+            return gzip.decompress(data)
+        return data
 
 
 def metadata(registry, pkg, version):

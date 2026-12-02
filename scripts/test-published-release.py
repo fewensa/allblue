@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Regression tests for staged release validation and publishing helpers."""
 import contextlib
+import gzip
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS / "release"))
@@ -74,6 +76,33 @@ class Packages(unittest.TestCase):
     def test_sixth_prebuild_required(self):
         with self.assertRaisesRegex(ValueError, "missing"):
             inspect.prebuilds(self.root)
+
+    def test_gzip_nuget_registration(self):
+        url = "https://api.nuget.org/v3/registration5-gz-semver2/allblue/0.1.0.json"
+        response = MagicMock(status=200, headers={"Content-Encoding": "gzip"})
+        response.read.return_value = gzip.compress(b'{"listed": true}')
+        with patch.dict(os.environ, {"GH_TOKEN": "fixture"}), patch.object(catalog, "urlopen") as opener:
+            opener.return_value.__enter__.return_value = response
+            self.assertEqual(live.document(url), {"listed": True})
+            request = opener.call_args.args[0]
+            self.assertFalse(request.has_header("Authorization"))
+            self.assertEqual(request.get_header("User-agent"), "allblue-release-verifier/1.0")
+
+    def test_github_token_scoped_to_api(self):
+        with patch.dict(os.environ, {"GH_TOKEN": "fixture"}), patch.object(catalog, "urlopen") as opener:
+            opener.return_value.__enter__.return_value = MagicMock(status=200, headers={})
+            catalog.fetch("https://api.github.com/repos/fewensa/allblue")
+            request = opener.call_args.args[0]
+            self.assertEqual(request.get_header("Authorization"), "Bearer fixture")
+            self.assertNotIn("Authorization", request.headers)
+            self.assertEqual(request.get_header("Accept"), "application/vnd.github+json")
+
+    def test_optional_github_asset_digest(self):
+        with patch.object(live, "fetch", return_value=b"asset"):
+            path = live.checked_file(self.root, "manifest.json", "unused")
+            self.assertEqual(path.read_bytes(), b"asset")
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                live.checked_file(self.root, "manifest.json", "unused", "0" * 64)
 
     def test_withdrawn_crate(self):
         with patch.object(live, "metadata", return_value={"yanked": True, "name": "allblue"}):
