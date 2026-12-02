@@ -100,7 +100,7 @@ jobs:
           fi
       - uses: actions/setup-java@v4
         if: matrix.os == 'ubuntu-24.04'
-        with:
+        with: &java-with
           distribution: temurin
           java-version: "17"
           cache: gradle
@@ -416,10 +416,13 @@ jobs:
           cache-dependency-path: ts/pnpm-lock.yaml
       - uses: actions/setup-java@v4
         if: matrix.lang == 'jvm'
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
+        with: *java-with
+      - uses: actions/cache@v4
+        if: matrix.lang == 'jvm'
+        with: &m2-cache-with
+          path: ~/.m2/repository
+          key: m2-robolectric-${{ runner.os }}-${{ hashFiles('jvm/allblue-android/build.gradle.kts') }}
+          restore-keys: m2-robolectric-${{ runner.os }}-
       - uses: mlugg/setup-zig@v2
         if: matrix.lang == 'zig'
         with:
@@ -488,10 +491,10 @@ jobs:
           restore-keys: playwright-${{ runner.os }}-
       - uses: actions/setup-java@v4
         if: matrix.suite == 'android'
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
+        with: *java-with
+      - uses: actions/cache@v4
+        if: matrix.suite == 'android'
+        with: *m2-cache-with
       - *release-artifacts
       - *stage-release
       - name: Exercise browser transports with Chromium
@@ -550,10 +553,7 @@ jobs:
           cache-dependency-path: ts/pnpm-lock.yaml
       - uses: actions/setup-java@v4
         if: matrix.sdk == 'jvm'
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
+        with: *java-with
       - uses: mlugg/setup-zig@v2
         if: matrix.sdk == 'zig'
         with:
