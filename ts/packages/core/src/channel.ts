@@ -11,6 +11,11 @@ export interface DeviceOptions extends SignalOptions {
 export interface ReadOptions extends SignalOptions { timeoutMs?: number }
 export interface WriteOptions extends SignalOptions { mode?: WriteMode }
 export interface WatchOptions extends SignalOptions { queueCapacity?: number }
+export interface Packet {
+  readonly data: Uint8Array;
+  readonly serviceUuid?: string;
+  readonly characteristicUuid?: string;
+}
 export interface ALLBlueChannel extends AsyncDisposable {
   readonly state: ConnectionState;
   readonly maxPacketSize: number;
@@ -21,13 +26,14 @@ export interface ALLBlueChannel extends AsyncDisposable {
   tryRead(maxBytes?: number): Promise<Uint8Array>;
   clearReadBuffer(): Promise<void>;
   watch(options?: WatchOptions): ReadableStream<Uint8Array>;
+  watchPackets?(options?: WatchOptions): ReadableStream<Packet>;
   watchState(options?: SignalOptions): ReadableStream<ConnectionState>;
   setCustomFlow(config: CustomFlowConfig | null, options?: SignalOptions): Promise<void>;
   close(): Promise<void>;
   [Symbol.asyncDispose](): Promise<void>;
 }
-export interface ALLBlueNamespace {
-  open(endpoint: Endpoint, options?: SignalOptions): Promise<ALLBlueChannel>;
+export interface ALLBlueNamespace<Channel extends ALLBlueChannel = ALLBlueChannel> {
+  open(endpoint: Endpoint, options?: SignalOptions): Promise<Channel>;
   devices(options?: DeviceOptions): Promise<ALLBlueDevice[]>;
   discover(options?: DeviceOptions): ReadableStream<ALLBlueDevice>;
 }

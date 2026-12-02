@@ -1,12 +1,12 @@
 import {
   UnsupportedError,
-  type ALLBlueChannel,
   type ALLBlueDevice,
   type ALLBlueNamespace,
   type DeviceOptions,
   type Endpoint,
   type SignalOptions,
 } from "@allbluex/core";
+import type { WebALLBlueChannel } from "./web_channel.js";
 import { listWebBleDevices, openWebBle } from "./ble_web.js";
 import { listWebSerialDevices, openWebSerial, serialPortToALLBlueDevice } from "./serial_web.js";
 import { listWebUsbDevices, openWebUsb, usbDeviceToALLBlueDevice } from "./usb_web.js";
@@ -132,7 +132,7 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
   });
 }
 
-async function openEndpoint(endpoint: Endpoint, options?: SignalOptions): Promise<ALLBlueChannel> {
+async function openEndpoint(endpoint: Endpoint, options?: SignalOptions): Promise<WebALLBlueChannel> {
   switch (endpoint.transport) {
     case "ble":
       return openWebBle(endpoint, options?.signal);
@@ -147,7 +147,7 @@ async function openEndpoint(endpoint: Endpoint, options?: SignalOptions): Promis
   }
 }
 
-export const ALLBlue: ALLBlueNamespace = {
+export const ALLBlue: ALLBlueNamespace<WebALLBlueChannel> = {
   open: openEndpoint,
   devices: collectDevices,
   discover: discoverDevices,

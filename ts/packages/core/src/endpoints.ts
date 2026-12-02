@@ -3,6 +3,7 @@ import type { BleProfile, CustomFlowConfig, WriteMode } from "./flow.js";
 interface BufferOptions { ringCapacity?: number }
 export interface BleEndpoint extends BufferOptions {
   transport: "ble";
+  device?: unknown;
   deviceId?: string;
   preferredMtu?: number;
   ivtFallbackOnCreditTimeout?: boolean;

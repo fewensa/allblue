@@ -311,6 +311,22 @@ fn combined_characteristic_reads_are_independent_of_notifications() -> Result<()
         .ok_or_else(allblue_core::Error::disconnected)?;
     assert_eq!(drv.negotiated_mtu(), 100);
     assert_eq!(link.subscriptions(), [WRITE]);
+    let packets = ch.watch_packets();
+    for data in [&[1, 2][..], &[3, 4, 5]] {
+        link.notify(SERVICE, WRITE, data)?;
+    }
+    for data in [vec![1, 2], vec![3, 4, 5]] {
+        assert_eq!(
+            packets.try_next()?,
+            Some(allblue_core::Packet {
+                data,
+                source: Some(allblue_core::PacketSource {
+                    service_uuid: SERVICE.0,
+                    characteristic_uuid: WRITE.0
+                }),
+            })
+        );
+    }
     assert_eq!(
         drv.read_characteristic(SERVICE, WRITE, Duration::ZERO)
             .err()

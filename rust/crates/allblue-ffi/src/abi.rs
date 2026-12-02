@@ -139,6 +139,9 @@ pub struct allblue_device_t {
     pub service_uuids_len: usize,
 }
 
+pub type allblue_packet_watcher_t =
+    Option<extern "C" fn(*const u8, usize, *const c_char, *const c_char, *mut c_void)>;
+
 pub type allblue_channel_t = crate::channel::ChannelHandle;
 
 pub type allblue_watcher_t = crate::watch::WatcherHandle;

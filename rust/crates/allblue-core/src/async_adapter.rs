@@ -179,6 +179,9 @@ impl AsyncChannel {
     pub fn clear_read_buffer(&self) {
         self.0.clear_read_buffer();
     }
+    pub fn watch_packets(&self) -> crate::PacketWatcher {
+        self.0.watch_packets()
+    }
     pub fn watch(&self) -> Watcher {
         self.0.watch()
     }

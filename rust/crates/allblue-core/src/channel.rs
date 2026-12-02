@@ -138,8 +138,8 @@ impl ChannelShared {
         Ok(())
     }
 
-    fn push_data(&self, bytes: &[u8]) {
-        self.hub.push_data(bytes);
+    fn push_packet(&self, bytes: &[u8], source: Option<crate::PacketSource>) {
+        self.hub.push_packet(bytes, source);
         #[cfg(feature = "async")]
         if self.config.overflow_policy == OverflowPolicy::Block {
             // Publish progress to async readers before waiting for more space.
@@ -214,7 +214,12 @@ struct WeakChannelSink(Weak<ChannelShared>);
 impl InboundSink for WeakChannelSink {
     fn push_data(&self, bytes: &[u8]) {
         if let Some(shared) = self.0.upgrade() {
-            shared.push_data(bytes);
+            shared.push_packet(bytes, None);
+        }
+    }
+    fn push_packet(&self, bytes: &[u8], source: crate::PacketSource) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.push_packet(bytes, Some(source));
         }
     }
     fn push_flow_control(&self, bytes: &[u8]) {
@@ -343,6 +348,14 @@ impl Channel {
     pub fn watch(&self) -> Watcher {
         self.shared().hub.watch()
     }
+    pub fn watch_packets(&self) -> crate::PacketWatcher {
+        self.shared().hub.watch_packets()
+    }
+
+    pub fn watch_packets_with_callback(&self, callback: crate::PacketCallback) -> Result<u64> {
+        self.shared().hub.watch_packets_with_callback(callback)
+    }
+
     pub fn watch_state(&self) -> StateWatcher {
         self.shared().hub.watch_state()
     }

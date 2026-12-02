@@ -216,6 +216,8 @@ typedef struct allblue_serial_open_opts_t {
 
 typedef void (*allblue_watch_data_fn)(const uint8_t*, size_t, void*);
 
+typedef void (*allblue_packet_watcher_t)(const uint8_t*, size_t, const char*, const char*, void*);
+
 typedef void (*allblue_watch_state_fn)(int32_t, void*);
 
 typedef struct allblue_watcher allblue_watcher_t;
@@ -349,6 +351,15 @@ allblue_status_t allblue_channel_watch(allblue_channel_t *ch,
                                        allblue_watch_data_fn cb,
                                        void *user_data,
                                        uint64_t *out_watch_id);
+
+/**
+ * Packet callback data and canonical UUID strings are borrowed until the callback returns.
+ * Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
+ */
+allblue_status_t allblue_channel_watch_packets(allblue_channel_t *ch,
+                                               allblue_packet_watcher_t cb,
+                                               void *user_data,
+                                               uint64_t *out_watch_id);
 
 allblue_status_t allblue_channel_watch_state(allblue_channel_t *ch,
                                              allblue_watch_state_fn cb,

@@ -27,6 +27,64 @@ pub unsafe extern "C" fn allblue_channel_watch(
         }
     })
 }
+/// Packet callback data and canonical UUID strings are borrowed until the callback returns.
+/// Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_watch_packets(
+    ch: *mut allblue_channel_t,
+    cb: allblue_packet_watcher_t,
+    user_data: *mut c_void,
+    out_watch_id: *mut u64,
+) -> allblue_status_t {
+    status(|| {
+        let cb = cb.ok_or_else(|| invalid("Missing packet callback"))?;
+        let ctx = Context(user_data);
+        // SAFETY: caller provides a live handle and a writable ID slot.
+        unsafe {
+            output(out_watch_id, 0)?;
+            let id =
+                handle(ch)?
+                    .core
+                    .watch_packets_with_callback(Box::new(move |bytes, source| {
+                        let ids = source.map(|s| {
+                            (
+                                uuid_string(s.service_uuid),
+                                uuid_string(s.characteristic_uuid),
+                            )
+                        });
+                        let (service, characteristic) = ids
+                            .as_ref()
+                            .map_or((std::ptr::null(), std::ptr::null()), |(s, c)| {
+                                (s.as_ptr().cast(), c.as_ptr().cast())
+                            });
+                        cb(
+                            bytes.as_ptr(),
+                            bytes.len(),
+                            service,
+                            characteristic,
+                            ctx.ptr(),
+                        )
+                    }))?;
+            output(out_watch_id, id)
+        }
+    })
+}
+
+fn uuid_string(uuid: u128) -> [u8; 37] {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut text = [0; 37];
+    let mut n = 0;
+    for (i, c) in text[..36].iter_mut().enumerate() {
+        if matches!(i, 8 | 13 | 18 | 23) {
+            *c = b'-';
+        } else {
+            *c = HEX[((uuid >> (124 - 4 * n)) & 15) as usize];
+            n += 1;
+        }
+    }
+    text
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn allblue_channel_watch_state(
     ch: *mut allblue_channel_t,

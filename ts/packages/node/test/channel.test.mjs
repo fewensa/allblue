@@ -49,6 +49,15 @@ test("two watchers receive both writes while clear affects only the reader", asy
   }
 });
 
+test("packet watchers preserve consecutive writes and leave the byte reader independent", async () => {
+  await using ch = await openCustomLoopback();
+  const packets = ch.watchPackets().getReader();
+  for (const bytes of [[1, 2], [3, 4, 5]]) await ch.write(Uint8Array.from(bytes));
+  for (const bytes of [[1, 2], [3, 4, 5]]) assert.deepEqual((await packets.read()).value, { data: Uint8Array.from(bytes) });
+  assert.deepEqual(await ch.readExact(5), Uint8Array.of(1, 2, 3, 4, 5));
+  await packets.cancel();
+});
+
 test("clearing custom flow releases the parser and preserves the channel", async () => {
   await using ch = await openCustomLoopback();
   let calls = 0;

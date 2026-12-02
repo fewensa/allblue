@@ -4,7 +4,6 @@ import {
   InvalidArgumentError,
   NotFoundError,
   UnsupportedError,
-  type ALLBlueChannel,
   type ALLBlueDevice,
   type UsbEndpoint,
   type WriteMode,
@@ -224,6 +223,7 @@ export function usbDeviceToALLBlueDevice(device: WebUsbDevice): ALLBlueDevice {
     toEndpoint: () => ({
       transport: "usb",
       device,
+      deviceId: id,
       vid: device.vendorId,
       pid: device.productId,
       ...(serial !== undefined ? { serialNumber: serial } : {}),
@@ -276,7 +276,7 @@ async function acquireUsbDevice(
 export async function openWebUsb(
   endpoint: UsbEndpoint,
   signal?: AbortSignal,
-): Promise<ALLBlueChannel> {
+): Promise<WebALLBlueChannel> {
   const device = await acquireUsbDevice(endpoint, signal);
   try {
     if (!device.opened) {

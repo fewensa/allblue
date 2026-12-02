@@ -38,11 +38,19 @@ test("WebUSB uses the granted unit, requested configuration and alternate", asyn
     async transferOut(n) { calls.push(["out", n]); return { status: "ok" }; },
     async releaseInterface() {}, async close() {},
   };
+  let scans = 0;
   navigatorFor(t, { usb: {
-    async getDevices() { assert.fail("supplied handle must bypass enumeration"); },
+    async getDevices() {
+      assert.equal(scans++, 0, "opening a discovered handle must bypass enumeration");
+      return [{ vendorId: 7, productId: 8 }, granted];
+    },
     async requestDevice() { assert.fail("supplied handle must bypass chooser"); },
   } });
-  const channel = await ALLBlue.open({ transport: "usb", vid: 7, pid: 8, device: granted,
+  const [, selected] = await ALLBlue.devices({ transport: "usb" });
+  const endpoint = selected.toEndpoint();
+  assert.equal(endpoint.device, granted);
+  assert.equal(endpoint.deviceId, selected.id);
+  const channel = await ALLBlue.open({ ...endpoint,
     configurationValue: 4, interfaceNumber: 3, alternateSetting: 0 });
   await channel.write(Uint8Array.of(42));
   await channel.close();
@@ -55,26 +63,46 @@ for (const combined of [false, true]) {
     let starts = 0;
     const sent = [];
     const characteristic = Object.assign(new EventTarget(), {
+      uuid: FSC_WRITE_UUID,
       async startNotifications() { starts++; return this; },
       async stopNotifications() { return this; },
       async writeValueWithoutResponse(value) { sent.push(...new Uint8Array(value)); },
     });
-    const service = { async getCharacteristic(id) {
+    const service = { uuid: FSC_SERVICE_UUID, async getCharacteristic(id) {
       lookups.push(id);
       if (id === FSC_WRITE_UUID) return characteristic;
       throw new DOMException("Missing characteristic", "NotFoundError");
     } };
     const gatt = { async connect() { return this; }, disconnect() {},
       async getPrimaryService() { return service; } };
+    const device = Object.assign(new EventTarget(), { id: "chosen", gatt });
+    let requests = 0;
     navigatorFor(t, { bluetooth: { async requestDevice(options) {
+      requests++;
+      if (combined) assert.fail("pre-selected BluetoothDevice must bypass chooser");
       assert.equal(options.acceptAllDevices, true);
       assert.equal("filters" in options, false);
       assert.ok(options.optionalServices.includes(FSC_SERVICE_UUID));
-      return Object.assign(new EventTarget(), { gatt });
+      return device;
     } } });
     const channel = await ALLBlue.open({ transport: "ble", profile: combined ? "custom" : "fsc-uart",
       serviceUuid: FSC_SERVICE_UUID, writeUuid: FSC_WRITE_UUID, acceptAllDevices: true,
-      ...(combined ? { notifyUuid: FSC_WRITE_UUID } : {}) });
+      ...(combined ? { device, deviceId: device.id, notifyUuid: FSC_WRITE_UUID } : {}) });
+    assert.equal(requests, combined ? 0 : 1);
+    if (combined) {
+      const reader = channel.watchPackets().getReader();
+      for (const data of [[1, 2], [3, 4, 5]]) {
+        characteristic.value = new DataView(Uint8Array.from(data).buffer);
+        characteristic.dispatchEvent(new Event("characteristicvaluechanged"));
+      }
+      for (const data of [[1, 2], [3, 4, 5]]) {
+        assert.deepEqual((await reader.read()).value, {
+          data: Uint8Array.from(data), serviceUuid: FSC_SERVICE_UUID, characteristicUuid: FSC_WRITE_UUID,
+        });
+      }
+      assert.deepEqual(await channel.tryRead(), Uint8Array.of(1, 2, 3, 4, 5));
+      await reader.cancel();
+    }
     await channel.write(Uint8Array.of(1, 2));
     await channel.close();
     assert.deepEqual(sent, [1, 2]);

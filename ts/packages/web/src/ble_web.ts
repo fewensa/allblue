@@ -2,7 +2,6 @@ import {
   InvalidArgumentError,
   NotFoundError,
   UnsupportedError,
-  type ALLBlueChannel,
   type ALLBlueDevice,
   type BleEndpoint,
   type WriteMode,
@@ -36,6 +35,7 @@ export const FSC_NOTIFY_UUID = "49535343-1e4d-4bd9-ba61-23c647249616";
 export const FSC_COMBINED_UUID = "49535343-aca3-481c-91ec-d85e28a60318";
 
 interface ResolvedBleHandles {
+  readonly serviceUuid: string;
   readonly writeChar: WebBluetoothCharacteristic;
   readonly notifyChar: WebBluetoothCharacteristic | undefined;
   readonly flowChar: WebBluetoothCharacteristic | undefined;
@@ -91,6 +91,7 @@ async function resolveIvtService(
   }
 
   return {
+    serviceUuid: service.uuid,
     writeChar,
     notifyChar,
     flowChar,
@@ -111,6 +112,7 @@ async function resolveFscService(
   const writeChar = combined ?? splitWrite;
   if (!writeChar) throw new NotFoundError("FSC UART write characteristic not found");
   return {
+    serviceUuid: service.uuid,
     writeChar,
     notifyChar: combined ?? splitNotify,
     flowChar: undefined,
@@ -151,6 +153,7 @@ async function resolveCustomService(
         : "chunked";
 
   return {
+    serviceUuid: service.uuid,
     writeChar,
     notifyChar,
     flowChar,
@@ -255,8 +258,11 @@ class WebBleAdapter implements WebTransportAdapter {
     if (this.handles.notifyChar) {
       this.onNotifyEvent = event => {
         const target = event.target as WebBluetoothCharacteristic | null;
-        if (target?.value && target.value.byteLength > 0) {
-          callbacks.onData(copyBuffer(target.value));
+        if (target?.value) {
+          callbacks.onData(copyBuffer(target.value), {
+            serviceUuid: normalizeUuid(this.handles.serviceUuid),
+            characteristicUuid: normalizeUuid(target.uuid),
+          });
         }
       };
       this.handles.notifyChar.addEventListener("characteristicvaluechanged", this.onNotifyEvent);
@@ -318,6 +324,14 @@ async function acquireBluetoothDevice(
   endpoint: BleEndpoint,
   signal?: AbortSignal,
 ): Promise<WebBluetoothDevice> {
+  if (endpoint.device !== undefined) {
+    const device = endpoint.device as Partial<WebBluetoothDevice> | null;
+    if (!device || typeof device.gatt?.connect !== "function" ||
+        (endpoint.deviceId !== undefined && device.id !== endpoint.deviceId)) {
+      throw new InvalidArgumentError("Bluetooth handle does not match endpoint");
+    }
+    return device as WebBluetoothDevice;
+  }
   const bluetooth = getWebNavigator().bluetooth;
   if (!bluetooth) {
     throw new UnsupportedError("Web Bluetooth API (navigator.bluetooth) is unavailable");
@@ -363,7 +377,7 @@ async function acquireBluetoothDevice(
 export async function openWebBle(
   endpoint: BleEndpoint,
   signal?: AbortSignal,
-): Promise<ALLBlueChannel> {
+): Promise<WebALLBlueChannel> {
   const device = await acquireBluetoothDevice(endpoint, signal);
   if (!device.gatt) {
     throw new UnsupportedError("Selected Web Bluetooth device does not expose GATT");
@@ -424,6 +438,7 @@ export async function listWebBleDevices(): Promise<ALLBlueDevice[]> {
     toEndpoint: () => ({
       transport: "ble" as const,
       deviceId: device.id,
+      device,
     }),
   }));
 }

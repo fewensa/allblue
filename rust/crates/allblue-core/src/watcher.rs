@@ -6,6 +6,9 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
+mod packets;
+pub use packets::{Packet, PacketCallback, PacketSource, PacketWatcher};
+
 const DEFAULT_CAPACITY: usize = 256;
 type Doorbell = Box<dyn Fn() + Send + Sync>;
 type DataCallback = Box<dyn Fn(&[u8]) + Send + Sync>;
@@ -107,7 +110,7 @@ impl<T> Queue<T> {
 
 #[derive(Clone, Copy)]
 enum Event<'a> {
-    Data(&'a [u8]),
+    Data(&'a [u8], Option<PacketSource>),
     State(ConnectionState),
     Device(&'a ALLBlueDevice),
     End {
@@ -285,9 +288,7 @@ impl WatchHub {
     }
 
     pub fn push_data(&self, bytes: &[u8]) {
-        if !bytes.is_empty() {
-            self.0.publish(Event::Data(bytes));
-        }
+        self.push_packet(bytes, None);
     }
 
     pub fn push_state(&self, state: ConnectionState) {
@@ -307,8 +308,10 @@ impl WatchHub {
 
     pub fn watch_with_callback(&self, cb: DataCallback) -> Result<u64> {
         self.0.add(move |event| {
-            if let Event::Data(bytes) = event {
-                cb(bytes);
+            if let Event::Data(bytes, _) = event {
+                if !bytes.is_empty() {
+                    cb(bytes);
+                }
             }
         })
     }
@@ -344,7 +347,7 @@ impl WatchHub {
 
     fn data_queue(&self, capacity: usize, bell: Option<Doorbell>) -> Subscription<VecDeque<u8>> {
         Subscription::new(self, capacity, bell, |event| match event {
-            Event::Data(bytes) => Some(VecDeque::from(bytes.to_vec())),
+            Event::Data(bytes, _) if !bytes.is_empty() => Some(VecDeque::from(bytes.to_vec())),
             _ => None,
         })
     }
@@ -540,6 +543,7 @@ macro_rules! impl_consumers {
     };
 }
 
+impl_consumers!(PacketWatcher, 0, Packet, std::convert::identity);
 impl_consumers!(Watcher, 0, Vec<u8>, Vec::from);
 impl_consumers!(StateWatcher, 0, ConnectionState, std::convert::identity);
 impl_consumers!(

@@ -91,10 +91,14 @@ impl BleChannelDriver {
                     )?;
                 }
                 if let Some(notify) = profile.notify_uuid {
+                    let source = allblue_core::PacketSource {
+                        service_uuid: profile.service_uuid.0,
+                        characteristic_uuid: notify.0,
+                    };
                     connection.subscribe(
                         profile.service_uuid,
                         notify,
-                        Arc::new(move |b| sink.push_data(b)),
+                        Arc::new(move |b| sink.push_packet(b, source)),
                     )?;
                 }
                 Ok(Box::new(Self {
