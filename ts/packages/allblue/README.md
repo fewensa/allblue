@@ -44,6 +44,8 @@ pnpm add allbluex
 
 ## Conditional Export Resolution
 
+Mini-program apps use the explicit `allbluex/miniapp` subpath for both ESM and CommonJS. It resolves directly to the pure TypeScript BLE runtime for WeChat, UniApp, and Taro. [Mini-program guide](https://github.com/fewensa/allblue/tree/main/ts/packages/miniapp)
+
 ```mermaid
 flowchart LR
     APP["import { ALLBlue } from 'allbluex'"]
@@ -246,6 +248,7 @@ await ch.write(new Uint8Array(64 * 1024), { mode: "custom-flow" });
 | [`@allbluex/core`](https://www.npmjs.com/package/@allbluex/core) | **Ocean Chart** *(Contracts)* | Zero-dependency protocol parsers & libraries typing against `ALLBlueChannel` |
 | [`@allbluex/node`](https://www.npmjs.com/package/@allbluex/node) | **Deep-Water Cruiser** *(Node N-API)* | Server, CLI, kiosk, or Electron main-process apps that do not need browser bundles |
 | [`@allbluex/web`](https://www.npmjs.com/package/@allbluex/web) | **Surface Current** *(Browser WASM)* | Pure frontend SPAs/PWAs targeting Web Bluetooth, WebUSB, and Web Serial |
+| [`@allbluex/miniapp`](https://www.npmjs.com/package/@allbluex/miniapp) | **Mini-program BLE** | WeChat, UniApp, and Taro apps using host Bluetooth APIs |
 | [`@allbluex/hid`](https://www.npmjs.com/package/@allbluex/hid) | **Anglerfish** *(Discrete HID)* | Standalone Output / Input / Feature report I/O for Node.js N-API and Browser WebHID |
 
 ---
