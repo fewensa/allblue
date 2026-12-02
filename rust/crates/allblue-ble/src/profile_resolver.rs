@@ -123,16 +123,32 @@ impl DiscoveredService {
         {
             return None;
         }
+        self.scoped(WritePropertyMode::Auto, None, None)
+    }
+
+    fn scoped(
+        &self,
+        property: WritePropertyMode,
+        notify: Option<Uuid>,
+        flow: Option<Uuid>,
+    ) -> Option<ResolvedProfile> {
         let write = self
             .characteristics
             .iter()
-            .find(|c| c.write_property(WritePropertyMode::Auto).is_some())?;
-        let notify = self
-            .characteristics
-            .iter()
-            .find(|c| c.notifiable())
-            .map(|c| c.uuid);
-        self.pair(write.uuid, notify, WritePropertyMode::Auto)
+            .find(|c| c.write_property(property).is_some())?;
+        let notify = notify.or_else(|| {
+            self.characteristics
+                .iter()
+                .find(|c| c.notifiable() && Some(c.uuid) != flow)
+                .map(|c| c.uuid)
+        });
+        self.custom(&CustomProfile {
+            service_uuid: self.uuid,
+            write_uuid: write.uuid,
+            notify_uuid: notify,
+            flow_uuid: flow,
+            write_property: property,
+        })
     }
 
     fn custom(&self, custom: &CustomProfile) -> Option<ResolvedProfile> {
@@ -156,6 +172,24 @@ pub fn resolve_gatt_profile(
             .find_map(DiscoveredService::known)
     };
     let mut profile = match endpoint.profile {
+        BleProfile::Auto | BleProfile::Custom if endpoint.service_uuid.is_some() => {
+            if endpoint.flow_uuid.is_some() && endpoint.flow_uuid == endpoint.notify_uuid {
+                return Err(Error::new(
+                    ErrorCode::InvalidArg,
+                    "Flow and data notifications must be distinct",
+                ));
+            }
+            services
+                .iter()
+                .filter(|s| Some(s.uuid) == endpoint.service_uuid)
+                .find_map(|s| {
+                    s.scoped(
+                        endpoint.write_property,
+                        endpoint.notify_uuid,
+                        endpoint.flow_uuid,
+                    )
+                })
+        }
         BleProfile::Auto => [FF00, FSC, NUS]
             .into_iter()
             .find_map(known)

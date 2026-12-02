@@ -11,6 +11,7 @@ fn device(kind: Transport, id: &str) -> ALLBlueDevice {
             manufacturer_data: vec![],
         }),
         Transport::Classic => DeviceDetail::Classic(ClassicDetail {
+            class_of_device: None,
             paired: true,
             rssi: None,
             spp_uuids: vec![],

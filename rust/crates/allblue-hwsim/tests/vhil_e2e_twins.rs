@@ -306,7 +306,7 @@ build = subprocess.run([sys.argv[1], 'build', '--offline', '-p', 'allblue-ffi',
                         '--lib', '--no-default-features', '--message-format=json'],
                        stdout=subprocess.PIPE, text=True, check=True)
 library, = (path for msg in map(json.loads, build.stdout.splitlines())
-            if msg.get('reason') == 'compiler-artifact' and msg['target']['name'] == 'allblue_ffi'
+            if msg.get('reason') == 'compiler-artifact' and msg['target']['name'] == 'allblue'
             for path in msg['filenames'] if path.endswith(sys.argv[2]))
 lib = c.CDLL(library)
 ptr, size, status = c.c_void_p, c.c_size_t, c.c_int32

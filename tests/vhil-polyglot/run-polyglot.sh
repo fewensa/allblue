@@ -83,7 +83,6 @@ prepare() {
     local name file
     for name in allblue allblue_hid; do
         file="$ALLBLUE_LIB_DIR/lib$name.so"
-        [[ -f $file ]] || file="$ALLBLUE_LIB_DIR/lib${name}_ffi.so"
         [[ -f $file ]] || { echo "Missing native library: $file" >&2; return 1; }
         ln -s "$(realpath "$file")" "$tmp/lib/lib$name.so" || return 1
     done

@@ -9,7 +9,8 @@ repository.workspace = true
 readme = "README.md"
 
 [lib]
-crate-type = ["cdylib", "staticlib", "rlib"]
+name = "allblue_hid"
+crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
 allblue-hid = { version = "0.1.0", path = "../allblue-hid" }

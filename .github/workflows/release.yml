@@ -232,6 +232,8 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install Mach-O inspection tools
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends llvm
       - uses: actions/download-artifact@v8
         with:
           pattern: release-*
@@ -342,7 +344,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with: {name: release-dist, path: dist}
-      - uses: dart-lang/setup-dart@v1
+      - name: Set up Flutter and Dart
+        run: |
+          git clone --quiet --depth 1 --branch 3.47.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          "$RUNNER_TEMP/flutter/bin/flutter" --version
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - name: Configure pub credentials
         if: needs.verify-tag.outputs.dry_run != 'true'
         env:
@@ -356,7 +362,7 @@ jobs:
         run: rm -f ~/.config/dart/pub-credentials.json
       - uses: actions/upload-artifact@v7
         if: needs.verify-tag.outputs.dry_run == 'true'
-        with: {name: dart-readiness, path: dart-readiness.json, if-no-files-found: error, overwrite: true}
+        with: {name: dart-readiness, path: dart-readiness/, if-no-files-found: error, overwrite: true}
 
   publish-npm:
     needs: [verify-tag, publish-release]
@@ -498,6 +504,8 @@ jobs:
       VERSION: ${{ needs.verify-tag.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - name: Install Mach-O inspection tools
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends llvm
       - uses: actions/download-artifact@v8
         if: needs.verify-tag.outputs.dry_run == 'true'
         with:

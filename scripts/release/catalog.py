@@ -19,7 +19,7 @@ CRATES = (
 )
 DART = (
     ("allblue_core", "allblue_hid"),
-    ("allblue_ble", "allblue_classic", "allblue_usb", "allblue_serial"),
+    ("allblue_ble", "allblue_classic", "allblue_usb", "allblue_serial", "allblue_flutter"),
     ("allblue",),
 )
 NPM = {"core": "@allbluex/core", "node": "@allbluex/node", "web": "@allbluex/web",

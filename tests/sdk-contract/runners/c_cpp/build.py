@@ -32,4 +32,4 @@ for mode in ("c11", "cpp17-raii", "cpp17-nothrow"):
         compiler.append("-fno-exceptions")
     src = here / ("c11.c" if mode == "c11" else "cpp17.cpp")
     subprocess.run([*compiler, *flags, src, *common, "-L", libs, f"-Wl,-rpath,{libs}",
-                    "-lcontract_profile", "-lallblue_ffi", "-lallblue_hid_ffi", "-o", out / mode], check=True)
+                    "-lcontract_profile", "-lallblue", "-lallblue_hid", "-o", out / mode], check=True)

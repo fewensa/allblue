@@ -80,6 +80,7 @@ mod platform {
                     name.map(|n| n.to_string())
                 },
                 detail: ClassicDetail {
+                    class_of_device: Some(device.classOfDevice()),
                     paired: device.isPaired(),
                     rssi: (rssi != 127).then_some(i16::from(rssi)),
                     spp_uuids,

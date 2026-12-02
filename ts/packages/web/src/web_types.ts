@@ -114,6 +114,7 @@ export interface WebUsbDevice {
   claimInterface(interfaceNumber: number): Promise<void>;
   releaseInterface(interfaceNumber: number): Promise<void>;
   selectAlternateInterface?(interfaceNumber: number, alternateSetting: number): Promise<void>;
+  clearHalt?(direction: "in" | "out", endpointNumber: number): Promise<void>;
   transferIn(endpointNumber: number, length: number): Promise<WebUsbTransferInResult>;
   transferOut(endpointNumber: number, data: BufferSource): Promise<WebUsbTransferOutResult>;
 }

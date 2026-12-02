@@ -16,12 +16,12 @@ build_target() {
     LD="${prefix}ld" OBJCOPY="${prefix}objcopy" STRIP="${prefix}strip" \
       NM="${prefix}nm" AR="${prefix}ar" \
       ./scripts/slim-staticlib.sh --crate "$pkg" --target "$triple" \
-        --input "$out/lib${stem}_ffi.a" --output "$out/lib${stem}.a"
+        --input "$out/lib${stem}.a" --output "$out/lib${stem}.slim.a"
     local stage
     stage=$(mktemp -d)
     mkdir -p "$stage/lib" "$stage/include/allblue"
-    cp "$out/lib${stem}_ffi.so" "$stage/lib/lib${stem}.so"
-    cp "$out/lib${stem}.a" "$stage/lib/lib${stem}.a"
+    cp "$out/lib${stem}.so" "$stage/lib/lib${stem}.so"
+    cp "$out/lib${stem}.slim.a" "$stage/lib/lib${stem}.a"
     cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
     tar -C "$stage" -czf "dist/${pkg}-v${VERSION}-linux-${arch}.tar.gz" lib include
     rm -rf "$stage"

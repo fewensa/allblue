@@ -44,7 +44,7 @@ fn c11_custom_reports() {
         .arg(crate_dir.join("../../../c/include"))
         .arg(crate_dir.join("tests/loopback.c"));
         if archive {
-            cc.arg(libs.join("liballblue_hid_ffi.a"));
+            cc.arg(libs.join("liballblue_hid.a"));
             #[cfg(target_os = "linux")]
             cc.args(["-ldl", "-lm"]);
             #[cfg(target_os = "macos")]
@@ -56,7 +56,7 @@ fn c11_custom_reports() {
                 "-lobjc",
             ]);
         } else {
-            cc.arg("-L").arg(&libs).arg("-lallblue_hid_ffi");
+            cc.arg("-L").arg(&libs).arg("-lallblue_hid");
         }
         run(cc.arg("-o").arg(&bin));
         run(Command::new(&bin)

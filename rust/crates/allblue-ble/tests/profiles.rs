@@ -163,3 +163,26 @@ fn ff00_without_ff03_downgrades_ivt_ff03_but_preserves_single_packet() -> allblu
     }
     Ok(())
 }
+
+#[test]
+fn service_only_selection_stays_within_the_requested_service() -> allblue_core::Result<()> {
+    let target = "b2870001-21b2-43a0-8828-99f04400a108";
+    for profile in [BleProfile::Auto, BleProfile::Custom] {
+        let mut ep = BleEndpoint::new("one");
+        ep.profile = profile;
+        ep.service_uuid = Some(uuid(target));
+        let services = [
+            service("2222", &[("3333", 8)]),
+            service(target, &[("1111", 32), ("1112", 4)]),
+        ];
+        let p = resolve_gatt_profile(&services, &ep)?;
+        assert_eq!(
+            (p.service_uuid, p.write_uuid, p.notify_uuid),
+            (uuid(target), uuid("1112"), Some(uuid("1111")))
+        );
+        assert!(
+            matches!(resolve_gatt_profile(&services[..1], &ep), Err(e) if e.code() == ErrorCode::NotFound)
+        );
+    }
+    Ok(())
+}

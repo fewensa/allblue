@@ -44,7 +44,7 @@ cargo build --manifest-path rust/Cargo.toml -p allblue-hid-ffi --profile release
 
 # Pre-link and strip static archive so only public allblue_hid_* symbols remain exported
 ./scripts/slim-staticlib.sh --crate allblue-hid \
-  --input rust/target/release-ffi/liballblue_hid_ffi.a \
+  --input rust/target/release-ffi/liballblue_hid.a \
   --output dist/liballblue_hid.a
 
 # Verify c/include/allblue/allblue_hid.h against C11 and C++17 -Wpedantic -Werror

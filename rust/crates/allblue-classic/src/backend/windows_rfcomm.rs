@@ -348,6 +348,7 @@ fn enumerate(inquiry: bool) -> Result<Vec<ClassicDevice>> {
             id,
             name: (name_len != 0).then(|| String::from_utf16_lossy(&info.szName[..name_len])),
             detail: ClassicDetail {
+                class_of_device: Some(info.ulClassofDevice),
                 paired: info.fAuthenticated != 0,
                 rssi: None,
                 spp_uuids: services(&info),

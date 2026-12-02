@@ -225,6 +225,7 @@ public final class ALLBlueClassicBridge {
             BroadcastReceiver receiver = createDiscoveryReceiver(nativeScanHandle);
             IntentFilter filter = new IntentFilter();
             filter.addAction(BluetoothDevice.ACTION_FOUND);
+            filter.addAction(BluetoothDevice.ACTION_NAME_CHANGED);
             filter.addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED);
 
             ActiveDiscovery active = new ActiveDiscovery(context, adapter, receiver);
@@ -457,13 +458,15 @@ public final class ALLBlueClassicBridge {
 
     private static BroadcastReceiver createDiscoveryReceiver(long nativeScanHandle) {
         return new BroadcastReceiver() {
+            private final java.util.Map<String, Short> signalStrength = new java.util.HashMap<>();
+
             @Override
             public void onReceive(Context context, Intent intent) {
                 if (intent == null || !ACTIVE_DISCOVERIES.containsKey(nativeScanHandle)) {
                     return;
                 }
                 String action = intent.getAction();
-                if (BluetoothDevice.ACTION_FOUND.equals(action)) {
+                if (BluetoothDevice.ACTION_FOUND.equals(action) || BluetoothDevice.ACTION_NAME_CHANGED.equals(action)) {
                     BluetoothDevice device = extractBluetoothDevice(intent);
                     if (device == null || device.getAddress() == null) {
                         return;
@@ -472,23 +475,22 @@ public final class ALLBlueClassicBridge {
                             == BluetoothDevice.DEVICE_TYPE_LE) {
                         return;
                     }
-                    boolean hasRssi = intent.hasExtra(BluetoothDevice.EXTRA_RSSI);
-                    int rssi =
-                            hasRssi
-                                    ? intent.getShortExtra(
-                                            BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE)
-                                    : 0;
+                    if (intent.hasExtra(BluetoothDevice.EXTRA_RSSI)) {
+                        signalStrength.put(device.getAddress(), intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, (short) 0));
+                    }
+                    Short rssi = signalStrength.get(device.getAddress());
                     boolean bonded =
                             ClassicRfcommTransport.safeBondState(device)
                                     == BluetoothDevice.BOND_BONDED;
-                    String name = ClassicRfcommTransport.safeDeviceName(device);
+                    String name = intent.getStringExtra(BluetoothDevice.EXTRA_NAME);
+                    if (name == null) name = ClassicRfcommTransport.safeDeviceName(device);
                     nativeCallbacks.onClassicDeviceFound(
                             nativeScanHandle,
                             device.getAddress(),
                             name != null ? name : "",
                             bonded,
-                            hasRssi,
-                            rssi,
+                            rssi != null,
+                            rssi != null ? rssi : 0,
                             ClassicRfcommTransport.safeDeviceUuids(device));
                 } else if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(action)) {
                     nativeCallbacks.onClassicDiscoveryFinished(nativeScanHandle);

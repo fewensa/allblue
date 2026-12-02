@@ -26,7 +26,7 @@ function host() {
 }
 const name = windows ? "allblue.dll" : process.platform === "darwin" ? "liballblue.dylib" : "liballblue.so";
 const member = join(windows ? "bin" : "lib", name);
-const cargoName = name.replace(".", "_ffi.");
+const legacyLibName = name.replace(".", "_ffi.");
 async function digest(path: string) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(path)) hash.update(chunk);
@@ -59,7 +59,7 @@ async function build(cache: string, target: string, env: NodeJS.ProcessEnv) {
     const dest = join(cache, "from-source", version, target, name);
     await mkdir(dirname(dest), { recursive: true });
     const temp = dest + "." + randomUUID();
-    try { await copyFile(join(out, "release-ffi", cargoName), temp); await rename(temp, dest); }
+    try { await copyFile(join(out, "release-ffi", name), temp); await rename(temp, dest); }
     finally { await rm(temp, { force: true }); }
     return dest;
   });
@@ -93,7 +93,7 @@ async function download(url: string, path: string) {
 export async function resolveLibrary(env: NodeJS.ProcessEnv = process.env,
   pins: Readonly<Record<string, string>> = nativeHashes): Promise<string> {
   if (env.ALLBLUE_LIB_DIR) {
-    for (const file of [name, cargoName]) {
+    for (const file of [name, legacyLibName]) {
       const path = resolve(env.ALLBLUE_LIB_DIR, file);
       if (await regular(path)) return path;
     }

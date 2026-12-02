@@ -355,6 +355,7 @@ mod platform {
                 id: a.connectionID().to_string(),
                 name: Some(a.name().to_string()),
                 detail: ClassicDetail {
+                    class_of_device: None,
                     paired: true,
                     rssi: None,
                     spp_uuids: vec![],
