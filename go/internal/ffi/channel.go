@@ -12,6 +12,7 @@ package ffi
 #cgo windows,386 LDFLAGS: -L${SRCDIR}/lib/windows_386
 #cgo windows,arm64 LDFLAGS: -L${SRCDIR}/lib/windows_arm64
 #cgo LDFLAGS: -lallblue
+#cgo linux LDFLAGS: -ldbus-1
 #cgo darwin LDFLAGS: -lobjc -framework Foundation -framework CoreFoundation -framework CoreBluetooth -framework IOBluetooth -framework IOKit -framework ExternalAccessory
 #include "bridge.h"
 */
