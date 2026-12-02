@@ -107,17 +107,11 @@ pub(crate) mod bluez {
     };
     use dbus::{
         arg::Variant,
-        blocking::{
-            stdintf::org_freedesktop_dbus::{
-                ObjectManagerInterfacesAdded, PropertiesPropertiesChanged,
-            },
-            Connection,
-        },
+        blocking::SyncConnection as Connection,
         channel::{BusType, Channel},
-        message::SignalArgs,
         Path,
     };
-    use std::{collections::HashMap, thread, time::Duration};
+    use std::{thread, time::Duration};
 
     const BLUEZ: &str = "org.bluez";
     const ADAPTER: &str = "org.bluez.Adapter1";
@@ -184,14 +178,16 @@ pub(crate) mod bluez {
 
     pub(crate) fn devices() -> Result<Vec<ClassicDevice>> {
         let bus = Connection::new_system().map_err(bus_error)?;
-        let (Snapshot(objects),): (Snapshot,) = bus
-            .with_proxy(BLUEZ, "/", TIMEOUT)
-            .method_call(
-                "org.freedesktop.DBus.ObjectManager",
-                "GetManagedObjects",
-                (),
-            )
-            .map_err(bus_error)?;
+        let (Snapshot(objects),): (Snapshot,) = allblue_pal::bluez::request(
+            &bus,
+            "/",
+            "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects",
+            &(),
+            TIMEOUT,
+        )
+        .and_then(|reply| reply.read_all())
+        .map_err(bus_error)?;
         Ok(objects
             .values()
             .filter_map(|ifaces| device(ifaces.get(DEVICE)?))
@@ -205,60 +201,66 @@ pub(crate) mod bluez {
         }
     }
 
+    fn sighting(bus: &Connection, msg: dbus::Message, owner: &str) -> Option<ClassicDevice> {
+        if msg.msg_type() != dbus::MessageType::Signal || msg.sender().as_deref() != Some(owner) {
+            return None;
+        }
+        match (msg.interface().as_deref(), msg.member().as_deref()) {
+            (Some("org.freedesktop.DBus.ObjectManager"), Some("InterfacesAdded")) => {
+                let (_, interfaces) = msg.read2::<Path, Interfaces>().ok()?;
+                device(interfaces.get(DEVICE)?)
+            }
+            (Some("org.freedesktop.DBus.Properties"), Some("PropertiesChanged")) => {
+                if msg.get1::<&str>()? != DEVICE {
+                    return None;
+                }
+                let reply = allblue_pal::bluez::request(
+                    bus,
+                    &msg.path()?,
+                    "org.freedesktop.DBus.Properties",
+                    "GetAll",
+                    &(DEVICE,),
+                    TIMEOUT,
+                )
+                .ok()?;
+                device(&reply.read1::<Props>().ok()?)
+            }
+            _ => None,
+        }
+    }
+
     pub(crate) fn start_scan(sink: Arc<dyn ScanSink>) -> Result<Box<dyn DiscoveryBackend>> {
         let mut channel = Channel::get_private(BusType::System).map_err(bus_error)?;
         channel.set_watch_enabled(true);
         let bus = Connection::from(channel);
-        let found = sink.clone();
-        let added = ObjectManagerInterfacesAdded::match_rule(None, None).with_sender(BLUEZ);
-        bus.add_match(
-            added,
-            move |(_, interfaces): (Path<'static>, Interfaces), _, _| {
-                if let Some(device) = interfaces.get(DEVICE).and_then(device) {
-                    found.found(device);
-                }
-                true
-            },
-        )
-        .map_err(bus_error)?;
-        let found = sink.clone();
-        let changed = PropertiesPropertiesChanged::match_rule(None, None).with_sender(BLUEZ);
-        bus.add_match(
-            changed,
-            move |(iface, _, _): (String, Props, Vec<String>), bus, msg| {
-                if iface == DEVICE {
-                    if let Some(path) = msg.path() {
-                        let proxy = bus.with_proxy(BLUEZ, path, TIMEOUT);
-                        if let Ok((p,)) = proxy.method_call::<(Props,), _, _, _>(
-                            "org.freedesktop.DBus.Properties",
-                            "GetAll",
-                            (DEVICE,),
-                        ) {
-                            if let Some(device) = device(&p) {
-                                found.found(device);
-                            }
-                        }
-                    }
-                }
-                true
-            },
-        )
-        .map_err(bus_error)?;
-        let (Snapshot(objects),): (Snapshot,) = bus
-            .with_proxy(BLUEZ, "/", TIMEOUT)
-            .method_call(
-                "org.freedesktop.DBus.ObjectManager",
-                "GetManagedObjects",
-                (),
-            )
+        let daemon = bus.with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", TIMEOUT);
+        let (owner,): (String,) = daemon
+            .method_call("org.freedesktop.DBus", "GetNameOwner", (BLUEZ,))
             .map_err(bus_error)?;
+        for rule in [
+            "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'",
+            "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'",
+        ] {
+            bus.add_match_no_cb(rule).map_err(bus_error)?;
+        }
+        let (Snapshot(objects),): (Snapshot,) = allblue_pal::bluez::request(
+            &bus,
+            "/",
+            "org.freedesktop.DBus.ObjectManager",
+            "GetManagedObjects",
+            &(),
+            TIMEOUT,
+        )
+        .and_then(|reply| reply.read_all())
+        .map_err(bus_error)?;
         let mut adapters = Vec::new();
         for (path, ifaces) in objects {
             if ifaces.get(ADAPTER).and_then(|p| p.get("Powered")?.flag()) != Some(true) {
                 continue;
             }
             let proxy = bus.with_proxy(BLUEZ, path.as_str(), TIMEOUT);
-            let filter = HashMap::from([("Transport", Variant("bredr"))]);
+            let filter = [("Transport", Variant("bredr"))];
+            let filter = dbus::arg::Dict::new(filter);
             proxy
                 .method_call::<(), _, _, _>(ADAPTER, "SetDiscoveryFilter", (filter,))
                 .map_err(bus_error)?;
@@ -279,7 +281,11 @@ pub(crate) mod bluez {
         thread::Builder::new()
             .name("classic-inquiry".into())
             .spawn(move || {
-                if let Err(e) = crate::backend::linux_bluez::process_bus(&bus, &stop) {
+                if let Err(e) = crate::backend::linux_bluez::process_bus(&bus, &stop, |msg| {
+                    if let Some(peer) = sighting(&bus, msg, &owner) {
+                        sink.found(peer);
+                    }
+                }) {
                     sink.report_error(e);
                 }
                 for adapter in adapters {

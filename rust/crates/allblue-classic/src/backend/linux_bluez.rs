@@ -334,13 +334,22 @@ fn channel_from_records(mut attributes: &[u8]) -> Result<u8> {
 #[path = "../../tests/unit/linux.rs"]
 mod tests;
 
-pub(crate) fn process_bus(bus: &dbus::blocking::Connection, stop: &WakePipe) -> Result<()> {
+pub(crate) fn process_bus(
+    bus: &dbus::blocking::SyncConnection,
+    stop: &WakePipe,
+    mut receive: impl FnMut(dbus::Message),
+) -> Result<()> {
     use std::{os::fd::BorrowedFd, time::Duration};
     loop {
         // Messages from synchronous startup calls may already be buffered in libdbus.
         let buffered = bus
-            .process(Duration::ZERO)
+            .channel()
+            .blocking_pop_message(Duration::ZERO)
             .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
+        let again = buffered.is_some();
+        if let Some(message) = buffered {
+            receive(message);
+        }
         if !bus.channel().is_connected() {
             return Err(Error::disconnected());
         }
@@ -355,7 +364,7 @@ pub(crate) fn process_bus(bus: &dbus::blocking::Connection, stop: &WakePipe) -> 
         // SAFETY: this thread exclusively owns the private D-Bus connection, whose fd
         // remains live throughout poll; no D-Bus operation runs concurrently.
         let fd = unsafe { BorrowedFd::borrow_raw(watch.fd) };
-        if poll_fd_interruptible(fd, stop.read_fd(), events, buffered.then(Instant::now))
+        if poll_fd_interruptible(fd, stop.read_fd(), events, again.then(Instant::now))
             .map_err(pal)?
             == PollOutcome::Woken
         {

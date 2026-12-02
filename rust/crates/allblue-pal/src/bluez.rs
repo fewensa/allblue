@@ -86,3 +86,18 @@ impl<'a> Get<'a> for Property {
         })
     }
 }
+
+/// Send a BlueZ call independently of the concrete argument and reply tuple types.
+pub fn request(
+    connection: &dyn dbus::blocking::BlockingSender,
+    path: &str,
+    interface: &str,
+    member: &str,
+    args: &dyn dbus::arg::AppendAll,
+    timeout: std::time::Duration,
+) -> Result<dbus::Message, dbus::Error> {
+    let mut message = dbus::Message::new_method_call("org.bluez", path, interface, member)
+        .map_err(|e| dbus::Error::new_failed(&e))?;
+    args.append(&mut dbus::arg::IterAppend::new(&mut message));
+    connection.send_with_reply_and_block(message, timeout)
+}

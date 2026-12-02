@@ -66,8 +66,8 @@ impl Connection {
         method: &str,
         args: A,
     ) -> Result<R> {
-        self.proxy(path)
-            .method_call(iface, method, args)
+        allblue_pal::bluez::request(&self.inner, path, iface, method, &args, self.timeout)
+            .and_then(|reply| reply.read_all())
             .map_err(error)
     }
 }

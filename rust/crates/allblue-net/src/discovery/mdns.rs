@@ -150,10 +150,11 @@ impl Browser {
                             continue;
                         }
                         found = true;
+                        let Some(txt) = txt else { continue };
                         let mut n = detail(SocketAddr::new(ip, port), *protocol, &self.bind);
                         n.hostname = Some(host.clone());
                         n.service_type = Some(service.clone());
-                        n.txt_records = txt.cloned().unwrap_or_default();
+                        n.txt_records = txt.clone();
                         scan.emit(n)
                     }
                 }

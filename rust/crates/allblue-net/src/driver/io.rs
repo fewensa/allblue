@@ -27,6 +27,10 @@ impl SocketIo {
         datagram: bool,
         destination: Option<SocketAddr>,
     ) -> Result<Self> {
+        #[cfg(target_os = "android")]
+        let locks = crate::hotspot::android::locks(
+            destination.is_some_and(|addr| addr.ip().is_multicast()),
+        )?;
         let socket = Arc::new(s);
         let reader = socket.clone();
         let state = Arc::new(State {
@@ -36,6 +40,8 @@ impl SocketIo {
         let worker = state.clone();
         std::thread::Builder::new()
             .spawn(move || {
+                #[cfg(target_os = "android")]
+                let _locks = locks;
                 // Receive even datagrams above the preferred transmit MTU intact.
                 let mut buf = vec![0; if datagram { 65535 } else { 16384 }];
                 while !worker.closed.load(Ordering::Acquire) {

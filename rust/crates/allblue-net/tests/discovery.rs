@@ -102,7 +102,7 @@ fn dns_sd_resolves_compressed_ptr_srv_txt_address() -> Result<(), Box<dyn std::e
     assert_eq!(&buf[12..n - 4], name("_example._tcp.local"));
     let mut reply = buf[..n].to_vec();
     reply[2] = 0x84;
-    reply[7] = 4;
+    reply[7] = 3;
     let mut instance = vec![4, b'd', b'e', b'm', b'o'];
     instance.extend([0xc0, 12]);
     let owner = name("demo._example._tcp.local");
@@ -112,9 +112,25 @@ fn dns_sd_resolves_compressed_ptr_srv_txt_address() -> Result<(), Box<dyn std::e
     srv.extend(peer.local_addr()?.port().to_be_bytes());
     srv.extend(&host);
     record(&mut reply, &owner, 33, &srv);
-    record(&mut reply, &owner, 16, &[4, b'i', b'd', b'=', 0xff]);
     record(&mut reply, &host, 1, &[127, 0, 0, 1]);
     peer.send_to(&reply, from)?;
+    // Reply to the follow-up TXT question only after the address has been cached.
+    let deadline = std::time::Instant::now() + TIME;
+    loop {
+        peer.set_read_timeout(Some(
+            deadline.saturating_duration_since(std::time::Instant::now()),
+        ))?;
+        let (n, _) = peer.recv_from(&mut buf)?;
+        if n >= 16 && buf[n - 4..n - 2] == 16u16.to_be_bytes() {
+            break;
+        }
+    }
+    assert!(matches!(rx.try_recv(), Err(mpsc::TryRecvError::Empty)));
+    let mut txt = vec![0; 12];
+    txt[2] = 0x84;
+    txt[7] = 1;
+    record(&mut txt, &owner, 16, &[4, b'i', b'd', b'=', 0xff]);
+    peer.send_to(&txt, from)?;
     let d = rx.recv_timeout(TIME)??;
     let DeviceDetail::Net(n) = d.detail else {
         panic!("missing DNS-SD detail")

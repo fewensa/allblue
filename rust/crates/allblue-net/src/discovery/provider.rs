@@ -124,7 +124,11 @@ impl NetDiscoveryProvider {
         }
         #[cfg(target_os = "android")]
         let locks = crate::hotspot::android::locks(
-            !cfg.mdns_service_types.is_empty() || !cfg.udp_probes.is_empty(),
+            !cfg.mdns_service_types.is_empty()
+                || cfg
+                    .udp_probes
+                    .iter()
+                    .any(|probe| !matches!(probe.target, crate::UdpProbeTarget::Unicast(_))),
         )?;
         let mut probes = udp_probe::prepare(&cfg, &links).map_err(error)?;
         let mut dns = mdns::prepare(&cfg, &links).map_err(error)?;
