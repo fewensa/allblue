@@ -78,7 +78,7 @@ final class NativeLibraryLoader {
         }
         if (root == null) throw new IOException("Building from source requires an ALLBlue checkout");
         Path target = Path.of(env.getOrDefault("CARGO_TARGET_DIR", root.resolve("rust/target").toString())).toAbsolutePath();
-        ProcessBuilder build = new ProcessBuilder("cargo", "build", "--release", "--offline",
+        ProcessBuilder build = new ProcessBuilder("cargo", "build", "--profile", "release-ffi", "--offline",
                 "--target-dir", target.toString(), "-p", pkg + "-ffi").directory(root.resolve("rust").toFile());
         build.environment().put("CARGO_BUILD_JOBS", "4");
         Process process = build.inheritIO().start();
@@ -89,7 +89,19 @@ final class NativeLibraryLoader {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted native build", e);
         }
-        return directory(target.resolve("release"), stem);
+        try {
+            return directory(target.resolve("release-ffi"), stem);
+        } catch (IOException primary) {
+            Path fallback = target.resolve("release");
+            if (Files.isDirectory(fallback)) {
+                try {
+                    return directory(fallback, stem);
+                } catch (IOException ignored) {
+                    throw primary;
+                }
+            }
+            throw primary;
+        }
     }
 
     private static Path defaultCache(Map<String, String> env) {
@@ -121,13 +133,12 @@ final class NativeLibraryLoader {
             if ("1".equals(env.get("ALLBLUE_OFFLINE"))) throw new IOException("Offline cache miss for " + asset);
             String pin = pins.getProperty(asset, "");
             if (!pin.matches("[0-9a-f]{64}")) throw new IOException("Missing SHA-256 pin for " + asset);
-            String mirror = env.getOrDefault("ALLBLUE_MIRROR_URL", "https://github.com/fewensa/allblue/releases/download");
             Files.createDirectories(library.getParent());
             Path archive = Files.createTempFile(cache, "release-", ".tmp");
             Path staged = Files.createTempFile(library.getParent(), "library-", ".tmp");
             Path stamp = Files.createTempFile(dest, "marker-", ".tmp");
             try {
-                java.net.URLConnection download = new java.net.URL(mirror + "/" + VERSION + "/" + asset).openConnection();
+                java.net.URLConnection download = new java.net.URL(downloadUrl(env, asset)).openConnection();
                 download.setConnectTimeout(10000);
                 download.setReadTimeout(60000);
                 try (InputStream in = download.getInputStream()) { Files.copy(in, archive, REPLACE_EXISTING); }
@@ -143,6 +154,12 @@ final class NativeLibraryLoader {
                 Files.deleteIfExists(archive);
             }
         }
+    }
+
+    static String downloadUrl(Map<String, String> env, String asset) {
+        String mirror = env.getOrDefault("ALLBLUE_MIRROR_URL", "https://github.com/fewensa/allblue/releases/download")
+                .replaceAll("/+$", "");
+        return mirror + "/" + VERSION + "/" + asset;
     }
 
     private static boolean verified(Path file, Path marker) throws IOException {

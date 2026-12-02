@@ -317,10 +317,27 @@ jobs:
               fi
             done
 
-            gradle -p platforms/android assembleRelease --no-daemon
-            cp platforms/android/build/outputs/aar/*-release.aar \
-              "dist/${pkg}-v${VERSION}-android-universal.aar"
-            python3 scripts/check-size-budgets.py --aar "dist/${pkg}-v${VERSION}-android-universal.aar"
+            gradle --max-workers=4 -p platforms/android -PallblueArtifact="$pkg" clean assembleRelease --no-daemon
+            aar="dist/${pkg}-v${VERSION}-android-universal.aar"
+            cp platforms/android/build/outputs/aar/*-release.aar "$aar"
+            aar_entries=$(unzip -l "$aar")
+            for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+              if ! grep -Fq "jni/${abi}/lib${stem}.so" <<< "$aar_entries"; then
+                echo "Missing jni/${abi}/lib${stem}.so in $aar" >&2
+                exit 1
+              fi
+            done
+            if [ "$pkg" = "allblue-hid" ]; then
+              classes_jar=$(mktemp)
+              unzip -p "$aar" classes.jar > "$classes_jar"
+              jar_entries=$(jar tf "$classes_jar")
+              rm -f "$classes_jar"
+              if grep -q '^io/allblue/android/' <<< "$jar_entries"; then
+                echo "Unexpected io/allblue/android/ classes in $aar" >&2
+                exit 1
+              fi
+            fi
+            python3 scripts/check-size-budgets.py --aar "$aar"
           done
           rm -rf platforms/android/src/main/jniLibs
 

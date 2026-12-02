@@ -96,4 +96,18 @@ class ResolverTest {
             assertFalse(files.anyMatch(p -> p.endsWith(".complete") || p.endsWith(name) || p.toString().endsWith(".tmp")));
         }
     }
+
+    @Test void normalizesTrailingSlashesOnMirrorUrl() throws IOException {
+        String expected = "https://mirror.example/allblue/" + NativeLibraryLoader.VERSION + "/" + asset;
+        assertEquals(expected, NativeLibraryLoader.downloadUrl(
+                Map.of("ALLBLUE_MIRROR_URL", "https://mirror.example/allblue///"), asset));
+        assertEquals(expected, NativeLibraryLoader.downloadUrl(
+                Map.of("ALLBLUE_MIRROR_URL", "https://mirror.example/allblue/"), asset));
+        assertEquals(expected, NativeLibraryLoader.downloadUrl(
+                Map.of("ALLBLUE_MIRROR_URL", "https://mirror.example/allblue"), asset));
+
+        serve(member);
+        env.put("ALLBLUE_MIRROR_URL", temp.resolve("mirror").toUri().toString() + "///");
+        assertArrayEquals(payload, Files.readAllBytes(resolve()));
+    }
 }

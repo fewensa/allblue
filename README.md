@@ -70,7 +70,7 @@ Every SDK implements the same two-stage contract without leaking transport inter
 | **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
 | **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG) | WebUSB |
 | **Serial** *(UART / CDC-ACM)* | Win32 COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | CoreBluetooth | HidHost + USB | WebHID |
+| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | HidHost + USB | WebHID |
 
 ---
 
@@ -272,6 +272,25 @@ Release SHA-256 digests are synchronized across all 9 non-Rust SDK manifests (`c
 - **Apple XCFramework**: `<= 3.2 MiB` raw / `<= 1.4 MiB` zip
 - **Android AAR**: `<= 1.8 MiB` raw / `<= 900 KiB` gzip
 - **WebAssembly (`allblue_wasm.wasm`)**: `<= 90 KiB` raw / `<= 40 KiB` gzip
+
+Release operator hash-pin workflow before pushing a release tag (`vX.Y.Z`):
+
+```sh
+# 1. Trigger a dry-run release build on main to generate dist/manifest.json
+gh workflow run release.yml --ref main -f dry_run=true
+
+# 2. Download the release-dist artifact and sync SHA-256 pins across all 9 non-Rust SDKs
+gh run download <run-id> -n release-dist -D dist
+python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json
+
+# 3. Verify zero pin drift and commit the updated SDK manifests to main
+python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --check
+git add c/ dart/ go/ python/ ts/ jvm/ zig/ dotnet/ swift/
+git commit -m "chore(release): sync SDK SHA-256 pins for vX.Y.Z"
+
+# 4. Push the pure SemVer release tag to publish the GitHub Release
+git tag vX.Y.Z && git push origin main vX.Y.Z
+```
 
 ---
 
