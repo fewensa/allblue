@@ -1,7 +1,7 @@
 #[cfg(any(feature = "ble", feature = "classic"))]
 mod methods;
 use crate::boundary::{guard, invalid};
-use jni::sys::{jint, JavaVM, JNI_ERR, JNI_VERSION_1_6};
+use allblue_pal::jni_ext::sys::{jint, JavaVM, JNI_ERR, JNI_VERSION_1_6};
 use std::ffi::c_void;
 
 /// cbindgen:ignore
@@ -12,25 +12,25 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _reserved: *mut c_void
             return Err(invalid("Missing Java VM"));
         }
         #[cfg(any(feature = "ble", feature = "classic"))]
-        let machine = || {
-            // SAFETY: Android passes the process JavaVM to JNI_OnLoad. These handles borrow that VM.
-            unsafe { jni::JavaVM::from_raw(vm) }.map_err(|_| invalid("Invalid Java VM"))
+        let env = {
+            let mut raw = std::ptr::null_mut();
+            // SAFETY: The VM owns this calling thread during JNI_OnLoad.
+            let rc = unsafe { ((**vm).v1_2.GetEnv)(vm, &mut raw, JNI_VERSION_1_6) };
+            if rc != 0 || raw.is_null() {
+                return Err(invalid("Missing JNI environment"));
+            }
+            // SAFETY: GetEnv succeeded and the wrapper stays within this call.
+            unsafe { allblue_pal::jni_ext::Env::from_raw(raw.cast()) }
         };
-        #[cfg(any(feature = "ble", feature = "classic"))]
-        let current = machine()?;
-        #[cfg(any(feature = "ble", feature = "classic"))]
-        let mut env = current
-            .get_env()
-            .map_err(|_| invalid("Missing JNI environment"))?;
         #[cfg(feature = "ble")]
         {
-            allblue_ble::backend::android_jni::register_java_vm(machine()?)?;
-            methods::ble(&mut env).map_err(|_| invalid("Could not register BLE native methods"))?;
+            allblue_ble::backend::android_jni::register_java_vm(&env)?;
+            methods::ble(&env).map_err(|_| invalid("Could not register BLE native methods"))?;
         }
         #[cfg(feature = "classic")]
         {
-            allblue_classic::backend::android_jni::register_java_vm(machine()?)?;
-            methods::classic(&mut env)
+            allblue_classic::backend::android_jni::register_java_vm(&env)?;
+            methods::classic(&env)
                 .map_err(|_| invalid("Could not register Classic native methods"))?;
         }
         Ok(JNI_VERSION_1_6)

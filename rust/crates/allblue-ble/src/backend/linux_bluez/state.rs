@@ -1,10 +1,10 @@
 use super::bus::{self, Props, DEVICE, MANAGER, PROPERTIES};
 use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result};
 use allblue_pal::unix::WakePipe;
+use dbus::{Message, Path};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Instant;
-use zbus::{zvariant::OwnedObjectPath, Message};
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -103,31 +103,30 @@ impl Link {
             self.end(true);
             return;
         };
-        let header = message.header();
-        let body = message.body();
-        match (
-            header.interface().map(|n| n.as_str()),
-            header.member().map(|n| n.as_str()),
-        ) {
+
+        match (message.interface().as_deref(), message.member().as_deref()) {
             (Some(MANAGER), Some("InterfacesRemoved")) => {
-                if let Ok((removed, names)) = body.deserialize::<(OwnedObjectPath, Vec<String>)>() {
-                    if removed.as_str() == path && names.iter().any(|n| n == DEVICE) {
+                if let Ok((removed, names)) = message.read2::<Path<'_>, Vec<String>>() {
+                    if &*removed == path && names.iter().any(|n| n == DEVICE) {
                         self.end(true)
                     }
                 }
             }
             (Some(PROPERTIES), Some("PropertiesChanged"))
-                if header.path().is_some_and(|p| p.as_str() == path) =>
+                if message.path().is_some_and(|p| &*p == path) =>
             {
-                let Ok((iface, props, invalid)) =
-                    body.deserialize::<(String, Props, Vec<String>)>()
+                let Ok((iface, props, invalid)) = message.read3::<String, Props, Vec<String>>()
                 else {
                     return;
                 };
                 if iface != DEVICE {
                     return;
                 }
-                if props.get("Connected").and_then(|v| bool::try_from(v).ok()) == Some(false) {
+                if props
+                    .get("Connected")
+                    .and_then(allblue_pal::bluez::Property::flag)
+                    == Some(false)
+                {
                     self.end(true);
                 } else if props.contains_key("ServicesResolved")
                     || invalid.iter().any(|n| n == "ServicesResolved")

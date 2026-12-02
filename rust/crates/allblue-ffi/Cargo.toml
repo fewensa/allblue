@@ -25,7 +25,7 @@ allblue-usb = { path = "../allblue-usb", optional = true }
 allblue-serial = { path = "../allblue-serial", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-jni = { version = "0.21", default-features = false }
+allblue-pal = { path = "../allblue-pal" }
 
 [lints.rust]
 unsafe_code = "allow"

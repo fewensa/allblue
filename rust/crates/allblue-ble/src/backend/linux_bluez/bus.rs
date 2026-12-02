@@ -1,10 +1,13 @@
 use allblue_core::{Error, ErrorCode, Result};
+use dbus::arg::{Append, AppendAll, Arg, IterAppend, ReadAll, Variant};
+use dbus::blocking::{Proxy, SyncConnection};
+use dbus::{message::MatchRule, Message, MessageType};
 use std::collections::BTreeMap;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::Duration;
-use zbus::blocking::{connection::Builder, Connection, MessageIterator, Proxy};
-use zbus::zvariant::{OwnedObjectPath, OwnedValue, Value};
-use zbus::{message::Type, MatchRule};
-
 pub(super) const BLUEZ: &str = "org.bluez";
 pub(super) const MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 pub(super) const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
@@ -12,33 +15,80 @@ pub(super) const ADAPTER: &str = "org.bluez.Adapter1";
 pub(super) const DEVICE: &str = "org.bluez.Device1";
 pub(super) const SERVICE: &str = "org.bluez.GattService1";
 pub(super) const CHARACTERISTIC: &str = "org.bluez.GattCharacteristic1";
-pub(super) type Props = BTreeMap<String, OwnedValue>;
-pub(super) type Interfaces = BTreeMap<String, Props>;
-pub(super) type Objects = BTreeMap<String, Interfaces>;
-pub(super) type Options<'a> = BTreeMap<&'a str, Value<'a>>;
+pub(super) use allblue_pal::bluez::{Interfaces, Props};
 
+pub(super) type Objects = BTreeMap<String, Interfaces>;
+/// BlueZ method options share the a{sv} signature even when no keys are set.
+pub(super) enum Options<'a> {
+    Empty,
+    Discovery { duplicate: bool },
+    Write(&'a str),
+}
+
+impl Append for Options<'_> {
+    fn append_by_ref(&self, iter: &mut IterAppend<'_>) {
+        iter.append_dict(
+            &<&str>::signature(),
+            &Variant::<bool>::signature(),
+            |dict| match self {
+                Self::Empty => {}
+                Self::Discovery { duplicate } => {
+                    dict.append_dict_entry(|e| {
+                        e.append("Transport");
+                        e.append(Variant("le"));
+                    });
+                    if *duplicate {
+                        dict.append_dict_entry(|e| {
+                            e.append("DuplicateData");
+                            e.append(Variant(true));
+                        });
+                    }
+                }
+                Self::Write(mode) => dict.append_dict_entry(|e| {
+                    e.append("type");
+                    e.append(Variant(*mode));
+                }),
+            },
+        );
+    }
+}
+pub(super) struct Connection {
+    inner: SyncConnection,
+    timeout: Duration,
+}
+
+impl Connection {
+    pub fn proxy<'a>(&'a self, path: &'a str) -> Proxy<'a, &'a SyncConnection> {
+        self.inner.with_proxy(BLUEZ, path, self.timeout)
+    }
+
+    pub fn call<A: AppendAll, R: ReadAll>(
+        &self,
+        path: &str,
+        iface: &str,
+        method: &str,
+        args: A,
+    ) -> Result<R> {
+        self.proxy(path)
+            .method_call(iface, method, args)
+            .map_err(error)
+    }
+}
 pub(super) fn io(error: impl std::fmt::Display) -> Error {
     Error::new(ErrorCode::Io, error.to_string())
 }
 
-fn name(error: &zbus::Error) -> &str {
-    match error {
-        zbus::Error::MethodError(name, ..) => name.as_str(),
-        _ => "",
-    }
-}
-
-pub(super) fn unavailable(error: &zbus::Error) -> bool {
+pub(super) fn unavailable(error: &dbus::Error) -> bool {
     matches!(
-        name(error),
+        error.name().unwrap_or(""),
         "org.bluez.Error.NotSupported"
             | "org.bluez.Error.NotPermitted"
             | "org.freedesktop.DBus.Error.UnknownMethod"
     )
 }
 
-pub(super) fn error(error: zbus::Error) -> Error {
-    let code = match name(&error) {
+pub(super) fn error(error: dbus::Error) -> Error {
+    let code = match error.name().unwrap_or("") {
         "org.freedesktop.DBus.Error.AccessDenied"
         | "org.bluez.Error.NotAuthorized"
         | "org.bluez.Error.NotPermitted" => ErrorCode::Permission,
@@ -49,56 +99,29 @@ pub(super) fn error(error: zbus::Error) -> Error {
             ErrorCode::Timeout
         }
         "org.bluez.Error.NotConnected" => ErrorCode::Disconnected,
-        _ if matches!(&error, zbus::Error::InputOutput(e) if e.kind() == std::io::ErrorKind::TimedOut) => {
-            ErrorCode::Timeout
-        }
         _ => ErrorCode::Io,
     };
     Error::new(code, error.to_string())
 }
 
 pub(super) fn open(address: Option<&str>, timeout: Duration) -> Result<Connection> {
-    let builder = match address {
-        Some(address) => Builder::address(address),
-        None => Builder::system(),
+    let inner = match address {
+        Some(address) if address.contains('\0') => return Err(io("Invalid bus address")),
+        Some(address) => SyncConnection::new_address(address),
+        None => SyncConnection::new_system(),
     }
-    .map_err(error)?;
-    builder.method_timeout(timeout).build().map_err(|e| {
-        // The socket error can be wrapped with the attempted address.
-        let cause = std::error::Error::source(&e)
-            .and_then(|source| source.downcast_ref::<std::sync::Arc<std::io::Error>>());
-        let code = match cause.map(|e| e.kind()) {
-            Some(std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) => {
-                ErrorCode::Unsupported
-            }
-            Some(std::io::ErrorKind::PermissionDenied) => ErrorCode::Permission,
-            _ => return error(e),
-        };
-        Error::new(code, e.to_string())
-    })
-}
-
-pub(super) fn proxy<'a>(
-    bus: &'a Connection,
-    path: &'a str,
-    interface: &'static str,
-) -> Result<Proxy<'a>> {
-    zbus::blocking::proxy::Builder::new(bus)
-        .destination(BLUEZ)
-        .map_err(error)?
-        .path(path)
-        .map_err(error)?
-        .interface(interface)
-        .map_err(error)?
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .map_err(error)
+    .map_err(|e| match e.name() {
+        Some("org.freedesktop.DBus.Error.FileNotFound" | "org.freedesktop.DBus.Error.NoServer") => {
+            Error::new(ErrorCode::Unsupported, e.to_string())
+        }
+        _ => error(e),
+    })?;
+    Ok(Connection { inner, timeout })
 }
 
 pub(super) fn objects(bus: &Connection) -> Result<Objects> {
-    let wire: std::collections::HashMap<OwnedObjectPath, Interfaces> = proxy(bus, "/", MANAGER)?
-        .call("GetManagedObjects", &())
-        .map_err(error)?;
+    let (wire,): (allblue_pal::bluez::ManagedObjects,) =
+        bus.call("/", MANAGER, "GetManagedObjects", ())?;
     Ok(wire
         .into_iter()
         .map(|(p, ifaces)| (p.to_string(), ifaces))
@@ -115,68 +138,62 @@ pub(super) fn listen(
     backend: &super::adapter::LinuxBluezBackend,
     timeout: Duration,
     value_path: Option<&str>,
-) -> Result<(Connection, MessageIterator)> {
-    // A burst of signals must never fill a method caller's reply queue.
+) -> Result<(Connection, MatchRule<'static>)> {
     let bus = backend.bus(timeout)?;
-    let dbus = zbus::blocking::fdo::DBusProxy::new(&bus).map_err(error)?;
-    let owner: zbus::names::OwnedUniqueName =
-        dbus.inner().call("GetNameOwner", &BLUEZ).map_err(error)?;
-    let mut rule = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .sender(owner)
+    let daemon = bus
+        .inner
+        .with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", timeout);
+    let (owner,): (String,) = daemon
+        .method_call("org.freedesktop.DBus", "GetNameOwner", (BLUEZ,))
         .map_err(error)?;
+    let mut rule = MatchRule::new()
+        .with_type(MessageType::Signal)
+        .with_strict_sender(owner);
     if let Some(path) = value_path {
         rule = rule
-            .path(path)
-            .map_err(error)?
-            .interface(PROPERTIES)
-            .map_err(error)?
-            .member("PropertiesChanged")
-            .map_err(error)?
-            .arg(0, CHARACTERISTIC)
-            .map_err(error)?;
+            .with_path(path.to_owned())
+            .with_interface(PROPERTIES)
+            .with_member("PropertiesChanged");
     }
-    let iterator = MessageIterator::for_match_rule(rule.build(), &bus, None).map_err(error)?;
-    Ok((bus, iterator))
+    bus.inner
+        .add_match_no_cb(&rule.match_str())
+        .map_err(error)?;
+    Ok((bus, rule))
 }
 
 pub(super) struct Listener {
-    bus: Connection,
-    stopped: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    stopped: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Listener {
     pub fn spawn(
         bus: Connection,
-        iterator: MessageIterator,
-        mut accept: impl FnMut(Result<zbus::Message>) + Send + 'static,
+        rule: MatchRule<'static>,
+        mut accept: impl FnMut(Result<Message>) + Send + 'static,
     ) -> Result<Self> {
-        use std::sync::atomic::Ordering;
-        let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = Arc::new(AtomicBool::new(false));
         let stopping = stopped.clone();
         let worker = std::thread::Builder::new()
             .name("bluez-signals".into())
             .spawn(move || {
-                for message in iterator {
-                    if stopping.load(Ordering::Acquire) {
-                        return;
-                    }
-                    match message {
-                        Ok(message) => accept(Ok(message)),
+                while !stopping.load(Ordering::Acquire) {
+                    match bus
+                        .inner
+                        .channel()
+                        .blocking_pop_message(Duration::from_millis(50))
+                    {
+                        Ok(Some(message)) if rule.matches(&message) => accept(Ok(message)),
+                        Ok(_) => {}
                         Err(e) => {
                             accept(Err(error(e)));
-                            return;
+                            break;
                         }
                     }
-                }
-                if !stopping.load(Ordering::Acquire) {
-                    accept(Err(Error::disconnected()));
                 }
             })
             .map_err(io)?;
         Ok(Self {
-            bus,
             stopped,
             worker: Some(worker),
         })
@@ -185,9 +202,7 @@ impl Listener {
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.stopped
-            .store(true, std::sync::atomic::Ordering::Release);
-        let _ = self.bus.clone().close();
+        self.stopped.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
             join(worker);
         }

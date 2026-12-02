@@ -25,7 +25,7 @@ impl LinuxBluezBackend {
         }
     }
 
-    pub(super) fn bus(&self, timeout: Duration) -> Result<zbus::blocking::Connection> {
+    pub(super) fn bus(&self, timeout: Duration) -> Result<bus::Connection> {
         bus::open(self.address.as_deref(), timeout)
     }
 }

@@ -4,137 +4,80 @@ use super::state::{
 };
 use crate::ClassicDevice;
 use allblue_core::{Error, ErrorCode, Result};
-use allblue_pal::jni_ext::JavaVmSlot;
-use jni::{
-    objects::{JByteArray, JClass, JObject, JObjectArray, JString, JValue},
-    sys::{jboolean, jint, jlong},
-    JNIEnv, JavaVM,
+use allblue_pal::{
+    jni_ext::{sys::*, Descriptor, Env, JavaVmSlot, Reply, Return},
+    PalError,
 };
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-const BRIDGE_CLASS: &str = "io/allblue/android/ALLBlueClassicBridge";
-
 static JAVA_VM: JavaVmSlot = JavaVmSlot::new();
 
-pub fn register_java_vm(vm: JavaVM) -> Result<()> {
+#[repr(usize)]
+enum Method {
+    GetBondedDevices,
+    StartDiscovery,
+    StopDiscovery,
+    Connect,
+    Write,
+    CloseConnection,
+}
+
+const METHODS: &[Descriptor] = &[
+    (c"getBondedDevices", c"()[Ljava/lang/String;"),
+    (c"startDiscovery", c"(J)Ljava/lang/String;"),
+    (c"stopDiscovery", c"(J)V"),
+    (
+        c"connect",
+        c"(JLjava/lang/String;Ljava/lang/String;ZJ)Ljava/lang/String;",
+    ),
+    (c"write", c"(J[B)I"),
+    (c"closeConnection", c"(J)V"),
+];
+
+pub fn register_java_vm(env: &Env) -> Result<()> {
     JAVA_VM
-        .install(vm)
+        .install(env, c"io/allblue/android/ALLBlueClassicBridge", METHODS)
         .map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))
 }
 
-fn maybe_install_vm(env: &JNIEnv<'_>) {
-    if let Ok(vm) = env.get_java_vm() {
-        let _ = JAVA_VM.install(vm);
-    }
+fn io(error: PalError) -> Error {
+    Error::new(ErrorCode::Io, error.context)
 }
 
-fn jni_err(context: &str, err: jni::errors::Error) -> Error {
-    Error::new(ErrorCode::Io, format!("{context}: {err}"))
-}
-
-fn check_jni_exception(env: &mut JNIEnv<'_>, context: &str) -> Result<()> {
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-        return Err(Error::new(
-            ErrorCode::Io,
-            format!("{context}: Java exception raised"),
-        ));
-    }
-    Ok(())
-}
-
-fn read_jstring(env: &mut JNIEnv<'_>, value: &JString<'_>) -> String {
-    if value.is_null() {
-        return String::new();
-    }
-    env.get_string(value)
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-fn read_string_array(env: &mut JNIEnv<'_>, array: &JObjectArray<'_>) -> Result<Vec<String>> {
-    if array.is_null() {
-        return Ok(Vec::new());
-    }
-    let len = env
-        .get_array_length(array)
-        .map_err(|e| jni_err("get_array_length", e))?;
-    let mut out = Vec::with_capacity(usize::try_from(len).unwrap_or(0));
-    for i in 0..len {
-        let obj = env
-            .get_object_array_element(array, i)
-            .map_err(|e| jni_err("get_object_array_element", e))?;
-        if obj.is_null() {
-            out.push(String::new());
-        } else {
-            out.push(read_jstring(env, &JString::from(obj)));
-        }
-    }
-    Ok(out)
-}
-
-fn check_optional_error_string(env: &mut JNIEnv<'_>, obj: JObject<'_>) -> Result<()> {
-    if obj.is_null() {
-        return Ok(());
-    }
-    let text = read_jstring(env, &JString::from(obj));
-    if text.is_empty() {
-        Ok(())
-    } else {
-        Err(parse_bridge_error(&text))
+fn bridge_status(reply: Reply) -> Result<()> {
+    match reply {
+        Reply::String(text) if text.is_empty() => Ok(()),
+        Reply::String(text) => Err(parse_bridge_error(&text)),
+        _ => Err(Error::new(ErrorCode::Internal, "Invalid bridge result")),
     }
 }
 
 pub(crate) fn get_bonded_devices() -> Result<Vec<ClassicDevice>> {
-    let mut env = JAVA_VM
-        .attach()
-        .map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))?;
-    let class = env
-        .find_class(BRIDGE_CLASS)
-        .map_err(|e| jni_err("find ALLBlueClassicBridge", e))?;
-    let raw = env
-        .call_static_method(class, "getBondedDevices", "()[Ljava/lang/String;", &[])
-        .map_err(|e| jni_err("ALLBlueClassicBridge.getBondedDevices", e))?;
-    check_jni_exception(&mut env, "getBondedDevices")?;
-    let obj = raw.l().map_err(|e| jni_err("unwrap getBondedDevices", e))?;
-    let entries = read_string_array(&mut env, &JObjectArray::from(obj))?;
+    let env = JAVA_VM.attach().map_err(io)?;
+    let args = [];
+    // SAFETY: getBondedDevices is registered with descriptor ()[Ljava/lang/String;.
+    let reply = unsafe { env.invoke(Method::GetBondedDevices as usize, &args, Return::Strings) }
+        .map_err(io)?;
+    let Reply::Strings(entries) = reply else {
+        return Err(Error::new(ErrorCode::Internal, "Invalid bridge result"));
+    };
     decode_bonded_devices(&entries)
 }
 
 pub(crate) fn start_discovery(handle: u64) -> Result<()> {
-    let mut env = JAVA_VM
-        .attach()
-        .map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))?;
-    let class = env
-        .find_class(BRIDGE_CLASS)
-        .map_err(|e| jni_err("find ALLBlueClassicBridge", e))?;
-    let raw = env
-        .call_static_method(
-            class,
-            "startDiscovery",
-            "(J)Ljava/lang/String;",
-            &[JValue::Long(handle as jlong)],
-        )
-        .map_err(|e| jni_err("ALLBlueClassicBridge.startDiscovery", e))?;
-    check_jni_exception(&mut env, "startDiscovery")?;
-    let obj = raw.l().map_err(|e| jni_err("unwrap startDiscovery", e))?;
-    check_optional_error_string(&mut env, obj)
+    let env = JAVA_VM.attach().map_err(io)?;
+    let args = [jvalue { j: handle as jlong }];
+    // SAFETY: startDiscovery is registered with descriptor (J)Ljava/lang/String;.
+    let reply = unsafe { env.invoke(Method::StartDiscovery as usize, &args, Return::String) }
+        .map_err(io)?;
+    bridge_status(reply)
 }
 
 pub(crate) fn stop_discovery(handle: u64) {
-    let Ok(mut env) = JAVA_VM.attach() else {
-        return;
-    };
-    let Ok(class) = env.find_class(BRIDGE_CLASS) else {
-        return;
-    };
-    let _ = env.call_static_method(
-        class,
-        "stopDiscovery",
-        "(J)V",
-        &[JValue::Long(handle as jlong)],
-    );
-    let _ = env.exception_clear();
+    let Ok(env) = JAVA_VM.attach() else { return };
+    let args = [jvalue { j: handle as jlong }];
+    // SAFETY: stopDiscovery is registered with descriptor (J)V.
+    let _ = unsafe { env.invoke(Method::StopDiscovery as usize, &args, Return::Void) };
 }
 
 pub(crate) fn connect(
@@ -144,57 +87,31 @@ pub(crate) fn connect(
     secure: bool,
     timeout_ms: i64,
 ) -> Result<()> {
-    let mut env = JAVA_VM
-        .attach()
-        .map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))?;
-    let class = env
-        .find_class(BRIDGE_CLASS)
-        .map_err(|e| jni_err("find ALLBlueClassicBridge", e))?;
-    let jaddr = env
-        .new_string(address)
-        .map_err(|e| jni_err("new_string address", e))?;
-    let juuid = env
-        .new_string(spp_uuid)
-        .map_err(|e| jni_err("new_string spp_uuid", e))?;
-    let raw = env
-        .call_static_method(
-            class,
-            "connect",
-            "(JLjava/lang/String;Ljava/lang/String;ZJ)Ljava/lang/String;",
-            &[
-                JValue::Long(handle as jlong),
-                JValue::Object(&jaddr),
-                JValue::Object(&juuid),
-                JValue::Bool(u8::from(secure)),
-                JValue::Long(timeout_ms as jlong),
-            ],
-        )
-        .map_err(|e| jni_err("ALLBlueClassicBridge.connect", e))?;
-    check_jni_exception(&mut env, "connect")?;
-    let obj = raw.l().map_err(|e| jni_err("unwrap connect", e))?;
-    check_optional_error_string(&mut env, obj)
+    let env = JAVA_VM.attach().map_err(io)?;
+    let args = [
+        jvalue { j: handle as jlong },
+        env.string_arg(address).map_err(io)?,
+        env.string_arg(spp_uuid).map_err(io)?,
+        jvalue { z: secure },
+        jvalue { j: timeout_ms },
+    ];
+    // SAFETY: connect is registered with descriptor (JLjava/lang/String;Ljava/lang/String;ZJ)Ljava/lang/String;.
+    let reply =
+        unsafe { env.invoke(Method::Connect as usize, &args, Return::String) }.map_err(io)?;
+    bridge_status(reply)
 }
 
 pub(crate) fn write(handle: u64, bytes: &[u8]) -> Result<usize> {
-    let mut env = JAVA_VM
-        .attach()
-        .map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))?;
-    let class = env
-        .find_class(BRIDGE_CLASS)
-        .map_err(|e| jni_err("find ALLBlueClassicBridge", e))?;
-    let jdata = env
-        .byte_array_from_slice(bytes)
-        .map_err(|e| jni_err("byte_array_from_slice", e))?;
-    let raw = env
-        .call_static_method(
-            class,
-            "write",
-            "(J[B)I",
-            &[JValue::Long(handle as jlong), JValue::Object(&jdata)],
-        )
-        .map_err(|e| jni_err("ALLBlueClassicBridge.write", e))?;
-    check_jni_exception(&mut env, "write")?;
-    let written = raw.i().map_err(|e| jni_err("unwrap write", e))?;
+    let env = JAVA_VM.attach().map_err(io)?;
+    let args = [
+        jvalue { j: handle as jlong },
+        env.bytes_arg(bytes).map_err(io)?,
+    ];
+    // SAFETY: write is registered with descriptor (J[B)I.
+    let reply = unsafe { env.invoke(Method::Write as usize, &args, Return::Int) }.map_err(io)?;
+    let Reply::Int(written) = reply else {
+        return Err(Error::new(ErrorCode::Internal, "Invalid bridge result"));
+    };
     if written < 0 {
         return Err(Error::new(
             decode_error_code(written),
@@ -205,120 +122,96 @@ pub(crate) fn write(handle: u64, bytes: &[u8]) -> Result<usize> {
 }
 
 pub(crate) fn close_connection(handle: u64) {
-    let Ok(mut env) = JAVA_VM.attach() else {
-        return;
-    };
-    let Ok(class) = env.find_class(BRIDGE_CLASS) else {
-        return;
-    };
-    let _ = env.call_static_method(
-        class,
-        "closeConnection",
-        "(J)V",
-        &[JValue::Long(handle as jlong)],
-    );
-    let _ = env.exception_clear();
+    let Ok(env) = JAVA_VM.attach() else { return };
+    let args = [jvalue { j: handle as jlong }];
+    // SAFETY: closeConnection is registered with descriptor (J)V.
+    let _ = unsafe { env.invoke(Method::CloseConnection as usize, &args, Return::Void) };
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeInit<'local>(
-    env: JNIEnv<'local>,
-    _class: JClass<'local>,
+pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeInit(
+    env: Env,
+    _class: jclass,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| maybe_install_vm(&env)));
+    let _ = catch_unwind(AssertUnwindSafe(|| register_java_vm(&env)));
 }
 
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
-pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeOnClassicDeviceFound<
-    'local,
->(
-    mut env: JNIEnv<'local>,
-    _class: JClass<'local>,
+pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeOnClassicDeviceFound(
+    env: Env,
+    _class: jclass,
     scan_handle: jlong,
-    address: JString<'local>,
-    name: JString<'local>,
+    address: jstring,
+    name: jstring,
     bonded: jboolean,
     has_rssi: jboolean,
     rssi: jint,
-    uuids: JObjectArray<'local>,
+    uuids: jobjectArray,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        maybe_install_vm(&env);
+    // SAFETY: The registered callback descriptor supplies the declared Java reference types.
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         let Some(state) = scan_registry().get(scan_handle as u64) else {
             return;
         };
-        let addr = read_jstring(&mut env, &address);
+        let addr = env.string(address).unwrap_or_default();
         if addr.is_empty() {
             return;
         }
-        let dev_name = read_jstring(&mut env, &name);
-        let uuid_list = read_string_array(&mut env, &uuids).unwrap_or_default();
+        let dev_name = env.string(name).unwrap_or_default();
+        let uuid_list = env.strings(uuids).unwrap_or_default();
         let rssi_opt =
-            (has_rssi != 0).then_some(rssi.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16);
-        let device = build_found_device(addr, dev_name, bonded != 0, rssi_opt, uuid_list);
+            has_rssi.then_some(rssi.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16);
+        let device = build_found_device(addr, dev_name, bonded, rssi_opt, uuid_list);
         state.on_found(device);
     }));
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeOnClassicDiscoveryFinished<
-    'local,
->(
-    env: JNIEnv<'local>,
-    _class: JClass<'local>,
+pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeOnClassicDiscoveryFinished(
+    env: Env,
+    _class: jclass,
     _scan_handle: jlong,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| maybe_install_vm(&env)));
+    let _ = catch_unwind(AssertUnwindSafe(|| register_java_vm(&env)));
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeOnClassicData<
-    'local,
->(
-    env: JNIEnv<'local>,
-    _class: JClass<'local>,
+pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeOnClassicData(
+    env: Env,
+    _class: jclass,
     conn_handle: jlong,
-    data: JByteArray<'local>,
+    data: jbyteArray,
     length: jint,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        maybe_install_vm(&env);
+    // SAFETY: The registered callback descriptor supplies the declared Java reference types.
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         let Some(state) = session_registry().get(conn_handle as u64) else {
             return;
         };
         if data.is_null() || length <= 0 {
             return;
         }
-        let Ok(array_len) = env.get_array_length(&data) else {
-            return;
-        };
-        let clamped = usize::try_from(length.min(array_len)).unwrap_or(0);
-        if clamped == 0 {
-            return;
-        }
-        let mut raw = vec![0i8; clamped];
-        if env.get_byte_array_region(&data, 0, &mut raw).is_ok() {
-            let bytes: Vec<u8> = raw.into_iter().map(|b| b as u8).collect();
-            state.push_data(&bytes);
+        if let Ok(bytes) = env.bytes(data, length) {
+            if !bytes.is_empty() {
+                state.push_data(&bytes);
+            }
         }
     }));
 }
 
 #[no_mangle]
-pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeOnClassicDisconnected<
-    'local,
->(
-    mut env: JNIEnv<'local>,
-    _class: JClass<'local>,
+pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueClassicBridge_nativeOnClassicDisconnected(
+    env: Env,
+    _class: jclass,
     conn_handle: jlong,
     error_code: jint,
-    message: JString<'local>,
+    message: jstring,
 ) {
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        maybe_install_vm(&env);
+    // SAFETY: The registered callback descriptor supplies the declared Java reference types.
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         if let Some(state) = session_registry().get(conn_handle as u64) {
-            let msg = read_jstring(&mut env, &message);
+            let msg = env.string(message).unwrap_or_default();
             state.on_disconnected(error_code, msg);
         }
     }));

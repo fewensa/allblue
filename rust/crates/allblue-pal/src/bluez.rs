@@ -1,0 +1,84 @@
+//! Property types consumed by the two BlueZ transports.
+use dbus::{
+    arg::{Arg, ArgType, Get, Iter, Variant},
+    Path, Signature,
+};
+use std::collections::BTreeMap;
+
+pub type Props = BTreeMap<String, Property>;
+pub type Interfaces = BTreeMap<String, Props>;
+pub type ManagedObjects = BTreeMap<Path<'static>, Interfaces>;
+
+pub enum Property {
+    String(String),
+    Strings(Vec<String>),
+    Flag(bool),
+    Rssi(i16),
+    Bytes(Vec<u8>),
+    Manufacturer(Vec<(u16, Vec<u8>)>),
+    Other,
+}
+
+impl Property {
+    pub fn text(&self) -> Option<&str> {
+        if let Self::String(s) = self {
+            Some(s)
+        } else {
+            None
+        }
+    }
+    pub fn flag(&self) -> Option<bool> {
+        if let Self::Flag(b) = self {
+            Some(*b)
+        } else {
+            None
+        }
+    }
+    pub fn rssi(&self) -> Option<i16> {
+        if let Self::Rssi(n) = self {
+            Some(*n)
+        } else {
+            None
+        }
+    }
+    pub fn strings(&self) -> Option<&[String]> {
+        if let Self::Strings(s) = self {
+            Some(s)
+        } else {
+            None
+        }
+    }
+}
+
+impl Arg for Property {
+    const ARG_TYPE: ArgType = ArgType::Variant;
+    fn signature() -> Signature<'static> {
+        Variant::<bool>::signature()
+    }
+}
+
+impl<'a> Get<'a> for Property {
+    fn get(iter: &mut Iter<'a>) -> Option<Self> {
+        let mut value = iter.recurse(ArgType::Variant)?;
+        Some(match value.arg_type() {
+            ArgType::String => Self::String(value.get()?),
+            ArgType::Boolean => Self::Flag(value.get()?),
+            ArgType::Int16 => Self::Rssi(value.get()?),
+            ArgType::Array => match &*value.signature() {
+                "as" => Self::Strings(value.get()?),
+                "ay" => Self::Bytes(value.get()?),
+                "a{qv}" => {
+                    let entries: BTreeMap<u16, Variant<Iter<'_>>> = value.get()?;
+                    Self::Manufacturer(
+                        entries
+                            .into_iter()
+                            .filter_map(|(id, mut item)| Some((id, item.0.get::<Vec<u8>>()?)))
+                            .collect(),
+                    )
+                }
+                _ => Self::Other,
+            },
+            _ => Self::Other,
+        })
+    }
+}
