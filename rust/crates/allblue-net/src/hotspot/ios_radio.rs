@@ -110,11 +110,12 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let temporary = cfg.join_once;
     let target = cfg.ssid.text().to_owned();
     let callback = RcBlock::new(move |e: *mut AnyObject| {
-        // SAFETY: the optional NSError is valid for the duration of this callback.
-        let code = e
-            .is_null()
-            .then_some(0isize)
-            .unwrap_or_else(|| unsafe { msg_send![&*e, code] });
+        let code = if e.is_null() {
+            0isize
+        } else {
+            // SAFETY: the framework lends the NSError to this callback.
+            unsafe { msg_send![&*e, code] }
+        };
         if tx.send(code).is_err() && temporary && code == 0 {
             remove(&target)
         }

@@ -99,7 +99,10 @@ pub(crate) mod bluez {
     use super::*;
     use allblue_core::DiscoveryBackend;
     use allblue_pal::{
-        bluez::{Interfaces, ManagedObjects, Property, Props},
+        bluez::{
+            snapshot::{Interfaces, Properties as Props, Snapshot},
+            Property,
+        },
         unix::WakePipe,
     };
     use dbus::{
@@ -166,20 +169,22 @@ pub(crate) mod bluez {
     #[cfg(test)]
     #[test]
     fn class_only_peer_is_discoverable() {
-        let props = Props::from([
+        let props: Props = [
             (
                 "Address".into(),
                 Property::String("01:23:45:67:89:AB".into()),
             ),
             ("Class".into(), Property::Uint32(0x240404)),
-        ]);
+        ]
+        .into_iter()
+        .collect();
         let detail = device(&props).map(|peer| peer.detail);
         assert_eq!(detail.and_then(|d| d.class_of_device), Some(0x240404));
     }
 
     pub(crate) fn devices() -> Result<Vec<ClassicDevice>> {
         let bus = Connection::new_system().map_err(bus_error)?;
-        let (objects,): (ManagedObjects,) = bus
+        let (Snapshot(objects),): (Snapshot,) = bus
             .with_proxy(BLUEZ, "/", TIMEOUT)
             .method_call(
                 "org.freedesktop.DBus.ObjectManager",
@@ -239,7 +244,7 @@ pub(crate) mod bluez {
             },
         )
         .map_err(bus_error)?;
-        let (objects,): (ManagedObjects,) = bus
+        let (Snapshot(objects),): (Snapshot,) = bus
             .with_proxy(BLUEZ, "/", TIMEOUT)
             .method_call(
                 "org.freedesktop.DBus.ObjectManager",
@@ -247,12 +252,12 @@ pub(crate) mod bluez {
                 (),
             )
             .map_err(bus_error)?;
-        let mut adapters: Vec<Path<'static>> = vec![];
+        let mut adapters = Vec::new();
         for (path, ifaces) in objects {
             if ifaces.get(ADAPTER).and_then(|p| p.get("Powered")?.flag()) != Some(true) {
                 continue;
             }
-            let proxy = bus.with_proxy(BLUEZ, &path, TIMEOUT);
+            let proxy = bus.with_proxy(BLUEZ, path.as_str(), TIMEOUT);
             let filter = HashMap::from([("Transport", Variant("bredr"))]);
             proxy
                 .method_call::<(), _, _, _>(ADAPTER, "SetDiscoveryFilter", (filter,))
@@ -278,7 +283,7 @@ pub(crate) mod bluez {
                     sink.report_error(e);
                 }
                 for adapter in adapters {
-                    let proxy = bus.with_proxy(BLUEZ, adapter, TIMEOUT);
+                    let proxy = bus.with_proxy(BLUEZ, adapter.as_str(), TIMEOUT);
                     let _: std::result::Result<(), _> =
                         proxy.method_call(ADAPTER, "StopDiscovery", ());
                 }

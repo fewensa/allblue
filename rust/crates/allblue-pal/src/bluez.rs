@@ -1,4 +1,6 @@
 //! Property types consumed by the two BlueZ transports.
+#[path = "bluez_snapshot.rs"]
+pub mod snapshot;
 use dbus::{
     arg::{Arg, ArgType, Get, Iter, Variant},
     Path, Signature,
