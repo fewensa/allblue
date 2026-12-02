@@ -9,7 +9,7 @@ repository.workspace = true
 readme = "README.md"
 
 [dependencies]
-allblue-pal = { version = "0.1.1", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.0", path = "../allblue-pal" }
 futures-core = "0.3"
 
 [target.'cfg(target_os = "android")'.dependencies]

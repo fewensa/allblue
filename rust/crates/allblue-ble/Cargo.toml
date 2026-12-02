@@ -21,13 +21,13 @@ expect_used = "deny"
 async = ["allblue-core/async"]
 
 [dependencies]
-allblue-core = { version = "0.1.1", path = "../allblue-core" }
+allblue-core = { version = "0.2.0", path = "../allblue-core" }
 
 [target.'cfg(target_os = "android")'.dependencies]
-allblue-pal = { version = "0.1.1", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.0", path = "../allblue-pal" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-allblue-pal = { version = "0.1.1", path = "../allblue-pal", features = ["dbus"] }
+allblue-pal = { version = "0.2.0", path = "../allblue-pal", features = ["dbus"] }
 libc = "0.2"
 rustix = { version = "1", features = ["net"] }
 dbus = { version = "0.9", features = ["stdfd"] }
@@ -40,7 +40,7 @@ windows = { version = "0.58", features = [
 ] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-allblue-pal = { version = "0.1.1", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.0", path = "../allblue-pal" }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSError", "NSObject", "NSString", "NSUUID", "NSValue"] }
 objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "CBCentralManager", "CBManager", "CBPeripheral", "CBAttribute", "CBCharacteristic", "CBPeer", "CBService", "CBUUID", "CBAdvertisementData", "CBCentralManagerConstants", "dispatch2"] }
