@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 
+from inspect_packages import npm_tarball
 from catalog import ADDONS, DESKTOP, NPM, NUGET, PACKAGES, PLATFORMS, member, metadata, require
 
 
@@ -72,6 +73,8 @@ def pack_npm(version, dry, out):
                 run("npm", "pack", "--dry-run", cwd=stage)
             output = subprocess.check_output(["npm", "pack", "--json", "--pack-destination", out], cwd=stage)
             tarball = out / json.loads(output)[0]["filename"]
+            if pkg in ("net", "allblue"):
+                npm_tarball(tarball, name, version, Path("dist"))
             if not dry and not metadata("npm", name, version):
                 run("npm", "publish", tarball, "--provenance", "--access", "public", cwd=stage)
 

@@ -130,6 +130,7 @@ final class Fixture {
             do { _ = try await task.value; throw Failure("Cancelled read succeeded") }
             catch is CancellationError {}
             try equal(DispatchTime.now().uptimeNanoseconds - cancel < 250_000_000, true)
+        case "ASSERT_NET_TRANSPORT": try equal(Transport.net.rawValue, Int32(n(0)))
         case "ASSERT_ELAPSED":
             if elapsed < UInt64(n(0)) || elapsed >= UInt64(n(1)) { throw Failure("Elapsed \(elapsed)ms") }
         case "HID_OUTPUT": try await hid.writeOutputReport(reportId: UInt8(n(0)), data: bytes(a[1]))

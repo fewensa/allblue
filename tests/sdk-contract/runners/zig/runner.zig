@@ -64,6 +64,7 @@ const Op = enum {
     SET_CUSTOM_FLOW,
     UNSET_CUSTOM_FLOW,
     ASSERT_CLOSE,
+    ASSERT_NET_TRANSPORT,
     ASSERT_ELAPSED,
     HID_OUTPUT,
     ASSERT_OUTPUT,
@@ -253,6 +254,7 @@ const Fixture = struct {
             .ASSERT_CLOSE => {
                 self.channel.?.close();
             },
+            .ASSERT_NET_TRANSPORT => try check(@intFromEnum(ab.Transport.net) == try number(i32, args[0])),
             .ASSERT_ELAPSED => try check(self.elapsed >= try number(u64, args[0]) * std.time.ns_per_ms and
                 self.elapsed < try number(u64, args[1]) * std.time.ns_per_ms),
             .HID_OUTPUT, .HID_SEND_FEATURE, .PEER_INPUT => {

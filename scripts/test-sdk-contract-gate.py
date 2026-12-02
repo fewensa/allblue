@@ -44,6 +44,7 @@ class GateTests(unittest.TestCase):
                 self.assertEqual("credit_stall_partial" in expected, flags["write_stall_timeout"], mode)
                 self.assertEqual("hid_short_buffer_retries" in expected, flags["hid"], mode)
                 self.assertIn("driver_timeout_partial", expected)
+                self.assertEqual(expected["net_transport_wire_code"], 1)
 
     def test_invalid_operation_argument_and_duplicate_id(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -72,6 +73,10 @@ class GateTests(unittest.TestCase):
             text = read(path, *args, **kwargs)
             if path == ROOT / "zig/src/types.zig":
                 return text.replace("custom_flow = 1000", "custom_flow = 999")
+            if path == ROOT / "swift/Sources/ALLBlue/NetEndpoints.swift":
+                return text.replace("public struct UdpEndpoint", "private struct UdpEndpoint")
+            if path == ROOT / "ts/packages/core/src/device.ts":
+                return text.replace("net: 5", "net: 6")
             if path == ROOT / "ts/packages/miniapp/src/channel.ts":
                 return text.replace("async clearReadBuffer(", "async clearOtherBuffer(")
             return text
@@ -79,7 +84,9 @@ class GateTests(unittest.TestCase):
         schema = json.loads((CONTRACT / "surface-schema.json").read_text())
         with patch.object(Path, "read_text", mutated):
             errors = surface["audit"](ROOT, schema)
-        self.assertEqual(len(errors), 2, errors)
+        self.assertEqual(len(errors), 4, errors)
+        self.assertTrue(any("swift net.UdpEndpoint" in e for e in errors))
+        self.assertTrue(any("Transport.Net expected 5, got 6" in e for e in errors))
         self.assertTrue(any("WriteMode.CustomFlow expected 1000, got 999" in e for e in errors))
         self.assertTrue(any("ts-miniapp channel.clearReadBuffer" in e for e in errors))
 

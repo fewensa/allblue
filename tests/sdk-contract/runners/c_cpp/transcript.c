@@ -189,6 +189,8 @@ static void execute(Case *c, char **args) {
         CHECK(sdk_read(s, b, i, j, &n) == k);
     } else if (IS("ASSERT_EXACT_STATUS")) {
         CHECK(sdk_exact(s, b, i, j) == k);
+    } else if (IS("ASSERT_NET_TRANSPORT")) {
+        CHECK(sdk_net_transport() == i);
     } else if (IS("ASSERT_ELAPSED")) {
         CHECK(c->elapsed >= i && c->elapsed < j);
     } else if (IS("ASSERT_WRITE")) {

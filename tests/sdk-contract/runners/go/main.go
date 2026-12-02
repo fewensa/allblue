@@ -176,6 +176,8 @@ func (f *fixture) execute(op string, a []string) {
 			panic("pending read ignored deadline")
 		}
 		must(ch.SetReadDeadline(time.Time{}))
+	case "ASSERT_NET_TRANSPORT":
+		equal(int(ab.TransportNet), number(a[0]))
 	case "ASSERT_ELAPSED":
 		if f.elapsed < duration(a[0]) || f.elapsed >= duration(a[1]) {
 			panic(fmt.Sprintf("elapsed %v outside %v", f.elapsed, a))

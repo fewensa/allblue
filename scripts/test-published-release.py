@@ -38,6 +38,7 @@ import swift_dist
 import live
 verify = load("verify-published-release")
 fixtures = load("test-resolver-faults")
+packaging = load("test-release-packaging")
 V = "0.1.1"
 
 
@@ -158,10 +159,12 @@ class Packages(unittest.TestCase):
         for pkg in ("miniapp", "allblue"):
             source = SCRIPTS.parent / "ts/packages" / pkg / "package.json"
             doc = json.loads(stage.rewrite_manifest(source, V))
-            inspect.miniapp_dependencies(doc["name"], doc["dependencies"], V)
+            inspect.npm_dependencies(doc["name"], doc["dependencies"], V)
             with self.assertRaises(ValueError):
-                inspect.miniapp_dependencies(doc["name"], {}, V)
-        self.assertIn("npm @allbluex/miniapp", dict(verify.published(self.root, V)))
+                inspect.npm_dependencies(doc["name"], {}, V)
+        checks = dict(verify.published(self.root, V))
+        for name in ("npm @allbluex/miniapp", "npm @allbluex/net", "crates.io allblue-net", "pub.dev allblue_net"):
+            self.assertIn(name, checks)
 
     def test_workspace_rewrite(self):
         path = self.root / "package.json"
@@ -302,6 +305,15 @@ class Packages(unittest.TestCase):
     def test_staged_maven_payload_checks(self):
         with contextlib.redirect_stdout(io.StringIO()):
             fixtures.manifests(self.dist)
+        aar = self.dist / catalog.asset_name("allblue", V, "android-universal")
+        classes = io.BytesIO()
+        with zipfile.ZipFile(classes, "w") as jar:
+            for name in inspect.ANDROID_CLASSES:
+                jar.writestr("io/allblue/" + name + ".class", b"fixture")
+        with zipfile.ZipFile(aar, "a") as archive:
+            archive.writestr("classes.jar", classes.getvalue())
+            for name in catalog.layout("allblue", "android-universal")[1]:
+                archive.writestr(name.replace("liballblue.so", "liballblue_jni.so"), b"fixture")
         repo = self.root / "maven-dryrun-dist"
         pins = "".join(f"{name}={digest}\n" for pkg in catalog.PACKAGES
                        for name, digest in inspect.package_hashes(self.dist, pkg).items())
@@ -323,6 +335,8 @@ class Packages(unittest.TestCase):
                     archive.writestr("Fixture.class", b"fixture")
                     if artifact == "allblue-jni":
                         archive.writestr("io/allblue/native-hashes.properties", pins)
+                        for name, platform in inspect.JNI_TARGETS.items():
+                            archive.writestr("io/allblue/jni/" + name, packaging.native_header(platform))
             for file in (path, pom):
                 Path(str(file) + ".sha256").write_text(catalog.sha256(file))
         check = dict(verify.staged(self.root, V))["GitHub Packages Maven"]

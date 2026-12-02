@@ -7,7 +7,7 @@ import tempfile
 from urllib.error import HTTPError
 
 from catalog import MAVEN, PACKAGES, asset_name, maven_path, sha256
-from inspect_packages import maven_repo, release_dist
+from inspect_packages import desktop_jni, maven_repo, release_dist
 import live
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,6 +49,10 @@ def publish(version, dist, staging=None):
     release_dist(dist, version)
     sync_hashes(dist / "manifest.json")
     args = gradle_args(version, aars=[dist / asset_name(pkg, version, "android-universal") for pkg in PACKAGES])
+    resources = Path("jni-resources").resolve()
+    desktop_jni({p.relative_to(resources).as_posix(): p.read_bytes()
+                 for p in resources.rglob("*") if p.is_file()})
+    args.append(f"-PallblueJniResourcesDir={resources}")
     if staging is None:
         with tempfile.TemporaryDirectory() as cache:
             tasks = missing_tasks(version, dist, Path(cache))

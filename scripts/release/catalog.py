@@ -19,11 +19,11 @@ CRATES = (
 )
 DART = (
     ("allblue_core", "allblue_hid"),
-    ("allblue_ble", "allblue_classic", "allblue_usb", "allblue_serial", "allblue_flutter"),
+    ("allblue_ble", "allblue_classic", "allblue_usb", "allblue_serial", "allblue_net", "allblue_flutter"),
     ("allblue",),
 )
 NPM = {"core": "@allbluex/core", "node": "@allbluex/node", "web": "@allbluex/web",
-       "miniapp": "@allbluex/miniapp", "hid": "@allbluex/hid", "allblue": "allbluex"}
+       "net": "@allbluex/net", "miniapp": "@allbluex/miniapp", "hid": "@allbluex/hid", "allblue": "allbluex"}
 ADDONS = {"node": "allblue_node.node", "hid": "allblue_hid_node.node"}
 PLATFORMS = [f"{os}-{arch}" for os in ("linux", "darwin", "win32") for arch in ("x64", "arm64")]
 DESKTOP = {

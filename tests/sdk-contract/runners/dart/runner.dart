@@ -140,6 +140,8 @@ class Fixture {
         await ch.close();
       case 'SCHEDULE_CLOSE':
         closing = Future<void>.delayed(ms(0), ch.close);
+      case 'ASSERT_NET_TRANSPORT':
+        if (Transport.net.code != n(0)) throw StateError('Net transport code');
       case 'ASSERT_ELAPSED':
         if (elapsed < n(0) || elapsed >= n(1))
           throw StateError('Elapsed ${elapsed}ms');

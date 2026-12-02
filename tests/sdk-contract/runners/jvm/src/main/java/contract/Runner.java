@@ -77,6 +77,9 @@ public final class Runner {
         case "ASSERT_CANCEL_PENDING": ops.cancel(n(a[0])); break;
         case "ASSERT_WRITE": case "ASSERT_WRITE_ERROR":
             status(() -> ops.write(bytes(a[0])), n(a[a.length-1]), op.endsWith("ERROR") ? a[1] : null); break;
+        case "ASSERT_NET_TRANSPORT":
+            if (Transport.NET.code() != n(a[0])) throw new AssertionError("Net transport code");
+            break;
         case "ASSERT_ELAPSED":
             if (elapsed < n(a[0]) || elapsed >= n(a[1])) throw new AssertionError("Elapsed " + elapsed + "ms");
             break;

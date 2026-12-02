@@ -53,7 +53,10 @@ jobs:
         run: python3 scripts/check-hygiene.py
 
       - name: Test release packaging and verification
-        run: python3 scripts/test-published-release.py
+        run: |
+          python3 scripts/sync-versions.py --check
+          python3 scripts/test-release-packaging.py
+          python3 scripts/test-published-release.py
 
   build-linux:
     name: Build Linux (glibc 2.17 Multi-Arch)
@@ -85,6 +88,12 @@ jobs:
         with: {node-version: '24', package-manager-cache: false}
       - name: Build Node-API v8 addons
         run: python scripts/release/prebuilds.py
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: '17'}
+      - name: Build desktop JNI bridges
+        run: python scripts/release/build_jni.py
+      - uses: actions/upload-artifact@v7
+        with: {name: jni-linux, path: jni-resources/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
         with: {name: addons-linux, path: node-prebuilds/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
@@ -117,6 +126,12 @@ jobs:
         with: {node-version: '24', package-manager-cache: false}
       - name: Build Node-API v8 addons
         run: python scripts/release/prebuilds.py
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: '17'}
+      - name: Build desktop JNI bridges
+        run: python scripts/release/build_jni.py
+      - uses: actions/upload-artifact@v7
+        with: {name: jni-windows, path: jni-resources/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
         with: {name: addons-windows, path: node-prebuilds/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
@@ -146,6 +161,12 @@ jobs:
         with: {node-version: '24', package-manager-cache: false}
       - name: Build Node-API v8 addons
         run: python scripts/release/prebuilds.py
+      - uses: actions/setup-java@v6
+        with: {distribution: temurin, java-version: '17'}
+      - name: Build desktop JNI bridges
+        run: python scripts/release/build_jni.py
+      - uses: actions/upload-artifact@v7
+        with: {name: jni-apple, path: jni-resources/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
         with: {name: addons-apple, path: node-prebuilds/, if-no-files-found: error}
       - uses: actions/upload-artifact@v7
@@ -482,6 +503,8 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/download-artifact@v8
         with: {name: release-dist, path: dist}
+      - uses: actions/download-artifact@v8
+        with: {pattern: jni-*, path: jni-resources, merge-multiple: true}
       - uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: '17'}
       - run: python3 scripts/release/publish_maven.py

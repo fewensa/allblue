@@ -102,7 +102,8 @@ def audit(root, schema):
                     issues.append(f"{sdk} {group}.{name}: missing public declaration ({', '.join(files)})")
     sys.path.insert(0, str(ROOT / "tests/sdk-contract"))
     from wire_surface import audit_wire
-    return issues + audit_wire(root, schema["wire"])
+    from net_surface import audit_net
+    return issues + audit_wire(root, schema["wire"]) + audit_net(root, schema["members"]["net"], source)
 
 
 if __name__ == "__main__":

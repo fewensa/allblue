@@ -2,7 +2,11 @@
 
 struct Allocation {
     Allocation *next;
-    max_align_t alignment;
+    union {
+        long double floating;
+        long long integer;
+        void *pointer;
+    } alignment;
 };
 void *arena_alloc(Arena *a, size_t count, size_t size) {
     if (!count) return NULL;

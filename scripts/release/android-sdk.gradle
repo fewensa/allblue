@@ -1,0 +1,11 @@
+// Package the standalone Android channel API with its matching native libraries.
+allprojects {
+    plugins.withId('com.android.library') {
+        android.sourceSets.main {
+            for (module in ['allblue-api', 'allblue-jni', 'allblue-java', 'allblue-android']) {
+                java.srcDir(rootProject.file("../../jvm/${module}/src/main/java"))
+            }
+        }
+        android.defaultConfig.consumerProguardFiles(rootProject.file('../../jvm/allblue-android/consumer-rules.pro'))
+    }
+}

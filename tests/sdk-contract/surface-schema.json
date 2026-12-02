@@ -29,6 +29,13 @@
       "watchInputReports",
       "clearReadBuffer",
       "close"
+    ],
+    "net": [
+      "TcpEndpoint",
+      "UdpEndpoint",
+      "NetDetail",
+      "NetDiscoveryOptions",
+      "WifiHotspot"
     ]
   },
   "wire": {
@@ -63,7 +70,8 @@
       "Ble": 1,
       "Classic": 2,
       "Usb": 3,
-      "Serial": 4
+      "Serial": 4,
+      "Net": 5
     },
     "ConnectionState": {
       "Connecting": 0,

@@ -157,6 +157,7 @@ fn channel_case(async_mode: bool, steps: &[Vec<&str>]) {
                 assert_eq!(watchers[step[1]].try_read(&mut buf).unwrap(), data.len());
                 assert_eq!(buf, data);
             }
+            "ASSERT_NET_TRANSPORT" => assert_eq!(Transport::Net as usize, num(step[1])),
             "ASSERT_ELAPSED" => assert!(
                 elapsed >= ms(step[1]) && elapsed < ms(step[2]),
                 "{elapsed:?}"

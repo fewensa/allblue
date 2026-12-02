@@ -1,0 +1,9 @@
+{
+  "suite": "net_transport",
+  "cases": [
+    {"id": "net_transport_wire_code", "steps": [
+      {"op":"open_channel","ring_capacity":64,"write_mode":"default","max_packet_size":64},
+      {"op":"assert_net_transport","code":5}
+    ]}
+  ]
+}

@@ -9,7 +9,7 @@ from contextlib import AsyncExitStack
 
 from allblue import errors
 from allblue.channel import AsyncChannel
-from allblue.types import ConnectionState, CustomFlowConfig, FlowDecision, WriteMode
+from allblue.types import ConnectionState, CustomFlowConfig, FlowDecision, Transport, WriteMode
 from peer import hid_peer, open_channel, open_hid, output, packet, peer, profile
 
 ERRORS = (None, errors.InvalidArgError, errors.NotFoundError, errors.PermissionError,
@@ -151,6 +151,8 @@ class Case:
             except asyncio.CancelledError:
                 return
             raise AssertionError("read completed after cancellation")
+        elif op == "ASSERT_NET_TRANSPORT":
+            equal(Transport.NET.value, int(args[0]))
         elif op == "ASSERT_ELAPSED":
             if not int(args[0]) <= self.elapsed < int(args[1]):
                 raise AssertionError(f"{self.elapsed:.2f} ms outside {args}")

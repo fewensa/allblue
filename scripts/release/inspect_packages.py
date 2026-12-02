@@ -1,5 +1,6 @@
 """Inspect final package payloads, including native data and target architectures."""
 import ast
+import io
 import json
 from pathlib import Path
 import re
@@ -89,6 +90,9 @@ def native_linkage(dist, version):
 def dart_archive(archive, pkg):
     entries = {m.name.removeprefix("./"): m for m in archive.getmembers() if m.isfile()}
     require("pubspec.yaml" in entries, f"Missing {pkg} pubspec")
+    if pkg == "allblue_net":
+        for path in ("lib/allblue_net.dart", "lib/src/net_transport.dart"):
+            require(path in entries, f"Missing {pkg}/{path}")
     if pkg == "allblue_flutter":
         java = "android/src/main/java/io/allblue/"
         for source in ("flutter/ALLBlueFlutterPlugin", "android/ALLBlueAndroidHost",
@@ -115,7 +119,40 @@ def addon(data, platform):
     else:
         offset, = struct.unpack_from("<I", data, 60)
         valid = data.startswith(b"MZ") and data[offset:offset+4] == b"PE\0\0" and struct.unpack_from("<H", data, offset+4)[0] == (0xaa64 if arm else 0x8664)
-    require(valid, f"Wrong Node addon architecture: {platform}")
+    require(valid, f"Wrong native library architecture: {platform}")
+
+
+# Resource keys must match NativeLibraryLoader.platform() and Java's os.arch.
+JNI_TARGETS = {
+    "linux-amd64/liballblue_jni.so": "linux-x64",
+    "linux-aarch64/liballblue_jni.so": "linux-arm64",
+    "windows-amd64/allblue_jni.dll": "win32-x64",
+    "windows-aarch64/allblue_jni.dll": "win32-arm64",
+    "macos-x86_64/liballblue_jni.dylib": "darwin-x64",
+    "macos-aarch64/liballblue_jni.dylib": "darwin-arm64",
+}
+
+
+def desktop_jni(files):
+    for suffix, platform in JNI_TARGETS.items():
+        name = "io/allblue/jni/" + suffix
+        require(name in files, f"Missing desktop JNI bridge: {name}")
+        addon(files[name], platform)
+
+
+ANDROID_CLASSES = ("android/ALLBlueAndroid", "android/ALLBlueNetBridge", "android/ALLBlueWifiHotspotBridge",
+                   "core/ALLBlueChannel", "java/NativeChannel", "jni/CoreNative", "jni/NetNative")
+
+
+def android_payload(archive, pkg):
+    libraries = layout(pkg, "android-universal")[1]
+    if pkg == "allblue":
+        libraries += [n.replace("/liballblue.so", "/liballblue_jni.so") for n in libraries]
+        with zipfile.ZipFile(io.BytesIO(archive.read("classes.jar"))) as classes:
+            for name in ANDROID_CLASSES:
+                require("io/allblue/" + name + ".class" in classes.namelist(), f"Missing Android class: {name}")
+    exact((n for n in archive.namelist() if n.startswith("jni/") and n.endswith(".so")),
+          libraries, f"{pkg} Android JNI libraries")
 
 
 def prebuilds(directory):
@@ -146,8 +183,7 @@ def maven_package(repo, artifact, version, dist):
         if ext == "aar":
             pkg = artifact.removesuffix("-android")
             require(not pom.findall("{*}dependencies/{*}dependency"), f"Unexpected AAR dependencies: {artifact}")
-            exact((n for n in archive.namelist() if n.startswith("jni/") and n.endswith(".so")),
-                  layout(pkg, "android-universal")[1], f"{artifact} JNI libraries")
+            android_payload(archive, pkg)
             require(sha256(path) == sha256(dist / asset_name(pkg, version, "android-universal")),
                     f"Wrong release AAR: {artifact}")
         else:
@@ -157,6 +193,8 @@ def maven_package(repo, artifact, version, dist):
                                   for name, digest in package_hashes(dist, pkg).items())
                 exact(archive.read("io/allblue/native-hashes.properties").decode().splitlines(),
                       expected, "Maven native hashes")
+                desktop_jni({n: archive.read(n) for n in archive.namelist()
+                             if n.startswith("io/allblue/jni/") and n.endswith((".dll", ".so", ".dylib"))})
 
 
 def maven_repo(repo, version, dist):
@@ -168,16 +206,19 @@ def maven_repo(repo, version, dist):
                     f"Wrong Maven checksum: {path.name}")
 
 
-def miniapp_dependencies(name, dependencies, version):
+def npm_dependencies(name, dependencies, version):
     if name == NPM["miniapp"]:
         require(dependencies == {NPM["core"]: version}, "Unexpected miniapp dependencies")
+    elif name == NPM["net"]:
+        require(dependencies == {NPM["core"]: version, NPM["node"]: version}, "Incorrect net dependencies")
     elif name == NPM["allblue"]:
+        require(dependencies.get(NPM["net"]) == version, "Incorrect umbrella net dependency")
         require(dependencies.get(NPM["miniapp"]) == version, "Incorrect umbrella miniapp dependency")
 
 
-def miniapp_exports(archive, doc):
-    direct = doc["name"] == NPM["miniapp"]
-    stem, key = ("index", ".") if direct else ("miniapp", "./miniapp")
+def package_exports(archive, doc, pkg):
+    direct = doc["name"] == NPM[pkg]
+    stem, key = ("index", ".") if direct else (pkg, "./" + pkg)
     entries = doc["exports"][key]
     files = archive.getnames()
     for condition, runtime, types in (("import", "mjs", "d.mts"), ("require", "js", "d.ts")):
@@ -186,8 +227,8 @@ def miniapp_exports(archive, doc):
             require(entries[condition][field] == "./" + path and "package/" + path in files,
                     f"Missing {doc['name']} {key} {condition} {field}")
     if direct:
-        require("package/README.md" in files, "Missing miniapp README")
-        require(not any(f.endswith((".wasm", ".node")) for f in files), "Unexpected miniapp binary")
+        require("package/README.md" in files, f"Missing {pkg} README")
+        require(not any(f.endswith((".wasm", ".node")) for f in files), f"Unexpected {pkg} binary")
 
 
 def npm_tarball(path, name, version, dist, nodes=None):
@@ -197,9 +238,10 @@ def npm_tarball(path, name, version, dist, nodes=None):
         doc = json.loads(manifest)
         require((doc["name"], doc["version"]) == (name, version) and b"workspace:*" not in manifest,
                 f"Invalid npm manifest: {name}")
-        if pkg in ("miniapp", "allblue"):
-            miniapp_dependencies(name, doc.get("dependencies", {}), version)
-            miniapp_exports(archive, doc)
+        npm_dependencies(name, doc.get("dependencies", {}), version)
+        for subpath in ("miniapp", "net"):
+            if pkg in (subpath, "allblue"):
+                package_exports(archive, doc, subpath)
         if pkg in ADDONS:
             native = "allblue" if pkg == "node" else "allblue-hid"
             expected = package_hashes(dist, native).items()

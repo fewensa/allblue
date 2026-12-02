@@ -99,6 +99,9 @@ def stage_dart_archive(path, pkg):
         diagnostics = [line for line in result.stdout.splitlines()
                        if line.startswith(("ERR ", "MSG ", "    | * ", "version solving failed"))]
         raise RuntimeError(f"{pkg} publish dry-run failed: " + "\n".join(diagnostics[-20:]))
+    if pkg == "allblue_net":
+        require("Package has 0 warnings." in result.stdout, f"{pkg} dry-run reported warnings")
+    print(f"Verified pub publish dry-run for {pkg}", flush=True)
     lines = iter(result.stdout.splitlines())
     require(any("Creating .tar.gz stream containing:" in line for line in lines), f"No pub archive list: {pkg}")
     out = Path("dart-readiness")
