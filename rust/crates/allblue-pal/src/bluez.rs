@@ -14,6 +14,7 @@ pub enum Property {
     Strings(Vec<String>),
     Flag(bool),
     Rssi(i16),
+    Uint32(u32),
     Bytes(Vec<u8>),
     Manufacturer(Vec<(u16, Vec<u8>)>),
     Other,
@@ -63,6 +64,7 @@ impl<'a> Get<'a> for Property {
         Some(match value.arg_type() {
             ArgType::String => Self::String(value.get()?),
             ArgType::Boolean => Self::Flag(value.get()?),
+            ArgType::UInt32 => Self::Uint32(value.get()?),
             ArgType::Int16 => Self::Rssi(value.get()?),
             ArgType::Array => match &*value.signature() {
                 "as" => Self::Strings(value.get()?),

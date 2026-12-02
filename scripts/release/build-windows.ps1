@@ -16,9 +16,9 @@ foreach ($entry in $targets) {
     $stage = Join-Path $env:RUNNER_TEMP "win-$pkg-$($entry.arch)"
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
     New-Item -ItemType Directory -Force -Path "$stage/bin", "$stage/lib", "$stage/include/allblue" | Out-Null
-    Copy-Item "$out/${stem}_ffi.dll" "$stage/bin/${stem}.dll"
-    Copy-Item "$out/${stem}_ffi.dll.lib" "$stage/lib/${stem}.dll.lib"
-    Copy-Item "$out/${stem}_ffi.lib" "$stage/lib/${stem}_static.lib"
+    Copy-Item "$out/${stem}.dll" "$stage/bin/${stem}.dll"
+    Copy-Item "$out/${stem}.dll.lib" "$stage/lib/${stem}.dll.lib"
+    Copy-Item "$out/${stem}.lib" "$stage/lib/${stem}_static.lib"
     Copy-Item "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
     $archive = "dist/${pkg}-v$($env:VERSION)-windows-$($entry.arch).zip"
     python -c "import pathlib, zipfile; root = pathlib.Path(r'$stage'); z = zipfile.ZipFile(r'$archive', 'w', zipfile.ZIP_DEFLATED); [z.write(p, p.relative_to(root).as_posix()) for p in sorted(root.rglob('*')) if p.is_file()]; z.close()"

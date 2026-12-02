@@ -9,10 +9,12 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tarfile
 import sys
 import time
 import tomllib
 
+from inspect_packages import dart_archive
 from catalog import CRATES, DART, metadata, require
 
 
@@ -88,6 +90,31 @@ def publish_crate(pkg, version):
             return
 
 
+def stage_dart_archive(path, pkg):
+    # Pub lists the exact archive inputs in verbose dry-run output, including its ignore rules.
+    tool = "flutter" if pkg == "allblue_flutter" else "dart"
+    result = subprocess.run([tool, "pub", "publish", "--dry-run", "--verbose"], cwd=path,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if result.returncode:
+        diagnostics = [line for line in result.stdout.splitlines()
+                       if line.startswith(("ERR ", "MSG ", "    | * ", "version solving failed"))]
+        raise RuntimeError(f"{pkg} publish dry-run failed: " + "\n".join(diagnostics[-20:]))
+    lines = iter(result.stdout.splitlines())
+    require(any("Creating .tar.gz stream containing:" in line for line in lines), f"No pub archive list: {pkg}")
+    out = Path("dart-readiness")
+    out.mkdir(exist_ok=True)
+    target = out / (pkg + ".tar.gz")
+    with tarfile.open(target, "w:gz") as archive:
+        for line in lines:
+            if not line.startswith("    | "):
+                break
+            member = Path(line[6:])
+            if member.is_file():
+                archive.add(member, arcname=member.relative_to(path), recursive=False)
+    with tarfile.open(target) as archive:
+        dart_archive(archive, pkg)
+
+
 def publish(registry, version, dry, root=Path("."), hashes=None):
     waves = CRATES if registry == "crates" else DART
     packages = [pkg for wave in waves for pkg in wave]
@@ -110,7 +137,11 @@ def publish(registry, version, dry, root=Path("."), hashes=None):
                 if not dry and ready(registry, pkg, version):
                     continue
                 if registry == "dart":
-                    run("dart", "pub", "publish", "--dry-run" if dry else "--force", cwd=path)
+                    if dry:
+                        stage_dart_archive(path, pkg)
+                    else:
+                        tool = "flutter" if pkg == "allblue_flutter" else "dart"
+                        run(tool, "pub", "publish", "--force", cwd=path)
                 else:
                     publish_crate(pkg, version)
             if not dry:
@@ -119,7 +150,8 @@ def publish(registry, version, dry, root=Path("."), hashes=None):
         receipt = {"version": version, "packages": packages}
         if registry == "dart":
             receipt["hashes"] = hashes
-        Path(f"{registry}-readiness.json").write_text(json.dumps(receipt))
+        directory = Path("dart-readiness" if registry == "dart" else ".")
+        (directory / f"{registry}-readiness.json").write_text(json.dumps(receipt))
 
 
 def publish_dart(version, dry):

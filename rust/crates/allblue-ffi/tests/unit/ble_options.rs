@@ -36,6 +36,19 @@ fn custom_endpoint_owns_uuids_and_drains_its_parser() -> Result<()> {
         ivt_fallback_on_credit_timeout: 1,
         write_stall_timeout_ms: 20,
     };
+    for profile in [0, 1000] {
+        let service_only = allblue_ble_open_opts_t {
+            profile,
+            write_uuid: std::ptr::null(),
+            ..opts
+        };
+        // SAFETY: the descriptor borrows the same live strings and parser as opts.
+        let (scoped, parsers) = unsafe { endpoint(service_only)? };
+        assert_eq!(scoped.service_uuid, Some("abcd".parse()?));
+        assert_eq!(scoped.write_property, WritePropertyMode::WithResponse);
+        assert_eq!(scoped.flow_uuid, Some("5678".parse()?));
+        parsers.close();
+    }
     // SAFETY: the descriptor and all strings outlive conversion and the synchronous parser calls.
     let (ep, parsers) = unsafe { endpoint(opts)? };
     assert_eq!(ep.preferred_mtu, Some(185));

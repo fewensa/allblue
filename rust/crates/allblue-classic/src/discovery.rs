@@ -126,7 +126,9 @@ pub(crate) mod bluez {
 
     fn device(p: &Props) -> Option<ClassicDevice> {
         // BlueZ provides Class for BR/EDR devices. LE-only peers carry Appearance instead.
-        p.get("Class")?;
+        let Property::Uint32(class) = *p.get("Class")? else {
+            return None;
+        };
         let mut spp_uuids: Vec<_> = p
             .get("UUIDs")
             .and_then(Property::strings)
@@ -152,12 +154,27 @@ pub(crate) mod bluez {
                 .or_else(|| p.get("Name")?.text())
                 .map(str::to_owned),
             detail: ClassicDetail {
+                class_of_device: Some(class),
                 paired: p.get("Paired").and_then(Property::flag).unwrap_or(false),
                 rssi: p.get("RSSI").and_then(Property::rssi),
                 spp_uuids,
                 mfi_protocols: vec![],
             },
         })
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn class_only_peer_is_discoverable() {
+        let props = Props::from([
+            (
+                "Address".into(),
+                Property::String("01:23:45:67:89:AB".into()),
+            ),
+            ("Class".into(), Property::Uint32(0x240404)),
+        ]);
+        let detail = device(&props).map(|peer| peer.detail);
+        assert_eq!(detail.and_then(|d| d.class_of_device), Some(0x240404));
     }
 
     pub(crate) fn devices() -> Result<Vec<ClassicDevice>> {
@@ -173,7 +190,6 @@ pub(crate) mod bluez {
         Ok(objects
             .values()
             .filter_map(|ifaces| device(ifaces.get(DEVICE)?))
-            .filter(|d| d.detail.paired || !d.detail.spp_uuids.is_empty())
             .collect())
     }
 

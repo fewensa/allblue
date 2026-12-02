@@ -34,7 +34,7 @@ func (cfg Config) build(ctx context.Context, a artifact) (string, error) {
 		}
 		stem := strings.ReplaceAll(a.pkg, "-", "_")
 		if runtime.GOOS == "windows" {
-			return Stage(filepath.Join(target, "release-ffi", stem+"_ffi.lib"), dst)
+			return Stage(filepath.Join(target, "release-ffi", stem+".lib"), dst)
 		}
 		temp, err := os.MkdirTemp(cfg.Cache, "slim-")
 		if err != nil {
@@ -42,7 +42,7 @@ func (cfg Config) build(ctx context.Context, a artifact) (string, error) {
 		}
 		defer os.RemoveAll(temp)
 		slim := filepath.Join(temp, a.name)
-		err = run(ctx, filepath.Join(cfg.Root, "scripts", "slim-staticlib.sh"), "--crate", a.pkg, "--input", filepath.Join(target, "release-ffi", "lib"+stem+"_ffi.a"), "--output", slim)
+		err = run(ctx, filepath.Join(cfg.Root, "scripts", "slim-staticlib.sh"), "--crate", a.pkg, "--input", filepath.Join(target, "release-ffi", "lib"+stem+".a"), "--output", slim)
 		if err != nil {
 			return err
 		}

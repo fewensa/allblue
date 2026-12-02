@@ -36,7 +36,7 @@ build_slice() {
         echo "$target" > "$binary"
     else
         "$root/scripts/slim-staticlib.sh" --crate "$pkg" --target "$target" \
-            --input "$target_dir/$target/release-ffi/lib${stem}_ffi.a" --output "$binary"
+            --input "$target_dir/$target/release-ffi/lib${stem}.a" --output "$binary"
     fi
 }
 

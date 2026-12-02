@@ -89,6 +89,11 @@ pub struct BleEndpoint {
     pub device_id: String,
     pub profile: BleProfile,
     pub preferred_mtu: Option<u16>,
+    /// Restrict automatic characteristic selection to this service.
+    pub service_uuid: Option<Uuid>,
+    pub notify_uuid: Option<Uuid>,
+    pub flow_uuid: Option<Uuid>,
+    pub write_property: WritePropertyMode,
     pub custom_profile: Option<CustomProfile>,
     pub connect_timeout: Duration,
     pub channel: ChannelConfig,
@@ -104,6 +109,10 @@ impl BleEndpoint {
             device_id: device_id.into(),
             profile: BleProfile::Auto,
             preferred_mtu: None,
+            service_uuid: None,
+            notify_uuid: None,
+            flow_uuid: None,
+            write_property: WritePropertyMode::Auto,
             custom_profile: None,
             connect_timeout: Duration::from_secs(10),
             channel: ChannelConfig {

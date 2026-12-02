@@ -206,10 +206,10 @@ def build_ffi(target_dir, triple=None, offline=False):
     slim = ROOT / "scripts/slim-staticlib.sh"
     for pkg in PACKAGES:
         stem = pkg.replace("-", "_")
-        archive = output / f"lib{stem}_ffi.a"
+        archive = output / f"lib{stem}.a"
         if archive.is_file() and slim.exists() and (not triple or "linux" in triple or "apple" in triple):
             args = [str(slim), "--crate", pkg, "--input", str(archive),
-                    "--output", str(output / f"lib{stem}.a")]
+                    "--output", str(output / f"lib{stem}.slim.a")]
             subprocess.run(args + (["--target", triple] if triple else []), check=True, env=env)
     return output
 
@@ -220,7 +220,7 @@ def source_library(cache, version, pkg, target, primary):
     with locked(cache / ".lock"):
         output = build_ffi(Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "rust/target")).resolve(),
                            offline=True)
-        built = output / primary.name.replace(".", "_ffi.", 1)
+        built = output / primary.name
         if not built.is_file():
             raise FileNotFoundError(f"Cargo did not produce the requested {pkg} library: {built}")
         dest = cache / "from-source" / version / target

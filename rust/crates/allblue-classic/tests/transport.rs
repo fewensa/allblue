@@ -12,7 +12,12 @@ use std::{
 
 #[test]
 fn addresses_accept_common_forms() -> Result<()> {
-    for text in ["01:23:45:67:89:ab", "01-23-45-67-89-AB", "0123456789ab"] {
+    for text in [
+        "01:23:45:67:89:ab",
+        "01-23-45-67-89-AB",
+        "0123456789ab",
+        "Bluetooth#BluetoothAA:BB:CC:DD:EE:FF-01:23:45:67:89:AB",
+    ] {
         assert_eq!(parse_address(text)?, [1, 0x23, 0x45, 0x67, 0x89, 0xab]);
     }
     for text in [
@@ -21,6 +26,7 @@ fn addresses_accept_common_forms() -> Result<()> {
         "AA:BB:CC:DD:EE:+F",
         "01234567890g",
         "0123456789a",
+        "Bluetooth#Bluetooth01:23:45:67:89:AB-invalid",
     ] {
         assert!(matches!(parse_address(text), Err(e) if e.code() == ErrorCode::InvalidArg));
     }
@@ -84,6 +90,7 @@ fn device(id: &str) -> ClassicDevice {
         id: id.into(),
         name: None,
         detail: ClassicDetail {
+            class_of_device: None,
             paired: true,
             rssi: Some(-45),
             spp_uuids: vec!["aabbccdd-0001-4000-8000-010203040506".into()],

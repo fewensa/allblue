@@ -38,7 +38,7 @@ const releaseLibName = windows
     ? "liballblue_hid.dylib"
     : "liballblue_hid.so";
 const archiveMember = join(windows ? "bin" : "lib", releaseLibName);
-const cargoLibName = releaseLibName.replace(".", "_ffi.");
+const legacyLibName = releaseLibName.replace(".", "_ffi.");
 
 async function sha256File(path: string): Promise<string> {
   const hash = createHash("sha256");
@@ -112,7 +112,7 @@ async function buildFromSource(
     await mkdir(dirname(dest), { recursive: true });
     const temp = `${dest}.${randomUUID()}`;
     try {
-      await copyFile(join(outDir, "release-ffi", cargoLibName), temp);
+      await copyFile(join(outDir, "release-ffi", releaseLibName), temp);
       await rename(temp, dest);
     } finally {
       await rm(temp, { force: true });
@@ -164,13 +164,13 @@ export async function resolveHidLibrary(
 ): Promise<string> {
   // Step 1: Explicit ALLBLUE_LIB_DIR override (dev / air-gapped / CI).
   if (env.ALLBLUE_LIB_DIR) {
-    for (const candidate of [releaseLibName, cargoLibName]) {
+    for (const candidate of [releaseLibName, legacyLibName]) {
       const full = resolve(env.ALLBLUE_LIB_DIR, candidate);
       if (await isRegularFile(full)) {
         return full;
       }
     }
-    throw new Error(`Missing ${releaseLibName} (or ${cargoLibName}) in ALLBLUE_LIB_DIR`);
+    throw new Error(`Missing ${releaseLibName} (or ${legacyLibName}) in ALLBLUE_LIB_DIR`);
   }
 
   const target = hostTarget();

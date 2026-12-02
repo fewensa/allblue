@@ -20,7 +20,7 @@ for pkg in allblue allblue-hid; do
     scripts/build-slim-ffi.sh "$triple" "${pkg}-ffi"
     so="platforms/android/src/main/jniLibs/${abi}/lib${stem}.so"
     mkdir -p "$(dirname "$so")"
-    cp "rust/target/$triple/release-ffi/lib${stem}_ffi.so" "$so"
+    cp "rust/target/$triple/release-ffi/lib${stem}.so" "$so"
     if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "x86_64" ]; then
       "$readelf" -l "$so" | awk '/^[[:space:]]*LOAD/{if ($NF != "0x4000") exit 1}'
     fi

@@ -67,6 +67,10 @@ PY
 
 verify() {
     if [[ "$family" == apple ]]; then
+        xcrun nm -uj "$1" > "$tmp/undefined"
+        if grep -E '^_?rust_' "$tmp/undefined" >&2; then
+            die "Undefined Rust symbols in $1"
+        fi
         xcrun nm -gjU "$1"
     else
         "${NM:-nm}" -g --defined-only -j "$1"

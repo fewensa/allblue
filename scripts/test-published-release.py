@@ -12,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import tarfile
 import unittest
 from unittest.mock import MagicMock, call, patch
 import zipfile
@@ -38,6 +39,46 @@ import live
 verify = load("verify-published-release")
 fixtures = load("test-resolver-faults")
 V = "0.1.0"
+
+
+class NativeAndDartArchives(unittest.TestCase):
+    def test_windows_dll_and_import_library_use_the_shipped_names(self):
+        for stem in ("allblue", "allblue_hid"):
+            names = (f"bin/{stem}.dll", f"lib/{stem}.dll.lib")
+            for stale in (*names, None):
+                with self.subTest(stem=stem, stale=stale), zipfile.ZipFile(io.BytesIO(), "w") as archive:
+                    for name in names:
+                        archive.writestr(name, b"allblue_ffi.dll" if name == stale else stem.encode() + b".dll")
+                    if stale:
+                        with self.assertRaisesRegex(ValueError, "references"):
+                            inspect.windows_linkage(archive, stem)
+                    else:
+                        inspect.windows_linkage(archive, stem)
+
+    def test_dart_archive_requires_packaged_plugin_and_framework_paths(self):
+        self.assertIn("pub.dev allblue_flutter", dict(verify.published(Path(self.enterContext(
+            tempfile.TemporaryDirectory())), V)))
+        for contents, error in [
+            ({"android/build.gradle": b"srcDir '../../../../platforms/android'"}, "Out-of-archive"),
+            ({"darwin/plugin.podspec": b"'Frameworks/ALLBlue.xcframework'"}, "Missing Frameworks"),
+            ({"darwin/plugin.podspec": b"'Frameworks/ALLBlue.xcframework'",
+              "darwin/Frameworks/ALLBlue.xcframework/Info.plist": b"plist"}, None),
+        ]:
+            with tarfile.open(fileobj=io.BytesIO(), mode="w:") as writer:
+                for name, data in {"pubspec.yaml": b"name: allblue_core", **contents}.items():
+                    item = tarfile.TarInfo(name)
+                    item.size = len(data)
+                    writer.addfile(item, io.BytesIO(data))
+                stream = writer.fileobj
+            stream.seek(0)
+            with tarfile.open(fileobj=stream) as archive:
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        inspect.dart_archive(archive, "allblue_core")
+                else:
+                    inspect.dart_archive(archive, "allblue_core")
+                with self.assertRaisesRegex(ValueError, "Missing allblue_flutter bridge"):
+                    inspect.dart_archive(archive, "allblue_flutter")
 
 
 class CratePublishing(unittest.TestCase):

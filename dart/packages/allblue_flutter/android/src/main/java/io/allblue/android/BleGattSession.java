@@ -6,6 +6,8 @@ import android.bluetooth.BluetoothProfile;
 import io.allblue.android.BleGattTransport.CharacteristicSnapshot;
 import io.allblue.android.BleGattTransport.ServiceSnapshot;
 import io.allblue.android.BleGattTransport.SessionCallbacks;
+import io.allblue.android.BleGattOperations.GattOp;
+import io.allblue.android.BleGattOperations.OpKind;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,32 +41,6 @@ final class BleGattSession {
 
     private static final int MAX_BUSY_RETRIES = 8;
 
-    enum OpKind {
-        REQUEST_MTU,
-        DISCOVER_SERVICES,
-        ENABLE_NOTIFICATIONS,
-        WRITE_CHAR,
-        READ_RSSI
-    }
-
-    private static final class GattOp {
-        final OpKind kind;
-        final String serviceUuid;
-        final String charUuid;
-        final int writeType;
-        final byte[] payload;
-        boolean completed;
-        int busyRetries;
-
-        GattOp(OpKind kind, String serviceUuid, String charUuid, int writeType, byte[] payload) {
-            this.kind = kind;
-            this.serviceUuid = serviceUuid;
-            this.charUuid = charUuid;
-            this.writeType = writeType;
-            this.payload = payload;
-        }
-    }
-
     private final long connHandle;
     private final SessionCallbacks callbacks;
     private final Runnable onClosed;
@@ -75,6 +51,7 @@ final class BleGattSession {
     private final AtomicBoolean disconnectNotified = new AtomicBoolean(false);
 
     private volatile BleGattTransport transport;
+    private final int requestedMtu;
     private volatile int negotiatedMtu = DEFAULT_MTU;
     private volatile boolean writeReady = true;
 
@@ -84,6 +61,11 @@ final class BleGattSession {
     private boolean busyWaitingForCallback;
 
     BleGattSession(long connHandle, SessionCallbacks callbacks, Runnable onClosed) {
+        this(connHandle, callbacks, onClosed, REQUESTED_MTU);
+    }
+
+    BleGattSession(long connHandle, SessionCallbacks callbacks, Runnable onClosed, int mtu) {
+        this.requestedMtu = Math.max(DEFAULT_MTU, Math.min(REQUESTED_MTU, mtu));
         this.connHandle = connHandle;
         this.callbacks = callbacks;
         this.onClosed = onClosed;
@@ -181,6 +163,23 @@ final class BleGattSession {
         }
         drainQueue();
         return null;
+    }
+
+    String readCharacteristic(String service, String characteristic) {
+        synchronized (queueLock) {
+            if (closed.get()) return ALLBlueBleBridge.formatError(ALLBlueBleBridge.ERR_DISCONNECTED, "Closed GATT session");
+            Integer props = charPropertiesByKey.get(charKey(service, characteristic));
+            if (props == null) return ALLBlueBleBridge.formatError(ALLBlueBleBridge.ERR_NOT_FOUND, "Unknown characteristic");
+            if ((props & BluetoothGattCharacteristic.PROPERTY_READ) == 0) return ALLBlueBleBridge.formatError(ALLBlueBleBridge.ERR_UNSUPPORTED, "Characteristic is not readable");
+            opQueue.addLast(new GattOp(OpKind.READ_CHAR, service, characteristic, 0, null));
+        }
+        drainQueue();
+        return null;
+    }
+
+    void handleRead(byte[] value, int status) {
+        if (completeActiveOp(OpKind.READ_CHAR) != null) callbacks.onRead(connHandle, value, status);
+        drainQueue();
     }
 
     String readRssi() {
@@ -357,6 +356,8 @@ final class BleGattSession {
         drainQueue();
     }
 
+    static void safeDisconnectAndClose(BleGattTransport gatt) { BleGattOperations.safeDisconnectAndClose(gatt); }
+
     void close() {
         boolean wasConnected;
         synchronized (queueLock) {
@@ -431,6 +432,15 @@ final class BleGattSession {
                 return executeEnableNotifications(gatt, op, sdkInt);
             case WRITE_CHAR:
                 return executeWriteChar(gatt, op, sdkInt);
+            case READ_CHAR:
+                try {
+                    if (gatt.readCharacteristic(op.serviceUuid, op.charUuid)) return false;
+                } catch (RuntimeException ignored) {
+                    // Complete the queue entry on a synchronous transport failure.
+                }
+                clearFailedActiveOp(op);
+                callbacks.onRead(connHandle, null, ALLBlueBleBridge.ERR_IO);
+                return true;
             case READ_RSSI:
                 return executeReadRssi(gatt, op);
             default:
@@ -441,7 +451,7 @@ final class BleGattSession {
     private boolean executeRequestMtu(BleGattTransport gatt, GattOp op) {
         boolean started;
         try {
-            started = gatt.requestMtu(REQUESTED_MTU);
+            started = gatt.requestMtu(requestedMtu);
         } catch (RuntimeException ex) {
             started = false;
         }
@@ -573,19 +583,6 @@ final class BleGattSession {
         }
         if (shouldNotify) {
             callbacks.onWriteReady(connHandle);
-        }
-    }
-
-    static void safeDisconnectAndClose(BleGattTransport gatt) {
-        try {
-            gatt.disconnect();
-        } catch (RuntimeException ignored) {
-            // Best-effort disconnect prior to releasing the clientIf slot.
-        }
-        try {
-            gatt.close();
-        } catch (RuntimeException ignored) {
-            // Best-effort close to avoid leaking Android's 32-client GATT pool.
         }
     }
 

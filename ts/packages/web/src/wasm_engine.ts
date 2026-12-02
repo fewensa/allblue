@@ -146,14 +146,14 @@ function validateExports(raw: WebAssembly.Exports): WasmExports {
       throw new InternalError(`allblue_wasm.wasm is missing required export ${name}`);
     }
   }
-  const exports = raw as unknown as WasmExports;
-  const abi = exports.allblue_wasm_abi_version();
+  const wasmExports = raw as unknown as WasmExports;
+  const abi = wasmExports.allblue_wasm_abi_version();
   if (abi !== WASM_ABI_VERSION) {
     throw new InternalError(
       `Unsupported allblue_wasm ABI version ${abi}; expected ${WASM_ABI_VERSION}`,
     );
   }
-  return exports;
+  return wasmExports;
 }
 
 async function instantiateFromSource(source: WasmSource): Promise<WebAssembly.Instance> {
@@ -201,11 +201,11 @@ function defaultWasmSource(): WasmSource {
 export async function loadWasmRuntime(source?: WasmSource): Promise<WasmRuntime> {
   if (source !== undefined) {
     const instance = await instantiateFromSource(source);
-    const exports = validateExports(instance.exports);
+    const wasmExports = validateExports(instance.exports);
     return {
-      exports,
+      exports: wasmExports,
       createEngine(ringCapacity = 0, writeMode: WriteMode | number = "default") {
-        return new WasmChannelEngine(exports, ringCapacity, writeMode);
+        return new WasmChannelEngine(wasmExports, ringCapacity, writeMode);
       },
     };
   }

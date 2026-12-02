@@ -110,3 +110,41 @@ for (const combined of [false, true]) {
     assert.equal(lookups.filter(id => id === FSC_WRITE_UUID).length, 1);
   });
 }
+
+for (const pullMode of [false, true]) {
+  test(`WebUSB ${pullMode ? "pull" : "stream"} reads recover from transfer errors`, async t => {
+    const alt = { alternateSetting: 0, interfaceClass: 7, endpoints: [
+      { type: "bulk", direction: "out", endpointNumber: 1 },
+      { type: "bulk", direction: "in", endpointNumber: 2, packetSize: 64 },
+    ] };
+    const pending = [];
+    const device = {
+      vendorId: 7, productId: 8, opened: true,
+      configuration: { interfaces: [{ interfaceNumber: 0, alternate: alt, alternates: [alt] }] },
+      async open() {}, async claimInterface() {}, async releaseInterface() {}, async close() {},
+      transferIn() { return new Promise(resolve => pending.push(resolve)); },
+      async transferOut() { return { status: "stall" }; },
+    };
+    const filters = [{ classCode: 7 }];
+    navigatorFor(t, { usb: { async requestDevice(options) {
+      assert.deepEqual(options.filters, filters);
+      return device;
+    } } });
+    const channel = await ALLBlue.open({ transport: "usb", pullMode, ...(pullMode ? { device } : { filters }) });
+    t.after(() => channel.close());
+    assert.equal(pending.length, pullMode ? 0 : 1);
+    for (const status of ["stall", "babble"]) {
+      const read = channel.read();
+      assert.equal(pending.length, 1);
+      pending.shift()({ status });
+      await assert.rejects(read, error => error.constructor.name === "IoError" && error.message.includes(status));
+      assert.equal(channel.state, "connected");
+    }
+    const bytes = channel.readExact(1);
+    pending.shift()({ status: "ok", data: new DataView(Uint8Array.of(42).buffer) });
+    assert.deepEqual(await bytes, Uint8Array.of(42));
+    assert.equal(pending.length, pullMode ? 0 : 1);
+    await assert.rejects(channel.write(Uint8Array.of(1)), /transferOut failed with status stall/);
+    assert.equal(channel.state, "connected");
+  });
+}

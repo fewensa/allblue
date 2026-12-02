@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
+import { createRequire } from "node:module";
 import {
   DisconnectedError,
   PacketTooBigError,
@@ -17,6 +18,14 @@ const WASM_PATH = resolve(
   import.meta.dirname,
   "../../../../rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm",
 );
+
+test("CommonJS loads the published WASM ABI", async () => {
+  const require = createRequire(import.meta.url);
+  const web = require("@allbluex/web");
+  const runtime = await web.loadWasmRuntime(await readFile(WASM_PATH));
+  assert.equal(web.WASM_ABI_VERSION, 1);
+  assert.equal(runtime.exports.allblue_wasm_abi_version(), 1);
+});
 
 async function loadTestWasm() {
   const bytes = await readFile(WASM_PATH);

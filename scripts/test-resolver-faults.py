@@ -86,16 +86,16 @@ def build_archive(archive):
     output = resolver.build_ffi(target_dir, offline=True)
     layout, _ = resolver.layout(PKG, TARGET)
     shared = Path(layout["shared_lib"])
-    files = {layout["shared_lib"]: output / shared.name.replace(".", "_ffi.", 1),
+    files = {layout["shared_lib"]: output / shared.name,
              "include/allblue/allblue.h": root / "c/include/allblue/allblue.h"}
     if os.name == "nt":
-        files[layout["static_lib"]] = output / "allblue_ffi.lib"
-        files[layout["import_lib"]] = output / "allblue_ffi.dll.lib"
+        files[layout["static_lib"]] = output / "allblue.lib"
+        files[layout["import_lib"]] = output / "allblue.dll.lib"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as writer:
             for name, path in files.items():
                 writer.write(path, name)
     else:
-        files[layout["static_lib"]] = output / "liballblue.a"
+        files[layout["static_lib"]] = output / "liballblue.slim.a"
         with tarfile.open(archive, "w:gz") as writer:
             for name, path in files.items():
                 writer.add(path, name)

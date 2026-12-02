@@ -98,6 +98,7 @@ pub(crate) fn decode_bonded_devices(entries: &[String]) -> Result<Vec<ClassicDev
             id: triple[0].clone(),
             name,
             detail: ClassicDetail {
+                class_of_device: None,
                 paired: true,
                 rssi: None,
                 spp_uuids: filter_spp_uuids(raw_uuids),
@@ -119,6 +120,7 @@ pub(crate) fn build_found_device(
         id: address,
         name: (!name.is_empty()).then_some(name),
         detail: ClassicDetail {
+            class_of_device: None,
             paired: bonded,
             rssi,
             spp_uuids: filter_spp_uuids(uuids),

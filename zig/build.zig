@@ -34,7 +34,7 @@ pub fn build(b: *std.Build) void {
             mod.addIncludePath(lib_dir.path(b, "../include"));
             linkLocal(b, mod, lib_dir, absolute, name, target.result);
         } else if (built) |lib_dir| {
-            link(b, mod, lib_dir, name ++ "_ffi", target.result);
+            link(b, mod, lib_dir, name, target.result);
         } else {
             const fetch = b.addSystemCommand(&.{ "python3", "-B", "-c", resolve_release });
             fetch.addFileArg(b.path("../scripts/allblue_resolver.py"));

@@ -6,3 +6,4 @@ python3 scripts/gen-manifest.py \
   --dist-dir dist \
   --require-complete-matrix
 (cd dist && sha256sum -c SHA256SUMS.txt)
+python3 scripts/release/inspect_packages.py dist "$VERSION"

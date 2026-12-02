@@ -23,6 +23,7 @@ export interface WebTransportCallbacks {
   onWriteReady(ready: boolean): void;
   onMaxPacketSize(size: number): void;
   onDisconnected(): void;
+  onReadError(error: Error): void;
 }
 
 export interface WebTransportAdapter {
@@ -30,6 +31,7 @@ export interface WebTransportAdapter {
   readonly defaultWriteMode: WriteMode;
   readonly overrideChunkSize?: number | undefined;
   start(callbacks: WebTransportCallbacks): Promise<void>;
+  requestRead?(): void;
   sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void>;
   close(): Promise<void>;
 }
@@ -50,6 +52,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
   private readonly readWaiters = new Set<() => void>();
   private readonly writeWaiters = new Set<() => void>();
 
+  private readError: Error | undefined;
   private currentState: ConnectionState = "connected";
   private currentMaxPacketSize: number;
   private customFlow: CustomFlowConfig | undefined;
@@ -100,6 +103,10 @@ export class WebALLBlueChannel implements ALLBlueChannel {
         onFlowControl: bytes => channel.handleFlowControl(bytes),
         onWriteReady: ready => channel.handleWriteReady(ready),
         onMaxPacketSize: size => channel.handleMaxPacketSize(size),
+        onReadError: error => {
+          channel.readError = error;
+          channel.notifyReadWaiters();
+        },
         onDisconnected: () => channel.handleDisconnected(),
       });
       return channel;
@@ -125,6 +132,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     if (this.engine.isFreed) return;
     this.packets.push(bytes, source);
     if (bytes.byteLength === 0) {
+      this.notifyReadWaiters();
       return;
     }
     this.engine.pushInboundData(bytes);
@@ -306,9 +314,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
       throw new InvalidArgumentError("maxBytes must be a non-negative safe integer");
     }
-    if (maxBytes === 0) {
-      return new Uint8Array(0);
-    }
+    if (maxBytes === 0) return new Uint8Array(0);
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       signal?.throwIfAborted();
@@ -323,6 +329,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       if (remaining <= 0) {
         throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
       }
+      this.requestRead();
       const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
       if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
         throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
@@ -337,9 +344,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     if (!Number.isSafeInteger(length) || length < 0) {
       throw new InvalidArgumentError("length must be a non-negative safe integer");
     }
-    if (length === 0) {
-      return new Uint8Array(0);
-    }
+    if (length === 0) return new Uint8Array(0);
     const output = new Uint8Array(length);
     let filled = 0;
     const deadline = Date.now() + timeoutMs;
@@ -358,6 +363,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       if (remaining <= 0) {
         throw new TimeoutError(`readExact(${length}) timed out after ${timeoutMs} ms`);
       }
+      this.requestRead();
       const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
       if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
         throw new TimeoutError(`readExact(${length}) timed out after ${timeoutMs} ms`);
@@ -366,11 +372,22 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     return output;
   }
 
+  private requestRead(): void {
+    if (this.readError) {
+      const error = this.readError;
+      this.readError = undefined;
+      throw error;
+    }
+    this.adapter.requestRead?.();
+  }
+
   async tryRead(maxBytes = 65536): Promise<Uint8Array> {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
       throw new InvalidArgumentError("maxBytes must be a non-negative safe integer");
     }
-    return this.engine.tryRead(maxBytes);
+    const bytes = this.engine.tryRead(maxBytes);
+    if (maxBytes && !bytes.length && this.currentState === "connected") this.requestRead();
+    return bytes;
   }
 
   async clearReadBuffer(): Promise<void> {
