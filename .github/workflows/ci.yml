@@ -125,7 +125,7 @@ jobs:
         if: matrix.os == 'ubuntu-24.04'
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          gradle -p platforms/android test --no-daemon
+          gradle --max-workers=4 -p platforms/android test --no-daemon
 
   native-build-and-size-gate:
     name: Native Build & Size Gate (${{ matrix.os }})
@@ -423,14 +423,19 @@ jobs:
         run: cargo test --manifest-path rust/Cargo.toml -p allblue-pal -p allblue-hwsim --all-features
 
   sdk-loopback-matrix:
-    name: SDK Loopback & Polyglot Matrix
+    name: SDK Loopback (${{ matrix.lang }})
     needs: [native-build-and-size-gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [c_cpp, go, dart, python, ts, jvm, zig, dotnet, swift]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Linux native and C/C++ build dependencies
+      - &linux-sdk-deps
+        name: Install Linux native and C/C++ build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -439,150 +444,130 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
+      - &cargo-cache
+        uses: Swatinem/rust-cache@v2
         with:
           workspaces: "rust -> target"
 
       - uses: actions/setup-go@v5
+        if: matrix.lang == 'go'
         with:
           go-version: "^1.22"
           cache-dependency-path: go/go.mod
 
       - uses: dart-lang/setup-dart@v1
+        if: matrix.lang == 'dart'
         with:
           sdk: stable
 
       - uses: actions/setup-node@v4
+        if: matrix.lang == 'ts'
         with:
           node-version: "24"
 
       - uses: pnpm/action-setup@v4
+        if: matrix.lang == 'ts'
         with:
           version: "10.32.1"
 
       - uses: actions/setup-java@v4
+        if: matrix.lang == 'jvm'
         with:
           distribution: temurin
           java-version: "17"
 
       - uses: mlugg/setup-zig@v2
+        if: matrix.lang == 'zig'
         with:
           version: "0.14.1"
 
       - uses: actions/setup-dotnet@v4
+        if: matrix.lang == 'dotnet'
         with:
           dotnet-version: "8.0.x"
 
-      - uses: actions/download-artifact@v4
+      - &release-artifacts
+        uses: actions/download-artifact@v4
         with:
           name: dist-linux-x86_64-gnu
           path: dist
 
-      - name: Unpack native and WASM artifacts and fetch Cargo cache for SDK testing
-        run: |
-          set -euo pipefail
-          mkdir -p native-stage rust/target/wasm32-unknown-unknown/release-ffi
-          for archive in dist/*-linux-x86_64-gnu.tar.gz; do
-            tar -xzf "$archive" -C native-stage
-          done
-          for wasm_archive in dist/*-wasm32.tar.gz; do
-            tar -xzf "$wasm_archive" -C native-stage
-          done
-          if [ -f native-stage/lib/allblue_wasm.wasm ]; then
-            cp native-stage/lib/allblue_wasm.wasm rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm
-          fi
-          cargo fetch --manifest-path rust/Cargo.toml
-          echo "ALLBLUE_LIB_DIR=${PWD}/native-stage/lib" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=${PWD}/native-stage/lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - &stage-release
+        name: Stage native and WebAssembly release libraries
+        run: bash tests/vhil-polyglot/ci/stage-release.sh
+      - name: Fetch dependencies for offline SDK tests
+        run: cargo fetch --manifest-path rust/Cargo.toml
+      - name: Run SDK loopback checks
+        env:
+          SDK_LANE: ${{ matrix.lang }}
+        run: bash tests/vhil-polyglot/ci/sdk-lane.sh
 
-      - name: Test C11 and C++17 SDK (shared and static)
+  vhil-web-android:
+    name: vHIL Web and Android
+    needs: [native-build-and-size-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.32.1"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - *release-artifacts
+      - *stage-release
+      - name: Exercise browser transports with Chromium
         run: |
-          set -euo pipefail
-          if [ -f c/CMakeLists.txt ]; then
-            cmake -S c -B build-c-shared -DALLBLUE_BUILD_TESTS=ON -DALLBLUE_BUILD_EXAMPLES=ON \
-              -DALLBLUE_LIB_DIR="$ALLBLUE_LIB_DIR"
-            cmake --build build-c-shared --parallel 4
-            ctest --test-dir build-c-shared --output-on-failure
+          pnpm --dir ts install --frozen-lockfile --ignore-scripts
+          pnpm --dir ts build
+          cd tests/web-vhil
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          pnpm typecheck
+          pnpm test
+      - name: Exercise Android transports with Robolectric and JNI
+        run: jvm/gradlew --max-workers=4 -p jvm :allblue-android:testDebugUnitTest --no-daemon
 
-            cmake -S c -B build-c-static -DALLBLUE_STATIC=ON -DALLBLUE_BUILD_TESTS=ON \
-              -DALLBLUE_LIB_DIR="$ALLBLUE_LIB_DIR"
-            cmake --build build-c-static --parallel 4
-            ctest --test-dir build-c-static --output-on-failure
-          fi
-
-      - name: Test Go SDK (cgo check + race detector)
-        run: |
-          set -euo pipefail
-          if [ -f go/go.mod ]; then
-            (
-              cd go
-              go generate .
-              GOEXPERIMENT=cgocheck2 go test -race -v ./...
-            )
-          fi
-
-      - name: Test Dart SDK (workspace analyze and FFI loopback)
-        run: |
-          set -euo pipefail
-          if [ -f dart/pubspec.yaml ]; then
-            (
-              cd dart
-              dart pub get
-              dart analyze --fatal-infos
-              for pkg in packages/*; do
-                if [ -d "$pkg/test" ]; then
-                  (cd "$pkg" && dart test)
-                fi
-              done
-            )
-          fi
-
-      - name: Test Python, TypeScript, JVM, and auto-activated Stage-4/5 suites
-        run: |
-          set -euo pipefail
-          if [ -f python/allblue/pyproject.toml ]; then
-            python3 -m venv .venv-py
-            .venv-py/bin/pip install --upgrade pip pytest
-            .venv-py/bin/pip install -e python/allblue
-            if [ -f python/allblue-hid/pyproject.toml ]; then
-              .venv-py/bin/pip install -e python/allblue-hid
-            fi
-            .venv-py/bin/pytest python/allblue/tests
-            if [ -d python/allblue-hid/tests ]; then
-              .venv-py/bin/pytest python/allblue-hid/tests
-            fi
-          fi
-          if [ -f ts/package.json ]; then
-            (cd ts && pnpm install --frozen-lockfile && pnpm build && pnpm typecheck && pnpm test)
-          fi
-          if [ -f jvm/settings.gradle.kts ] || [ -f jvm/build.gradle.kts ]; then
-            if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
-              yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-            fi
-            if [ -x jvm/gradlew ]; then
-              jvm/gradlew --max-workers=4 -p jvm check assemble --no-daemon
-            elif command -v gradle >/dev/null; then
-              gradle -p jvm check assemble --no-daemon
-            fi
-          fi
-          if [ -f zig/build.zig ] && command -v zig >/dev/null; then
-            (cd zig && zig build test)
-          fi
-          if [ -f dotnet/ALLBlue.sln ] && command -v dotnet >/dev/null; then
-            dotnet test dotnet/ALLBlue.sln -c Release
-          fi
-          if [ -f swift/Package.swift ] && command -v swift >/dev/null; then
-            swift test --package-path swift
-          fi
-          if [ -f tests/web-vhil/package.json ]; then
-            (
-              cd tests/web-vhil
-              pnpm install --frozen-lockfile
-              pnpm exec playwright install --with-deps chromium
-              pnpm typecheck
-              pnpm test
-            )
-          fi
-          if [ -x tests/vhil-polyglot/run.sh ]; then
-            ./tests/vhil-polyglot/run.sh
-          fi
+  vhil-polyglot:
+    name: vHIL Polyglot
+    needs: [native-build-and-size-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - *linux-sdk-deps
+      - uses: dtolnay/rust-toolchain@stable
+      - *cargo-cache
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "^1.22"
+          cache-dependency-path: go/go.mod
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.32.1"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: "0.14.1"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: astral-sh/setup-uv@v6
+      - *release-artifacts
+      - *stage-release
+      - name: Run all ten SDKs against live virtual hardware
+        run: tests/vhil-polyglot/run-polyglot.sh --sdk all --strict
