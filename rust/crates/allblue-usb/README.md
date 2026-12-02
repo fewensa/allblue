@@ -5,7 +5,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
-> **ALLBlue Marine Codename — Remora (USB Bulk & Printer)**: Latches directly onto any host with its dorsal suction pad — zero Zadig driver replacement required on Windows.
+> **ALLBlue Marine Codename — Remora (USB Bulk & Printer)**: Latches directly onto any host with its dorsal suction pad — zero inbox driver replacement required on Windows.
 
 Driverless cross-platform USB Bulk, Vendor (`0xFF`), and IEEE-1284 Printer (`0x07`) backend for ALLBlue.
 
