@@ -1,0 +1,66 @@
+import { InvalidArgumentError, IoError, TimeoutError, UnsupportedError, type ALLBlueNamespace,
+  type Endpoint, type SignalOptions } from "@allbluex/core";
+import { MiniAppBleChannel } from "./channel.js";
+import { devices, discover, scan } from "./discovery.js";
+import { adapter, call, host, type MiniAppConfig } from "./host.js";
+import { resolveProfile } from "./profile.js";
+import { router } from "./router.js";
+import { bounded, check } from "./wait.js";
+
+async function open(config: MiniAppConfig, ep: Endpoint, { signal }: SignalOptions = {}) {
+  if (ep.transport !== "ble") throw new UnsupportedError("Mini-program hosts support BLE only");
+  const api = host(config);
+  const deviceId = ep.deviceId;
+  if (!deviceId) throw new InvalidArgumentError("A BLE deviceId is required");
+  const deadline = Date.now() + (ep.connectTimeoutMs ?? 15000);
+  const guard = <T>(op: () => Promise<T>) => bounded(op, signal, deadline);
+  const routes = router(api);
+  routes.reserve(deviceId);
+  let attempted = false;
+  let channel: MiniAppBleChannel | undefined;
+  try {
+    await guard(() => adapter(api));
+    await guard(() => scan(api).beforeConnect());
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await guard(() => {
+          attempted = true;
+          return call(api, "createBLEConnection", { deviceId, timeout: deadline - Date.now() });
+        });
+        break;
+      } catch (error) {
+        check(signal, deadline);
+        if (attempt === 3 || !(error instanceof IoError || error instanceof TimeoutError)) throw error;
+        await guard(() => call(api, "closeBLEConnection", { deviceId }).catch(() => {}));
+      }
+    }
+    const handles = await resolveProfile(api, deviceId, ep, guard);
+    const platform = config.platform ?? api.getDeviceInfo?.().platform ?? api.getSystemInfoSync?.().platform;
+    channel = new MiniAppBleChannel(api, deviceId, ep, handles, platform?.toLowerCase() === "android");
+    await channel.start(config.preferredMtu ?? 247, guard);
+    return channel;
+  } catch (error) {
+    // Cleanup runs even when the caller's deadline expires during a host operation.
+    if (channel) {
+      const closing = channel.close().catch(() => {});
+      await guard(() => closing).catch(() => {});
+    } else if (attempted) {
+      const closing = call(api, "closeBLEConnection", { deviceId }).catch(() => {}).finally(() => routes.release(deviceId));
+      await guard(() => closing).catch(() => {});
+    } else routes.release(deviceId);
+    throw error;
+  }
+}
+function namespace(config: () => MiniAppConfig): ALLBlueNamespace {
+  return {
+    open: (ep, options) => open(config(), ep, options),
+    devices: async options => devices(host(config()), options),
+    discover: options => discover(host(config()), config(), options),
+  };
+}
+export function createMiniAppALLBlue(config: MiniAppConfig = {}): ALLBlueNamespace {
+  return namespace(() => config);
+}
+let current: MiniAppConfig = {};
+export function configureMiniApp(config: MiniAppConfig): void { current = config; }
+export const ALLBlue: ALLBlueNamespace = namespace(() => current);

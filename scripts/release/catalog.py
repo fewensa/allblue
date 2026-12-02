@@ -23,7 +23,7 @@ DART = (
     ("allblue",),
 )
 NPM = {"core": "@allbluex/core", "node": "@allbluex/node", "web": "@allbluex/web",
-       "hid": "@allbluex/hid", "allblue": "allbluex"}
+       "miniapp": "@allbluex/miniapp", "hid": "@allbluex/hid", "allblue": "allbluex"}
 ADDONS = {"node": "allblue_node.node", "hid": "allblue_hid_node.node"}
 PLATFORMS = [f"{os}-{arch}" for os in ("linux", "darwin", "win32") for arch in ("x64", "arm64")]
 DESKTOP = {

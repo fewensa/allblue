@@ -1,0 +1,151 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
+import { createMiniAppALLBlue, DisconnectedError, NotFoundError, PacketTooBigError,
+  TimeoutError, UnsupportedError } from "../build/index.mjs";
+import { fixture, full, tick } from "./host.mjs";
+
+const endpoint = { transport: "ble", deviceId: "printer" };
+const open = (f, options = {}) => createMiniAppALLBlue({ api: f.api }).open({ ...endpoint, ...options });
+
+test("shared listeners isolate devices, services, characteristics and detach on last disconnect", async () => {
+  const f = fixture();
+  const a = await open(f);
+  const b = await open(f, { deviceId: "other" });
+  for (const event of ["BLECharacteristicValueChange", "BLEConnectionStateChange"]) {
+    assert.equal(f.listeners.get(event).size, 1);
+  }
+  const tap = a.watch().getReader();
+  const states = a.watchState().getReader();
+  f.packet("FF01", [99], "other");
+  f.packet("FF01", [98], "printer", "FFF0");
+  f.packet("FF02", [97]);
+  f.packet(full("FF01"), [1, 2], "printer", full("FF00"));
+  assert.deepEqual(await a.tryRead(1), Uint8Array.of(1));
+  await a.clearReadBuffer();
+  const frame = a.readExact(3);
+  f.packet("FF01", [3]);
+  await tick();
+  f.packet("FF01", [4, 5]);
+  assert.deepEqual(await frame, Uint8Array.of(3, 4, 5));
+  assert.deepEqual((await tap.read()).value, Uint8Array.of(1, 2));
+  assert.deepEqual((await tap.read()).value, Uint8Array.of(3));
+  assert.deepEqual(await b.tryRead(), Uint8Array.of(99));
+  await a.close();
+  for (const state of ["connected", "disconnecting", "disconnected"]) assert.equal((await states.read()).value, state);
+  assert.equal((await states.read()).done, true);
+  assert.equal(f.listeners.get("BLECharacteristicValueChange").size, 1);
+  const pending = b.readExact(1);
+  f.emit("BLEConnectionStateChange", { deviceId: "other", connected: false });
+  await assert.rejects(pending, DisconnectedError);
+  assert.equal(f.listeners.get("BLECharacteristicValueChange").size, 0);
+  assert.equal(f.listeners.get("BLEConnectionStateChange").size, 0);
+});
+
+test("FSC combined and write-only, auto generic read request and graceful no-match cleanup", async () => {
+  for (const [id, props] of [["FFF3", { write: true, notify: true }], ["FFF2", { write: true }]]) {
+    const f = fixture({ profiles: { FFF0: { [id]: props } } });
+    const ch = await open(f, { profile: "fsc-uart" });
+    await ch.write(Uint8Array.of(1));
+    assert.equal(f.named("writeBLECharacteristicValue")[0].characteristicId, id);
+    assert.equal(f.named("notifyBLECharacteristicValueChange").length, props.notify ? 1 : 0);
+    await ch.close();
+  }
+  const f = fixture({ profiles: { FF00: { FF01: { notify: true } }, "1234": { "1235": { write: true, read: true } } } });
+  f.handlers.readBLECharacteristicValue = o => {
+    f.packet("1235", [9], o.deviceId, o.serviceId);
+    o.success({});
+  };
+  const ch = await open(f);
+  assert.deepEqual(await ch.readExact(2), Uint8Array.of(9, 9));
+  await ch.close();
+  const bad = fixture({ profiles: { "1234": { "1235": { read: true } } } });
+  await assert.rejects(open(bad), NotFoundError);
+  assert.equal(bad.named("closeBLEConnection").length, 1);
+});
+
+test("custom property fallback, live flow replacement, cancellation and MTU negotiation failure", async () => {
+  const f = fixture({ platform: "android", profiles: { "1234": {
+    "1235": { write: true }, "1236": { indicate: true }, "1237": { notify: true },
+  } } });
+  f.handlers.setBLEMTU = o => o.fail({ errCode: 10008 });
+  const ch = await open(f, { profile: "custom", serviceUuid: "1234", flowUuid: "1237", writeMode: "custom-flow" });
+  assert.equal(ch.maxPacketSize, 20);
+  assert.deepEqual(f.named("notifyBLECharacteristicValueChange").map(c => c.characteristicId), ["1237", "1236"]);
+  const flow = { initialCredits: 0, initialMtu: 2, parsePacket: p => ({ creditDelta: p[0], newMtu: p[1] }) };
+  await ch.setCustomFlow(flow);
+  const job = ch.write(new Uint8Array(5));
+  await tick();
+  assert.equal(f.named("writeBLECharacteristicValue").length, 0);
+  f.packet("1237", [2, 3], "printer", "1234");
+  await job;
+  assert.deepEqual(f.named("writeBLECharacteristicValue").map(c => c.value.byteLength), [3, 2]);
+  const pending = ch.write(Uint8Array.of(0));
+  await tick();
+  await ch.setCustomFlow(null);
+  await assert.rejects(pending, UnsupportedError);
+  await ch.setCustomFlow(flow);
+  const abort = new AbortController();
+  const stalled = ch.write(Uint8Array.of(1), { signal: abort.signal });
+  abort.abort();
+  await assert.rejects(stalled, { name: "AbortError" });
+  await ch.close();
+});
+
+test("bounded ring drops oldest bytes, deadlines and AbortSignal detach readers", async () => {
+  const f = fixture();
+  const ch = await open(f, { ringCapacity: 3 });
+  f.packet("FF01", [1, 2]);
+  assert.deepEqual(await ch.tryRead(1), Uint8Array.of(1));
+  f.packet("FF01", [3, 4, 5, 6]);
+  assert.deepEqual(await ch.read(3), Uint8Array.of(4, 5, 6));
+  await assert.rejects(ch.readExact(1, { timeoutMs: 5 }), TimeoutError);
+  const abort = new AbortController();
+  const read = ch.read(1, { signal: abort.signal });
+  abort.abort();
+  await assert.rejects(read, { name: "AbortError" });
+  await assert.rejects(ch.write(new Uint8Array(21), { mode: "single-packet" }), PacketTooBigError);
+  await ch.close();
+});
+
+test("JSCore reader, writer and iteration work without stream constructors", async t => {
+  const previous = [globalThis.ReadableStream, globalThis.WritableStream];
+  globalThis.ReadableStream = globalThis.WritableStream = undefined;
+  t.after(() => { [globalThis.ReadableStream, globalThis.WritableStream] = previous; });
+  const f = fixture();
+  const ch = await open(f, { writeMode: "chunked" });
+  const stream = ch.watch();
+  const reader = stream.getReader();
+  const pending = reader.read();
+  f.packet("FF01", [7]);
+  assert.deepEqual((await pending).value, Uint8Array.of(7));
+  reader.releaseLock();
+  f.packet("FF01", [8]);
+  for await (const data of stream) { assert.deepEqual(data, Uint8Array.of(8)); break; }
+  const writer = ch.writable.getWriter();
+  await writer.write(Uint8Array.of(4));
+  await writer.close();
+  assert.equal(ch.state, "disconnected");
+});
+
+test("umbrella miniapp resolves independently in CommonJS and ESM", () => {
+  const base = new URL("../../allblue/package.json", import.meta.url);
+  const require = createRequire(base);
+  assert.equal(require("allbluex/miniapp").MiniAppBleChannel, require("@allbluex/miniapp").MiniAppBleChannel);
+  assert.ok(!Object.keys(require.cache).some(path => /packages\/(node|web)\/build/.test(path)));
+  execFileSync(process.execPath, ["--input-type=module", "-e",
+    'import { ALLBlue as a } from "allbluex/miniapp"; import { ALLBlue as b } from "@allbluex/miniapp"; if (a !== b) process.exit(1);'],
+    { cwd: new URL(".", base) });
+});
+
+test("Android MTU event during negotiation wins over requested MTU", async () => {
+  const f = fixture({ platform: "android" });
+  f.handlers.setBLEMTU = o => {
+    f.emit("BLEMTUChange", { deviceId: o.deviceId, mtu: 67 });
+    o.success({ errMsg: "setBLEMTU:ok" });
+  };
+  const ch = await open(f);
+  assert.equal(ch.maxPacketSize, 64);
+  await ch.close();
+});

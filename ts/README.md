@@ -6,9 +6,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-339933.svg)](https://nodejs.org/)
 
-> **The Four Seas in TypeScript & JavaScript**: Unified hardware byte-stream (`BLE`, `Bluetooth Classic`, `USB`, `Serial`) and standalone discrete `HID` SDKs across Node.js, Electron, and W3C Browsers.
+> **The Four Seas in TypeScript & JavaScript**: Unified hardware byte-stream (`BLE`, `Bluetooth Classic`, `USB`, `Serial`) and standalone discrete `HID` SDKs across Node.js, Electron, W3C browsers, and mini-programs.
 
-`ts/` is the `pnpm` workspace housing all five publishable `npmjs.com` packages of the **ALLBlue** ecosystem — combining 6-platform prebuilt Node-API v8 addons (`@allbluex/node` & `@allbluex/hid`) with a lightweight bundled WebAssembly browser core (`@allbluex/web`) behind one shared TypeScript contract (`@allbluex/core`) and isomorphic umbrella entry (`allbluex`).
+`ts/` is the `pnpm` workspace housing all six publishable `npmjs.com` packages of the **ALLBlue** ecosystem — combining 6-platform prebuilt Node-API v8 addons (`@allbluex/node` & `@allbluex/hid`) with a lightweight bundled WebAssembly browser core (`@allbluex/web`) behind one shared TypeScript contract (`@allbluex/core`) and isomorphic umbrella entry (`allbluex`).
 
 ---
 
@@ -37,6 +37,7 @@
 | [`packages/core`](./packages/core/README.md) | [`@allbluex/core`](https://www.npmjs.com/package/@allbluex/core) | **Ocean Chart** *(Contracts)* | Zero-dependency dual ESM + CJS interfaces (`ALLBlueChannel`, `Endpoint`, `ALLBlueDevice`, `ALLBlueError`) |
 | [`packages/node`](./packages/node/README.md) | [`@allbluex/node`](https://www.npmjs.com/package/@allbluex/node) | **Deep-Water Cruiser** *(Node)* | Prebuilt 6-OS N-API v8 addon (`allblue_node.node`) + SHA-256 verified `liballblue` resolver |
 | [`packages/web`](./packages/web/README.md) | [`@allbluex/web`](https://www.npmjs.com/package/@allbluex/web) | **Surface Current** *(Browser)* | Bundled `allblue_wasm.wasm` (`WasmChannelEngine`) + Web Bluetooth, WebUSB, and Web Serial |
+| [`packages/miniapp`](./packages/miniapp/README.md) | [`@allbluex/miniapp`](https://www.npmjs.com/package/@allbluex/miniapp) | Mini-program BLE | WeChat, UniApp, and Taro host APIs, also exported by `allbluex/miniapp` |
 | [`packages/hid`](./packages/hid/README.md) | [`@allbluex/hid`](https://www.npmjs.com/package/@allbluex/hid) | **Anglerfish** *(Discrete HID)* | Standalone Output / Input / Feature report SDK for Node N-API v8 and Browser `navigator.hid` |
 
 ```mermaid
@@ -52,6 +53,8 @@ flowchart TD
 
     UMB -- "\"node\" / \"default\"" --> NODE
     UMB -- "\"browser\"" --> WEB
+    UMB -- "./miniapp" --> MINI["@allbluex/miniapp"]
+    MINI --> CORE
     NODE --> CORE
     WEB --> CORE
     NODE --> FFI

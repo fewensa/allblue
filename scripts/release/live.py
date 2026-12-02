@@ -8,7 +8,7 @@ import subprocess
 from swift_dist import verify_manifest
 
 from catalog import CRATES, DART, MAVEN, MAVEN_URL, NPM, NUGET, PACKAGES, fetch, maven_path, metadata, require
-from inspect_packages import assets, exact, maven_package, npm_tarball, nuget, release_dist, wheels
+from inspect_packages import assets, exact, maven_package, miniapp_dependencies, npm_tarball, nuget, release_dist, wheels
 
 
 def document(url):
@@ -62,6 +62,7 @@ def npm(pkg, version, dist, temp):
     row = metadata("npm", pkg, version)
     require(row and row["name"] == pkg and row["version"] == version and not row.get("deprecated"), pkg)
     require("workspace:*" not in json.dumps(row), f"Unresolved dependency: {pkg}")
+    miniapp_dependencies(pkg, row.get("dependencies", {}), version)
     record = row["dist"]
     attest = document(record["attestations"]["url"])
     require(any(a["predicateType"].startswith("https://slsa.dev/provenance/") for a in attest["attestations"]),

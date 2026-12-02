@@ -113,7 +113,7 @@ Every ecosystem lives at the repository root as a first-class citizen:
 | Language | Directory | Package Coordinates | Idiomatic Surface |
 | :--- | :--- | :--- | :--- |
 | **Rust** | [`rust/`](rust/) | crates.io: `allblue`, `allblue-*`, `allblue-hid` | `#![forbid(unsafe_code)]` `Channel`, `StdIoChannel`, optional `futures-core` `AsyncChannel` |
-| **TypeScript / JS** | [`ts/`](ts/) | npm: `allbluex`, `@allbluex/{core,node,web,hid}` | `await using`, Web `ReadableStream`, 6-OS N-API v8 prebuilds + Browser WASM |
+| **TypeScript / JS** | [`ts/`](ts/) | npm: `allbluex`, `@allbluex/{core,node,web,miniapp,hid}` | `await using`, Web `ReadableStream`, 6-OS N-API v8 prebuilds, Browser WASM, and mini-program BLE |
 | **Dart / Flutter** | [`dart/`](dart/) | pub.dev: `allblue`, `allblue_*`, `allblue_hid` | `Stream<Uint8List>` + `Future` (`dart:ffi` Native Assets & Flutter Web) |
 | **Python** | [`python/`](python/) | PyPI: `allblue`, `allblue-hid` | Sync `with` + `asyncio` (`open_async`), ABI3 prebuilt wheels |
 | **C# / .NET** | [`dotnet/`](dotnet/) | NuGet: `ALLBlue`, `ALLBlue.Hid` | `.NET 8+` NativeAOT `LibraryImport`, `IAsyncDisposable`, `IAsyncEnumerable` |
@@ -153,6 +153,8 @@ ch.close()?;
 ```
 
 ### TypeScript / JavaScript (`allbluex`)
+
+WeChat Mini-Program, UniApp, and Taro apps can import `allbluex/miniapp` for BLE discovery and byte streams. [Mini-program guide](ts/packages/miniapp/README.md)
 
 ```ts
 import { ALLBlue } from "allbluex";

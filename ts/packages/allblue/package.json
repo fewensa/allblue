@@ -48,6 +48,16 @@
           "default": "./build/index.js"
         }
       }
+    },
+    "./miniapp": {
+      "import": {
+        "types": "./build/miniapp.d.mts",
+        "default": "./build/miniapp.mjs"
+      },
+      "require": {
+        "types": "./build/miniapp.d.ts",
+        "default": "./build/miniapp.js"
+      }
     }
   },
   "files": [
@@ -60,6 +70,7 @@
   "dependencies": {
     "@allbluex/core": "workspace:*",
     "@allbluex/node": "workspace:*",
-    "@allbluex/web": "workspace:*"
+    "@allbluex/web": "workspace:*",
+    "@allbluex/miniapp": "workspace:*"
   }
 }

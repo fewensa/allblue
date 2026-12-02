@@ -54,6 +54,7 @@ def pack_npm(version, dry, out):
         with tempfile.TemporaryDirectory() as tmp:
             stage = Path(tmp)
             (stage / "package.json").write_text(rewrite_manifest(source / "package.json", version))
+            shutil.copyfile(source / "README.md", stage / "README.md")
             shutil.copyfile("LICENSE", stage / "LICENSE")
             shutil.copytree(source / "build", stage / "build", ignore=shutil.ignore_patterns("*.node", "native"))
             if pkg in ADDONS:

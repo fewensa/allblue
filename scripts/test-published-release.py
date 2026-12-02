@@ -110,6 +110,18 @@ class Packages(unittest.TestCase):
         self.root = Path(temp.name)
         self.dist = self.root / "release-dist"
 
+    def test_miniapp_release(self):
+        names = list(catalog.NPM.values())
+        self.assertLess(names.index("@allbluex/core"), names.index("@allbluex/miniapp"))
+        self.assertLess(names.index("@allbluex/miniapp"), names.index("allbluex"))
+        for pkg in ("miniapp", "allblue"):
+            source = SCRIPTS.parent / "ts/packages" / pkg / "package.json"
+            doc = json.loads(stage.rewrite_manifest(source, V))
+            inspect.miniapp_dependencies(doc["name"], doc["dependencies"], V)
+            with self.assertRaises(ValueError):
+                inspect.miniapp_dependencies(doc["name"], {}, V)
+        self.assertIn("npm @allbluex/miniapp", dict(verify.published(self.root, V)))
+
     def test_workspace_rewrite(self):
         path = self.root / "package.json"
         doc = {"version": V, "dependencies": {"@allbluex/core": "workspace:*", "tar": "^7"}}

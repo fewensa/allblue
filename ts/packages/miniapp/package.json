@@ -1,0 +1,42 @@
+{
+  "name": "@allbluex/miniapp",
+  "version": "0.1.0",
+  "description": "Bluetooth LE byte streams for WeChat Mini-Program, UniApp, and Taro",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fewensa/allblue.git",
+    "directory": "ts/packages/miniapp"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "./build/index.js",
+  "types": "./build/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./build/index.d.mts",
+        "default": "./build/index.mjs"
+      },
+      "require": {
+        "types": "./build/index.d.ts",
+        "default": "./build/index.js"
+      }
+    }
+  },
+  "files": [
+    "build"
+  ],
+  "scripts": {
+    "build": "tsc && node ../core/scripts/esm.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@allbluex/core": "workspace:*"
+  }
+}

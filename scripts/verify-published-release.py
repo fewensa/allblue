@@ -28,6 +28,7 @@ def staged(root, version):
         exact((p.name for p in directory.iterdir()), names, "npm tarballs")
         for file, name in names.items():
             npm_tarball(directory / file, name, version, dist, nodes)
+            print(f"Verified staged npm package {name}@{version}", file=sys.stderr)
     yield "npm", packages
     for pkg, id in zip(PACKAGES, ("allblue", "hid")):
         yield f"PyPI {pkg}", lambda pkg=pkg, id=id: wheels(root / f"pypi-{id}-dist", pkg, version, dist)

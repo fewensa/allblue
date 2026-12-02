@@ -20,6 +20,9 @@ importers:
       '@allbluex/core':
         specifier: workspace:*
         version: link:../core
+      '@allbluex/miniapp':
+        specifier: workspace:*
+        version: link:../miniapp
       '@allbluex/node':
         specifier: workspace:*
         version: link:../node
@@ -41,6 +44,12 @@ importers:
       '@types/yauzl':
         specifier: ^3.4.0
         version: 3.4.0
+
+  packages/miniapp:
+    dependencies:
+      '@allbluex/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/node:
     dependencies:

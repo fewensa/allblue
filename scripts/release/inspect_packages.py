@@ -107,6 +107,28 @@ def maven_repo(repo, version, dist):
                     f"Wrong Maven checksum: {path.name}")
 
 
+def miniapp_dependencies(name, dependencies, version):
+    if name == NPM["miniapp"]:
+        require(dependencies == {NPM["core"]: version}, "Unexpected miniapp dependencies")
+    elif name == NPM["allblue"]:
+        require(dependencies.get(NPM["miniapp"]) == version, "Incorrect umbrella miniapp dependency")
+
+
+def miniapp_exports(archive, doc):
+    direct = doc["name"] == NPM["miniapp"]
+    stem, key = ("index", ".") if direct else ("miniapp", "./miniapp")
+    entries = doc["exports"][key]
+    files = archive.getnames()
+    for condition, runtime, types in (("import", "mjs", "d.mts"), ("require", "js", "d.ts")):
+        for field, ext in (("default", runtime), ("types", types)):
+            path = f"build/{stem}.{ext}"
+            require(entries[condition][field] == "./" + path and "package/" + path in files,
+                    f"Missing {doc['name']} {key} {condition} {field}")
+    if direct:
+        require("package/README.md" in files, "Missing miniapp README")
+        require(not any(f.endswith((".wasm", ".node")) for f in files), "Unexpected miniapp binary")
+
+
 def npm_tarball(path, name, version, dist, nodes=None):
     pkg = next(key for key, value in NPM.items() if value == name)
     with tarfile.open(path) as archive:
@@ -114,6 +136,9 @@ def npm_tarball(path, name, version, dist, nodes=None):
         doc = json.loads(manifest)
         require((doc["name"], doc["version"]) == (name, version) and b"workspace:*" not in manifest,
                 f"Invalid npm manifest: {name}")
+        if pkg in ("miniapp", "allblue"):
+            miniapp_dependencies(name, doc.get("dependencies", {}), version)
+            miniapp_exports(archive, doc)
         if pkg in ADDONS:
             native = "allblue" if pkg == "node" else "allblue-hid"
             expected = package_hashes(dist, native).items()
