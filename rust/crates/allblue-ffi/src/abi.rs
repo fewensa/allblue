@@ -176,3 +176,19 @@ v1_layout!(
     destroy,
     Option<extern "C" fn(*mut c_void)>
 );
+
+#[repr(C)]
+pub struct allblue_ble_metadata_t {
+    pub local_name: *const c_char,
+    pub has_tx_power_level: u8,
+    pub tx_power_level: i16,
+    pub service_data_count: usize,
+}
+
+#[repr(C)]
+pub struct allblue_ble_service_data_t {
+    pub uuid: *const c_char,
+    pub uuid_len: usize,
+    pub data: *const u8,
+    pub data_len: usize,
+}

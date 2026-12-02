@@ -110,7 +110,7 @@ impl<T> Queue<T> {
 
 #[derive(Clone, Copy)]
 enum Event<'a> {
-    Data(&'a [u8], Option<PacketSource>),
+    Data(&'a [u8], Option<PacketSource>, bool),
     State(ConnectionState),
     Device(&'a ALLBlueDevice),
     End {
@@ -308,7 +308,7 @@ impl WatchHub {
 
     pub fn watch_with_callback(&self, cb: DataCallback) -> Result<u64> {
         self.0.add(move |event| {
-            if let Event::Data(bytes, _) = event {
+            if let Event::Data(bytes, _, false) = event {
                 if !bytes.is_empty() {
                     cb(bytes);
                 }
@@ -347,7 +347,9 @@ impl WatchHub {
 
     fn data_queue(&self, capacity: usize, bell: Option<Doorbell>) -> Subscription<VecDeque<u8>> {
         Subscription::new(self, capacity, bell, |event| match event {
-            Event::Data(bytes, _) if !bytes.is_empty() => Some(VecDeque::from(bytes.to_vec())),
+            Event::Data(bytes, _, false) if !bytes.is_empty() => {
+                Some(VecDeque::from(bytes.to_vec()))
+            }
             _ => None,
         })
     }

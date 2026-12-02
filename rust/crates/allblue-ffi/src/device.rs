@@ -4,6 +4,9 @@ use allblue_core::{ALLBlueDevice, DeviceDetail, Result};
 use std::ffi::{c_char, CString};
 use std::ptr;
 
+pub(crate) mod metadata;
+use metadata::Metadata;
+
 fn string(s: String) -> Result<CString> {
     CString::new(s).map_err(|_| invalid("NUL in device string"))
 }
@@ -53,6 +56,7 @@ impl allblue_device_t {
             service_uuids_len: 0,
         };
         item.name = nullable(d.name)?;
+        let mut metadata = None;
         let uuids = match d.detail {
             DeviceDetail::Ble(b) => {
                 item.rssi = b.rssi;
@@ -63,6 +67,7 @@ impl allblue_device_t {
                     item.manufacturer_data_len = data.len();
                     item.manufacturer_data = owned_slice(data);
                 }
+                metadata = Metadata::new(b.local_name, b.tx_power_level, b.service_data)?;
                 b.service_uuids
             }
             DeviceDetail::Classic(c) => {
@@ -88,12 +93,14 @@ impl allblue_device_t {
         };
         let strings = uuids.into_iter().map(string).collect::<Result<Vec<_>>>()?;
         item.service_uuids_len = strings.len();
-        item.service_uuids = owned_slice(
-            strings
-                .into_iter()
-                .map(|s| s.into_raw().cast_const())
-                .collect(),
-        );
+        if !strings.is_empty() || metadata.is_some() {
+            // The private leading owner travels with the public UUID array, including
+            // when C copies a device view. Public array indexing starts at slot one.
+            let mut slots = Vec::with_capacity(strings.len() + 1);
+            slots.push(metadata.map_or(ptr::null(), |m| Box::into_raw(m).cast()));
+            slots.extend(strings.into_iter().map(|s| s.into_raw().cast_const()));
+            item.service_uuids = owned_slice(slots).wrapping_add(1);
+        }
         Ok(item)
     }
 }
@@ -111,7 +118,11 @@ impl Drop for allblue_device_t {
                 ));
             }
             if !self.service_uuids.is_null() {
-                for &p in take_slice(self.service_uuids, self.service_uuids_len).iter() {
+                let slots = take_slice(self.service_uuids.sub(1), self.service_uuids_len + 1);
+                if !slots[0].is_null() {
+                    drop(Box::from_raw(slots[0].cast_mut().cast::<Metadata>()));
+                }
+                for &p in &slots[1..] {
                     free_string(p);
                 }
             }

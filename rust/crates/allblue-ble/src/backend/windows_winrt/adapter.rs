@@ -28,6 +28,7 @@ pub(super) fn snapshot(address: u64) -> Advertisement {
             connectable: true,
             service_uuids: vec![],
             manufacturer_data: vec![],
+            ..Default::default()
         },
     }
 }

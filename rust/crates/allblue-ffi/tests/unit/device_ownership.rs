@@ -14,6 +14,9 @@ fn device_array_owns_advertising_and_serial_fields() -> Result<()> {
             connectable: true,
             service_uuids: vec!["service".into()],
             manufacturer_data: vec![(42, vec![1, 2, 3])],
+            local_name: Some("advertised".into()),
+            tx_power_level: Some(0),
+            service_data: vec![("ff00".into(), vec![0, 7])],
         }),
     };
     let serial = ALLBlueDevice {
@@ -43,6 +46,35 @@ fn device_array_owns_advertising_and_serial_fields() -> Result<()> {
         );
         assert_eq!(first.service_uuids_len, 1);
         assert_eq!(CStr::from_ptr(*first.service_uuids).to_bytes(), b"service");
+        use crate::device::metadata::{
+            allblue_device_ble_metadata, allblue_device_ble_service_data,
+        };
+        let mut meta = std::mem::MaybeUninit::uninit();
+        assert_eq!(allblue_device_ble_metadata(first, meta.as_mut_ptr()), 0);
+        let meta = meta.assume_init();
+        assert_eq!(CStr::from_ptr(meta.local_name).to_bytes(), b"advertised");
+        assert_eq!(
+            (
+                meta.has_tx_power_level,
+                meta.tx_power_level,
+                meta.service_data_count
+            ),
+            (1, 0, 1)
+        );
+        let mut service = std::mem::MaybeUninit::uninit();
+        assert_eq!(
+            allblue_device_ble_service_data(first, 0, service.as_mut_ptr()),
+            0
+        );
+        let service = service.assume_init();
+        assert_eq!(
+            std::slice::from_raw_parts(service.uuid.cast::<u8>(), service.uuid_len),
+            b"ff00"
+        );
+        assert_eq!(
+            std::slice::from_raw_parts(service.data, service.data_len),
+            [0, 7]
+        );
         let port = &*array.add(1);
         assert_eq!((port.vid, port.pid), (12, 34));
         assert_eq!(CStr::from_ptr(port.path).to_bytes(), b"/dev/port");

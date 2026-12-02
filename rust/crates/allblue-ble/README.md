@@ -68,6 +68,10 @@ allblue-ble = "0.1"
 
 ---
 
+On Apple platforms, a one-shot read of a subscribed characteristic temporarily disables its notifications. CoreBluetooth acknowledges the pause before the read and acknowledges restoration before the call succeeds. A peripheral can omit updates while its notifications are disabled. The caller's timeout still bounds the wait.
+
+With the IVT profile, `watch_packets` reports both the FF03 credit frame and the FF01 application packet with their characteristic UUIDs. Ordinary byte reads and byte watchers receive the FF01 payload.
+
 ## GATT Profile Resolution & CCCD Ordering
 
 `resolve_gatt_profile` matches discovered services against `BleProfile` (`3..=999` reserved for future built-ins) and enforces race-free CCCD (`0x2902`) subscription order in `BleChannelDriver::open`:

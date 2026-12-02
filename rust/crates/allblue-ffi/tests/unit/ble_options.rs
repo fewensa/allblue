@@ -78,3 +78,61 @@ fn custom_endpoint_owns_uuids_and_drains_its_parser() -> Result<()> {
     assert_eq!(flow.controller.parse_flow_packet(&[1]), Default::default());
     Ok(())
 }
+
+#[test]
+fn gatt_read_returns_the_complete_value_or_required_capacity() -> Result<()> {
+    use crate::channel::allblue_ble_read_characteristic;
+    use allblue_ble::{
+        backend::mock::{MockBleBackend, MockPeripheral},
+        BleDetail, Characteristic, DiscoveredService, Uuid,
+    };
+    let service = Uuid::assigned(0xff00);
+    let chr = Uuid::assigned(0xff02);
+    let device = MockPeripheral::new(
+        Advertisement {
+            id: "one".into(),
+            name: None,
+            detail: BleDetail::default(),
+        },
+        vec![DiscoveredService {
+            uuid: service,
+            characteristics: vec![Characteristic {
+                uuid: chr,
+                properties: Characteristic::READ | Characteristic::WRITE,
+            }],
+        }],
+    );
+    let backend = MockBleBackend::new(device);
+    let mut ep = BleEndpoint::new("one");
+    ep.profile = BleProfile::Custom;
+    ep.custom_profile = Some(CustomProfile {
+        service_uuid: service,
+        write_uuid: chr,
+        notify_uuid: None,
+        flow_uuid: None,
+        write_property: WritePropertyMode::Auto,
+    });
+    let mut channel = ChannelHandle::new(BleChannelDriver::open(&backend, ep)?);
+    let link = backend.last_connection().ok_or_else(Error::disconnected)?;
+    link.set_read_value(service, chr, vec![7, 0, 9]);
+    let mut data = [0; 3];
+    for (cap, expected) in [(2, ErrorCode::PacketTooBig as i32), (3, 0)] {
+        let mut count = 0;
+        // SAFETY: this test holds the channel and all input/output storage through the call.
+        let status = unsafe {
+            allblue_ble_read_characteristic(
+                &mut channel,
+                c"ff00".as_ptr(),
+                c"ff02".as_ptr(),
+                data.as_mut_ptr(),
+                cap,
+                25,
+                &mut count,
+            )
+        };
+        assert_eq!(status, expected);
+        assert_eq!(count, 3);
+    }
+    assert_eq!(data, [7, 0, 9]);
+    Ok(())
+}

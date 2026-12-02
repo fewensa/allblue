@@ -29,6 +29,9 @@ fn merge(
     let mut cache = lock(cache);
     let ad = cache.entry(address).or_insert_with(|| snapshot(address));
     ad.detail.rssi = args.RawSignalStrengthInDBm()?;
+    if let Ok(power) = args.TransmitPowerLevelInDBm().and_then(|n| n.Value()) {
+        ad.detail.tx_power_level = Some(power);
+    }
     let kind = args.AdvertisementType()?;
     if kind != BluetoothLEAdvertisementType::ScanResponse {
         ad.detail.connectable = args.IsConnectable().unwrap_or(matches!(
@@ -39,12 +42,40 @@ fn merge(
     }
     let name = packet.LocalName()?.to_string();
     if !name.is_empty() {
-        ad.name = Some(name);
+        ad.detail.local_name = Some(name);
     }
     for guid in packet.ServiceUuids()? {
         let id = Uuid(guid.to_u128()).to_string();
         if !ad.detail.service_uuids.contains(&id) {
             ad.detail.service_uuids.push(id);
+        }
+    }
+    // GAP service-data sections prefix the payload with a little-endian UUID.
+    for (kind, width) in [(0x16, 2), (0x20, 4), (0x21, 16)] {
+        for field in packet.GetSectionsByType(kind)? {
+            let raw = bytes(field.Data()?)?;
+            let Some((id, payload)) = raw.split_at_checked(width) else {
+                continue;
+            };
+            let mut little = [0; 16];
+            little[..width].copy_from_slice(id);
+            let value = u128::from_le_bytes(little);
+            let uuid = if width == 16 {
+                Uuid(value)
+            } else {
+                Uuid::assigned(value as u32)
+            }
+            .to_string();
+            if let Some((_, data)) = ad
+                .detail
+                .service_data
+                .iter_mut()
+                .find(|(key, _)| *key == uuid)
+            {
+                *data = payload.to_vec();
+            } else {
+                ad.detail.service_data.push((uuid, payload.to_vec()));
+            }
         }
     }
     for field in packet.ManufacturerData()? {

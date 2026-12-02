@@ -54,6 +54,15 @@ public:
     Result<std::vector<uint8_t>> read_nothrow(size_t cap, detail::Milliseconds timeout = detail::Milliseconds{2000}) noexcept {
         return detail::read_bytes(cap, [&](auto buf, auto n) { return read_nothrow(buf, n, timeout); });
     }
+    Result<size_t> read_characteristic_nothrow(const char* service, const char* characteristic,
+                                              uint8_t* buf, size_t cap, detail::Milliseconds timeout) noexcept {
+        if (!detail::valid_timeout(timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid timeout");
+        size_t count = 0;
+        auto status = allblue_ble_read_characteristic(raw(), service, characteristic, buf, cap,
+                                                       static_cast<uint32_t>(timeout.count()), &count);
+        if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+        return count;
+    }
     Result<void> read_exact_nothrow(uint8_t* buf, size_t len, detail::Milliseconds timeout) noexcept {
         if (!detail::valid_timeout(timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid timeout");
         return detail::checked(allblue_channel_read_exact(raw(), buf, len, static_cast<uint32_t>(timeout.count())));
@@ -132,6 +141,10 @@ public:
     }
     std::vector<uint8_t> read(size_t cap, detail::Milliseconds timeout = detail::Milliseconds{2000}) {
         return read_nothrow(cap, timeout).unwrap();
+    }
+    size_t read_characteristic(const char* service, const char* characteristic,
+                               uint8_t* buf, size_t cap, detail::Milliseconds timeout) {
+        return read_characteristic_nothrow(service, characteristic, buf, cap, timeout).unwrap();
     }
     void read_exact(uint8_t* buf, size_t len, detail::Milliseconds timeout) {
         return read_exact_nothrow(buf, len, timeout).unwrap();

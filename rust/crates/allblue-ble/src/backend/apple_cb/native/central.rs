@@ -14,17 +14,17 @@ use objc2_core_bluetooth::*;
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSUUID};
 use std::sync::{Arc, Mutex};
 
-struct Objects {
-    manager: Retained<CBCentralManager>,
-    delegate: Retained<Delegate>,
+pub(super) struct Objects {
+    pub(super) manager: Retained<CBCentralManager>,
+    pub(super) delegate: Retained<Delegate>,
 }
 // SAFETY: Central creates, uses, and destroys these objects only on its private serial queue.
 // The mutex transports ownership into queue closures; no Objective-C reference escapes.
 unsafe impl Send for Objects {}
 
 pub struct Central {
-    queue: DispatchRetained<DispatchQueue>,
-    objects: Mutex<Option<Objects>>,
+    pub(super) queue: DispatchRetained<DispatchQueue>,
+    pub(super) objects: Mutex<Option<Objects>>,
 }
 
 fn option(key: &NSString, value: bool) -> Retained<NSDictionary<NSString, AnyObject>> {
@@ -36,10 +36,16 @@ fn closed() -> Error {
 impl Central {
     /// Events run on the manager queue. Consumers must return without waiting on this central.
     pub fn new(emit: Arc<dyn Fn(Event) + Send + Sync>) -> Self {
-        let queue = DispatchQueue::new("io.allblue.ble", None);
+        Self::on_queue(DispatchQueue::new("io.allblue.ble", None), emit, None)
+    }
+    pub(super) fn on_queue(
+        queue: DispatchRetained<DispatchQueue>,
+        emit: Arc<dyn Fn(Event) + Send + Sync>,
+        scan: Option<super::interop::NativeScan>,
+    ) -> Self {
         let mut objects = None;
         queue.exec_sync(|| {
-            let delegate = Delegate::new(emit);
+            let delegate = Delegate::new(emit, scan);
             // SAFETY: The delegate and serial queue outlive the manager. The option takes NSNumber.
             let manager = unsafe {
                 CBCentralManager::initWithDelegate_queue_options(
@@ -56,7 +62,10 @@ impl Central {
             objects: Mutex::new(objects),
         }
     }
-    fn call<T: Send>(&self, work: impl FnOnce(&Objects) -> Result<T> + Send) -> Result<T> {
+    pub(super) fn call<T: Send>(
+        &self,
+        work: impl FnOnce(&Objects) -> Result<T> + Send,
+    ) -> Result<T> {
         let mut result = Err(closed());
         self.queue.exec_sync(|| {
             let guard = self.objects.lock().unwrap_or_else(|e| e.into_inner());
@@ -169,9 +178,9 @@ impl Central {
             let handles = d.ivars().handles.borrow();
             let c = handles.get(index).ok_or_else(closed)?;
             // SAFETY: discovery retained this characteristic on the peripheral's owner queue.
-            unsafe {
-                p.readValueForCharacteristic(c);
-            }
+            let notifying = unsafe { c.isNotifying() };
+            let action = d.ivars().reads.borrow_mut().begin(index, notifying);
+            d.apply(index, p, c, action);
             Ok(())
         })
     }

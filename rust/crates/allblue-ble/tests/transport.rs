@@ -23,6 +23,7 @@ fn peripheral(flow: bool) -> MockPeripheral {
             connectable: true,
             service_uuids: vec![SERVICE.to_string()],
             manufacturer_data: vec![],
+            ..Default::default()
         },
     };
     let mut characteristics = vec![
@@ -66,6 +67,28 @@ fn profile(ch: &Channel) -> &ResolvedProfile {
     ch.driver_as::<BleChannelDriver>()
         .unwrap_or_else(|| panic!("Missing BLE driver"))
         .profile()
+}
+
+#[test]
+fn packet_watcher_includes_flow_without_adding_credits_to_byte_stream() -> Result<()> {
+    let backend = MockBleBackend::new(peripheral(true));
+    let ch = BleChannelDriver::open(&backend, endpoint())?;
+    let packets = ch.watch_packets();
+    let link = link(&backend);
+    for (uuid, data) in [(FLOW, &[1, 2][..]), (DATA, &[3, 4, 5][..])] {
+        link.notify(SERVICE, uuid, data)?;
+    }
+    for (uuid, data) in [(FLOW, &[1, 2][..]), (DATA, &[3, 4, 5][..])] {
+        let packet = packets
+            .try_next()?
+            .ok_or_else(allblue_core::Error::timeout)?;
+        assert_eq!(packet.data, data);
+        assert_eq!(packet.source.map(|s| s.characteristic_uuid), Some(uuid.0));
+    }
+    let mut bytes = [0; 5];
+    assert_eq!(ch.try_read(&mut bytes)?, 3);
+    assert_eq!(&bytes[..3], &[3, 4, 5]);
+    Ok(())
 }
 
 #[test]

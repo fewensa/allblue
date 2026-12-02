@@ -80,6 +80,7 @@ pub(crate) fn decode_connected_devices(entries: &[String]) -> Result<Vec<Adverti
                 connectable: true,
                 service_uuids: Vec::new(),
                 manufacturer_data: Vec::new(),
+                ..Default::default()
             },
         });
     }
@@ -107,6 +108,7 @@ pub(crate) fn build_advertisement(
             connectable,
             service_uuids: normalized_uuids,
             manufacturer_data,
+            ..Default::default()
         },
     }
 }

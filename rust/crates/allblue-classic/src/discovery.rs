@@ -126,23 +126,30 @@ pub(crate) mod bluez {
         let Property::Uint32(class) = *p.get("Class")? else {
             return None;
         };
-        let mut spp_uuids: Vec<_> = p
+        let mut spp_uuids = Vec::new();
+        for text in p
             .get("UUIDs")
             .and_then(Property::strings)
             .unwrap_or_default()
-            .iter()
-            .filter(|s| {
-                let Ok(uuid) = s.parse::<crate::Uuid>() else {
-                    return false;
-                };
-                // Include SPP and vendor-defined services. Other assigned service classes
-                // (audio, HID, etc.) are not evidence of a serial port.
-                uuid == crate::SPP_STANDARD_UUID
-                    || uuid.as_bytes()[4..] != crate::SPP_STANDARD_UUID.as_bytes()[4..]
-            })
-            .cloned()
-            .collect();
-        spp_uuids.sort_by_key(|s| !s.eq_ignore_ascii_case(&crate::SPP_STANDARD_UUID.to_string()));
+        {
+            let uuid = match text.len() {
+                4 | 8 if text.bytes().all(|c| c.is_ascii_hexdigit()) => {
+                    u32::from_str_radix(text, 16).ok().map(|n| {
+                        crate::Uuid::from_u128(
+                            (u128::from(n) << 96) | 0x0000_1000_8000_0080_5f9b_34fb,
+                        )
+                    })
+                }
+                _ => text.parse().ok(),
+            };
+            if let Some(uuid) = uuid {
+                if uuid == crate::SPP_STANDARD_UUID {
+                    spp_uuids.insert(0, uuid.to_string());
+                } else {
+                    spp_uuids.push(uuid.to_string());
+                }
+            }
+        }
         Some(ClassicDevice {
             id: p.get("Address")?.text()?.to_owned(),
             name: p
@@ -174,6 +181,41 @@ pub(crate) mod bluez {
         .collect();
         let detail = device(&props).map(|peer| peer.detail);
         assert_eq!(detail.and_then(|d| d.class_of_device), Some(0x240404));
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn assigned_classic_services_are_preserved_with_spp_first() {
+        let props: Props = [
+            ("Address".into(), Property::String("peer".into())),
+            ("Class".into(), Property::Uint32(1)),
+            (
+                "UUIDs".into(),
+                Property::Strings(
+                    [
+                        "110b",
+                        "12345678",
+                        "00001101-0000-1000-8000-00805f9b34fb",
+                        "invalid",
+                    ]
+                    .map(String::from)
+                    .to_vec(),
+                ),
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let services = device(&props)
+            .map(|p| p.detail.spp_uuids)
+            .unwrap_or_default();
+        assert_eq!(
+            services,
+            [
+                "00001101-0000-1000-8000-00805f9b34fb",
+                "0000110b-0000-1000-8000-00805f9b34fb",
+                "12345678-0000-1000-8000-00805f9b34fb"
+            ]
+        );
     }
 
     pub(crate) fn devices() -> Result<Vec<ClassicDevice>> {

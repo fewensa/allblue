@@ -103,7 +103,10 @@ fn scan_callback_preserves_peripheral_identity_and_expands_service_ids(
     let state = State::new(Some(Arc::new(Scan(tx))))?;
     state.event(Event::Advertisement(Peripheral {
         id: "peripheral".into(),
-        name: None,
+        name: Some("peripheral name".into()),
+        local_name: Some("advertised name".into()),
+        tx_power_level: Some(-7),
+        service_data: vec![("ff00".into(), vec![8])],
         rssi: -43,
         connectable: true,
         services: vec!["FF00".into()],
@@ -111,10 +114,35 @@ fn scan_callback_preserves_peripheral_identity_and_expands_service_ids(
     }));
     let ad = rx.recv_timeout(Duration::from_secs(2))?;
     assert_eq!(ad.id, "peripheral");
+    assert_eq!(ad.name.as_deref(), Some("peripheral name"));
+    assert_eq!(ad.detail.local_name.as_deref(), Some("advertised name"));
+    assert_eq!(ad.detail.tx_power_level, Some(-7));
+    assert_eq!(ad.detail.service_data, [("ff00".into(), vec![8])]);
     assert_eq!(
         ad.detail.service_uuids,
         [Uuid::assigned(0xff00).to_string()]
     );
     assert_eq!(ad.detail.manufacturer_data, [(0x1234, vec![9])]);
     Ok(())
+}
+
+#[path = "../src/backend/apple_cb/native/read.rs"]
+mod read;
+
+#[test]
+fn subscribed_read_waits_for_pause_and_restores_before_completion() {
+    use read::Action::*;
+    let mut reads = read::Reads::default();
+    assert!(matches!(reads.begin(1, true), Notify(false)));
+    assert!(matches!(reads.value(1, Ok(vec![7])), Notification(Ok(v)) if v == [7]));
+    assert!(matches!(reads.subscription(1, false, Ok(())), Read));
+    assert!(matches!(reads.value(1, Ok(vec![8])), Notify(true)));
+    assert!(matches!(reads.value(1, Ok(vec![9])), Notification(Ok(v)) if v == [9]));
+    assert!(matches!(reads.subscription(1, true, Ok(())), Complete(Ok(v)) if v == [8]));
+    assert!(matches!(
+        reads.subscription(2, true, Ok(())),
+        Subscription(Ok(()))
+    ));
+    let state = State::new(None).unwrap_or_else(|e| panic!("{e}"));
+    state.event(Event::Read(1, Ok(vec![])));
 }

@@ -30,12 +30,16 @@ impl PacketWatcher {
 
 impl WatchHub {
     pub(crate) fn push_packet(&self, data: &[u8], source: Option<PacketSource>) {
-        self.0.publish(Event::Data(data, source));
+        self.0.publish(Event::Data(data, source, false));
+    }
+
+    pub(crate) fn push_flow_packet(&self, data: &[u8], source: PacketSource) {
+        self.0.publish(Event::Data(data, Some(source), true));
     }
 
     pub(crate) fn watch_packets(&self) -> PacketWatcher {
         PacketWatcher(Subscription::new(self, 0, None, |event| match event {
-            Event::Data(data, source) => Some(Packet {
+            Event::Data(data, source, _) => Some(Packet {
                 data: data.to_vec(),
                 source,
             }),
@@ -45,7 +49,7 @@ impl WatchHub {
 
     pub(crate) fn watch_packets_with_callback(&self, callback: PacketCallback) -> Result<u64> {
         self.0.add(move |event| {
-            if let Event::Data(data, source) = event {
+            if let Event::Data(data, source, _) = event {
                 callback(data, source);
             }
         })

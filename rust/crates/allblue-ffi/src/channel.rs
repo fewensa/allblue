@@ -170,3 +170,59 @@ pub unsafe extern "C" fn allblue_channel_free(ch: *mut allblue_channel_t) {
         });
     }
 }
+
+/// Read one GATT value using UTF-8 UUID strings. On PACKET_TOO_BIG, out_read gives
+/// the required capacity. A subsequent call performs a new read.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_ble_read_characteristic(
+    ch: *mut allblue_channel_t,
+    service_uuid: *const std::ffi::c_char,
+    characteristic_uuid: *const std::ffi::c_char,
+    buf: *mut u8,
+    cap: usize,
+    timeout_ms: u32,
+    out_read: *mut usize,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller supplies a live handle, terminated UUIDs and disjoint output storage.
+        unsafe {
+            output(out_read, 0)?;
+            #[cfg(feature = "ble")]
+            {
+                use allblue_core::{Error, ErrorCode};
+                let uuid = |p: *const std::ffi::c_char| {
+                    if p.is_null() {
+                        return Err(invalid("Missing UUID"));
+                    }
+                    std::ffi::CStr::from_ptr(p)
+                        .to_str()
+                        .map_err(|_| invalid("Invalid UUID"))?
+                        .parse()
+                };
+                let driver = handle(ch)?
+                    .core
+                    .driver_as::<allblue_ble::BleChannelDriver>()
+                    .ok_or_else(|| Error::new(ErrorCode::Unsupported, "Expected BLE channel"))?;
+                let dest = buffer(buf, cap)?;
+                let value = driver.read_characteristic(
+                    uuid(service_uuid)?,
+                    uuid(characteristic_uuid)?,
+                    Duration::from_millis(timeout_ms.into()),
+                )?;
+                output(out_read, value.len())?;
+                dest.get_mut(..value.len())
+                    .ok_or_else(|| Error::new(ErrorCode::PacketTooBig, "Buffer too small"))?
+                    .copy_from_slice(&value);
+                Ok(())
+            }
+            #[cfg(not(feature = "ble"))]
+            {
+                let _ = (ch, service_uuid, characteristic_uuid, buf, cap, timeout_ms);
+                Err(allblue_core::Error::new(
+                    allblue_core::ErrorCode::Unsupported,
+                    "Transport backend unavailable",
+                ))
+            }
+        }
+    })
+}

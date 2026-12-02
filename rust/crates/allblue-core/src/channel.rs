@@ -227,6 +227,12 @@ impl InboundSink for WeakChannelSink {
             shared.flow.on_flow_frame(bytes);
         }
     }
+    fn push_flow_packet(&self, bytes: &[u8], source: crate::PacketSource) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.flow.on_flow_frame(bytes);
+            shared.hub.push_flow_packet(bytes, source);
+        }
+    }
     fn notify_write_ready(&self) {
         if let Some(shared) = self.0.upgrade() {
             shared.flow.set_write_ready(true);
@@ -357,6 +363,8 @@ impl Channel {
     pub fn watch(&self) -> Watcher {
         self.shared().hub.watch()
     }
+    /// Includes source-tagged BLE flow-control notifications (such as FF03).
+    /// The byte stream and byte watchers receive only application data.
     pub fn watch_packets(&self) -> crate::PacketWatcher {
         self.shared().hub.watch_packets()
     }
