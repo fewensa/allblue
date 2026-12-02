@@ -18,4 +18,5 @@
         android:name="android.hardware.usb.host"
         android:required="false" />
 
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 </manifest>

@@ -8,8 +8,11 @@ mod custom;
 mod device;
 mod discovery;
 mod flow;
+mod net;
+mod net_abi;
 mod transport;
 mod watch;
+mod wifi;
 
 #[cfg(test)]
 #[path = "../tests/unit/device_ownership.rs"]

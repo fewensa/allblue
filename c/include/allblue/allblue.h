@@ -39,6 +39,7 @@ typedef enum allblue_transport_t {
     ALLBLUE_TRANSPORT_CLASSIC = 2,
     ALLBLUE_TRANSPORT_USB     = 3,
     ALLBLUE_TRANSPORT_SERIAL  = 4,
+    ALLBLUE_TRANSPORT_NET     = 5,
 } allblue_transport_t;
 
 /* Connection Lifecycle States */
@@ -84,6 +85,11 @@ typedef struct allblue_discover_watcher allblue_discover_watcher;
 typedef struct allblue_discoverer allblue_discoverer;
 
 typedef struct allblue_watcher allblue_watcher;
+
+/**
+ * Opaque owned radio association.
+ */
+typedef struct allblue_wifi_session_t allblue_wifi_session_t;
 
 typedef struct allblue_channel allblue_channel_t;
 
@@ -146,6 +152,99 @@ typedef struct allblue_discoverer allblue_discoverer_t;
 typedef void (*allblue_doorbell_fn)(void*);
 
 typedef struct allblue_discover_watcher allblue_discover_watcher_t;
+
+typedef struct allblue_network_binding_t {
+  const char *interface_name;
+  uint32_t interface_index;
+  const char *local_ip;
+  uint64_t network_handle;
+} allblue_network_binding_t;
+
+typedef struct allblue_tcp_endpoint_t {
+  uint32_t struct_size;
+  const char *host;
+  uint16_t port;
+  /**
+   * Zero selects TCP_NODELAY; set to one to enable Nagle's algorithm.
+   */
+  uint8_t enable_nagle;
+  uint8_t disable_keepalive;
+  uint32_t connect_timeout_ms;
+  uint32_t keepalive_idle_secs;
+  uint32_t keepalive_interval_secs;
+  uint32_t keepalive_retries;
+  size_t recv_buffer_size;
+  size_t send_buffer_size;
+  const struct allblue_network_binding_t *bind;
+} allblue_tcp_endpoint_t;
+
+typedef struct allblue_udp_endpoint_t {
+  uint32_t struct_size;
+  const char *remote_host;
+  uint16_t remote_port;
+  uint16_t local_port;
+  uint16_t max_datagram_size;
+  uint8_t broadcast;
+  const char *multicast_group;
+  const struct allblue_network_binding_t *bind;
+} allblue_udp_endpoint_t;
+
+typedef struct allblue_udp_probe_t {
+  /**
+   * 0 = directed broadcast, 1 = global broadcast, 2 = multicast, 3 = unicast.
+   */
+  int32_t target;
+  const char *host;
+  uint16_t port;
+  uint16_t response_port;
+  uint32_t interval_ms;
+  const uint8_t *payload;
+  size_t payload_len;
+} allblue_udp_probe_t;
+
+typedef struct allblue_net_candidate_t {
+  const char *host;
+  uint16_t port;
+} allblue_net_candidate_t;
+
+typedef struct allblue_net_discovery_options_t {
+  uint32_t struct_size;
+  const struct allblue_network_binding_t *bind;
+  const struct allblue_udp_probe_t *udp_probes;
+  size_t udp_probe_count;
+  const char *const *mdns_service_types;
+  size_t mdns_service_count;
+  const struct allblue_net_candidate_t *tcp_candidates;
+  size_t tcp_candidate_count;
+  /**
+   * Optional numeric host:port overriding the standard multicast DNS destination.
+   */
+  const char *mdns_destination;
+} allblue_net_discovery_options_t;
+
+typedef struct allblue_txt_record_t {
+  const char *key;
+  const uint8_t *value;
+  size_t length;
+} allblue_txt_record_t;
+
+typedef struct allblue_net_detail_t {
+  const char *host;
+  uint16_t port;
+  /**
+   * 0 = TCP, 1 = UDP.
+   */
+  int32_t protocol;
+  struct allblue_network_binding_t bind;
+  const char *hostname;
+  const char *service_type;
+  const struct allblue_txt_record_t *txt_records;
+  size_t txt_count;
+  const uint8_t *raw_probe_response;
+  size_t raw_probe_length;
+} allblue_net_detail_t;
+
+typedef void (*allblue_net_device_fn)(const struct allblue_net_detail_t*, void*);
 
 typedef struct allblue_ble_open_opts_t {
   uint32_t struct_size;
@@ -221,6 +320,38 @@ typedef void (*allblue_packet_watcher_t)(const uint8_t*, size_t, const char*, co
 typedef void (*allblue_watch_state_fn)(int32_t, void*);
 
 typedef struct allblue_watcher allblue_watcher_t;
+
+typedef struct allblue_wifi_access_point_t {
+  const char *ssid;
+  int32_t security;
+} allblue_wifi_access_point_t;
+
+typedef void (*allblue_wifi_scan_fn)(const struct allblue_wifi_access_point_t*, void*);
+
+typedef struct allblue_wifi_info_t {
+  const char *ssid;
+  uint8_t prefix_len;
+  const char *gateway_ip;
+  struct allblue_network_binding_t bind;
+} allblue_wifi_info_t;
+
+typedef void (*allblue_wifi_info_fn)(const struct allblue_wifi_info_t*, void*);
+
+typedef struct allblue_wifi_config_t {
+  uint32_t struct_size;
+  const char *ssid;
+  uint8_t match_prefix;
+  /**
+   * A zero-initialized configuration requests a temporary association.
+   */
+  uint8_t persistent;
+  /**
+   * 0 = open, 1 = WPA2 Personal, 2 = WPA3 Personal.
+   */
+  int32_t security;
+  const char *passphrase;
+  uint32_t timeout_ms;
+} allblue_wifi_config_t;
 
 #ifdef __cplusplus
 extern "C" {
@@ -335,6 +466,21 @@ allblue_status_t allblue_discover_watcher_try_next(allblue_discover_watcher_t *w
 
 void allblue_discover_watcher_close(allblue_discover_watcher_t *p);
 
+allblue_status_t allblue_open_tcp(const struct allblue_tcp_endpoint_t *opts,
+                                  allblue_channel_t **out);
+
+allblue_status_t allblue_open_udp(const struct allblue_udp_endpoint_t *opts,
+                                  allblue_channel_t **out);
+
+/**
+ * The callback borrows one detail and its fields for the duration of the invocation.
+ * Release the resulting scan with allblue_discover_stop.
+ */
+allblue_status_t allblue_discover_net(const struct allblue_net_discovery_options_t *opts,
+                                      allblue_net_device_fn on_device,
+                                      void *user_data,
+                                      allblue_discoverer_t **out);
+
 allblue_status_t allblue_open_ble(const struct allblue_ble_open_opts_t *opts,
                                   allblue_channel_t **out_ch);
 
@@ -383,6 +529,26 @@ allblue_status_t allblue_watcher_try_read(allblue_watcher_t *watcher,
                                           size_t *out_read);
 
 void allblue_watcher_close(allblue_watcher_t *p);
+
+/**
+ * Each access point is borrowed during its synchronous callback.
+ */
+allblue_status_t allblue_wifi_scan(uint32_t timeout_ms, allblue_wifi_scan_fn callback, void *ctx);
+
+/**
+ * A successful call with no current network produces no callback.
+ */
+allblue_status_t allblue_wifi_current(allblue_wifi_info_fn callback, void *ctx);
+
+allblue_status_t allblue_wifi_connect(const struct allblue_wifi_config_t *opts,
+                                      allblue_wifi_info_fn callback,
+                                      void *ctx,
+                                      struct allblue_wifi_session_t **out);
+
+/**
+ * Consume an owned session. A null handle is accepted.
+ */
+allblue_status_t allblue_wifi_session_close(struct allblue_wifi_session_t *p);
 
 #ifdef __cplusplus
 }  // extern "C"

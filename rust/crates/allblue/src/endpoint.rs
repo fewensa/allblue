@@ -13,6 +13,10 @@ pub enum Endpoint {
     Usb(crate::usb::UsbEndpoint),
     #[cfg(feature = "serial")]
     Serial(crate::serial::SerialEndpoint),
+    #[cfg(feature = "net")]
+    Tcp(crate::net::TcpEndpoint),
+    #[cfg(feature = "net")]
+    Udp(crate::net::UdpEndpoint),
     Custom(DriverFactory),
 }
 
@@ -47,6 +51,19 @@ impl From<allblue_serial::SerialEndpoint> for Endpoint {
     }
 }
 
+#[cfg(feature = "net")]
+impl From<crate::net::TcpEndpoint> for Endpoint {
+    fn from(ep: crate::net::TcpEndpoint) -> Self {
+        Self::Tcp(ep)
+    }
+}
+#[cfg(feature = "net")]
+impl From<crate::net::UdpEndpoint> for Endpoint {
+    fn from(ep: crate::net::UdpEndpoint) -> Self {
+        Self::Udp(ep)
+    }
+}
+
 pub trait ALLBlueDeviceExt {
     fn to_endpoint(&self) -> Result<Endpoint>;
 }
@@ -63,6 +80,25 @@ impl ALLBlueDeviceExt for ALLBlueDevice {
             Transport::Usb => allblue_usb::UsbDeviceExt::to_endpoint(self).map(Into::into),
             #[cfg(feature = "serial")]
             Transport::Serial => allblue_serial::SerialDeviceExt::to_endpoint(self).map(Into::into),
+            #[cfg(feature = "net")]
+            Transport::Net => match &self.detail {
+                crate::DeviceDetail::Net(n) => {
+                    let bind = crate::net::NetworkBinding::from_detail(n);
+                    Ok(match n.protocol {
+                        crate::NetProtocol::Tcp => {
+                            let mut ep = crate::net::TcpEndpoint::new(&n.host, n.port);
+                            ep.bind = bind;
+                            ep.into()
+                        }
+                        crate::NetProtocol::Udp => {
+                            let mut ep = crate::net::UdpEndpoint::new(&n.host, n.port);
+                            ep.bind = bind;
+                            ep.into()
+                        }
+                    })
+                }
+                _ => Err(Error::new(ErrorCode::InvalidArg, "Missing network detail")),
+            },
             Transport::All => Err(Error::new(
                 ErrorCode::InvalidArg,
                 "A device requires a concrete transport",

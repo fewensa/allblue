@@ -28,6 +28,12 @@ impl Callbacks {
         *active.threads.entry(id).or_default() += 1;
         Some(Invocation(self, id))
     }
+    pub(crate) fn stop(&self) {
+        self.disable();
+        if !self.reentrant() {
+            self.drain()
+        }
+    }
     pub(crate) fn disable(&self) {
         lock(&self.activity).stopped = true;
     }

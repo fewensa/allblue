@@ -143,6 +143,36 @@ impl futures_core::Stream for DeviceWatcher {
     }
 }
 
+pub enum DiscoveryRequest {
+    Transport(Transport),
+    #[cfg(feature = "net")]
+    Net(crate::net::NetDiscoveryConfig),
+}
+impl From<Transport> for DiscoveryRequest {
+    fn from(t: Transport) -> Self {
+        Self::Transport(t)
+    }
+}
+#[cfg(feature = "net")]
+impl From<crate::net::NetDiscoveryConfig> for DiscoveryRequest {
+    fn from(n: crate::net::NetDiscoveryConfig) -> Self {
+        Self::Net(n)
+    }
+}
+
+pub(crate) fn request(
+    request: DiscoveryRequest,
+    filter: Option<DeviceFilter>,
+) -> Result<DeviceWatcher> {
+    match request {
+        DiscoveryRequest::Transport(t) => discover(t, filter),
+        #[cfg(feature = "net")]
+        DiscoveryRequest::Net(cfg) => watch(Transport::Net, filter, |_, sink| {
+            crate::net::NetDiscoveryProvider::start(cfg.clone(), sink)
+        }),
+    }
+}
+
 pub(crate) fn discover(kind: Transport, filter: Option<DeviceFilter>) -> Result<DeviceWatcher> {
     watch(kind, filter, native::scan)
 }

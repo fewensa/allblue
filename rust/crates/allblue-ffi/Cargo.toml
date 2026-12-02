@@ -12,7 +12,8 @@ readme = "README.md"
 crate-type = ["cdylib", "staticlib", "rlib"]
 
 [features]
-default = ["ble", "classic", "usb", "serial"]
+default = ["ble", "classic", "usb", "serial", "net"]
+net = ["dep:allblue-net"]
 ble = ["dep:allblue-ble"]
 classic = ["dep:allblue-classic"]
 usb = ["dep:allblue-usb"]
@@ -20,6 +21,7 @@ libusb = ["usb", "allblue-usb/libusb"]
 serial = ["dep:allblue-serial"]
 
 [dependencies]
+allblue-net = { version = "0.1.0", path = "../allblue-net", optional = true }
 allblue-core = { version = "0.1.0", path = "../allblue-core" }
 allblue-ble = { version = "0.1.0", path = "../allblue-ble", optional = true }
 allblue-classic = { version = "0.1.0", path = "../allblue-classic", optional = true }

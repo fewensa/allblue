@@ -1,0 +1,51 @@
+use crate::NetworkBinding;
+use std::{
+    io,
+    net::{IpAddr, Ipv4Addr},
+};
+
+#[derive(Clone, Debug)]
+pub struct Interface {
+    pub binding: NetworkBinding,
+    pub prefix_len: u8,
+    pub broadcast: Option<Ipv4Addr>,
+    pub gateway: Option<IpAddr>,
+}
+impl Interface {
+    pub(crate) fn matches(&self, b: &NetworkBinding) -> bool {
+        b.interface_index
+            .is_none_or(|i| self.binding.interface_index == Some(i))
+            && b.interface_name
+                .as_ref()
+                .is_none_or(|s| self.binding.interface_name.as_ref() == Some(s))
+            && b.local_ip
+                .is_none_or(|ip| self.binding.local_ip == Some(ip))
+    }
+}
+pub(crate) fn selected(b: &NetworkBinding, v4: bool) -> io::Result<Interface> {
+    active()?
+        .into_iter()
+        .find(|i| i.matches(b) && i.binding.local_ip.is_some_and(|ip| ip.is_ipv4() == v4))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "No address on requested interface"))
+}
+fn broadcast(ip: IpAddr, prefix: u8) -> Option<Ipv4Addr> {
+    match ip {
+        IpAddr::V4(v) if prefix < 31 => {
+            Some((u32::from(v) | (u32::MAX.checked_shr(prefix.into()).unwrap_or(0))).into())
+        }
+        _ => None,
+    }
+}
+#[cfg(unix)]
+#[path = "unix_interfaces.rs"]
+mod platform;
+#[cfg(windows)]
+#[path = "windows_interfaces.rs"]
+mod platform;
+pub use platform::active;
+#[cfg(target_os = "linux")]
+#[path = "linux_routes.rs"]
+pub(crate) mod routes;
+#[cfg(target_vendor = "apple")]
+#[path = "apple_routes.rs"]
+pub(crate) mod routes;

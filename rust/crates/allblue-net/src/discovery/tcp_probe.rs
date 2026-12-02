@@ -1,0 +1,62 @@
+use super::{
+    interfaces::Interface,
+    provider::{detail, Scan},
+};
+use crate::{socket_sys, NetProtocol, TcpEndpoint};
+use std::{
+    io,
+    net::ToSocketAddrs,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
+pub(super) fn start(
+    candidates: Vec<(String, u16)>,
+    links: Vec<Interface>,
+    scan: Arc<Scan>,
+) -> io::Result<()> {
+    let count = candidates.len();
+    let candidates = Arc::new(candidates);
+    let links = Arc::new(links);
+    let next = Arc::new(AtomicUsize::new(0));
+    for _ in 0..count.min(4) {
+        let (candidates, links, scan, next) = (
+            candidates.clone(),
+            links.clone(),
+            scan.clone(),
+            next.clone(),
+        );
+        std::thread::Builder::new().spawn(move || {
+            while scan.running() {
+                let Some((host, port)) = candidates.get(next.fetch_add(1, Ordering::Relaxed))
+                else {
+                    break;
+                };
+                let Ok(addrs) = (host.as_str(), *port).to_socket_addrs() else {
+                    continue;
+                };
+                for addr in addrs {
+                    for link in links.iter().filter(|i| {
+                        i.binding
+                            .local_ip
+                            .is_some_and(|v| v.is_ipv4() == addr.is_ipv4())
+                    }) {
+                        if !scan.running() {
+                            return;
+                        }
+                        let mut ep = TcpEndpoint::new(addr.ip().to_string(), addr.port());
+                        ep.bind = Some(link.binding.clone());
+                        ep.connect_timeout = Duration::from_millis(500);
+                        ep.keepalive = None;
+                        if socket_sys::tcp(&ep).is_ok() {
+                            scan.emit(detail(addr, NetProtocol::Tcp, &link.binding));
+                        }
+                    }
+                }
+            }
+        })?;
+    }
+    Ok(())
+}

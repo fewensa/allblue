@@ -1,0 +1,41 @@
+use super::io::SocketIo;
+use crate::{socket_sys, TcpEndpoint};
+use allblue_core::{Channel, ChannelConfig, RawDriver, Result, Transport};
+pub struct TcpChannelDriver {
+    io: SocketIo,
+    mtu: usize,
+}
+impl TcpChannelDriver {
+    pub fn open(ep: TcpEndpoint, config: ChannelConfig) -> Result<Channel> {
+        Channel::open_with(config, move |sink| {
+            let socket = socket_sys::tcp(&ep).map_err(socket_sys::error)?;
+            let mtu = 16384;
+            let io = SocketIo::start(socket, sink, false, None)?;
+            Ok(Box::new(Self { io, mtu }))
+        })
+    }
+    pub fn nodelay(&self) -> Result<bool> {
+        self.io.socket()?.tcp_nodelay().map_err(socket_sys::error)
+    }
+}
+impl RawDriver for TcpChannelDriver {
+    fn transport(&self) -> Option<Transport> {
+        Some(Transport::Net)
+    }
+    fn max_packet_size(&self) -> usize {
+        self.mtu
+    }
+    fn is_write_ready(&self) -> bool {
+        self.io.ready()
+    }
+    fn write_packet(&self, packet: &[u8]) -> Result<usize> {
+        self.io.write(packet)
+    }
+    fn close(&self) -> Result<()> {
+        self.io.close();
+        Ok(())
+    }
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}

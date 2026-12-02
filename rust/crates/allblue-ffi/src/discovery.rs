@@ -41,7 +41,7 @@ struct Receiver {
     ctx: Context,
     filter: allblue_device_filter_fn,
     notify: extern "C" fn(*const allblue_device_t, *mut c_void),
-    calls: Callbacks,
+    calls: Arc<Callbacks>,
 }
 impl Receiver {
     fn stop(&self) {
@@ -74,8 +74,8 @@ impl DiscoverySink for Receiver {
 }
 
 pub struct Discoverer {
-    receiver: Arc<Receiver>,
-    backend: Box<dyn DiscoveryBackend>,
+    pub(crate) calls: Arc<Callbacks>,
+    pub(crate) backend: Box<dyn DiscoveryBackend>,
 }
 #[no_mangle]
 pub unsafe extern "C" fn allblue_discover(
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn allblue_discover(
             ctx: Context(user_data),
             filter,
             notify: on_device.ok_or_else(|| invalid("Missing device callback"))?,
-            calls: Callbacks::default(),
+            calls: Arc::default(),
         });
         let backend = transport::start(transport::selector(transport)?, receiver.clone())
             .inspect_err(|_| receiver.stop())?;
@@ -102,7 +102,10 @@ pub unsafe extern "C" fn allblue_discover(
         unsafe {
             output(
                 out_discoverer,
-                Box::into_raw(Box::new(Discoverer { receiver, backend })),
+                Box::into_raw(Box::new(Discoverer {
+                    calls: receiver.calls.clone(),
+                    backend,
+                })),
             )
         }
     })
@@ -113,7 +116,7 @@ pub unsafe extern "C" fn allblue_discover_stop(p: *mut allblue_discoverer_t) {
         guard((), || {
             // SAFETY: the owner releases the handle once; drain before freeing.
             unsafe {
-                handle(p)?.receiver.stop();
+                handle(p)?.calls.stop();
                 handle(p)?.backend.stop();
                 drop(Box::from_raw(p));
             }

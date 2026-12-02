@@ -17,7 +17,8 @@ pub use async_adapter::AsyncChannel;
 pub use channel::{Channel, ChannelConfig};
 pub use chunker::next_chunk;
 pub use device::{
-    ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, SerialDetail, Transport, UsbDetail,
+    ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, NetDetail, NetProtocol, SerialDetail,
+    Transport, UsbDetail,
 };
 pub use driver::{DiscoveryBackend, DiscoverySink, InboundSink, RawDriver};
 pub use error::{Error, ErrorCode, Result};
