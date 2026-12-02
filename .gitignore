@@ -17,6 +17,7 @@ Thumbs.db
 /artifacts/
 
 # Rust
+/rust/Cargo.lock
 **/target/
 
 # C / C++

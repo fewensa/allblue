@@ -4,6 +4,7 @@ import argparse
 from contextlib import contextmanager, ExitStack
 import ctypes as c
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import importlib.util
 import io
 import json
 import multiprocessing
@@ -264,8 +265,8 @@ def cli(script, *args, error=None):
                             text=True, capture_output=True)
     if error is None:
         assert result.returncode == 0, result.stderr
-    else:
-        assert result.returncode != 0 and error in result.stderr, result.stderr
+        return result.stdout
+    assert result.returncode != 0 and error in result.stderr, result.stderr
     return result.stderr
 
 
@@ -374,6 +375,87 @@ def sdk_pins(root, manifest):
     print("SDK pins: all nine SDKs and four companion files passed read-only drift and repair checks.")
 
 
+def release_promotion(repo, dist_dir):
+    spec = importlib.util.spec_from_file_location("sync_sdk_hashes", resolver.ROOT / "scripts/sync-sdk-hashes.py")
+    sync_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync_mod)
+
+    repo.mkdir()
+    for rel, content in [
+        ("rust/Cargo.toml", f'[workspace.package]\nversion = "{VERSION}"\n'),
+        ("rust/crates/allblue-core/src/lib.rs", "// baseline\n"),
+        ("go/allblue.go", "package allblue\n"),
+        ("README.md", "# ALLBlue\n"),
+        ("CHANGELOG.md", "# Changelog\n"),
+    ]:
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+    for _, rel, _ in sync_mod.OUTPUTS:
+        target = repo / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(sync_mod.render(target, [], f"{resolver.MIRROR}/v{VERSION}"), encoding="utf-8")
+
+    script = "prepare-release.py"
+    cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION, error="Incomplete SDK hash pins")
+    cli(script, "--repo-root", repo, "--check-populated", error="Incomplete SDK hash pins")
+
+    def git(*args):
+        return subprocess.check_output(
+            ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.com",
+             "-c", "commit.gpgsign=false", *args],
+            text=True,
+        ).strip()
+
+    git("init")
+    git("add", "-A")
+    git("commit", "-m", "chore: baseline")
+    c1 = git("rev-parse", "HEAD")
+    cli(script, "--repo-root", repo, "--verify-promotion-diff", f"{c1}..{c1}")
+
+    bad_dist = repo.parent / "bad-dist"
+    shutil.copytree(dist_dir, bad_dist)
+    (bad_dist / "SHA256SUMS.txt").write_text("0" * 64 + "  tampered.tar.gz\n", encoding="utf-8")
+    cli(script, "--repo-root", repo, "--dist-dir", bad_dist, error="SHA256SUMS.txt")
+
+    output = cli(script, "--repo-root", repo, "--dist-dir", dist_dir)
+    assert f"Prepared {len(sync_mod.OUTPUTS)} SDK hash-pin files for v{VERSION}" in output, output
+    assert "0123456789abcdef0123456789abcdef01234567" in output, output
+    cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION)
+    cli(script, "--repo-root", repo, "--check-populated", "--version", "0.2.0", error="Incomplete SDK hash pins")
+
+    swift_pkg = repo / "swift/Package.swift"
+    original_swift = swift_pkg.read_text(encoding="utf-8")
+    manifest = json.loads((dist_dir / "manifest.json").read_bytes())
+    xcf_hash = manifest["packages"]["allblue"]["targets"]["apple-xcframework"]["sha256"]
+    swift_pkg.write_text(original_swift.replace(xcf_hash, "0" * 64), encoding="utf-8")
+    cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION, error="swift/Package.swift")
+    swift_pkg.write_text(original_swift, encoding="utf-8")
+    cli(script, "--repo-root", repo, "--check-populated", "--version", VERSION)
+
+    (repo / "README.md").write_text("# ALLBlue\nRelease v0.1.0\n", encoding="utf-8")
+    (repo / "CHANGELOG.md").write_text("# Changelog\n- v0.1.0\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "chore(release): sync SDK SHA-256 pins for v0.1.0")
+    c2 = git("rev-parse", "HEAD")
+    cli(script, "--repo-root", repo, "--verify-promotion-diff", f"{c1}..{c2}")
+
+    (repo / "rust/crates/allblue-core/src/lib.rs").write_text("// modified\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "fix(core): mutate rust source")
+    c3 = git("rev-parse", "HEAD")
+    cli(script, "--repo-root", repo, "--verify-promotion-diff", f"{c1}..{c3}",
+        error="rust/crates/allblue-core/src/lib.rs")
+
+    git("reset", "--hard", c2)
+    (repo / "go/allblue.go").write_text("package allblue\n// modified\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "fix(go): mutate sdk source")
+    c4 = git("rev-parse", "HEAD")
+    cli(script, "--repo-root", repo, "--verify-promotion-diff", f"{c1}..{c4}", error="go/allblue.go")
+    print("Release promotion: check-populated gate, dist-dir sync, and promotion-diff allowlist verified.")
+
+
 def main():
     if not __debug__:
         sys.exit("Run the verification suite without Python optimization so assertions are enabled.")
@@ -389,7 +471,10 @@ def main():
             if key.startswith("ALLBLUE_"):
                 del os.environ[key]
         root = Path(tmp)
-        sdk_pins(root / "sdks", manifests(root / "dist"))
+        dist_dir = root / "dist"
+        manifest = manifests(dist_dir)
+        sdk_pins(root / "sdks", manifest)
+        release_promotion(root / "promotion", dist_dir)
         archive = root / ASSET
         if args.dist_dir:
             shutil.copyfile(args.dist_dir / ASSET, archive)
