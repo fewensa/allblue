@@ -11,6 +11,7 @@ import '../write_mode.dart';
 import 'bindings.dart';
 import 'custom_flow_bridge.dart';
 import 'library_loader.dart';
+import 'packet_watcher.dart';
 import 'watcher_doorbell.dart';
 import 'worker_isolate.dart';
 
@@ -31,7 +32,7 @@ final class CustomChannelHooks {
 }
 
 /// Native `dart:ffi` implementation of the 11-member [ALLBlueChannel] contract.
-final class FfiALLBlueChannel implements ALLBlueChannel, Finalizable {
+final class FfiALLBlueChannel implements ALLBluePacketChannel, Finalizable {
   FfiALLBlueChannel._({
     required Pointer<AllblueChannel> channel,
     CustomFlowBridge? initialCustomFlow,
@@ -71,6 +72,7 @@ final class FfiALLBlueChannel implements ALLBlueChannel, Finalizable {
   ChannelIoWorker? _readWorker;
   ChannelIoWorker? _writeWorker;
 
+  final Set<void Function()> _packetWatchers = {};
   final Set<ChannelDataWatcher> _dataWatchers = <ChannelDataWatcher>{};
   final Set<ChannelStateWatcher> _stateWatchers = <ChannelStateWatcher>{};
 
@@ -245,6 +247,12 @@ final class FfiALLBlueChannel implements ALLBlueChannel, Finalizable {
   }
 
   @override
+  Stream<ALLBluePacket> watchPackets() => openPacketStream(
+        () => _closing || _closed ? nullptr : _channel,
+        _packetWatchers,
+      );
+
+  @override
   Stream<ConnectionState> watchState() {
     if (_closing || _closed || _channel == nullptr) {
       return const Stream<ConnectionState>.empty();
@@ -295,6 +303,9 @@ final class FfiALLBlueChannel implements ALLBlueChannel, Finalizable {
     }
 
     // 1. Close Track A watchers and state watchers before closing/freeing ch.
+    for (final stop in _packetWatchers.toList()) {
+      stop();
+    }
     for (final watcher in _dataWatchers.toList()) {
       await watcher.close();
     }

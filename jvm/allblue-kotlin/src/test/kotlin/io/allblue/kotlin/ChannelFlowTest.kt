@@ -126,6 +126,19 @@ class ChannelFlowTest {
     }
 
     @Test
+    fun packetFlowKeepsEchoesSeparate() = runTest {
+        TestLoopback.open().asCoroutines().use { ch ->
+            val received = async { ch.watchPackets().take(2).toList() }
+            testScheduler.runCurrent()
+            ch.write(byteArrayOf(1, 2))
+            ch.write(byteArrayOf(3, 4, 5))
+            val packets = received.await()
+            assertArrayEquals(byteArrayOf(1, 2), packets[0].data())
+            assertArrayEquals(byteArrayOf(3, 4, 5), packets[1].data())
+        }
+    }
+
+    @Test
     fun broadcastTeeWatchAndClearReadBufferAndReadExactDoNotStealBytes() = runTest {
         val raw = TestLoopback.open()
         val dataCancels = AtomicInteger(0)

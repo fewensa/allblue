@@ -8,6 +8,9 @@ public final class UsbEndpoint implements Endpoint {
     public enum Backend { AUTO, USBPRINT, WINUSB, LIBUSB }
     private final int vid;
     private final int pid;
+    private final String deviceId;
+    private final Integer configurationValue, alternateSetting;
+    private final Boolean detachKernelDriver;
     private final String serialNumber;
     private final int interfaceNumber;
     private final int inEndpoint;
@@ -17,6 +20,10 @@ public final class UsbEndpoint implements Endpoint {
     private final int ringCapacity;
 
     private UsbEndpoint(Builder builder) {
+        deviceId = builder.deviceId;
+        configurationValue = optionalByte(builder.configurationValue);
+        alternateSetting = optionalByte(builder.alternateSetting);
+        detachKernelDriver = builder.detachKernelDriver;
         vid = builder.vid;
         pid = builder.pid;
         serialNumber = builder.serialNumber;
@@ -31,6 +38,15 @@ public final class UsbEndpoint implements Endpoint {
         if (ringCapacity < 0) throw new IllegalArgumentException("ringCapacity");
     }
 
+    private static Integer optionalByte(Integer value) {
+        if (value != null && (value < 0 || value > 255)) throw new IllegalArgumentException("Expected USB byte value");
+        return value;
+    }
+
+    public String deviceId() { return deviceId; }
+    public Integer configurationValue() { return configurationValue; }
+    public Integer alternateSetting() { return alternateSetting; }
+    public Boolean detachKernelDriver() { return detachKernelDriver; }
     public Transport transport() { return Transport.USB; }
     public int vid() { return vid; }
     public int pid() { return pid; }
@@ -47,6 +63,9 @@ public final class UsbEndpoint implements Endpoint {
     public static final class Builder {
         private final int vid;
         private final int pid;
+        private String deviceId;
+        private Integer configurationValue, alternateSetting;
+        private Boolean detachKernelDriver;
         private String serialNumber;
         private int interfaceNumber = -1;
         private int inEndpoint = -1;
@@ -60,6 +79,10 @@ public final class UsbEndpoint implements Endpoint {
             this.pid = pid;
         }
 
+        public Builder deviceId(String value) { deviceId = value; return this; }
+        public Builder configurationValue(Integer value) { configurationValue = value; return this; }
+        public Builder alternateSetting(Integer value) { alternateSetting = value; return this; }
+        public Builder detachKernelDriver(Boolean value) { detachKernelDriver = value; return this; }
         public Builder serialNumber(String value) { serialNumber = value; return this; }
         public Builder interfaceNumber(int value) { interfaceNumber = value; return this; }
         public Builder inEndpoint(int value) { inEndpoint = value; return this; }

@@ -47,6 +47,9 @@ internal struct UsbOptions
     internal int Fd;
     internal uint Timeout;
     internal nuint Ring;
+    internal nint DeviceId;
+    internal byte HasConfigurationValue, ConfigurationValue, HasAlternateSetting, AlternateSetting;
+    internal sbyte DetachKernelDriver;
 }
 
 [StructLayout(LayoutKind.Sequential)]

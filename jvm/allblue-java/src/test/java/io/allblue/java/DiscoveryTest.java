@@ -1,12 +1,18 @@
 package io.allblue.java;
 
 import io.allblue.core.*;
+import io.allblue.core.endpoint.UsbEndpoint;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DiscoveryTest {
+    @Test void discoveredUsbEndpointPreservesId() {
+        ALLBlueDevice device = new ALLBlueDevice("usb:port-2", null, Transport.USB, new UsbDetail(1, 2, 0, null));
+        assertEquals(device.id(), ((UsbEndpoint)device.toEndpoint()).deviceId());
+    }
+
     @Test void devicePrecedesCompletionAndReleaseRunsOnce() throws Exception {
         BlockingQueue<String> events = new LinkedBlockingQueue<>();
         AtomicInteger reads = new AtomicInteger();

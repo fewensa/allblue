@@ -24,32 +24,63 @@ internal sealed class StateEvents : Doorbell, IStateObserver
 
 internal unsafe struct DataChunk { internal byte* Bytes; internal nuint Count; }
 
-internal sealed unsafe class DataEvents : EventQueue<DataChunk, ReadOnlyMemory<byte>>, IStateObserver
+internal abstract unsafe class InboundEvents<T, TResult> : EventQueue<T, TResult>, IStateObserver where T : unmanaged
 {
     private volatile bool ended;
     internal bool Ended => ended;
-
-    protected override void Store(ref DataChunk value, ref FieldWriter fields) =>
-        value.Bytes = fields.Bytes(value.Bytes, value.Count);
-    protected override ReadOnlyMemory<byte> Copy(DataChunk chunk) =>
-        new ReadOnlySpan<byte>(chunk.Bytes, checked((int)chunk.Count)).ToArray();
 
     public void Changed(ConnectionState state)
     {
         if (state == ConnectionState.Disconnected) { ended = true; Ring(); }
     }
+}
+
+internal sealed unsafe class DataEvents : InboundEvents<DataChunk, ReadOnlyMemory<byte>>
+{
+    protected override void Store(ref DataChunk value, ref FieldWriter fields) =>
+        value.Bytes = fields.Bytes(value.Bytes, value.Count);
+    protected override ReadOnlyMemory<byte> Copy(DataChunk chunk) =>
+        new ReadOnlySpan<byte>(chunk.Bytes, checked((int)chunk.Count)).ToArray();
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static void Received(byte* bytes, nuint count, nint context) =>
         ((DataEvents)GCHandle.FromIntPtr(context).Target!).Publish(new DataChunk { Bytes = bytes, Count = count });
 }
 
+internal unsafe struct PacketChunk
+{
+    internal byte* Bytes;
+    internal nuint Count;
+    internal nint Service, Characteristic;
+}
+
+internal sealed unsafe class PacketEvents : InboundEvents<PacketChunk, ALLBluePacket>
+{
+    protected override void Store(ref PacketChunk value, ref FieldWriter fields)
+    {
+        value.Bytes = fields.Bytes(value.Bytes, value.Count);
+        value.Service = fields.Text(value.Service);
+        value.Characteristic = fields.Text(value.Characteristic);
+    }
+
+    protected override ALLBluePacket Copy(PacketChunk packet) => new(
+        new ReadOnlySpan<byte>(packet.Bytes, checked((int)packet.Count)).ToArray(),
+        Marshal.PtrToStringUTF8(packet.Service), Marshal.PtrToStringUTF8(packet.Characteristic));
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static void Received(byte* bytes, nuint count, nint service, nint characteristic, nint context) =>
+        ((PacketEvents)GCHandle.FromIntPtr(context).Target!).Publish(new PacketChunk {
+            Bytes = bytes, Count = count, Service = service, Characteristic = characteristic });
+}
+
+internal enum WatchKind { Data, Packets, State }
+
 internal sealed unsafe class SafeWatcherHandle(SafeChannelHandle channel, Doorbell events) : SubscriptionHandle(events)
 {
     private ulong stateId, dataId;
     private bool hasData;
 
-    internal void Start(bool data)
+    internal void Start(WatchKind kind)
     {
         bool held = false, hasState = false;
         try
@@ -57,7 +88,12 @@ internal sealed unsafe class SafeWatcherHandle(SafeChannelHandle channel, Doorbe
             channel.DangerousAddRef(ref held);
             Errors.Check(Native.WatchState(channel, &StateChanged, Context, out stateId));
             hasState = true;
-            if (data)
+            if (kind == WatchKind.Packets)
+            {
+                Errors.Check(Native.WatchPackets(channel, &PacketEvents.Received, Context, out dataId));
+                hasData = true;
+            }
+            else if (kind == WatchKind.Data)
             {
                 Errors.Check(Native.Watch(channel, &DataEvents.Received, Context, out dataId));
                 hasData = true;

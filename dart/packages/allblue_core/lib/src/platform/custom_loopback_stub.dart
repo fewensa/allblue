@@ -5,7 +5,7 @@ import '../connection_state.dart';
 import '../write_mode.dart';
 
 /// Stub for [CustomLoopbackChannel] on platforms without `dart:ffi`.
-final class CustomLoopbackChannel implements ALLBlueChannel {
+final class CustomLoopbackChannel implements ALLBluePacketChannel {
   CustomLoopbackChannel._();
 
   static Future<CustomLoopbackChannel> open({
@@ -81,6 +81,10 @@ final class CustomLoopbackChannel implements ALLBlueChannel {
 
   @override
   Stream<Uint8List> watch({int queueCapacity = 65536}) =>
+      throw UnsupportedError('CustomLoopbackChannel requires dart:ffi');
+
+  @override
+  Stream<ALLBluePacket> watchPackets() =>
       throw UnsupportedError('CustomLoopbackChannel requires dart:ffi');
 
   @override

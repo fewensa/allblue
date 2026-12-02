@@ -10,13 +10,15 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
     channel *ch = allocate(env, sizeof(*ch));
     if (!ch) return 0;
     char *s[5] = {0};
-    jint n[9] = {0};
+    jint n[12] = {0};
+    n[9] = n[10] = -1;
+    jsize count = options ? (*env)->GetArrayLength(env, options) : 0;
     if (!text || !options || (*env)->GetArrayLength(env, text) != 5 ||
-        (*env)->GetArrayLength(env, options) != 9) {
+        (count != 9 && !(transport == ALLBLUE_TRANSPORT_USB && count == 12))) {
         raise_java(env, "java/lang/IllegalArgumentException", "Invalid endpoint fields");
         goto done;
     }
-    (*env)->GetIntArrayRegion(env, options, 0, 9, n);
+    (*env)->GetIntArrayRegion(env, options, 0, count, n);
     if ((*env)->ExceptionCheck(env)) goto done;
     for (jsize i = 0; i < 5; i++) {
         jbyteArray item = (*env)->GetObjectArrayElement(env, text, i);
@@ -48,6 +50,8 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
             allblue_usb_open_opts_t opts = {
                 .struct_size=sizeof(opts), .vid=(uint16_t)n[0], .pid=(uint16_t)n[1], .serial_number=s[0],
                 .interface_number=n[2], .in_endpoint=n[3], .out_endpoint=n[4], .backend=n[5],
+                .device_id=s[1], .has_configuration_value=n[9] >= 0, .configuration_value=(uint8_t)n[9],
+                .has_alternate_setting=n[10] >= 0, .alternate_setting=(uint8_t)n[10], .detach_kernel_driver=(int8_t)n[11],
                 .android_fd=-1, .open_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
             status = core.open_usb(&opts, &ch->handle);
             break;
@@ -128,6 +132,18 @@ jlong CORE(watch)(JNIEnv *env, jclass type, jlong token, jobject events, jboolea
     allblue_channel_t *ch = HANDLE(channel, token)->handle;
     int status = state ? core.channel_watch_state(ch, on_state, sub, &sub->id)
                        : core.channel_watch(ch, on_data, sub, &sub->id);
+    if (!check(env, status, 0)) { release(env, sub); return 0; }
+    return TOKEN(sub);
+}
+
+jlong CORE(watchPackets)(JNIEnv *env, jclass type, jlong token, jobject events) {
+    if (!core.channel_watch_packets) {
+        raise_java(env, "java/lang/UnsupportedOperationException", "Native library lacks packet watching");
+        return 0;
+    }
+    subscription *sub = subscribe(env, events);
+    if (!sub) return 0;
+    int status = core.channel_watch_packets(HANDLE(channel, token)->handle, on_packet, sub, &sub->id);
     if (!check(env, status, 0)) { release(env, sub); return 0; }
     return TOKEN(sub);
 }

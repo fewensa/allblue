@@ -4,6 +4,35 @@ import XCTest
 @testable import ALLBlue
 
 final class ChannelTests: XCTestCase, @unchecked Sendable {
+    func testPacketBoundaries() async throws {
+        let channel = try Loopback().open()
+        defer { channel.close() }
+        var packets = channel.watchPackets().makeAsyncIterator()
+        let expected = [Data([1, 2]), Data([3, 4, 5])]
+        for payload in expected { try await channel.write(payload) }
+        channel.close()
+        var received: [Data] = []
+        while let packet = await packets.next() {
+            received.append(packet.data)
+            XCTAssertNil(packet.serviceUuid)
+            XCTAssertNil(packet.characteristicUuid)
+        }
+        XCTAssertEqual(received, expected)
+    }
+
+    func testDiscoveredUsbEndpointPreservesId() throws {
+        try "usb:port-2".withCString { id in
+            var raw = allblue_device_t()
+            raw.id = id
+            raw.transport = Transport.usb.rawValue
+            let device = try XCTUnwrap(ALLBlueDevice(raw))
+            guard case let .usb(_, _, _, _, _, _, _, _, deviceId, _, _, _) = device.toEndpoint() else {
+                return XCTFail("Expected USB endpoint")
+            }
+            XCTAssertEqual(deviceId, device.id)
+        }
+    }
+
     func testIndependentWatchersAndFullDuplex() async throws {
         let channel = try Loopback().open()
         defer { channel.close() }

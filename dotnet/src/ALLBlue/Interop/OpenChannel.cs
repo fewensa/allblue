@@ -51,7 +51,12 @@ internal sealed unsafe class OpenChannel : IDisposable
                     var usb = new UsbOptions { Size = (uint)sizeof(UsbOptions), Vid = u.Vid, Pid = u.Pid,
                         Serial = Utf8(u.SerialNumber), Interface = u.InterfaceNumber, In = u.InEndpoint,
                         Out = u.OutEndpoint, Backend = u.Backend, Fd = u.AndroidFd,
-                        Timeout = Milliseconds(u.OpenTimeout), Ring = u.RingCapacity };
+                        Timeout = Milliseconds(u.OpenTimeout), Ring = u.RingCapacity, DeviceId = Utf8(u.DeviceId),
+                        HasConfigurationValue = (byte)(u.ConfigurationValue.HasValue ? 1 : 0),
+                        ConfigurationValue = u.ConfigurationValue ?? 0,
+                        HasAlternateSetting = (byte)(u.AlternateSetting.HasValue ? 1 : 0),
+                        AlternateSetting = u.AlternateSetting ?? 0,
+                        DetachKernelDriver = u.DetachKernelDriver switch { true => 1, false => -1, null => 0 } };
                     Errors.Check(Native.OpenUsb(&usb, out channel));
                     break;
                 case SerialEndpoint s:

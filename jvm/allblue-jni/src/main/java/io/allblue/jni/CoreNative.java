@@ -22,6 +22,7 @@ public final class CoreNative {
     public static native int maxPacketSize(long channel);
     public static native void clear(long channel);
     public static native long watch(long channel, Events events, boolean state);
+    public static native long watchPackets(long channel, Events events);
     public static native void unwatch(long channel, long subscription);
     public static native void flow(long channel, Events events, int credits, int mtu);
     public static native void close(long channel);

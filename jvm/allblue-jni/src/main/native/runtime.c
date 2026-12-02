@@ -13,7 +13,7 @@ hid_api hid;
 jclass record_class, bytes_class;
 static jclass failure_class;
 static jmethodID failure_ctor;
-jmethodID record_ctor, packet_method, state_method, device_method, flow_method;
+jmethodID record_ctor, packet_method, received_packet_method, state_method, device_method, flow_method;
 
 static jclass retain_class(JNIEnv *env, const char *name) {
     jclass local = (*env)->FindClass(env, name);
@@ -37,6 +37,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     METHOD(record_ctor, record_class, "<init>", "([[B[I[B[[B)V");
     METHOD(failure_ctor, failure_class, "<init>", "(I[B)V");
     METHOD(packet_method, events, "packet", "(I[B)V");
+    METHOD(received_packet_method, events, "receivedPacket", "([BLjava/lang/String;Ljava/lang/String;)V");
     METHOD(state_method, events, "state", "(I)V");
     METHOD(flow_method, events, "flow", "([B)J");
     METHOD(device_method, events, "device", "(Lio/allblue/jni/DeviceRecord;)V");
@@ -114,18 +115,21 @@ static library_handle open_library(const char *path) {
 #endif
 }
 
-static int symbol(JNIEnv *env, library_handle lib, const char *name, void *dest, size_t size) {
+static int find_symbol(library_handle lib, const char *name, void *dest, size_t size) {
 #ifdef _WIN32
     FARPROC pointer = GetProcAddress(lib, name);
 #else
     void *pointer = dlsym(lib, name);
 #endif
-    if (!pointer || sizeof(pointer) != size) {
-        raise_java(env, "java/lang/UnsatisfiedLinkError", name);
-        return 0;
-    }
+    if (!pointer || sizeof(pointer) != size) return 0;
     memcpy(dest, &pointer, size);
     return 1;
+}
+
+static int symbol(JNIEnv *env, library_handle lib, const char *name, void *dest, size_t size) {
+    if (find_symbol(lib, name, dest, size)) return 1;
+    raise_java(env, "java/lang/UnsatisfiedLinkError", name);
+    return 0;
 }
 
 JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
@@ -144,13 +148,15 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         HID_SYMBOLS(GET_HID)
         hid = api;
     } else {
-        core_api api;
+        core_api api = {0};
 #define GET_CORE(n) if (!symbol(env, lib, "allblue_" #n, &api.n, sizeof(api.n))) goto failed;
         CORE_SYMBOLS(GET_CORE)
         if (api.abi_version() != ALLBLUE_ABI_VERSION) {
             raise_java(env, "java/lang/UnsatisfiedLinkError", "Unsupported ALLBlue ABI");
             goto failed;
         }
+        // Older ABI v1 releases still support the original byte-stream methods.
+        find_symbol(lib, "allblue_channel_watch_packets", &api.channel_watch_packets, sizeof(api.channel_watch_packets));
         core = api;
     }
     return;

@@ -6,6 +6,25 @@ import 'package:test/test.dart';
 
 void main() {
   group('CustomLoopbackChannel (allblue_open_custom FFI)', () {
+    test('packet watcher preserves writes echoed from the driver isolate',
+        () async {
+      final ALLBlueChannel channel =
+          await CustomLoopbackChannel.open(echoWrites: true);
+      addTearDown(channel.close);
+      final received = channel.watchPackets().take(2).toList();
+      await channel.write(Uint8List.fromList([1, 2]));
+      await channel.write(Uint8List.fromList([3, 4, 5]));
+      final packets = await received.timeout(const Duration(seconds: 5));
+      expect(packets.map((packet) => packet.data), [
+        [1, 2],
+        [3, 4, 5]
+      ]);
+      expect(
+          packets.every((packet) =>
+              packet.serviceUuid == null && packet.characteristicUuid == null),
+          isTrue);
+    });
+
     test('null uninstalls the FFI parser and leaves the channel usable',
         () async {
       final ch = await CustomLoopbackChannel.open();
