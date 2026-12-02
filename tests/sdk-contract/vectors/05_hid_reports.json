@@ -1,0 +1,77 @@
+{
+  "suite": "hid_reports",
+  "cases": [
+    {"id": "output_id_0", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"hid_output","report_id":0,"hex":"00ff"},
+      {"op":"assert_output","report_id":0,"expect_hex":"00ff"}
+    ]},
+    {"id": "input_id_0", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"peer_input","report_id":0,"hex":"ff00"},
+      {"op":"assert_input","length":4,"report_id":0,"expect_hex":"ff00"}
+    ]},
+    {"id": "feature_id_0", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"hid_send_feature","report_id":0,"hex":"aabb"},
+      {"op":"assert_feature","report_id":0,"expect_hex":"aabb"}
+    ]},
+    {"id": "output_id_1", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"hid_output","report_id":1,"hex":"00ff"},
+      {"op":"assert_output","report_id":1,"expect_hex":"00ff"}
+    ]},
+    {"id": "input_id_1", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"peer_input","report_id":1,"hex":"ff00"},
+      {"op":"assert_input","length":4,"report_id":1,"expect_hex":"ff00"}
+    ]},
+    {"id": "feature_id_1", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"hid_send_feature","report_id":1,"hex":"aabb"},
+      {"op":"assert_feature","report_id":1,"expect_hex":"aabb"}
+    ]},
+    {"id": "output_id_254", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"hid_output","report_id":254,"hex":"00ff"},
+      {"op":"assert_output","report_id":254,"expect_hex":"00ff"}
+    ]},
+    {"id": "input_id_254", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"peer_input","report_id":254,"hex":"ff00"},
+      {"op":"assert_input","length":4,"report_id":254,"expect_hex":"ff00"}
+    ]},
+    {"id": "feature_id_254", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"hid_send_feature","report_id":254,"hex":"aabb"},
+      {"op":"assert_feature","report_id":254,"expect_hex":"aabb"}
+    ]},
+    {"id": "hid_watch_survives_clear", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"hid_watch"},
+      {"op":"peer_input","report_id":1,"hex":"aaff"},
+      {"op":"hid_clear"},
+      {"op":"assert_input_status","length":2,"timeout_ms":10,"status":-4},
+      {"op":"assert_hid_watch","report_id":1,"expect_hex":"aaff"}
+    ]},
+    {"id": "hid_read_timeout", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"assert_input_status","length":2,"timeout_ms":20,"status":-4}
+    ]},
+    {"id": "hid_short_buffer_retries", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"peer_input","report_id":254,"hex":"0001"},
+      {"op":"assert_input_status","length":1,"timeout_ms":50,"status":-6},
+      {"op":"assert_input","length":2,"report_id":254,"expect_hex":"0001"}
+    ]},
+    {"id": "absent_feature", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":0},
+      {"op":"assert_feature_status","report_id":1,"status":-7}
+    ]},
+    {"id": "hid_disconnected", "requires_capability": "hid", "steps": [
+      {"op":"open_hid","features":1},
+      {"op":"hid_close"},
+      {"op":"assert_input_status","length":1,"timeout_ms":50,"status":-5}
+    ]}
+  ]
+}

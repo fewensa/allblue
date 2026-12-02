@@ -1,0 +1,173 @@
+{
+  "members": {
+    "root": [
+      "open",
+      "devices",
+      "discover"
+    ],
+    "channel": [
+      "write",
+      "read",
+      "readExact",
+      "tryRead",
+      "clearReadBuffer",
+      "watch",
+      "watchState",
+      "setCustomFlow",
+      "close",
+      "state",
+      "maxPacketSize"
+    ],
+    "hid": [
+      "devices",
+      "discover",
+      "open",
+      "writeOutputReport",
+      "readInputReport",
+      "sendFeatureReport",
+      "getFeatureReport",
+      "watchInputReports",
+      "clearReadBuffer",
+      "close"
+    ]
+  },
+  "wire": {
+    "Status": {
+      "Ok": 0,
+      "InvalidArg": -1,
+      "NotFound": -2,
+      "Permission": -3,
+      "Timeout": -4,
+      "Disconnected": -5,
+      "PacketTooBig": -6,
+      "Unsupported": -7,
+      "Busy": -8,
+      "Io": -9,
+      "Internal": -10
+    },
+    "WriteMode": {
+      "Default": 0,
+      "SinglePacket": 1,
+      "Chunked": 2,
+      "IvtFf03": 3,
+      "CustomFlow": 1000
+    },
+    "BleProfile": {
+      "Auto": 0,
+      "IvtFf00": 1,
+      "FscUart": 2,
+      "Custom": 1000
+    },
+    "Transport": {
+      "All": 0,
+      "Ble": 1,
+      "Classic": 2,
+      "Usb": 3,
+      "Serial": 4
+    },
+    "ConnectionState": {
+      "Connecting": 0,
+      "Connected": 1,
+      "Disconnecting": 2,
+      "Disconnected": 3
+    },
+    "HidBusType": {
+      "Unknown": 0,
+      "Usb": 1,
+      "Bluetooth": 2,
+      "BleHogp": 3
+    }
+  },
+  "capabilities": {
+    "rust-sync": {
+      "operation_cancel": false,
+      "write_stall_timeout": true,
+      "hid": true
+    },
+    "rust-async": {
+      "operation_cancel": true,
+      "write_stall_timeout": true,
+      "hid": true
+    },
+    "c11": {
+      "operation_cancel": false,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "cpp17-raii": {
+      "operation_cancel": false,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "cpp17-nothrow": {
+      "operation_cancel": false,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "go": {
+      "operation_cancel": true,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "python-sync": {
+      "operation_cancel": false,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "python-async": {
+      "operation_cancel": true,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "zig": {
+      "operation_cancel": false,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "dart-vm": {
+      "operation_cancel": false,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "dart-web": {
+      "operation_cancel": false,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "ts-node": {
+      "operation_cancel": true,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "ts-web": {
+      "operation_cancel": true,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "ts-miniapp": {
+      "operation_cancel": true,
+      "write_stall_timeout": false,
+      "hid": false
+    },
+    "jvm-java": {
+      "operation_cancel": false,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "jvm-kotlin": {
+      "operation_cancel": true,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "dotnet": {
+      "operation_cancel": true,
+      "write_stall_timeout": false,
+      "hid": true
+    },
+    "swift": {
+      "operation_cancel": true,
+      "write_stall_timeout": false,
+      "hid": true
+    }
+  }
+}

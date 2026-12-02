@@ -1,0 +1,65 @@
+{
+  "suite": "error_mapping",
+  "cases": [
+    {"id": "error_invalid_arg", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-1},
+      {"op":"assert_write_error","hex":"00","variant":"InvalidArg","status":-1},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_not_found", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-2},
+      {"op":"assert_write_error","hex":"00","variant":"NotFound","status":-2},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_permission", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-3},
+      {"op":"assert_write_error","hex":"00","variant":"Permission","status":-3},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_timeout", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-4},
+      {"op":"assert_write_error","hex":"00","variant":"Timeout","status":-4},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_disconnected", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-5},
+      {"op":"assert_write_error","hex":"00","variant":"Disconnected","status":-5},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_packet_too_big", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-6},
+      {"op":"assert_write_error","hex":"00","variant":"PacketTooBig","status":-6},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_unsupported", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-7},
+      {"op":"assert_write_error","hex":"00","variant":"Unsupported","status":-7},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_busy", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-8},
+      {"op":"assert_write_error","hex":"00","variant":"Busy","status":-8},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_io", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-9},
+      {"op":"assert_write_error","hex":"00","variant":"Io","status":-9},
+      {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_internal", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-10},
+      {"op":"assert_write_error","hex":"00","variant":"Internal","status":-10},
+      {"op":"assert_tx_empty"}
+    ]}
+  ]
+}
