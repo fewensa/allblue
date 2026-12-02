@@ -21,7 +21,7 @@ public final class ALLBlueNetBridge {
         return (ConnectivityManager) context().getSystemService(Context.CONNECTIVITY_SERVICE);
     }
     static WifiManager radio() {
-        return (WifiManager) context().getSystemService(Context.WIFI_SERVICE);
+        return (WifiManager) context().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
     }
     static Network wifiNetwork() {
         ConnectivityManager cm = connectivity();
