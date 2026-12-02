@@ -1,0 +1,225 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:allblue_core/allblue_core.dart';
+import 'package:allblue_hid/allblue_hid.dart';
+import 'package:async/async.dart' show StreamQueue;
+
+abstract interface class Peer {
+  FutureOr<ALLBlueChannel> open(int capacity, int mode, int mtu, bool fallback);
+  FutureOr<ALLBlueHidDevice> openHid(int features);
+  FutureOr<void> control(String op, List<String> args);
+  void join();
+  void free();
+}
+
+Uint8List bytes(String hex) => hex == '-'
+    ? Uint8List(0)
+    : Uint8List.fromList([
+        for (int i = 0; i < hex.length; i += 2)
+          int.parse(hex.substring(i, i + 2), radix: 16),
+      ]);
+void equal(Object? got, Object? want) {
+  if (got != want) throw StateError('Expected $want, got $got');
+}
+
+void compare(Uint8List got, String hex) =>
+    equal(got.join(','), bytes(hex).join(','));
+
+Future<void> status(
+  Future<void> Function() action,
+  int expected, [
+  String? variant,
+]) async {
+  int code = 0;
+  try {
+    await action();
+  } on ALLBlueException catch (error) {
+    equal(error.message.isNotEmpty, true);
+    code = error.code.code;
+    if (variant != null) {
+      equal(error.code.name.toLowerCase(), variant.toLowerCase());
+      equal(
+        error.runtimeType,
+        ALLBlueException.fromStatus(expected).runtimeType,
+      );
+    }
+  } on ALLBlueHidException catch (error) {
+    equal(error.message.isNotEmpty, true);
+    code = error.code.code;
+  }
+  equal(code, expected);
+}
+
+class Watch<T> {
+  Watch(Stream<T> source) : queue = StreamQueue(source) {
+    pending = queue.next;
+  }
+  final StreamQueue<T> queue;
+  late Future<T> pending;
+  bool consumed = false;
+  Future<T> next() {
+    if (consumed) pending = queue.next;
+    consumed = true;
+    return pending.timeout(const Duration(seconds: 1));
+  }
+
+  Future<void> close() async {
+    // Cancellation may finish a pending read with "No element".
+    pending.ignore();
+    await queue.cancel(immediate: true);
+  }
+}
+
+class Fixture {
+  Fixture(this.peer);
+  final Peer peer;
+  ALLBlueChannel? channel;
+  ALLBlueHidDevice? device;
+  final watchers = <String, Watch<Uint8List>>{};
+  Watch<ConnectionState>? states;
+  Watch<HidInputReport>? reports;
+  Future<void>? closing;
+  int elapsed = 0;
+  ALLBlueChannel get ch => channel!;
+  ALLBlueHidDevice get hid => device!;
+
+  Future<void> execute(String op, List<String> a) async {
+    int n(int i) => int.parse(a[i]);
+    Duration ms(int i) => Duration(milliseconds: n(i));
+    final timer = Stopwatch()..start();
+    switch (op) {
+      case 'OPEN_CHANNEL':
+      case 'OPEN_CHANNEL_WITHOUT_FF03':
+        channel = await peer.open(n(0), n(1), n(2), op.endsWith('FF03'));
+      case 'OPEN_HID':
+        device = await peer.openHid(n(0));
+      case 'WATCH_OPEN':
+        watchers[a[0]] = Watch(ch.watch());
+      case 'WATCH_CLOSE':
+        await watchers.remove(a[0])!.close();
+      case 'ASSERT_WATCH_NEXT':
+        compare(await watchers[a[0]]!.next(), a[1]);
+      case 'WATCH_STATE_OPEN':
+        states = Watch(ch.watchState());
+      case 'ASSERT_DISCONNECTED_EVENT':
+        while (await states!.next() != ConnectionState.disconnected) {}
+      case 'CLEAR_READ_BUFFER':
+        await ch.clearReadBuffer();
+      case 'ASSERT_TRY_READ':
+        compare(await ch.tryRead(maxBytes: n(0)), a[1]);
+      case 'ASSERT_READ':
+        compare(await ch.read(maxBytes: n(0), timeout: ms(1)), a[2]);
+      case 'ASSERT_READ_EXACT':
+        compare(await ch.readExact(n(0), timeout: ms(1)), a[2]);
+      case 'ASSERT_READ_STATUS':
+        await status(() => ch.read(maxBytes: n(0), timeout: ms(1)), n(2));
+      case 'ASSERT_EXACT_STATUS':
+        await status(() => ch.readExact(n(0), timeout: ms(1)), n(2));
+      case 'ASSERT_WRITE':
+      case 'ASSERT_WRITE_ERROR':
+        await status(
+          () => ch.write(bytes(a[0])),
+          int.parse(a.last),
+          op.endsWith('ERROR') ? a[1] : null,
+        );
+      case 'SET_CUSTOM_FLOW':
+        await ch.setCustomFlow(
+          CustomFlowConfig(
+            initialCredits: n(0),
+            initialMtu: n(1),
+            parsePacket: (p) => FlowDecision(
+              creditDelta: p.isEmpty ? 0 : p[0],
+              newMtu: p.length < 3 ? null : p[1] | (p[2] << 8),
+            ),
+          ),
+        );
+      case 'UNSET_CUSTOM_FLOW':
+        await ch.setCustomFlow(null);
+      case 'ASSERT_CLOSE':
+        await ch.close();
+      case 'SCHEDULE_CLOSE':
+        closing = Future<void>.delayed(ms(0), ch.close);
+      case 'ASSERT_ELAPSED':
+        if (elapsed < n(0) || elapsed >= n(1))
+          throw StateError('Elapsed ${elapsed}ms');
+      case 'HID_OUTPUT':
+        await hid.writeOutputReport(n(0), bytes(a[1]));
+      case 'ASSERT_INPUT':
+        final (id, data) = await hid.readInputReport(maxBytes: n(0));
+        equal(id, n(1));
+        compare(data, a[2]);
+      case 'ASSERT_INPUT_STATUS':
+        await status(
+          () => hid.readInputReport(maxBytes: n(0), timeout: ms(1)),
+          n(2),
+        );
+      case 'HID_SEND_FEATURE':
+        await hid.sendFeatureReport(n(0), bytes(a[1]));
+      case 'ASSERT_FEATURE':
+        compare(await hid.getFeatureReport(n(0)), a[1]);
+      case 'ASSERT_FEATURE_STATUS':
+        await status(() => hid.getFeatureReport(n(0)), n(1));
+      case 'HID_WATCH':
+        reports = Watch(hid.watchInputReports());
+      case 'ASSERT_HID_WATCH':
+        final report = await reports!.next();
+        equal(report.reportId, n(0));
+        compare(report.data, a[1]);
+      case 'HID_CLEAR':
+        await hid.clearReadBuffer();
+      case 'HID_CLOSE':
+        await hid.close();
+      default:
+        await peer.control(op, a);
+    }
+    elapsed = timer.elapsedMilliseconds;
+  }
+
+  Future<void> finish() async {
+    await closing;
+    peer.join();
+    for (final w in watchers.values) {
+      await w.close();
+    }
+    await states?.close();
+    await reports?.close();
+    await channel?.close();
+    await device?.close();
+    peer.free();
+  }
+}
+
+Future<void> run(
+  String mode,
+  String transcript,
+  Peer Function() newPeer,
+) async {
+  Fixture? fixture;
+  String name = '';
+  int count = 0;
+  for (final line in transcript.trim().split('\n')) {
+    final fields = line.split(' ');
+    final op = fields.first;
+    if (op == 'CASE') {
+      equal(fixture, null);
+      fixture = Fixture(newPeer());
+      name = fields[1];
+      count = 0;
+    } else if (op == 'END_CASE') {
+      await fixture!.finish();
+      fixture = null;
+      print('CONTRACT_PASS $mode $name $count');
+    } else {
+      try {
+        await fixture!
+            .execute(op, fields.sublist(1))
+            .timeout(const Duration(seconds: 5));
+      } catch (error, stack) {
+        Error.throwWithStackTrace(StateError('$name: $line: $error'), stack);
+      }
+      if (op.startsWith('ASSERT_')) count++;
+    }
+  }
+  equal(fixture, null);
+}

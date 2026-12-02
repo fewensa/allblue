@@ -12,8 +12,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "tests/sdk-contract"
-LANES = {"rust": ("rust-sync", "rust-async"), "c_cpp": ("c11", "cpp17-raii", "cpp17-nothrow"),
-         "go": ("go",), "python": ("python-sync", "python-async"), "zig": ("zig",)}
+LANES = {
+    "rust": ("rust-sync", "rust-async"),
+    "c_cpp": ("c11", "cpp17-raii", "cpp17-nothrow"),
+    "go": ("go",),
+    "python": ("python-sync", "python-async"),
+    "zig": ("zig",),
+    "dart": ("dart-vm", "dart-web"),
+    "ts": ("ts-node", "ts-web", "ts-miniapp"),
+    "jvm": ("jvm-java", "jvm-kotlin"),
+    "dotnet": ("dotnet",),
+    "swift": ("swift",),
+}
+MANAGED_LANES = {"dart", "ts", "jvm", "dotnet", "swift"}
 
 
 def required(manifest, capabilities):
@@ -37,7 +48,7 @@ def verify(mode, expected, output):
         raise ValueError(f"{mode}: missing {', '.join(sorted(expected.keys() - seen))}")
 
 
-def build_peer(directory, env):
+def build_peer(directory, env, managed=False):
     """Build the shared fixture and SDK libraries without creating rust/Cargo.lock."""
     workspace = directory / "peer-workspace"
     workspace.mkdir()
@@ -60,8 +71,11 @@ def build_peer(directory, env):
                 if filename.suffix == suffix:
                     (lib / (filename.stem.removesuffix("_ffi") + suffix)).symlink_to(filename)
     (lib / f"libcontract_profile{suffix}").symlink_to(target / "debug" / f"libcontract_profile{suffix}")
+    adapter = (["-I", CONTRACT / "peer", CONTRACT / "runners/dart/fixture.c",
+                "-L", lib, "-lcontract_profile"] if managed else [])
     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-pthread",
-                    "-I", ROOT / "c/include", CONTRACT / "peer/contract_peer.c", "-L", lib,
+                    "-I", ROOT / "c/include", CONTRACT / "peer/contract_peer.c",
+                    *adapter, "-L", lib,
                     "-lallblue", "-lallblue_hid", f"-Wl,-rpath,{lib}",
                     "-o", lib / f"libcontract_peer{suffix}"], env=env, check=True)
     return lib
@@ -74,8 +88,8 @@ def run(lanes, directory):
     capabilities = json.loads((CONTRACT / "surface-schema.json").read_text())["capabilities"]
     transcript = (directory / "contract.vec").read_text().split("END_CASE\n")[:-1]
     env = dict(os.environ, CARGO_BUILD_JOBS="4")
-    if any(lane in ("go", "python", "zig") for lane in lanes):
-        lib = build_peer(directory, env)
+    if set(lanes) - {"rust", "c_cpp"}:
+        lib = build_peer(directory, env, managed=bool(MANAGED_LANES.intersection(lanes)))
         env["ALLBLUE_LIB_DIR"] = str(lib)
         env["PYTHONPATH"] = os.pathsep.join(map(str, (ROOT / "python/allblue/src",
                                                      ROOT / "python/allblue-hid/src")))

@@ -197,3 +197,14 @@ test("repeated GC, close and cancellation while callbacks are queued", async () 
   global.gc();
   await delay(20);
 });
+
+test("aborting a pending exact read preserves subsequent channel I/O", async () => {
+  await using ch = await openCustomLoopback();
+  const controller = new AbortController();
+  const pending = ch.readExact(2, { signal: controller.signal, timeoutMs: 2000 });
+  await delay(30);
+  controller.abort();
+  await assert.rejects(pending, error => error === controller.signal.reason);
+  await ch.write(Uint8Array.of(42));
+  assert.deepEqual(await ch.readExact(1), Uint8Array.of(42));
+});

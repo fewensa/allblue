@@ -1,4 +1,4 @@
-import { DisconnectedError, IoError, NotFoundError, PermissionError, TimeoutError,
+import { ALLBlueError, DisconnectedError, IoError, NotFoundError, PermissionError, TimeoutError,
   UnsupportedError } from "@allbluex/core";
 
 import { invoke } from "./host-call.js";
@@ -76,6 +76,7 @@ export function host(config: MiniAppConfig): MiniAppApi {
 
 const adapters = new WeakMap<MiniAppBleApi, Promise<unknown>>();
 function hostError(error: unknown, api: MiniAppBleApi) {
+  if (error instanceof ALLBlueError) return error;
   const info = error as { errCode?: number; errno?: number; errMsg?: string; message?: string } | null;
   const message = info?.errMsg ?? info?.message ?? String(error);
   switch (Number(info?.errCode ?? info?.errno)) {

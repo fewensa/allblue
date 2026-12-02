@@ -48,9 +48,14 @@ public final class NativeResource implements AutoCloseable {
         synchronized (state) {
             Watch watch = state.watches.get(id);
             if (watch != null && watch.delivery == delivery) {
-                try { watch.unregister.run(); }
-                catch (NativeFailure e) { throw state.errors.apply(e); }
-                state.watches.remove(id);
+                try {
+                    watch.unregister.run();
+                    state.watches.remove(id);
+                } catch (NativeFailure e) {
+                    // Remote disconnect may already have removed the watcher. Keep
+                    // its JNI token until close has drained any last callback.
+                    if (e.code != -2) throw state.errors.apply(e);
+                }
             }
             delivery.stop();
         }

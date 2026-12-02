@@ -1,6 +1,7 @@
 package io.allblue.kotlin
 
 import io.allblue.core.ALLBlueChannel
+import io.allblue.core.ALLBlueException
 import io.allblue.core.ALLBluePacket
 import io.allblue.core.ConnectionState
 import io.allblue.core.CustomFlowConfig
@@ -17,6 +18,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -83,8 +85,7 @@ class CoroutinesALLBlueChannel(
 
     /** Reads exactly [length] bytes within [timeout] or throws on timeout/disconnect. */
     suspend fun readExact(length: Int, timeout: Duration = 2.seconds): ByteArray {
-        val javaTimeout = requireTimeout(timeout)
-        return withContext(dispatcher) { raw.readExact(length, javaTimeout) }
+        return ByteArray(length).also { readExact(it, timeout = timeout) }
     }
 
     /** Reads exactly [length] bytes into [buffer] at [offset] within [timeout]. */
@@ -94,14 +95,30 @@ class CoroutinesALLBlueChannel(
         length: Int = buffer.size - offset,
         timeout: Duration = 2.seconds,
     ) {
-        val javaTimeout = requireTimeout(timeout)
-        withContext(dispatcher) { raw.readExact(buffer, offset, length, javaTimeout) }
+        if (offset < 0 || length < 0 || offset > buffer.size - length) throw IndexOutOfBoundsException()
+        readExact(ByteBuffer.wrap(buffer, offset, length), timeout)
     }
 
     /** Reads exactly [ByteBuffer.remaining] bytes into [buffer] within [timeout]. */
     suspend fun readExact(buffer: ByteBuffer, timeout: Duration = 2.seconds) {
-        val javaTimeout = requireTimeout(timeout)
-        withContext(dispatcher) { raw.readExact(buffer, javaTimeout) }
+        val duration = requireTimeout(timeout)
+        require(duration <= JavaDuration.ofMillis(0xffff_ffffL)) { "Invalid timeout" }
+        withContext(dispatcher) {
+            val deadline = System.nanoTime() + duration.toNanos()
+            val dest = buffer.duplicate()
+            do {
+                ensureActive()
+                val remaining = (deadline - System.nanoTime()).coerceIn(0, 20_000_000L)
+                try {
+                    raw.read(dest, JavaDuration.ofMillis((remaining + 999_999) / 1_000_000))
+                } catch (e: ALLBlueException.Timeout) {
+                    ensureActive()
+                    if (System.nanoTime() >= deadline) throw e
+                }
+            } while (dest.hasRemaining())
+            ensureActive()
+            buffer.position(dest.position())
+        }
     }
 
     /** Non-blocking read of up to [maxBytes] already-buffered bytes. */

@@ -430,7 +430,7 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
   }
 }
 
-final class _BrowserBleGattAdapter implements BleWebGattAdapter {
+final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
   _BrowserBleGattAdapter({
     required _JsBluetoothDevice device,
     required _JsBluetoothRemoteGattServer server,
@@ -450,6 +450,9 @@ final class _BrowserBleGattAdapter implements BleWebGattAdapter {
   final _JsBluetoothRemoteGattCharacteristic _writeChar;
   final _JsBluetoothRemoteGattCharacteristic? _notifyChar;
   final _JsBluetoothRemoteGattCharacteristic? _flowChar;
+
+  @override
+  bool get hasFlowCharacteristic => _flowChar != null;
   final bool _writeWithResponse;
 
   final StreamController<Uint8List> _notifications =

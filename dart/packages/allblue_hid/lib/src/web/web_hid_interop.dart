@@ -7,6 +7,34 @@ import '../hid_info.dart';
 import '../hid_runtime.dart';
 import 'web_hid_driver.dart';
 
+extension type _FeaturePromise<T extends JSAny?>(JSPromise<T> _) {
+  @JS('catch')
+  external JSPromise<JSAny?> onRejected(JSFunction handler);
+}
+
+@JS('DOMException')
+extension type _DomException(JSObject _) implements JSObject {
+  external String get name;
+  external String get message;
+}
+
+/// Maps the browser's unsupported report error at the JS promise boundary.
+Future<T> webHidFeatureResult<T extends JSAny?>(JSPromise<T> promise) async {
+  String? unsupported;
+  final value = await _FeaturePromise(promise).onRejected(((JSAny? reason) {
+    if (reason.instanceOfString('DOMException')) {
+      final error = _DomException(reason as JSObject);
+      if (error.name == 'NotSupportedError') {
+        unsupported = error.message;
+        return null;
+      }
+    }
+    return promise;
+  }).toJS).toDart;
+  if (unsupported != null) throw ALLBlueHidUnsupportedException(unsupported!);
+  return value as T;
+}
+
 /// Creates the Flutter Web (`navigator.hid`) HID runtime.
 ALLBlueHidRuntime createHidRuntime() =>
     WebALLBlueHidRuntime(_BrowserWebHidHost());
@@ -198,12 +226,12 @@ final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter {
 
   @override
   Future<void> sendFeatureReport(int reportId, Uint8List payload) async {
-    await _device.sendFeatureReport(reportId, payload.toJS).toDart;
+    await webHidFeatureResult(_device.sendFeatureReport(reportId, payload.toJS));
   }
 
   @override
   Future<Uint8List> receiveFeatureReport(int reportId) async {
-    final view = await _device.receiveFeatureReport(reportId).toDart;
+    final view = await webHidFeatureResult(_device.receiveFeatureReport(reportId));
     return _dataViewToBytes(view);
   }
 

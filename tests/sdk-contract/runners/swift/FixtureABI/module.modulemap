@@ -1,0 +1,4 @@
+module FixtureABI {
+    header "fixture.h"
+    export *
+}
