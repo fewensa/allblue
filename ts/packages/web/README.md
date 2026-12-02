@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # @allbluex/web
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![npm](https://img.shields.io/npm/v/@allbluex/web?color=0a7ea4)](https://www.npmjs.com/package/@allbluex/web)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
@@ -14,13 +16,11 @@
 
 ## Platform & Capability Support
 
-| Capability | Chrome / Edge (Desktop) | Opera (Desktop) | Chrome (Android) | Safari / Firefox |
+| Capability | Chrome / Edge (desktop) | Opera (desktop) | Chrome (Android) | Safari / Firefox |
 | :--- | :---: | :---: | :---: | :---: |
-| **Web Bluetooth** (`transport: "ble"`) | ✅ | ✅ | ✅ | — |
-| **WebUSB** (`transport: "usb"`) | ✅ | ✅ | ✅ | — |
-| **Web Serial** (`transport: "serial"`) | ✅ | ✅ | — | — |
-| **Bluetooth Classic** (`transport: "classic"`) | — | — | — | — |
-| **WASM Broadcast-Tee & `ivt-ff03` Engine** (`WasmChannelEngine`) | ✅ | ✅ | ✅ | ✅ |
+| Web Bluetooth (GATT Central) | ✅ | ✅ | ✅ | — |
+| WebUSB | ✅ | ✅ | ✅ | — |
+| Web Serial | ✅ | ✅ | — | — |
 
 > Hardware transports require a **Secure Context** (`https://` or `http://localhost`). `transport: "classic"` (RFCOMM) and unavailable browser hardware APIs throw a typed `UnsupportedError`.
 

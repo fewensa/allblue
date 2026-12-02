@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-hid-ffi
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
@@ -16,14 +18,7 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `allblue_hid_devices` & `allblue_hid_discover` | ✅ | — | ✅ | ✅ | ✅ |
-| `allblue_hid_open` *(Path / Device ID)* | ✅ | — | ✅ | ✅ | ✅ |
-| `allblue_hid_open_android_fd` *(Granted USB FD)* | ✅ | — | — | — | — |
-| `allblue_hid_write_output_report` & `read_input_report` | ✅ | — | ✅ | ✅ | ✅ |
-| `allblue_hid_clear_read_buffer` | ✅ | — | ✅ | ✅ | ✅ |
-| `allblue_hid_send_feature_report` & `get_feature_report` | ✅ | — | ✅ | ✅ | ✅ |
-| `allblue_hid_watch_input_reports` & Doorbell Queue | ✅ | — | ✅ | ✅ | ✅ |
-| `allblue_hid_open_custom` *(Custom Driver Vtable)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **HID** *(Discrete HID reports)* | ✅ | — | ✅ | ✅ | ✅ |
 
 ---
 

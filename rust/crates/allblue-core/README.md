@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-core
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
@@ -14,14 +16,18 @@
 
 ## Platform & Capability Support
 
-| Capability | Android | iOS | macOS | Windows | Linux | Custom / Mock Bus |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `#![forbid(unsafe_code)]` Zero-OS `Channel` Engine | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Track B `RingBuffer` *(`read` / `read_exact` / `try_read` / `clear`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Track A `WatchHub` *(`watch` / `watch_state` / Callbacks / Doorbells)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Outbound `FlowGate` *(`SinglePacket` / `Chunked` / `IvtFf03` / `CustomFlow`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `AsyncChannel` & `futures_core::Stream` *(`feature = "async"`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `RawDriver` & `DiscoveryBackend` Pluggable Traits | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Capability | Android | iOS | macOS | Windows | Linux |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi ExternalAccessory)* | — | ✅ | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ |
+
+The matrix shows the transports available through compatible drivers using these shared contracts. Install the driver for the target platform.
 
 ---
 
@@ -42,10 +48,10 @@
 
 ```toml
 [dependencies]
-allblue-core = "0.1"
+allblue-core = "0.2"
 
 # Optional executor-agnostic AsyncChannel and futures_core::Stream support:
-# allblue-core = { version = "0.1", features = ["async"] }
+# allblue-core = { version = "0.2", features = ["async"] }
 ```
 
 | Feature | Default | Dependencies Added | Unlocks |
@@ -67,7 +73,9 @@ flowchart TD
     GATE["WriteGate -> FlowGate -> WritePermit<br/>Reserves OS readiness & IvtFf03 / CustomFlow credit<br/>Auto-refunds credit if dropped uncommitted"]
     CHUNK["next_chunk()<br/>min(driver_mtu, override_chunk_size, peer_mtu)"]
 
-    DRV -- "push_data(&[u8])" --> HUB
+    NET["allblue-net (Dolphin)"] --> DRV
+    DRV --> PACKETS["watch_packets: UDP datagrams or inbound packets"]
+    DRV -- "watch: inbound bytes" --> HUB
     DRV -- "push_data(&[u8])" --> RING
     DRV -- "push_flow_control / notify_write_ready" --> GATE
     GATE --> CHUNK -- "write_packet(&[u8])" --> DRV

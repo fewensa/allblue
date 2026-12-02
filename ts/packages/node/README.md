@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # @allbluex/node
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![npm](https://img.shields.io/npm/v/@allbluex/node?color=0a7ea4)](https://www.npmjs.com/package/@allbluex/node)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
@@ -14,15 +16,16 @@
 
 ## Platform & Capability Support
 
-| Capability | Windows (`x64` / `arm64`) | macOS (`arm64` / `x64`) | Linux (`x64` / `arm64`) |
+| Capability | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: |
-| Bundled N-API v8 Prebuild (`allblue_node.node`) | ✅ | ✅ | ✅ |
-| **BLE** *(WinRT / CoreBluetooth / BlueZ)* | ✅ | ✅ | ✅ |
-| **Bluetooth Classic** *(SPP RFCOMM / macOS MFi)* | ✅ | ✅ | ✅ |
-| **USB** *(Driverless `UsbPrint` / `WinUSB` / `IOKit` / `usbfs` / `libusb`)* | ✅ | ✅ | ✅ |
-| **Serial** *(Overlapped `COM` / POSIX `termios`)* | ✅ | ✅ | ✅ |
-| `ivt-ff03` & `custom-flow` Credit Negotiation | ✅ | ✅ | ✅ |
-| `watch` (`ReadableStream`) + `readExact` Broadcast-Tee | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi ExternalAccessory)* | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | ✅ | ✅ |
 
 ---
 
@@ -51,6 +54,8 @@ flowchart TD
     SER["Win32 Overlapped COM / POSIX termios"]
 
     JS --> ADDON --> RES
+    NET["@allbluex/net"] --> JS
+    RES --> DOLPHIN["allblue-net (Dolphin): TCP/UDP, discovery and hotspot"]
     RES --> BLE & CLS & USB & SER
 ```
 

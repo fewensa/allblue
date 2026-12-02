@@ -1,10 +1,12 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # ALLBlue (.NET)
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![.NET 8.0+](https://img.shields.io/badge/.NET-8.0%2B%20%7C%20NativeAOT-512bd4.svg)](https://www.nuget.org/packages/ALLBlue)
-[![Version](https://img.shields.io/badge/version-0.1.1-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Version](https://img.shields.io/badge/version-0.2.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
 > **ALLBlue Marine Codename — The Legendary Sea (.NET 8+ NativeAOT)**: BLE, Bluetooth Classic, USB, and Serial unified behind `System.IO.Stream`, `IAsyncDisposable`, and `IAsyncEnumerable<T>`.
 
@@ -14,25 +16,25 @@
 
 ## Platform & Capability Support
 
-| Capability | Windows (`x64` / `arm64` / `x86`) | macOS (`universal2` / `arm64` / `x64`) | Linux (`x64` / `arm64` / `armv7`) |
+| Capability | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: |
-| **Bundled NuGet RIDs (`NativeAOT`)** | ✅ | ✅ | ✅ |
-| **BLE (`GATT Central`)** | ✅ | ✅ | ✅ |
-| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ |
-| **Bluetooth Classic (`Apple MFi`)** | — | ✅ | — |
-| **USB (Driverless `UsbPrint` / `WinUSB` / `IOKit` / `usbfs`)** | ✅ | ✅ | ✅ |
-| **Serial (`COM` / `termios`)** | ✅ | ✅ | ✅ |
-| **TCP / UDP channels and UDP / mDNS / TCP discovery** | ✅ | ✅ | ✅ |
-| **WifiHotspot scan, current link, and association** | ✅ | ✅ | ✅ |
-| **`IvtFf03` & `CustomFlow` Flow Control** | ✅ | ✅ | ✅ |
-| **Broadcast-Tee (`WatchAsync` + `ReadExactAsync`)** | ✅ | ✅ | ✅ |
-| **Sync (`Stream`) + Async (`IAsyncDisposable`) APIs** | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | ✅ | ✅ |
+| **HID** *(Standalone `allblue-hid`)* | ✅ | ✅ | ✅ |
+
+HID report I/O uses the standalone companion.
 
 ---
 
-## The Four Seas of ALLBlue
+## Marine Codenames
 
-Inspired by the legendary sea where creatures from all four oceans swim together, `ALLBlue` unifies four physical hardware buses behind typed `Endpoint` records in `AllBlue.Endpoints` and one 11-member `ALLBlueChannel`:
+`ALLBlue` connects five transports behind typed `Endpoint` records in `AllBlue.Endpoints` and one `ALLBlueChannel`:
 
 | Marine Codename | Hardware Bus | Endpoint Record | Physical & Protocol Highlights |
 | :--- | :--- | :--- | :--- |
@@ -40,6 +42,7 @@ Inspired by the legendary sea where creatures from all four oceans swim together
 | **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `ClassicEndpoint` | Sustained RFCOMM / SPP byte streams and Apple MFi `ExternalAccessory` protocols |
 | **Remora** | **USB** *(Bulk / Vendor / Printer)* | `UsbEndpoint` | Driverless Windows `UsbPrint` / `WinUsb` probing, macOS `IOKit`, Linux `usbfs`, and `Libusb` |
 | **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `SerialEndpoint` | 8-bit clean POSIX `termios` and Win32 overlapped COM ports with `RtsCts` / `XonXoff` flow control |
+| **Dolphin** | **Net** | `TcpEndpoint` / `UdpEndpoint` | Raw TCP/UDP and parameterized UDP/mDNS discovery |
 | **Anglerfish** *(Sibling)* | **HID** *(Discrete Reports)* | [`ALLBlue.Hid`](https://www.nuget.org/packages/ALLBlue.Hid) | Standalone sibling NuGet package (`ALLBlueHidDevice`) for framed `Output`, `Input`, and `Feature` reports |
 
 ---
@@ -47,7 +50,7 @@ Inspired by the legendary sea where creatures from all four oceans swim together
 ## Installation
 
 ```sh
-dotnet add package ALLBlue --version 0.1.1
+dotnet add package ALLBlue --version 0.2.0
 ```
 
 For discrete USB/Bluetooth HID report devices (`[ReportId + Data]`), install the standalone [`ALLBlue.Hid`](https://www.nuget.org/packages/ALLBlue.Hid) NuGet package.
@@ -69,11 +72,12 @@ The NuGet package ships stripped, zero-Tokio native `allblue` binaries under `ru
 `ALLBlueChannel` subclasses `System.IO.Stream` and implements `IAsyncDisposable`. Inbound packets are split in native code so push streams (`WatchAsync`) and pull reads (`Read` / `ReadExactAsync`) never steal bytes from each other:
 
 ```text
-Hardware Endpoint (BLE | Classic | USB | Serial)
+Hardware Endpoint (BLE | Classic | USB | Serial | Net)
   |
   +-- Inbound RX --> [ Native Broadcast-Tee ]
   |                        |
   |                        +--> Track A: ch.WatchAsync(ct) -> IAsyncEnumerable<ReadOnlyMemory<byte>>
+  |                        |             ch.WatchPacketsAsync(ct) preserves packet boundaries
   |                        |             ch.WatchStateAsync(ct) -> IAsyncEnumerable<ConnectionState>
   |                        |
   |                        +--> Track B: ch.Read / ReadAsync / ReadExact / ReadExactAsync / TryRead
@@ -170,7 +174,7 @@ await using (ALLBlueChannel ble = await ALLBlue.OpenAsync(
 | `Devices` / `DevicesAsync` | `Devices(Transport = Transport.All, Func<ALLBlueDevice, bool>? = null) -> IReadOnlyList<ALLBlueDevice>`<br/>`DevicesAsync(..., CancellationToken = default)` | Immediate hardware snapshot. Call `ALLBlueDevice.ToEndpoint()` to convert any entry into an `Endpoint`. |
 | `DiscoverAsync` | `DiscoverAsync(Transport = Transport.All, Func<ALLBlueDevice, bool>? = null, CancellationToken = default) -> IAsyncEnumerable<ALLBlueDevice>` | Live BLE / Classic / USB / Serial discovery stream; stops native scanning on `break` or cancellation. |
 
-### 11-Member `ALLBlueChannel` (`Stream`, `IAsyncDisposable`)
+### `ALLBlueChannel` (`Stream`, `IAsyncDisposable`)
 
 | Member | Synchronous Overloads | Async Overloads (`ValueTask` / `IAsyncEnumerable`) |
 | :--- | :--- | :--- |

@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-classic
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
@@ -15,12 +17,8 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `RFCOMM SPP` *(`SPP_STANDARD_UUID` `0x1101`)* | ✅ | — | ✅ | ✅ | ✅ |
-| Custom 128-Bit `spp_uuid` Service Discovery | ✅ | — | ✅ | ✅ | ✅ |
-| Explicit Secure / Insecure RFCOMM Toggle *(`secure`)* | ✅ | — | — | ✅ | ✅ |
-| Apple MFi `ExternalAccessory` *(`EASession`)* | — | ✅ | ✅ | — | — |
-| `devices` & Live `discover` *(`DeviceWatcher`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Broadcast-Tee `watch` + `read_exact` | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi ExternalAccessory)* | — | ✅ | ✅ | — | — |
 
 ---
 
@@ -41,7 +39,7 @@
 
 ```toml
 [dependencies]
-allblue-classic = "0.1"
+allblue-classic = "0.2"
 ```
 
 ---

@@ -1,9 +1,11 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue_serial
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_serial)
+[![Pub Version](https://img.shields.io/badge/pub-v0.2.0-0a7ea4.svg)](https://pub.dev/packages/allblue_serial)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Electric Eel (Desktop TTY/COM, Android USB-UART & Web Serial)**: 8-bit clean binary UART and USB-Serial square-wave streams across Windows (`OVERLAPPED` `COMx`), Linux (`termios2` `BOTHER`), macOS (`IOSerialBSDClient` `/dev/cu.*`), rootless Android OTG (`CDC-ACM` / `FTDI` / `CP210x` / `CH34x`), and Flutter Web (`navigator.serial`).
@@ -16,13 +18,7 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux | Web |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| Native TTY / COM (`termios` / `OVERLAPPED` `COMx`) | — | — | ✅ | ✅ | ✅ | — |
-| Android USB-Serial OTG (`CDC` / `FTDI` / `CP210x` / `CH340`) | ✅ | — | — | — | — | — |
-| Web Serial (`navigator.serial` + WASM) | — | — | — | — | — | ✅ |
-| Custom Baud / Parity / Flow Control | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `devices` / `discover` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `open` / `close` | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `watch` + `readExact` (Broadcast-Tee) | ✅ | — | ✅ | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
 
 ---
 

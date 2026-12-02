@@ -1,16 +1,26 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-net
 
-## Platform & Capability Matrix
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
-| Capability | Linux | Windows | macOS | iOS | Android |
-| --- | :---: | :---: | :---: | :---: | :---: |
-| Raw TCP streams and UDP datagrams | ✅ | ✅ | ✅ | ✅ | ✅ |
-| UDP probes, DNS-SD and TCP candidate discovery | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Per-socket interface binding | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Nearby Wi-Fi access point scan | ✅ | ✅ | ✅ | — | ✅ |
-| Hotspot association and dynamic gateway | ✅ | ✅ | ✅ | ✅ | ✅ |
+Dolphin connects the runtime-free Rust channel engine to TCP streams and UDP datagrams over Ethernet or Wi-Fi. Each open driver returns an `allblue_core::Channel`.
+
+## Platform & Capability Support
+
+| Capability | Android | iOS | macOS | Windows | Linux |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ |
+
+## Configure a connection
+
+```toml
+[dependencies]
+allblue-net = "0.2"
+allblue-core = "0.2"
+```
 
 Use the same endpoints over wired Ethernet and Wi-Fi. Supply a host and port to
 open a channel directly, or provide UDP probe payloads, DNS-SD service types or
@@ -36,3 +46,11 @@ while using its gateway address and network binding. Linux association uses
 NetworkManager's `nmcli`. Android requires a host context and runtime
 permissions for the requested radio operations. Apple host applications can
 adapt the network usage and entitlement examples under `platforms/apple`.
+
+## UDP framing and discovery
+
+`UdpEndpoint::new` starts with a 1472-byte datagram limit. Set the local port when the peer sends replies to a fixed port. Subscribe with `watch_packets` before sending a request to receive each reply as its own packet. A TCP watcher sees chunks of a stream, so use the device protocol to identify complete TCP messages.
+
+For discovery, populate `NetDiscoveryConfig` with the probes your device understands. A UDP probe specifies the payload, destination, port, repeat interval and optional response port. For DNS-SD, supply service types advertised by the device. Supply known host/port pairs as TCP candidates to check reachability.
+
+A hotspot session reports its binding even when the OS cannot report a gateway. Pass the session binding to the TCP or UDP endpoint and close the channel before releasing the session.

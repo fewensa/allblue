@@ -1,19 +1,19 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](docs/assets/allblue-banner.jpg)
 
 # ALLBlue
 
-**Where all four seas of hardware I/O meet in one stream — Bluetooth Low Energy, Bluetooth Classic (SPP / MFi), USB, and Serial across every OS, browser, and 10 peer programming languages.**
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](rust/Cargo.toml)
-[![Transports](https://img.shields.io/badge/Transports-BLE%20%7C%20Classic%20%7C%20USB%20%7C%20Serial%20%7C%20HID-0a7ea4)](#platform--capability-support)
+[![Transports](https://img.shields.io/badge/Transports-BLE%20%7C%20Classic%20%7C%20USB%20%7C%20Serial%20%7C%20Net%20%7C%20HID-0a7ea4)](#platform--capability-support)
 [![SDKs](https://img.shields.io/badge/10%20Peer%20SDKs-Rust%20%7C%20C%2B%2B%20%7C%20Dart%20%7C%20Go%20%7C%20Python%20%7C%20TS%20%7C%20JVM%20%7C%20Zig%20%7C%20.NET%20%7C%20Swift-4b5563)](#ten-peer-language-sdks)
 
 ---
 
-## The Four Seas of ALLBlue
+## Marine Codenames
 
-Inspired by the legendary sea where creatures from all four oceans swim together, **ALLBlue** unifies four physical hardware buses behind one two-stage contract — protocol-typed endpoint addressing on `open(endpoint)`, followed by a single bidirectional `ALLBlueChannel`:
+**ALLBlue** connects five transports behind one two-stage contract — protocol-typed endpoint addressing on `open(endpoint)`, followed by a single bidirectional `ALLBlueChannel`:
 
 | Marine Codename | Hardware Bus | Physical Nature | Modular Packages |
 | :--- | :--- | :--- | :--- |
@@ -21,26 +21,26 @@ Inspired by the legendary sea where creatures from all four oceans swim together
 | **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | Sustained BR/EDR cruiser over RFCOMM sockets & Apple MFi `ExternalAccessory` | `allblue-classic` · `allblue_classic` |
 | **Remora** | **USB** *(Bulk / Vendor / Printer)* | Suction-pad plug-and-attach — driverless Windows `usbprint.sys` / `WinUSB` & WebUSB | `allblue-usb` · `allblue_usb` |
 | **Electric Eel** | **Serial** *(UART / CDC-ACM)* | Sinuous copper line firing 8-bit clean TX/RX pulses (`termios` / Win32 `COM` / Web Serial) | `allblue-serial` · `allblue_serial` |
+| **Dolphin** | **Net** | Raw TCP/UDP and parameterized UDP/mDNS discovery over Ethernet or Wi-Fi | `allblue-net` · `allblue_net` · `@allbluex/net` |
 | **Anglerfish** *(Companion)* | **HID** *(Discrete Reports)* | Framed `[report_id + payload]` packets in an isolated sibling library (`allblue-hid`) | `allblue-hid` · `allblue_hid` · `@allbluex/hid` · `ALLBlue.Hid` |
 
 ---
 
 ## Platform & Capability Support
 
-| Capability | Android | iOS | macOS | Windows | Linux | Web |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ | — |
-| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | ✅ | — | — | — |
-| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| **HID** *(Standalone `allblue-hid` / WebHID)* | ✅ | — | ✅ | ✅ | ✅ | ✅ |
-| `devices` / `discover` *(Snapshot & Live Watch)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `open` / `close` *(Channel Lifecycle)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `write` *(`Default` / `Chunked` / `SinglePacket`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `write` *(`IvtFf03` / `CustomFlow`)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `read` / `readExact` / `tryRead` / `clearReadBuffer` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `watch` / `watchState` *(Broadcast-Tee Push)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Capability | Android | iOS | macOS | Windows | Linux | Web | MiniApp |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ | — | — |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | ✅ | — | — | — | — |
+| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
+| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ | — | ✅ |
+| **HID** *(Standalone `allblue-hid` / WebHID)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
+
+MiniApp network discovery supports UDP probes and TCP candidates. MiniApp Wi-Fi scans require an Android host. Browser hardware access depends on the APIs exposed by the browser.
 
 ---
 
@@ -51,34 +51,39 @@ Inspired by the legendary sea where creatures from all four oceans swim together
 ```mermaid
 flowchart TD
     SDK["10 Peer Top-Level Language SDKs<br/>rust/ · c/ · dart/ · go/ · python/ · ts/ · jvm/ · zig/ · dotnet/ · swift/"]
-    FFI["allblue-ffi (C11 ABI v1) & allblue-wasm (Browser Core)"]
+    FFI["allblue-ffi (C11 ABI v1)"]
     HIDFFI["allblue-hid-ffi (C11 ABI v1)"]
     BLE["allblue-ble<br/>(Flying Fish · BLE)"]
     CLS["allblue-classic<br/>(Sharktooth · SPP/MFi)"]
     USB["allblue-usb<br/>(Remora · Bulk/UsbPrint)"]
     SER["allblue-serial<br/>(Electric Eel · UART)"]
+    NET["allblue-net (Dolphin)<br/>Raw TCP/UDP, UDP/mDNS discovery and Wi-Fi hotspot"]
     HID["allblue-hid (#![forbid(unsafe_code)])<br/>(Anglerfish · Output / Input / Feature)"]
     CORE["allblue-core (#![forbid(unsafe_code)])<br/>Zero-Tokio Broadcast-Tee Engine & Pluggable Flow Control"]
-    PAL["allblue-pal · OS-Native Drivers & W3C Browser Bridges<br/>WinRT · Winsock · UsbPrint/WinUSB · CoreBluetooth · MFi EA · BlueZ · usbfs · termios · JNI · Web APIs"]
+    PAL["allblue-pal · OS-Native Drivers<br/>WinRT · Winsock · UsbPrint/WinUSB · CoreBluetooth · MFi EA · BlueZ · usbfs · termios · JNI"]
 
+    SDK --> DART["allblue_net (Dart)"] --> FFI
+    SDK --> NODE["@allbluex/net (Node.js)"] --> FFI
+    SDK --> MINI["@allbluex/miniapp · WeChat / UniApp / Taro<br/>BLE + raw TCP/UDP + Wi-Fi hotspot"] --> HOST["Mini-program host APIs"]
+    SDK --> WEB["Browser runtimes"] --> WASM["allblue-wasm + Web Bluetooth / WebUSB / Web Serial"]
     SDK --> FFI
     SDK --> HIDFFI
-    FFI --> BLE & CLS & USB & SER
+    FFI --> BLE & CLS & USB & SER & NET
     HIDFFI --> HID
-    BLE & CLS & USB & SER --> CORE
-    CORE --> PAL
+    BLE & CLS & USB & SER & NET --> CORE
+    BLE & CLS & USB & SER & NET --> PAL
     HID --> PAL
 ```
 
 ### Broadcast-Tee Dual-Track Channel (`ALLBlueChannel`)
 
-Every SDK exposes the same **3-method entrypoint** (`open`, `devices`, `discover`) and **11-member `ALLBlueChannel`** (`state`, `maxPacketSize`, `write`, `read`, `readExact`, `tryRead`, `clearReadBuffer`, `watch`, `watchState`, `setCustomFlow`, `close`). Inbound bytes are split through a **Broadcast-Tee** so push subscribers and pull readers never steal bytes from one another:
+Open a typed endpoint to get a channel. Each inbound chunk goes to the pull buffer and to active byte watchers. Packet watchers preserve transport boundaries, such as a UDP datagram or a BLE notification. TCP applications supply their own message framing.
 
 ```mermaid
 flowchart LR
-    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial"]
+    HW["Hardware Endpoint<br/>BLE · Classic · USB · Serial · Net"]
     TEE(("Broadcast<br/>Tee"))
-    TA["Track A · Push Wire-Taps<br/>watch() · watchState()<br/>Zero-copy fanout; never steals pull bytes"]
+    TA["Track A · Push Wire-Taps<br/>watch() for bytes · watch_packets() for packet boundaries"]
     TB["Track B · Pull Ring Buffer (64 KiB DropOldest)<br/>read() · readExact() · tryRead()<br/>clearReadBuffer() leaves Track A intact"]
     TX["Outbound WriteMode Engine<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
 
@@ -102,6 +107,7 @@ flowchart LR
 | **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
 | **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG FD) | WebUSB |
 | **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
+| **Net** *(TCP / UDP)* | Winsock | BSD sockets | Linux sockets | BSD sockets | Android sockets | — |
 | **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | USB HID | WebHID |
 
 ---
@@ -113,9 +119,9 @@ Every ecosystem lives at the repository root as a first-class citizen:
 | Language | Directory | Package Coordinates | Idiomatic Surface |
 | :--- | :--- | :--- | :--- |
 | **Rust** | [`rust/`](rust/) | crates.io: `allblue`, `allblue-*`, `allblue-hid` | `#![forbid(unsafe_code)]` `Channel`, `StdIoChannel`, optional `futures-core` `AsyncChannel` |
-| **TypeScript / JS** | [`ts/`](ts/) | npm: `allbluex`, `@allbluex/{core,node,web,miniapp,hid}` | `await using`, Web `ReadableStream`, 6-OS N-API v8 prebuilds, Browser WASM, and mini-program BLE |
+| **TypeScript / JS** | [`ts/`](ts/) | npm: `allbluex`, `@allbluex/{core,node,web,miniapp,net,hid}` | `await using`, Web `ReadableStream`, 6-OS N-API v8 prebuilds, Browser WASM, and mini-program BLE, TCP/UDP and Wi-Fi hotspot access |
 | **Dart / Flutter** | [`dart/`](dart/) | pub.dev: `allblue`, `allblue_*`, `allblue_hid` | `Stream<Uint8List>` + `Future` (`dart:ffi` Native Assets & Flutter Web) |
-| **Python** | [`python/`](python/) | PyPI: `allblue`, `allblue-hid` | Sync `with` + `asyncio` (`open_async`), ABI3 prebuilt wheels |
+| **Python** | [`python/`](python/) | PyPI: `allblue`, `allblue-hid` | Sync `with` + `asyncio` (`open_async`), platform-specific wheels |
 | **C# / .NET** | [`dotnet/`](dotnet/) | NuGet: `ALLBlue`, `ALLBlue.Hid` | `.NET 8+` NativeAOT `LibraryImport`, `IAsyncDisposable`, `IAsyncEnumerable` |
 | **Go** | [`go/`](go/) | `github.com/fewensa/allblue/go` | Standard `io.ReadWriteCloser` + `context.Context` + `SetDeadline` |
 | **Swift** | [`swift/`](swift/) | SwiftPM: `https://github.com/fewensa/allblue-swift.git` | Swift 6 `Sendable` `async/await` + `AsyncThrowingStream` (iOS 14+ / macOS 12+ / Linux) |
@@ -132,11 +138,52 @@ Every ecosystem lives at the repository root as a first-class citizen:
 | [`allblue-ble`](rust/crates/allblue-ble) | BLE GATT Central, profile resolver & `MacExtractor` | [`allblue-wasm`](rust/crates/allblue-wasm) | Lightweight `wasm32` Broadcast-Tee & write-slice planner |
 | [`allblue-classic`](rust/crates/allblue-classic) | Bluetooth Classic RFCOMM SPP & Apple MFi `EASession` | [`allblue-hid`](rust/crates/allblue-hid) | Standalone `#![forbid(unsafe_code)]` discrete HID report SDK |
 | [`allblue-usb`](rust/crates/allblue-usb) | Driverless Windows `UsbPrint`/`WinUSB`/`libusb`, Unix & OTG FD | [`allblue-hid-ffi`](rust/crates/allblue-hid-ffi) | Standalone C11 HID library (`liballblue_hid` / `allblue_hid.h`) |
-| [`allblue-serial`](rust/crates/allblue-serial) | Win32 `COM`, POSIX `termios` & Android rootless USB-UART | | |
+| [`allblue-serial`](rust/crates/allblue-serial) | Win32 `COM`, POSIX `termios` & Android rootless USB-UART | [`allblue-net`](rust/crates/allblue-net) | TCP/UDP channels, LAN discovery and hotspot association |
 
 ---
 
 ## Quick-Start Examples
+
+### JVM (Java / Kotlin)
+
+After the `v0.2.0` release, choose one repository and its matching coordinates.
+For GitHub Packages, use a GitHub username and a token with package read access.
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven {
+            url = uri("https://maven.pkg.github.com/fewensa/allblue")
+            credentials {
+                username = providers.environmentVariable("GITHUB_ACTOR").orNull
+                password = providers.environmentVariable("GITHUB_TOKEN").orNull
+            }
+        }
+    }
+}
+
+// build.gradle.kts
+dependencies { implementation("io.allblue:allblue-java:0.2.0") }
+```
+
+For the public JitPack build of the tag:
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        maven { url = uri("https://jitpack.io") }
+    }
+}
+
+// build.gradle.kts
+dependencies { implementation("com.github.fewensa.allblue:allblue-java:v0.2.0") }
+```
+
+The [JVM guide](jvm/README.md#installation-gradle--maven) includes the Kotlin, HID and Android artifacts.
 
 ### Rust (`allblue`)
 
@@ -154,7 +201,7 @@ ch.close()?;
 
 ### TypeScript / JavaScript (`allbluex`)
 
-WeChat Mini-Program, UniApp, and Taro apps can import `allbluex/miniapp` for BLE discovery and byte streams. [Mini-program guide](ts/packages/miniapp/README.md)
+WeChat Mini-Program, UniApp, and Taro apps can import `allbluex/miniapp` for BLE, raw TCP/UDP and Wi-Fi hotspot access. [Mini-program guide](ts/packages/miniapp/README.md)
 
 ```ts
 import { ALLBlue } from "allbluex";

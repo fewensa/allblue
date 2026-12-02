@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # ALLBlue C11 & C++17 SDK
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Standards](https://img.shields.io/badge/Standards-C11%20%7C%20C%2B%2B17%20RAII-00599c.svg)](https://github.com/fewensa/allblue/tree/main/c)
@@ -14,20 +16,23 @@ The `c/` SDK is the canonical native ABI v1 boundary (`allblue_abi_version() == 
 
 ## Platform & Capability Support
 
-| Capability | Windows | macOS | Linux | Android (NDK) | iOS (XCFramework) |
+| Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **BLE** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ | ✅ | — |
-| **Bluetooth Classic (`MFi`)** | — | ✅ | — | — | ✅ |
-| **USB** | ✅ | ✅ | ✅ | ✅ | — |
-| **Serial** | ✅ | ✅ | ✅ | ✅ | — |
-| **HID (Standalone)** | ✅ | ✅ | ✅ | ✅ | — |
-| **`watch` + `read_exact` (Broadcast-Tee)** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **`IvtFf03` / `CustomFlow`** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ |
+| **HID** *(Standalone `allblue-hid`)* | ✅ | — | ✅ | ✅ | ✅ |
+
+HID report I/O uses the standalone companion.
 
 ---
 
-## The Four Seas & Exported Targets
+## Exported Targets
 
 | Marine Codename | Hardware Bus | C11 Header | C++17 Header | CMake Targets |
 | :--- | :--- | :--- | :--- | :--- |
@@ -35,6 +40,7 @@ The `c/` SDK is the canonical native ABI v1 boundary (`allblue_abi_version() == 
 | **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `<allblue/allblue.h>` | `<allblue/allblue.hpp>` | `ALLBlue::c` · `ALLBlue::cpp` |
 | **Remora** | **USB** *(Bulk / Vendor / Printer)* | `<allblue/allblue.h>` | `<allblue/allblue.hpp>` | `ALLBlue::c` · `ALLBlue::cpp` |
 | **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `<allblue/allblue.h>` | `<allblue/allblue.hpp>` | `ALLBlue::c` · `ALLBlue::cpp` |
+| **Dolphin** | **Net** *(TCP / UDP)* | `<allblue/allblue.h>` | `<allblue/allblue.hpp>` | `ALLBlue::c` · `ALLBlue::cpp` |
 | **Anglerfish** *(HID)* | **HID** *(Discrete Reports)* | `<allblue/allblue_hid.h>` | `<allblue/allblue_hid.hpp>` | `ALLBlue::hid_c` · `ALLBlue::hid_cpp` |
 
 ---
@@ -52,7 +58,7 @@ project(my_hardware_app LANGUAGES C CXX)
 include(FetchContent)
 FetchContent_Declare(
     allblue
-    URL https://github.com/fewensa/allblue/archive/refs/tags/v0.1.1.tar.gz
+    URL https://github.com/fewensa/allblue/archive/refs/tags/v0.2.0.tar.gz
     SOURCE_SUBDIR c
 )
 FetchContent_MakeAvailable(allblue)
@@ -73,7 +79,7 @@ cc -std=c11 app.c $(pkg-config --cflags --libs allblue allblue-hid) -o app
 ```
 
 ```cmake
-find_package(ALLBlue 0.1.1 CONFIG REQUIRED)
+find_package(ALLBlue 0.2.0 CONFIG REQUIRED)
 target_link_libraries(my_c_app PRIVATE ALLBlue::c ALLBlue::hid_c)
 ```
 
@@ -88,13 +94,14 @@ target_link_libraries(my_c_app PRIVATE ALLBlue::c ALLBlue::hid_c)
 
 ```mermaid
 flowchart LR
-    HW["Hardware Driver or Custom VTable<br/>BLE · Classic · USB · Serial · allblue_open_custom"]
+    HW["Hardware Driver or Custom VTable<br/>BLE · Classic · USB · Serial · Net (TCP / UDP) · allblue_open_custom"]
     TEE(("Broadcast<br/>Tee"))
     TA["Track A · Push Callbacks & Doorbells<br/>allblue_channel_watch / allblue_watcher_open<br/>C++17 ch.watch() -> WatchSubscription"]
     TB["Track B · Pull Ring Buffer<br/>allblue_channel_read / read_exact / try_read<br/>clear_read_buffer() leaves Track A intact"]
     TX["WriteMode Framing<br/>Default (0) · SinglePacket (1) · Chunked (2)<br/>IvtFf03 (3) · CustomFlow (1000)"]
 
     HW -- "Inbound RX" --> TEE
+    TEE --> PACKETS["Packet boundaries · allblue_channel_watch_packets"]
     TEE --> TA
     TEE --> TB
     TX -- "Framed TX" --> HW

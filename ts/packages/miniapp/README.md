@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # @allbluex/miniapp
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![npm](https://img.shields.io/npm/v/@allbluex/miniapp?color=0a7ea4)](https://www.npmjs.com/package/@allbluex/miniapp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
@@ -11,19 +13,14 @@ Open Bluetooth LE, raw TCP and UDP channels from the mini-program host. Discover
 
 ## Platform & Capability Support
 
-| Capability | WeChat Mini-Program | UniApp | Taro |
+| Capability | WeChat | UniApp | Taro |
 | :--- | :---: | :---: | :---: |
-| BLE central discovery, GATT reads, writes and notifications | ✅ | ✅ | ✅ |
-| Android MTU negotiation (host support required) | ✅ | ✅ | ✅ |
-| IVT FF00, FSC UART and custom profiles | ✅ | ✅ | ✅ |
-| Broadcast-Tee reads, watchers and credit flow | ✅ | ✅ | ✅ |
-| Raw TCP, including per-socket `bindWifi` where supported | ✅ | ✅ | ✅ |
-| Raw UDP with packet-preserving reads | ✅ | ✅ | ✅ |
-| UDP probe discovery and TCP candidate checks | ✅ | ✅ | ✅ |
-| Wi-Fi hotspot scan on Android | ✅ | ✅ | ✅ |
-| Wi-Fi hotspot scan on iOS | — | — | — |
-| Current Wi-Fi network and hotspot connection | ✅ | ✅ | ✅ |
-| Classic Bluetooth, USB, serial and HID | — | — | — |
+| BLE (GATT Central) | ✅ | ✅ | ✅ |
+| Raw TCP and UDP | ✅ | ✅ | ✅ |
+| UDP probe and TCP candidate discovery | ✅ | ✅ | ✅ |
+| Wi-Fi hotspot connection | ✅ | ✅ | ✅ |
+| Nearby Wi-Fi scan on Android | ✅ | ✅ | ✅ |
+| Nearby Wi-Fi scan on iOS | — | — | — |
 
 Capabilities depend on the underlying mini-program host, device and permissions. UniApp and Taro must expose the corresponding host APIs. On iOS the initial ATT payload limit is 20 bytes.
 
@@ -148,6 +145,8 @@ try {
 }
 ```
 
+Native Dolphin packages also support DNS-SD service discovery. On mini-program hosts, configure explicit UDP probe addresses or TCP candidates. Use the reported gateway only if the host supplies it.
+
 The TCP driver forwards `bindWifi` to the socket's connect options. On Android hosts with a separate binding API it first binds the socket to the connected BSSID and waits for confirmation. Routing support depends on the host. Closing the last helper session calls `stopWifi` to release the host Wi-Fi service. The OS controls whether the device stays associated.
 
 ## Imported Taro hosts
@@ -166,7 +165,7 @@ const devices = await ble.devices();
 
 Android requests an ATT MTU between 23 and 512 and tracks subsequent MTU events. Each write fits the link payload (`ATT_MTU - 3`). Auto selection probes FF00, FFF0, then any writable characteristic. For IVT, FF03 notifications supply credits and a peer packet limit before FF01 data notifications start. Without FF03 the channel uses chunked writes.
 
-Use `watch().getReader()` for independent packet monitoring while `readExact()` consumes the ring buffer. `clearReadBuffer()` discards only buffered reads. Older hosts have a built-in reader/writer fallback. Explicit `close()` works on hosts without async disposal.
+Use `watch().getReader()` for BLE byte monitoring. Network channels also expose `watchPackets()` to retain incoming packet boundaries while `readExact()` consumes the ring buffer. `clearReadBuffer()` discards only buffered reads. Older hosts have a built-in reader/writer fallback. Explicit `close()` works on hosts without async disposal.
 
 ---
 

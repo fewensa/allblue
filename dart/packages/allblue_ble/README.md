@@ -1,9 +1,11 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue_ble
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_ble)
+[![Pub Version](https://img.shields.io/badge/pub-v0.2.0-0a7ea4.svg)](https://pub.dev/packages/allblue_ble)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Flying Fish (BLE GATT Central & Web Bluetooth)**: Agile low-energy radio bursts, dynamic `ATT_MTU - 3` slicing, OS write-queue backpressure, and `IvtFf03` / `CustomFlow` credit surfing across Android, iOS, macOS, Windows, Linux, and Flutter Web (`navigator.bluetooth`).
@@ -16,14 +18,7 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux | Web |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `devices` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `discover` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `open` / `close` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `BleProfile` (`auto` / `ivtFf00` / `fscUart` / `custom`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `WriteMode.ivtFf03` & `WriteMode.customFlow` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Dynamic MTU Chunking | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `watch` / `watchState` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `read` / `readExact` / `tryRead` / `clearReadBuffer` | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ---
 

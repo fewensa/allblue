@@ -1,11 +1,37 @@
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+
 # allblue_flutter
 
-Add this package alongside your ALLBlue transport packages in a Flutter Android app.
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
+This Flutter plugin gives the native Android bridges access to the application context and the current activity. The hardware capabilities below are provided by the corresponding transport packages.
+
+## Platform & Capability Support
+
+| Capability | Android |
+| :--- | :---: |
+| **BLE** *(GATT Central)* | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ |
+
+## Add the Android host bridge
+
+Add this package alongside the transports your Flutter Android app uses. For example, an app that communicates with a Wi-Fi device can install both packages:
 
 ```sh
-flutter pub add allblue_flutter
+flutter pub add allblue_flutter allblue_net
 ```
 
-Flutter automatically loads the native library and provides the application context and foreground activity to the Android bridges. Declare and request the permissions required by your transports. For Bluetooth on Android 12 and newer, these include `BLUETOOTH_SCAN` for discovery and `BLUETOOTH_CONNECT` for connections.
+Flutter registers the plugin when the engine attaches. It loads `liballblue`, registers the application context and updates the foreground activity as activities detach or are recreated. Call the Dart transport package directly after startup.
+
+## Android permissions
+
+The plugin manifest declares Bluetooth, BLE, USB host and Wi-Fi hardware as optional features. Declare the permissions your app uses in its Android manifest and request runtime grants where Android requires them. For example, Android 12+ uses `BLUETOOTH_SCAN` for discovery and `BLUETOOTH_CONNECT` for connections. USB host access requires a grant for the selected peripheral. Ordinary TCP/UDP sockets require `android.permission.INTERNET`.
+
+For a network endpoint and a complete request/reply example, see [allblue_net](https://pub.dev/packages/allblue_net).
 
 The core and HID Native Assets hooks bundle the platform libraries on desktop and Apple platforms.

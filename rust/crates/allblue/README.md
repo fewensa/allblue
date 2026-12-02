@@ -1,14 +1,16 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
 [![Safe Rust](https://img.shields.io/badge/unsafe-forbid-2da44e.svg)](https://github.com/fewensa/allblue/blob/main/rust/crates/allblue/src/lib.rs)
 
-> **ALLBlue Marine Codename — The Legendary Sea (All Four Currents)**: Unifies Flying Fish (`ble`), Sharktooth (`classic`), Remora (`usb`), and Electric Eel (`serial`) behind a single `#![forbid(unsafe_code)]`, executor-agnostic Rust SDK.
+> **ALLBlue Marine Codename — The Legendary Sea (Five Transports)**: Unifies Flying Fish (`ble`), Sharktooth (`classic`), Remora (`usb`), Electric Eel (`serial`), and Dolphin (`net`) behind a single `#![forbid(unsafe_code)]`, executor-agnostic Rust SDK.
 
-`allblue` is the primary Rust crate for discovering and streaming bytes over Bluetooth Low Energy, Bluetooth Classic (SPP / Apple MFi), USB (Bulk / Vendor / IEEE-1284 Printer), and Serial / UART hardware without pulling in an async runtime.
+`allblue` is the primary Rust crate for discovering and streaming bytes over Bluetooth Low Energy, Bluetooth Classic (SPP / Apple MFi), USB (Bulk / Vendor / IEEE-1284 Printer), Serial / UART, and TCP/UDP endpoints without pulling in an async runtime.
 
 ---
 
@@ -16,18 +18,17 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central — `feature = "ble"`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic** *(RFCOMM SPP — `feature = "classic"`)* | ✅ | — | ✅ | ✅ | ✅ |
-| **Bluetooth Classic** *(Apple MFi — `feature = "classic"`)* | — | ✅ | ✅ | — | — |
-| **USB** *(Bulk / Vendor / Printer — `feature = "usb"`)* | ✅ | — | ✅ | ✅ | ✅ |
-| **Serial** *(UART / USB-Serial — `feature = "serial"`)* | ✅ | — | ✅ | ✅ | ✅ |
-| `ALLBlue::devices` / `ALLBlue::discover` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `ALLBlue::open` / `open_async` / `Channel::close` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `write` *(`Default` / `Chunked` / `SinglePacket`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `write` *(`IvtFf03` / `CustomFlow`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `read` / `read_exact` / `try_read` / `clear_read_buffer` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `watch` / `watch_state` *(`Iterator` + `Stream`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `StdIoChannel` (`std::io`) & `AsyncChannel` (`futures-io`) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | — | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ |
+| **HID** *(Standalone `allblue-hid`)* | ✅ | — | ✅ | ✅ | ✅ |
+
+HID report I/O uses the standalone companion.
 
 ---
 
@@ -35,7 +36,7 @@
 
 | Use Case | Recommended Crate |
 | :--- | :--- |
-| Application or library connecting to BLE, Classic, USB, or Serial devices | **`allblue`** *(this crate — disable unused buses with `default-features = false`)* |
+| Application or library connecting to BLE, Classic, USB, Serial, or Net endpoints | **`allblue`** *(this crate — disable unused buses with `default-features = false`)* |
 | Implementing a custom `RawDriver` or transport-agnostic protocol test harness without OS drivers | [`allblue-core`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-core) |
 | Direct access to a single low-level OS backend trait (`BleBackend`, `UsbTransportBackend`, etc.) | [`allblue-ble`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-ble), [`allblue-classic`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-classic), [`allblue-usb`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-usb), [`allblue-serial`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-serial) |
 | Discrete `[report_id + payload]` HID Input, Output, and Feature reports | [`allblue-hid`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-hid) *(standalone companion crate)* |
@@ -51,10 +52,10 @@
 
 ```toml
 [dependencies]
-allblue = "0.1"
+allblue = "0.2"
 
 # Minimal USB + Serial build with executor-agnostic async:
-# allblue = { version = "0.1", default-features = false, features = ["usb", "serial", "async"] }
+# allblue = { version = "0.2", default-features = false, features = ["usb", "serial", "async"] }
 ```
 
 | Feature | Default | Enables |
@@ -62,6 +63,7 @@ allblue = "0.1"
 | `ble` | Yes | `allblue::ble` module (`BleEndpoint`, `BleProfile` / `BleGattProfile`, `CustomProfile`, `Uuid`, `WriteWithResponse`, `BleDriver`) |
 | `classic` | Yes | `allblue::classic` module (`ClassicEndpoint`, `ClassicDriver`, `SPP_STANDARD_UUID`, `Uuid`) |
 | `usb` | Yes | `allblue::usb` module (`UsbEndpoint`, `UsbBackend`, `UsbDriver`) |
+| `net` | Yes | `allblue::net` TCP and UDP drivers, network discovery and Wi-Fi hotspot sessions (Dolphin). |
 | `serial` | Yes | `allblue::serial` module (`SerialEndpoint`, `DataBits`, `Parity`, `StopBits`, `FlowControl`, `SerialDriver`) |
 | `libusb` | No | Enables `usb` plus `allblue-usb/libusb` (`UsbBackend::Libusb` and 3rd-stage Windows `Auto` fallback) |
 | `async` | No | `ALLBlue::open_async`, `Channel::into_async`, `AsyncChannel` (`futures_io::AsyncRead` + `AsyncWrite`), and `futures_core::Stream` on `Watcher`, `StateWatcher`, and `DeviceWatcher` |
@@ -72,16 +74,18 @@ allblue = "0.1"
 
 ```mermaid
 flowchart LR
-    EP["Endpoint<br/>Ble · Classic · Usb · Serial · Custom"]
+    EP["Endpoint<br/>Ble · Classic · Usb · Serial · TCP / UDP · Custom"]
     OPEN["ALLBlue::open / open_with_config<br/>ALLBlue::open_async (feature = 'async')"]
-    CH["Channel (ALLBlueChannel)<br/>11-Member Broadcast-Tee Handle"]
+    CH["Channel (ALLBlueChannel)<br/>Broadcast-Tee Handle"]
     STDIO["StdIoChannel<br/>std::io::Read + Write"]
     ASYNC["AsyncChannel<br/>futures_io::AsyncRead + AsyncWrite"]
     WATCH["Watcher / StateWatcher / DeviceWatcher<br/>Iterator + futures_core::Stream"]
 
+    NET["allblue-net (Dolphin)"] --> EP
     EP --> OPEN --> CH
     CH --> STDIO
     CH --> ASYNC
+    CH --> PACKETS["watch_packets · packet boundaries"]
     CH --> WATCH
 ```
 

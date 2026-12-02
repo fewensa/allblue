@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Python 3.9+](https://img.shields.io/badge/Python-3.9%2B%20%7C%20PyPy-3776ab.svg)](https://pypi.org/project/allblue/)
@@ -14,17 +16,19 @@
 
 ## Platform & Capability Support
 
-| Capability | Windows (`x64` / `arm64` / `x86`) | macOS (`universal2` / `arm64` / `x64`) | Linux (`x64` / `arm64` / `armv7`) |
+| Capability | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: |
-| **Prebuilt Wheels (`py3-none-<platform>`)** | ✅ | ✅ | ✅ |
-| **BLE (`GATT Central`)** | ✅ | ✅ | ✅ |
-| **Bluetooth Classic (`SPP`)** | ✅ | ✅ | ✅ |
-| **Bluetooth Classic (`Apple MFi`)** | — | ✅ | — |
-| **USB (Driverless `UsbPrint` / `WinUSB` / `IOKit` / `usbfs`)** | ✅ | ✅ | ✅ |
-| **Serial (`COM` / `termios`)** | ✅ | ✅ | ✅ |
-| **`IVT_FF03` & `CustomFlow` Flow Control** | ✅ | ✅ | ✅ |
-| **Broadcast-Tee (`watch` + `read_exact`)** | ✅ | ✅ | ✅ |
-| **Sync (`with`) + `asyncio` (`open_async`) APIs** | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | ✅ | — | — |
+| **USB** *(Bulk / Vendor / Printer)* | ✅ | ✅ | ✅ |
+| **Serial** *(UART / USB-Serial)* | ✅ | ✅ | ✅ |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | ✅ | ✅ |
+| **HID** *(Standalone `allblue-hid`)* | ✅ | ✅ | ✅ |
+
+HID report I/O uses the standalone companion.
 
 ## Network channels and discovery
 
@@ -42,9 +46,9 @@ and `info.bind` to open a socket on the associated network.
 
 ---
 
-## The Four Seas of ALLBlue
+## Marine Codenames
 
-Inspired by the legendary sea where creatures from all four oceans swim together, `allblue` unifies four physical hardware buses behind protocol-specific endpoint dataclasses on `open(endpoint)`, followed by one identical 11-member `Channel` / `AsyncChannel`:
+`allblue` connects five transports behind protocol-specific endpoint dataclasses on `open(endpoint)`, followed by one identical `Channel` / `AsyncChannel`:
 
 | Marine Codename | Hardware Bus | Endpoint Dataclass | Physical & Protocol Highlights |
 | :--- | :--- | :--- | :--- |
@@ -52,6 +56,7 @@ Inspired by the legendary sea where creatures from all four oceans swim together
 | **Sharktooth** | **Bluetooth Classic** *(SPP / MFi)* | `ClassicEndpoint` | Sustained RFCOMM / SPP byte streams and Apple MFi `ExternalAccessory` sessions |
 | **Remora** | **USB** *(Bulk / Vendor / Printer)* | `UsbEndpoint` | Driverless Windows `USBPRINT` / `WINUSB` probing, macOS `IOKit`, Linux `usbfs`, and `LIBUSB` |
 | **Electric Eel** | **Serial** *(UART / CDC-ACM)* | `SerialEndpoint` | 8-bit clean POSIX `termios` and Win32 overlapped COM I/O with `RTS_CTS` / `XON_XOFF` flow control |
+| **Dolphin** | **Net** | `TcpEndpoint` / `UdpEndpoint` | Raw TCP/UDP and parameterized UDP/mDNS discovery |
 | **Anglerfish** *(Sibling)* | **HID** *(Discrete Reports)* | [`allblue-hid`](https://pypi.org/project/allblue-hid/) | Standalone sibling PyPI package (`ALLBlueHidDevice`) for framed `Output`, `Input`, and `Feature` reports |
 
 ---
@@ -83,11 +88,11 @@ Every wheel bundles a stripped, zero-Tokio native `liballblue` shared library an
 Inbound bytes arriving from hardware are split inside the native core before crossing into Python. Push iterators (`ch.watch()`) and pull readers (`ch.read()` / `ch.read_exact()`) operate on independent queues and never steal bytes from each other:
 
 ```text
-Hardware Endpoint (BLE | Classic | USB | Serial)
+Hardware Endpoint (BLE | Classic | USB | Serial | Net)
   |
   +-- Inbound RX --> [ Native Broadcast-Tee ]
   |                        |
-  |                        +--> Track A: ch.watch() / ch.watch_state()
+  |                        +--> Track A: ch.watch() for bytes / ch.watch_packets() for packet boundaries
   |                        |      Dual sync `for` & async `async for` Watcher (256-slot inbox)
   |                        |
   |                        +--> Track B: ch.read() / ch.read_exact() / ch.try_read()
@@ -162,7 +167,7 @@ async def print_over_ble(payload: memoryview) -> bytes:
 
 ---
 
-## Endpoint Configuration Across All Four Transports
+## Endpoint Configuration by Transport
 
 ```python
 from allblue import (
@@ -242,7 +247,7 @@ serial_ep = SerialEndpoint(
 | `devices` | `(transport: Transport = Transport.ALL, filter: Callable[[ALLBlueDevice], bool] \| None = None) -> list[ALLBlueDevice]` | Immediate snapshot of attached/paired devices; `ALLBlueDevice.to_endpoint()` builds a ready `Endpoint`. |
 | `discover` | `(transport: Transport = Transport.ALL, filter: Callable[[ALLBlueDevice], bool] \| None = None) -> DeviceWatcher` | Live scan / hotplug watcher supporting both sync `for` and `async for`. |
 
-### 11-Member `Channel` & `AsyncChannel` Contract
+### `Channel` & `AsyncChannel` Contract
 
 `ALLBlueChannel` and `AsyncALLBlueChannel` are exported as aliases for `Channel` and `AsyncChannel`.
 

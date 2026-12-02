@@ -1,9 +1,11 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue_classic
 
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_classic)
+[![Pub Version](https://img.shields.io/badge/pub-v0.2.0-0a7ea4.svg)](https://pub.dev/packages/allblue_classic)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Sharktooth (Bluetooth Classic SPP & Apple MFi)**: Sustained high-throughput Bluetooth Classic RFCOMM Serial Port Profile (`SPP 0x1101`) sockets and iOS/macOS Apple MFi `ExternalAccessory` (`EASession`) byte streams.
@@ -16,11 +18,8 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux | Web |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| RFCOMM SPP (`kClassicSppUuid` / custom UUID) | ✅ | — | ✅ | ✅ | ✅ | — |
-| Apple MFi `ExternalAccessory` (`mfiProtocol`) | — | ✅ | ✅ | — | — | — |
-| `devices` / `discover` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| `open` / `close` | ✅ | ✅ | ✅ | ✅ | ✅ | — |
-| `watch` + `readExact` (Broadcast-Tee) | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ | — |
+| **Bluetooth Classic** *(Apple MFi ExternalAccessory)* | — | ✅ | ✅ | — | — | — |
 
 ---
 
@@ -49,7 +48,7 @@ dart pub add allblue_classic
          +--> Web     : ClassicWebDriver -> throws explicit UnsupportedError (no browser RFCOMM API)
                                  |
                                  v
-                  Unified 11-Member ALLBlueChannel
+                  Unified ALLBlueChannel
           Track A: watch() / watchState()  |  Track B: read() / readExact() / tryRead()
 ```
 

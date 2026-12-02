@@ -1,6 +1,8 @@
-![ALLBlue — Where All Four Seas of Hardware I/O Meet](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
+![All Seas of Hardware I/O — Flying Fish, Sharktooth, Remora, Electric Eel and Dolphin](https://raw.githubusercontent.com/fewensa/allblue/main/docs/assets/allblue-banner.jpg)
 
 # allblue-ble
+
+**All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](https://github.com/fewensa/allblue/blob/main/rust/Cargo.toml)
@@ -15,14 +17,7 @@
 
 | Capability | Android | iOS | macOS | Windows | Linux |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| `devices` & Live `discover` *(`DeviceWatcher`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `BleChannelDriver::open` / `close` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `BleProfile` *(`Auto` / `IvtFf00` / `FscUart` / `Custom`)* | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `WriteMode::IvtFf03` Credit Flow & Auto `Chunked` Fallback | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Dynamic `ATT_MTU - 3` Slicing & OS Write Backpressure | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `negotiated_mtu()` & `read_rssi()` Inspection | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Broadcast-Tee `watch` + `read_exact` | ✅ | ✅ | ✅ | ✅ | ✅ |
-| `MacExtractor` Manufacturer Payload Parsing | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **BLE** *(GATT Central)* | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ---
 
@@ -43,10 +38,10 @@
 
 ```toml
 [dependencies]
-allblue-ble = "0.1"
+allblue-ble = "0.2"
 
 # Enable futures_core::Stream on DeviceWatcher and Channel watchers:
-# allblue-ble = { version = "0.1", features = ["async"] }
+# allblue-ble = { version = "0.2", features = ["async"] }
 ```
 
 | Feature | Default | Description |
