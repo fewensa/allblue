@@ -1,0 +1,147 @@
+{
+  "type": "object",
+  "properties": {
+    "suite": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "requires_capability": {
+            "enum": [
+              "hid",
+              "operation_cancel",
+              "write_stall_timeout"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                  {"type": "object", "properties": {"op": {"const": "open_channel"}, "ring_capacity": {"$ref": "#/$defs/uint"}, "write_mode": {"$ref": "#/$defs/write_mode"}, "max_packet_size": {"$ref": "#/$defs/uint"}}, "required": ["op", "ring_capacity", "write_mode", "max_packet_size"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "open_channel_without_ff03"}, "ring_capacity": {"$ref": "#/$defs/uint"}, "write_mode": {"$ref": "#/$defs/write_mode"}, "max_packet_size": {"$ref": "#/$defs/uint"}}, "required": ["op", "ring_capacity", "write_mode", "max_packet_size"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "watch_open"}, "id": {"$ref": "#/$defs/id"}}, "required": ["op", "id"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "watch_close"}, "id": {"$ref": "#/$defs/id"}}, "required": ["op", "id"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_push_rx"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_schedule_rx"}, "delay_ms": {"$ref": "#/$defs/uint"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "delay_ms", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "clear_read_buffer"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_try_read"}, "length": {"$ref": "#/$defs/uint"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "length", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_read"}, "length": {"$ref": "#/$defs/uint"}, "timeout_ms": {"$ref": "#/$defs/uint"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "length", "timeout_ms", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_read_exact"}, "length": {"$ref": "#/$defs/uint"}, "timeout_ms": {"$ref": "#/$defs/uint"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "length", "timeout_ms", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_watch_next"}, "id": {"$ref": "#/$defs/id"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "id", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_elapsed"}, "min_ms": {"$ref": "#/$defs/uint"}, "max_ms": {"$ref": "#/$defs/uint"}}, "required": ["op", "min_ms", "max_ms"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_write"}, "hex": {"$ref": "#/$defs/hex"}, "status": {"$ref": "#/$defs/status"}}, "required": ["op", "hex", "status"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_packet"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_tx_empty"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_tx_rule"}, "call": {"$ref": "#/$defs/uint"}, "status": {"$ref": "#/$defs/status"}}, "required": ["op", "call", "status"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_push_flow"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_schedule_flow"}, "delay_ms": {"$ref": "#/$defs/uint"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "delay_ms", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_ready"}, "ready": {"$ref": "#/$defs/flag"}}, "required": ["op", "ready"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_schedule_ready"}, "delay_ms": {"$ref": "#/$defs/uint"}}, "required": ["op", "delay_ms"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "set_custom_flow"}, "credits": {"$ref": "#/$defs/uint"}, "mtu": {"$ref": "#/$defs/uint"}}, "required": ["op", "credits", "mtu"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "unset_custom_flow"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_read_status"}, "length": {"$ref": "#/$defs/uint"}, "timeout_ms": {"$ref": "#/$defs/uint"}, "status": {"$ref": "#/$defs/status"}}, "required": ["op", "length", "timeout_ms", "status"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_exact_status"}, "length": {"$ref": "#/$defs/uint"}, "timeout_ms": {"$ref": "#/$defs/uint"}, "status": {"$ref": "#/$defs/status"}}, "required": ["op", "length", "timeout_ms", "status"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "watch_state_open"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_disconnected_event"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "schedule_disconnect"}, "delay_ms": {"$ref": "#/$defs/uint"}}, "required": ["op", "delay_ms"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "schedule_close"}, "delay_ms": {"$ref": "#/$defs/uint"}}, "required": ["op", "delay_ms"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_close"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_cancel_pending"}, "delay_ms": {"$ref": "#/$defs/uint"}}, "required": ["op", "delay_ms"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "open_hid"}, "features": {"$ref": "#/$defs/flag"}}, "required": ["op", "features"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "hid_output"}, "report_id": {"$ref": "#/$defs/report_id"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "report_id", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_output"}, "report_id": {"$ref": "#/$defs/report_id"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "report_id", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_input"}, "report_id": {"$ref": "#/$defs/report_id"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "report_id", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_input"}, "length": {"$ref": "#/$defs/uint"}, "report_id": {"$ref": "#/$defs/report_id"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "length", "report_id", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "hid_send_feature"}, "report_id": {"$ref": "#/$defs/report_id"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "report_id", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_feature"}, "report_id": {"$ref": "#/$defs/report_id"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "report_id", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "hid_watch"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "hid_clear"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_hid_watch"}, "report_id": {"$ref": "#/$defs/report_id"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "report_id", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_input_status"}, "length": {"$ref": "#/$defs/uint"}, "timeout_ms": {"$ref": "#/$defs/uint"}, "status": {"$ref": "#/$defs/status"}}, "required": ["op", "length", "timeout_ms", "status"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_feature_status"}, "report_id": {"$ref": "#/$defs/report_id"}, "status": {"$ref": "#/$defs/status"}}, "required": ["op", "report_id", "status"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "hid_close"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_write_error"}, "hex": {"$ref": "#/$defs/hex"}, "variant": {"$ref": "#/$defs/variant"}, "status": {"$ref": "#/$defs/status"}}, "required": ["op", "hex", "variant", "status"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "peer_flow_after_tx"}, "call": {"$ref": "#/$defs/uint"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "call", "hex"], "additionalProperties": false}
+                ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "steps"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "suite",
+    "cases"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 7
+    },
+    "hex": {
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{2})*$",
+      "maxLength": 8192
+    },
+    "status": {
+      "type": "integer",
+      "minimum": -10,
+      "maximum": 0
+    },
+    "write_mode": {
+      "enum": [
+        "default",
+        "single_packet",
+        "chunked",
+        "ivt_ff03",
+        "custom_flow"
+      ]
+    },
+    "variant": {
+      "enum": [
+        "InvalidArg",
+        "NotFound",
+        "Permission",
+        "Timeout",
+        "Disconnected",
+        "PacketTooBig",
+        "Unsupported",
+        "Busy",
+        "Io",
+        "Internal"
+      ]
+    },
+    "report_id": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255
+    },
+    "flag": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "uint": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4096
+    }
+  }
+}

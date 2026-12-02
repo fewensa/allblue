@@ -1,0 +1,18 @@
+[package]
+name = "sdk-contract"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+name = "contract_profile"
+path = "../../peer/contract_ble_profile.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+allblue-ble = { path = "../../../../rust/crates/allblue-ble" }
+allblue = { path = "../../../../rust/crates/allblue", default-features = false, features = ["async"] }
+allblue-hid = { path = "../../../../rust/crates/allblue-hid" }
+futures-lite = "2"

@@ -1,0 +1,61 @@
+{
+  "suite": "timeouts_cancel_lifecycle",
+  "cases": [
+    {"id": "empty_poll_is_immediate", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"assert_try_read","length":64,"expect_hex":""},
+      {"op":"assert_elapsed","min_ms":0,"max_ms":20}
+    ]},
+    {"id": "read_deadline", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"assert_read_status","length":1,"timeout_ms":30,"status":-4},
+      {"op":"assert_elapsed","min_ms":15,"max_ms":500}
+    ]},
+    {"id": "close_wakes_read", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"schedule_close","delay_ms":30},
+      {"op":"assert_read_status","length":1,"timeout_ms":2000,"status":-5},
+      {"op":"assert_elapsed","min_ms":15,"max_ms":250}
+    ]},
+    {"id": "exact_deadline", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"assert_exact_status","length":1,"timeout_ms":30,"status":-4},
+      {"op":"assert_elapsed","min_ms":15,"max_ms":500}
+    ]},
+    {"id": "close_wakes_exact", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"schedule_close","delay_ms":30},
+      {"op":"assert_exact_status","length":1,"timeout_ms":2000,"status":-5},
+      {"op":"assert_elapsed","min_ms":15,"max_ms":250}
+    ]},
+    {"id": "disconnect_wakes_read", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"watch_state_open"},
+      {"op":"schedule_disconnect","delay_ms":30},
+      {"op":"assert_exact_status","length":1,"timeout_ms":2000,"status":-5},
+      {"op":"assert_elapsed","min_ms":15,"max_ms":250},
+      {"op":"assert_disconnected_event"}
+    ]},
+    {"id": "idempotent_close", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"assert_close"},
+      {"op":"assert_close"}
+    ]},
+    {"id": "post_close_read", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"assert_close"},
+      {"op":"assert_read_status","length":1,"timeout_ms":500,"status":-5}
+    ]},
+    {"id": "post_close_write", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"assert_close"},
+      {"op":"assert_write","hex":"ab","status":-5}
+    ]},
+    {"id": "cancel_pending_read", "requires_capability": "operation_cancel", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"assert_cancel_pending","delay_ms":30},
+      {"op":"peer_push_rx","hex":"33"},
+      {"op":"assert_read_exact","length":1,"timeout_ms":1000,"expect_hex":"33"}
+    ]}
+  ]
+}
