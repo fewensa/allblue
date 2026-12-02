@@ -122,6 +122,7 @@ pub const ALLBlueHidDevice = struct {
         var predicate = filter;
         try check(c.allblue_hid_devices(if (filter != null) filterInfo else null, if (predicate) |*p| @ptrCast(p) else null, &raw, &count));
         defer c.allblue_hid_devices_free(raw, count);
+        if (count == 0) return a.alloc(ALLBlueHidInfo, 0);
         const list = try a.alloc(ALLBlueHidInfo, count);
         errdefer a.free(list);
         var completed: usize = 0;

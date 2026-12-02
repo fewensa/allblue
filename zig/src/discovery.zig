@@ -31,6 +31,7 @@ pub const ALLBlue = struct {
         var predicate = filter;
         try errors.check(c.allblue_devices(@intFromEnum(transport), if (filter != null) filterDevice else null, if (predicate) |*p| @ptrCast(p) else null, &list, &count));
         defer c.allblue_devices_free(list, count);
+        if (count == 0) return a.alloc(ALLBlueDevice, 0);
         return copySnapshot(a, list[0..count]);
     }
 
