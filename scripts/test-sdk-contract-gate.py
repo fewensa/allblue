@@ -23,7 +23,8 @@ class GateTests(unittest.TestCase):
         verify("c11", expected, good)
         for bad in (good.splitlines()[0], good + "\n" + good, good.replace(" 2", " 1"),
                     good.replace("c11", "rust-sync"), good + "\nCONTRACT_PASS c11 third 1",
-                    good.replace("first 2", "first 2 extra")):
+                    good.replace("first 2", "first 2 extra"), good.replace("first 2", "first 0"),
+                    *(good + "\nCONTRACT_" + status + " c11 first" for status in ("SKIP", "FAIL", "EXCEPTION"))):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 verify("c11", expected, bad)
 

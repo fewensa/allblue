@@ -1,5 +1,6 @@
 """Compile the browser interpreter and resolve native SDKs against local libraries."""
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -23,10 +24,14 @@ dependencies = {name: {"path": str(dart / "packages" / name)}
 subprocess.run(["dart", "pub", "get"], cwd=project, check=True)
 packages = "--packages=" + str(project / ".dart_tool/package_config.json")
 compiled = out / "browser.js"
-subprocess.run(["dart", "compile", "js", packages, here / "web.dart", "-o", compiled], check=True)
+if "dart-web" in sys.argv[2:]:
+    subprocess.run(["dart", "compile", "js", packages, here / "web.dart", "-o", compiled], check=True)
+wasm = os.getenv("ALLBLUE_WASM", dart / "packages/allblue/lib/wasm/allblue_wasm.wasm")
 for name, command, suffix in [
         ("dart-vm", ["dart", packages, here / "native.dart"], []),
-        ("dart-web", ["node", here / "web.mjs", compiled], [dart / "packages/allblue/lib/wasm/allblue_wasm.wasm"])]:
+        ("dart-web", ["node", here / "web.mjs", compiled], [wasm])]:
+    if name not in sys.argv[2:]:
+        continue
     path = out / name
     path.write_text("#!/bin/sh\nexec " + shlex.join(map(str, command)) + ' "$@" '
                     + shlex.join(map(str, suffix)) + "\n")
