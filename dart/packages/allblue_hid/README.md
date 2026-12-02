@@ -3,7 +3,7 @@
 # allblue_hid
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Pub Version](https://img.shields.io/badge/pub-v0.1.0-0a7ea4.svg)](https://pub.dev/packages/allblue_hid)
+[![Pub Version](https://img.shields.io/badge/pub-v0.1.1-0a7ea4.svg)](https://pub.dev/packages/allblue_hid)
 [![Dart SDK](https://img.shields.io/badge/Dart-%5E3.6.0-0175c2.svg)](https://dart.dev)
 
 > **ALLBlue Marine Codename — Anglerfish (Standalone Discrete HID Reports & WebHID)**: Flashes discrete framed `[Report ID + Payload]` `Output`, `Input`, and `Feature` reports across Windows, macOS, Linux, Android, and Flutter Web (`navigator.hid`) with zero dependency on `allblue_core`.

@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![Zig 0.14.1+](https://img.shields.io/badge/Zig-0.14.1%2B-f7a41d.svg)](https://github.com/fewensa/allblue/tree/main/zig)
-[![Version](https://img.shields.io/badge/version-0.1.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Version](https://img.shields.io/badge/version-0.1.1-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
 > **ALLBlue Marine Codename — The Legendary Sea (Zig 0.14+)**: Explicit allocator discipline, zero-heap-allocation channel I/O, `comptime`-specialized C trampolines, and `std.io.GenericReader` / `GenericWriter` over BLE, Classic, USB, Serial, and HID.
 
@@ -49,7 +49,7 @@ The `zig/` package (`minimum_zig_version = "0.14.1"`) wraps **ALLBlue**'s compac
 Fetch a tagged release archive or point `.path` at `zig/` inside an ALLBlue checkout:
 
 ```sh
-zig fetch --save https://github.com/fewensa/allblue/archive/refs/tags/v0.1.0.tar.gz
+zig fetch --save https://github.com/fewensa/allblue/archive/refs/tags/v0.1.1.tar.gz
 ```
 
 Or in `build.zig.zon` next to a local checkout / extracted archive:

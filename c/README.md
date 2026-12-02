@@ -52,7 +52,7 @@ project(my_hardware_app LANGUAGES C CXX)
 include(FetchContent)
 FetchContent_Declare(
     allblue
-    URL https://github.com/fewensa/allblue/archive/refs/tags/v0.1.0.tar.gz
+    URL https://github.com/fewensa/allblue/archive/refs/tags/v0.1.1.tar.gz
     SOURCE_SUBDIR c
 )
 FetchContent_MakeAvailable(allblue)
@@ -73,7 +73,7 @@ cc -std=c11 app.c $(pkg-config --cflags --libs allblue allblue-hid) -o app
 ```
 
 ```cmake
-find_package(ALLBlue 0.1.0 CONFIG REQUIRED)
+find_package(ALLBlue 0.1.1 CONFIG REQUIRED)
 target_link_libraries(my_c_app PRIVATE ALLBlue::c ALLBlue::hid_c)
 ```
 

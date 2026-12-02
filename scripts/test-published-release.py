@@ -38,7 +38,7 @@ import swift_dist
 import live
 verify = load("verify-published-release")
 fixtures = load("test-resolver-faults")
-V = "0.1.0"
+V = "0.1.1"
 
 
 class NativeAndDartArchives(unittest.TestCase):
@@ -221,7 +221,7 @@ class Packages(unittest.TestCase):
             inspect.prebuilds(self.root)
 
     def test_gzip_nuget_registration(self):
-        url = "https://api.nuget.org/v3/registration5-gz-semver2/allblue/0.1.0.json"
+        url = "https://api.nuget.org/v3/registration5-gz-semver2/allblue/0.1.1.json"
         response = MagicMock(status=200, headers={"Content-Encoding": "gzip"})
         response.read.return_value = gzip.compress(b'{"listed": true}')
         with patch.dict(os.environ, {"GH_TOKEN": "fixture"}), patch.object(catalog, "urlopen") as opener:

@@ -66,16 +66,16 @@ dependencyResolutionManagement {
 ```kotlin
 // Desktop JVM (build.gradle.kts)
 dependencies {
-    implementation("io.allblue:allblue-java:0.1.0")
-    implementation("io.allblue:allblue-kotlin:0.1.0") // optional Kotlin Coroutines & Flow facade
-    implementation("io.allblue:allblue-hid:0.1.0")    // optional standalone HID companion
+    implementation("io.allblue:allblue-java:0.1.1")
+    implementation("io.allblue:allblue-kotlin:0.1.1") // optional Kotlin Coroutines & Flow facade
+    implementation("io.allblue:allblue-hid:0.1.1")    // optional standalone HID companion
 }
 
 // Android App / Library (build.gradle.kts)
 dependencies {
-    implementation("io.allblue:allblue-android:0.1.0")
-    implementation("io.allblue:allblue-kotlin:0.1.0")      // optional Kotlin Coroutines & Flow
-    implementation("io.allblue:allblue-hid-android:0.1.0") // optional standalone HID AAR
+    implementation("io.allblue:allblue-android:0.1.1")
+    implementation("io.allblue:allblue-kotlin:0.1.1")      // optional Kotlin Coroutines & Flow
+    implementation("io.allblue:allblue-hid-android:0.1.1") // optional standalone HID AAR
 }
 ```
 
@@ -93,18 +93,18 @@ repositories {
 
 // build.gradle.kts — com.github.fewensa.allblue:<artifact>:v0.1.x
 dependencies {
-    implementation("com.github.fewensa.allblue:allblue-java:v0.1.0")
-    implementation("com.github.fewensa.allblue:allblue-kotlin:v0.1.0")
-    implementation("com.github.fewensa.allblue:allblue-hid:v0.1.0")
+    implementation("com.github.fewensa.allblue:allblue-java:v0.1.1")
+    implementation("com.github.fewensa.allblue:allblue-kotlin:v0.1.1")
+    implementation("com.github.fewensa.allblue:allblue-hid:v0.1.1")
     // Android AARs:
-    // implementation("com.github.fewensa.allblue:allblue-android:v0.1.0")
-    // implementation("com.github.fewensa.allblue:allblue-hid-android:v0.1.0")
+    // implementation("com.github.fewensa.allblue:allblue-android:v0.1.1")
+    // implementation("com.github.fewensa.allblue:allblue-hid-android:v0.1.1")
 }
 ```
 
 ### 3. Offline / Direct GitHub Release Archives
 
-Attach `allblue-v0.1.0-android-universal.aar` or `allblue-hid-v0.1.0-android-universal.aar` from [GitHub Releases](https://github.com/fewensa/allblue/releases) directly (`implementation(files("libs/allblue-v0.1.0-android-universal.aar"))`), or build desktop JARs from source via `./gradlew assemble`.
+Attach `allblue-v0.1.1-android-universal.aar` or `allblue-hid-v0.1.1-android-universal.aar` from [GitHub Releases](https://github.com/fewensa/allblue/releases) directly (`implementation(files("libs/allblue-v0.1.1-android-universal.aar"))`), or build desktop JARs from source via `./gradlew assemble`.
 
 ---
 
