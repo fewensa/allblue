@@ -15,6 +15,16 @@ final class NativeLibraryLoader {
     private static boolean bridgeLoaded;
 
     static synchronized void load(String pkg) {
+        if ("Dalvik".equals(System.getProperty("java.vm.name"))) {
+            if (!bridgeLoaded) {
+                System.loadLibrary("allblue_jni");
+                bridgeLoaded = true;
+            }
+            String stem = pkg.replace('-', '_');
+            System.loadLibrary(stem);
+            bind(System.mapLibraryName(stem).getBytes(StandardCharsets.UTF_8), pkg.equals("allblue-hid"));
+            return;
+        }
         try {
             if (!bridgeLoaded) {
                 String name = System.mapLibraryName("allblue_jni");

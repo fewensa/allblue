@@ -37,6 +37,13 @@ typedef struct {
     allblue_status_t (*channel_watch_packets)(allblue_channel_t *, allblue_packet_watcher_t, void *, uint64_t *);
     allblue_status_t (*channel_watch_state)(allblue_channel_t *ch, allblue_watch_state_fn cb, void *user_data, uint64_t *out_watch_id);
     allblue_status_t (*channel_unwatch)(allblue_channel_t *ch, uint64_t watch_id);
+    allblue_status_t (*open_tcp)(const allblue_tcp_endpoint_t *, allblue_channel_t **);
+    allblue_status_t (*open_udp)(const allblue_udp_endpoint_t *, allblue_channel_t **);
+    allblue_status_t (*discover_net)(const allblue_net_discovery_options_t *, allblue_net_device_fn, void *, allblue_discoverer_t **);
+    allblue_status_t (*wifi_scan)(uint32_t, allblue_wifi_scan_fn, void *);
+    allblue_status_t (*wifi_current)(allblue_wifi_info_fn, void *);
+    allblue_status_t (*wifi_connect)(const allblue_wifi_config_t *, allblue_wifi_info_fn, void *, allblue_wifi_session_t **);
+    allblue_status_t (*wifi_session_close)(allblue_wifi_session_t *);
 } core_api;
 extern core_api core;
 

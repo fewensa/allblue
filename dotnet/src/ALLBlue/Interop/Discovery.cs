@@ -4,7 +4,7 @@ using AllBlue.Internal;
 
 namespace AllBlue.Interop;
 
-internal sealed class SafeDiscovererHandle(DiscoveryEvents events) : SubscriptionHandle(events)
+internal sealed class SafeDiscovererHandle(Doorbell events) : SubscriptionHandle(events)
 {
     protected override void Drain(nint value) => Native.DiscoverStop(value);
 }

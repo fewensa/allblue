@@ -1,0 +1,83 @@
+using System.Net;
+using System.Net.Sockets;
+using AllBlue.Endpoints;
+using Xunit;
+
+namespace AllBlue.Tests;
+
+public class NetTests
+{
+    private static readonly IPAddress Local = IPAddress.Parse("127.0.0.1");
+    private static ushort Port(IPEndPoint endpoint) => checked((ushort)endpoint.Port);
+    private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(5));
+
+    [Fact]
+    public async Task TcpDuplex()
+    {
+        using var limit = Deadline();
+        using var server = new TcpListener(Local, 0);
+        server.Start();
+        using var channel = ALLBlue.Open(new TcpEndpoint(Local.ToString(), Port((IPEndPoint)server.LocalEndpoint)));
+        using var peer = await server.AcceptTcpClientAsync(limit.Token);
+        byte[] data = [1, 2, 0, 3];
+        channel.Write(data);
+        var received = new byte[data.Length];
+        await peer.GetStream().ReadExactlyAsync(received, limit.Token);
+        Assert.Equal(data, received);
+        await peer.GetStream().WriteAsync(received, limit.Token);
+        Assert.Equal(data, await channel.ReadExactAsync(data.Length, TimeSpan.FromSeconds(3), limit.Token));
+    }
+
+    [Fact]
+    public async Task UdpDatagrams()
+    {
+        using var limit = Deadline();
+        using var server = new UdpClient(new IPEndPoint(Local, 0));
+        using var channel = ALLBlue.Open(new UdpEndpoint(Local.ToString(), Port((IPEndPoint)server.Client.LocalEndPoint!)));
+        await using var packets = channel.WatchPacketsAsync(limit.Token).GetAsyncEnumerator();
+        var next = packets.MoveNextAsync();
+        foreach (byte[] bytes in new byte[][] { [1, 2, 3], [4, 0] })
+        {
+            channel.Write(bytes);
+            var received = await server.ReceiveAsync(limit.Token);
+            Assert.Equal(bytes, received.Buffer);
+            await server.SendAsync(bytes, received.RemoteEndPoint, limit.Token);
+            Assert.True(await next);
+            Assert.Equal(bytes, packets.Current.Data.ToArray());
+            if (bytes.Length == 3) next = packets.MoveNextAsync();
+        }
+    }
+
+    [Fact]
+    public async Task TcpCandidate()
+    {
+        using var limit = Deadline();
+        using var server = new TcpListener(Local, 0);
+        server.Start();
+        ushort port = Port((IPEndPoint)server.LocalEndpoint);
+        var options = new NetDiscoveryOptions { Bind = new(LocalIp: Local.ToString()), TcpCandidates = [(Local.ToString(), port)] };
+        await using var scan = ALLBlue.DiscoverAsync(options, limit.Token).GetAsyncEnumerator();
+        Assert.True(await scan.MoveNextAsync());
+        var endpoint = Assert.IsType<TcpEndpoint>(scan.Current.ToEndpoint());
+        Assert.Equal(port, endpoint.Port);
+        Assert.Equal(Local.ToString(), endpoint.Host);
+    }
+
+    [Fact]
+    public async Task UdpProbe()
+    {
+        using var limit = Deadline();
+        using var server = new UdpClient(new IPEndPoint(Local, 0));
+        ushort port = Port((IPEndPoint)server.Client.LocalEndPoint!);
+        byte[] query = [0, 3], response = [3, 0, 1];
+        var options = new NetDiscoveryOptions { Bind = new(LocalIp: Local.ToString()), UdpProbes = [new(port, query, UdpProbeTarget.Unicast, TimeSpan.FromSeconds(1), Local.ToString())] };
+        await using var scan = ALLBlue.DiscoverAsync(options, limit.Token).GetAsyncEnumerator();
+        var next = scan.MoveNextAsync();
+        var received = await server.ReceiveAsync(limit.Token);
+        Assert.Equal(query, received.Buffer);
+        await server.SendAsync(response, received.RemoteEndPoint, limit.Token);
+        Assert.True(await next);
+        Assert.Equal(response, Assert.IsType<NetDetail>(scan.Current.Detail).RawProbeResponse);
+        Assert.Equal(port, Assert.IsType<UdpEndpoint>(scan.Current.ToEndpoint()).RemotePort);
+    }
+}

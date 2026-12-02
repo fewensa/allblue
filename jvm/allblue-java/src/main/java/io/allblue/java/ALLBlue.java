@@ -35,6 +35,10 @@ public final class ALLBlue {
         return CompletableFuture.supplyAsync(() -> devices(transport, filter), Desktop.IO);
     }
 
+    public static WatchSubscription discover(NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {
+        return Net.discover(options, listener);
+    }
+
     public static WatchSubscription discover(Consumer<ALLBlueDevice> listener) {
         return discover(Transport.ALL, null, listener);
     }

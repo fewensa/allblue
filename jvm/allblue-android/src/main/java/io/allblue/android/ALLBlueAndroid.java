@@ -148,6 +148,11 @@ public final class ALLBlueAndroid {
         return CompletableFuture.supplyAsync(() -> devices(transport, filter), IO);
     }
 
+    public static WatchSubscription discover(io.allblue.core.NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {
+        requireInitialized();
+        return io.allblue.java.ALLBlue.discover(options, listener);
+    }
+
     /** Starts live device discovery across all transports. */
     public static WatchSubscription discover(Consumer<ALLBlueDevice> listener) {
         return discover(Transport.ALL, null, listener);
@@ -217,15 +222,11 @@ public final class ALLBlueAndroid {
     }
 
     private static void registerBridges() {
-        // Ensure bridge classes are initialized and register native callbacks when running on ART.
-        Class<?>[] bridges = {
-            ALLBlueBleBridge.class,
-            ALLBlueClassicBridge.class,
-            ALLBlueUsbBridge.class,
-        };
-        if (bridges.length == 3) {
-            BRIDGES_REGISTERED.set(true);
-        }
+        // Loading from the application's class loader lets JNI_OnLoad register the network
+        // and hotspot methods even when the first operation runs on a native worker thread.
+        if ("Dalvik".equals(System.getProperty("java.vm.name"))) System.loadLibrary("allblue");
+        // JNI_OnLoad resolves ALLBlueNetBridge and ALLBlueWifiHotspotBridge from this class loader.
+        BRIDGES_REGISTERED.set(true);
         if (BLE_NATIVE_REGISTERED.compareAndSet(false, true)) {
             try {
                 ALLBlueBleBridge.nativeInit();

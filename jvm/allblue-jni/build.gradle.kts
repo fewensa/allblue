@@ -24,5 +24,12 @@ val buildBridge by tasks.registering(Exec::class) {
     outputs.dir(destination)
     commandLine("cmake", "--build", nativeDir.get().asFile, "--config", "Release", "--parallel", "4")
 }
-sourceSets.main { resources.srcDir(bridgeResources) }
-tasks.processResources { dependsOn(buildBridge) }
+val prebuilt = providers.gradleProperty("allblueJniResourcesDir")
+if (prebuilt.isPresent) {
+    tasks.processResources {
+        from(rootProject.file(prebuilt.get())) { include("io/allblue/jni/*-*/*") }
+    }
+} else {
+    sourceSets.main { resources.srcDir(bridgeResources) }
+    tasks.processResources { dependsOn(buildBridge) }
+}

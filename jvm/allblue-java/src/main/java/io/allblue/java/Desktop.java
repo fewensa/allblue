@@ -67,6 +67,8 @@ final class Desktop {
     }
 
     static long open(Endpoint endpoint) {
+        if (endpoint instanceof TcpEndpoint) return Net.open((TcpEndpoint)endpoint);
+        if (endpoint instanceof UdpEndpoint) return Net.open((UdpEndpoint)endpoint);
         String[] text = new String[5];
         int[] options = new int[9];
         CustomFlowConfig config = null;

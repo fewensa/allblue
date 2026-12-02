@@ -61,6 +61,24 @@ public class LifetimeTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task DisposeDrainsPendingStateRead(bool cancelFirst)
+    {
+        using var loop = new Loopback();
+        using var stop = new CancellationTokenSource();
+        var watcher = loop.Channel.WatchStateAsync(stop.Token).GetAsyncEnumerator();
+        var move = watcher.MoveNextAsync().AsTask();
+        if (move.IsCompletedSuccessfully && await move) move = watcher.MoveNextAsync().AsTask();
+        Assert.False(move.IsCompleted);
+        if (cancelFirst) stop.Cancel();
+        await watcher.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => move);
+        loop.Channel.Close();
+        Assert.Equal(1, loop.Destroyed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task UnregisterWaitsForActiveParser(bool close)
     {
         using var loop = new Loopback();

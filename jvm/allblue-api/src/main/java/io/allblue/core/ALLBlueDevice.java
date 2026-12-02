@@ -27,6 +27,11 @@ public final class ALLBlueDevice {
                 UsbDetail usb = (UsbDetail)detail;
                 return UsbEndpoint.builder(usb.vid(), usb.pid()).interfaceNumber(usb.interfaceNumber())
                         .serialNumber(usb.serialNumber()).deviceId(id).build();
+            case NET:
+                NetDetail net = (NetDetail)detail;
+                return net.protocol() == NetProtocol.TCP
+                        ? TcpEndpoint.builder(net.host(), net.port()).bind(net.binding()).build()
+                        : UdpEndpoint.builder(net.host(), net.port()).bind(net.binding()).build();
             case SERIAL:
                 SerialDetail serial = (SerialDetail)detail;
                 return SerialEndpoint.builder(serial.path()).vid(serial.vid()).pid(serial.pid()).build();

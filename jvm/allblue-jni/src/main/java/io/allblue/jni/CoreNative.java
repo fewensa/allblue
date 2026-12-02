@@ -5,6 +5,7 @@ import java.nio.ByteBuffer;
 public final class CoreNative {
     static { NativeLibraryLoader.load("allblue"); }
     private CoreNative() {}
+    static void initialize() { /* Class initialization binds the core library once. */ }
 
     public static native long open(int transport, byte[][] text, int[] options, Events flow,
                                    int credits, int mtu);
