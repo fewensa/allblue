@@ -1,0 +1,9 @@
+[package]
+name = "vhil-rust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+allblue = { path = "../../../rust/crates/allblue" }
+allblue-hid = { path = "../../../rust/crates/allblue-hid" }
