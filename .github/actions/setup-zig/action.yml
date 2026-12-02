@@ -1,0 +1,29 @@
+name: Set up Zig
+description: Install the pinned Linux x86_64 Zig toolchain
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/zig-toolchain/0.14.1
+        key: zig-toolchain-linux-x86_64-0.14.1
+    - shell: bash
+      run: |
+        set -euo pipefail
+        version=0.14.1
+        checksum=24aeeec8af16c381934a6cd7d95c807a8cb2cf7df9fa40d359aa884195c4716c
+        cache="$HOME/.cache/zig-toolchain"
+        install_dir="$cache/$version"
+        if [[ ! -x "$install_dir/zig" ]]; then
+          mkdir -p "$cache"
+          stage=$(mktemp -d "$cache/download.XXXXXX")
+          trap 'rm -rf "$stage"' EXIT
+          archive="$stage/zig.tar.xz"
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://ziglang.org/download/$version/zig-x86_64-linux-$version.tar.xz" -o "$archive"
+          printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check
+          tar -xJf "$archive" -C "$stage"
+          mv "$stage/zig-x86_64-linux-$version" "$install_dir"
+        fi
+        test "$("$install_dir/zig" version)" = "$version"
+        echo "$install_dir" >> "$GITHUB_PATH"

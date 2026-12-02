@@ -42,7 +42,7 @@ jobs:
       dry_run: ${{ steps.meta.outputs.dry_run }}
       promote_run_id: ${{ steps.promote.outputs.promote_run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -141,7 +141,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install Linux cross-link binutils and dependencies
         run: |
@@ -157,9 +157,7 @@ jobs:
             libdbus-1-dev libdbus-1-dev:arm64 libdbus-1-dev:armhf pkg-config \
             binutils-aarch64-linux-gnu binutils-arm-linux-gnueabihf
 
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: "0.13.0"
+      - uses: ./.github/actions/setup-zig
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -207,7 +205,7 @@ jobs:
           build_target aarch64-unknown-linux-gnu aarch64-gnu "aarch64-linux-gnu-" aarch64-linux-gnu
           build_target armv7-unknown-linux-gnueabihf armv7-gnueabihf "arm-linux-gnueabihf-" arm-linux-gnueabihf
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: dist/
@@ -219,7 +217,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -262,7 +260,7 @@ jobs:
             }
           }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows
           path: dist/
@@ -274,11 +272,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -292,6 +288,7 @@ jobs:
           rm -rf stage-xcf dist
           ./scripts/build-xcframework.sh --out-dir stage-xcf
           mkdir -p dist
+          budgets=()
 
           for pkg in allblue allblue-hid; do
             stem=${pkg//-/_}
@@ -304,15 +301,10 @@ jobs:
             ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
               --input "$x64_dir/lib${stem}_ffi.a" --output "$x64_dir/lib${stem}.a"
 
-            python3 scripts/check-size-budgets.py --profile linux-full \
-              --shared "$arm_dir/lib${stem}_ffi.dylib" \
-              --shared "$x64_dir/lib${stem}_ffi.dylib" \
-              --static "$arm_dir/lib${stem}.a" \
-              --static "$x64_dir/lib${stem}.a"
-            python3 scripts/check-size-budgets.py --xcframework "stage-xcf/${module}.xcframework" \
-              || echo "::warning::${module}.xcframework exceeds RFC-0002 pending Issue #90 (-Zbuild-std)"
-
-            (cd stage-xcf && zip -rqy "../dist/${pkg}-v${VERSION}-apple-universal.xcframework.zip" "${module}.xcframework")
+            budgets+=(--xcframework "stage-xcf/${module}.xcframework" \
+              --shared "$arm_dir/lib${stem}_ffi.dylib" --shared "$x64_dir/lib${stem}_ffi.dylib" \
+              --static "$arm_dir/lib${stem}.a" --static "$x64_dir/lib${stem}.a")
+            (cd stage-xcf && zip -9rqy "../dist/${pkg}-v${VERSION}-apple-universal.xcframework.zip" "${module}.xcframework")
 
             stage=$(mktemp -d)
             mkdir -p "$stage/lib" "$stage/include/allblue"
@@ -320,12 +312,15 @@ jobs:
               -output "$stage/lib/lib${stem}.dylib"
             xcrun lipo -create "$arm_dir/lib${stem}.a" "$x64_dir/lib${stem}.a" \
               -output "$stage/lib/lib${stem}.a"
+            xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64
+            xcrun lipo "$stage/lib/lib${stem}.a" -verify_arch arm64 x86_64
             cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
             tar -C "$stage" -czf "dist/${pkg}-v${VERSION}-macos-universal.tar.gz" lib include
             rm -rf "$stage"
           done
+          python3 scripts/check-size-budgets.py "${budgets[@]}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-apple
           path: dist/
@@ -337,7 +332,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -347,12 +342,12 @@ jobs:
         with:
           workspaces: "rust -> target"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "8.10.2"
 
@@ -411,7 +406,7 @@ jobs:
           done
           rm -rf platforms/android/src/main/jniLibs
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: dist/
@@ -423,7 +418,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install binaryen
         run: |
@@ -457,7 +452,7 @@ jobs:
           tar -C "$stage" -czf "dist/allblue-v${VERSION}-wasm32.tar.gz" lib
           rm -rf "$stage"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-wasm
           path: dist/
@@ -474,11 +469,11 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         if: needs.verify-tag.outputs.promote_run_id == ''
         with:
           pattern: release-*
@@ -559,7 +554,7 @@ jobs:
             python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --check
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: needs.verify-tag.outputs.promote_run_id == ''
         with:
           name: release-dist
@@ -567,7 +562,7 @@ jobs:
 
       - name: Attest SLSA build provenance
         if: needs.verify-tag.outputs.dry_run != 'true'
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest@v4
         with:
           subject-path: dist/*
 
