@@ -1,6 +1,6 @@
 #pragma once
 
-#include "flow.hpp"
+#include "net_endpoint.hpp"
 
 namespace allblue {
 enum class BleProfile { Auto, IvtFf00, FscUart, Custom = 1000 };
@@ -177,5 +177,5 @@ public:
         : table_(table), capacity_(capacity), mode_(mode) { table_.struct_size = sizeof(table_); }
 };
 
-using Endpoint = std::variant<BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint, CustomEndpoint>;
+using Endpoint = std::variant<BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint, CustomEndpoint, TcpEndpoint, UdpEndpoint>;
 } // namespace allblue

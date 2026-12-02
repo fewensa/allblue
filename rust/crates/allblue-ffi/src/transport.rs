@@ -17,6 +17,7 @@ pub(crate) fn selector(value: i32) -> Result<Transport> {
         2 => Ok(Transport::Classic),
         3 => Ok(Transport::Usb),
         4 => Ok(Transport::Serial),
+        5 => Ok(Transport::Net),
         _ => Err(invalid("Unknown transport")),
     }
 }

@@ -7,6 +7,7 @@ pub enum Transport {
     Classic = 2,
     Usb = 3,
     Serial = 4,
+    Net = 5,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,12 +43,34 @@ pub struct SerialDetail {
     pub serial_number: Option<String>,
 }
 
+#[repr(i32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NetProtocol {
+    Tcp,
+    Udp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetDetail {
+    pub host: String,
+    pub port: u16,
+    pub protocol: NetProtocol,
+    pub interface_name: Option<String>,
+    pub interface_index: Option<u32>,
+    pub network_handle: Option<u64>,
+    pub hostname: Option<String>,
+    pub service_type: Option<String>,
+    pub txt_records: Vec<(String, Vec<u8>)>,
+    pub raw_probe_response: Vec<u8>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeviceDetail {
     Ble(BleDetail),
     Classic(ClassicDetail),
     Usb(UsbDetail),
     Serial(SerialDetail),
+    Net(NetDetail),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -77,7 +77,7 @@ fn update(message: Message, adapter: &str, devices: &mut Devices, sink: &dyn Sca
             let Some(props) = devices.get_mut(&*path) else {
                 return;
             };
-            props.extend(changed);
+            props.update(changed);
             for name in invalid {
                 props.remove(&name);
             }

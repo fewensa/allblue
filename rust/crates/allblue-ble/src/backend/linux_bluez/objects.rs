@@ -97,22 +97,22 @@ impl Table {
             };
             let mut characteristics = Vec::new();
             for (p, entries) in objects.iter().filter(|(p, _)| child(p, path)) {
-                let Some(id) = uuid(entries, CHARACTERISTIC) else {
+                let Some(props) = entries.get(CHARACTERISTIC) else {
                     continue;
                 };
-                let properties =
-                    strings(&entries[CHARACTERISTIC], "Flags")
-                        .iter()
-                        .fold(0, |bits, s| {
-                            bits | match s.as_str() {
-                                "write-without-response" => Characteristic::WRITE_WITHOUT_RESPONSE,
-                                "read" => Characteristic::READ,
-                                "write" => Characteristic::WRITE,
-                                "notify" => Characteristic::NOTIFY,
-                                "indicate" => Characteristic::INDICATE,
-                                _ => 0,
-                            }
-                        });
+                let Some(id) = string(props, "UUID").and_then(|s| s.parse().ok()) else {
+                    continue;
+                };
+                let properties = strings(props, "Flags").iter().fold(0, |bits, s| {
+                    bits | match s.as_str() {
+                        "write-without-response" => Characteristic::WRITE_WITHOUT_RESPONSE,
+                        "read" => Characteristic::READ,
+                        "write" => Characteristic::WRITE,
+                        "notify" => Characteristic::NOTIFY,
+                        "indicate" => Characteristic::INDICATE,
+                        _ => 0,
+                    }
+                });
                 characteristics.push(Characteristic {
                     uuid: id,
                     properties,

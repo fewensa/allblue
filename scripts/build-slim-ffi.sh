@@ -26,12 +26,23 @@ case "$target" in
     *) echo "Unsupported native package target: $target" >&2; exit 2 ;;
 esac
 compiler=(cargo +"$toolchain" rustc)
+if [[ "$target" == *-apple-* ]]; then
+    # Darwin's relocatable link loads whole archive members. Separate compiler
+    # builtins so one arithmetic helper does not retain the entire runtime.
+    compiler+=(--config 'profile.release-ffi.package.compiler_builtins.codegen-units=256')
+fi
 if [[ "$target" == *-linux-gnu*.2.17 ]]; then
     export RUSTUP_TOOLCHAIN="$toolchain"
     compiler=(cargo-zigbuild rustc)
 fi
 for package in "$@"; do
+    codegen=()
+    # Group functions after LTO in the Linux core object. Calls within that
+    # section need no archive relocation. Keep dependency sections for GC.
+    if [[ $target == x86_64-unknown-linux-gnu* && $package == allblue-ffi && ${#features[@]} == 0 ]]; then
+        codegen=(-- -Zfunction-sections=no)
+    fi
     "${compiler[@]}" --manifest-path "$root/rust/Cargo.toml" --profile release-ffi \
         --target "$target" -p "$package" --lib --crate-type="$types" ${features[@]+"${features[@]}"} \
-        -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size
+        -Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size ${codegen[@]+"${codegen[@]}"}
 done

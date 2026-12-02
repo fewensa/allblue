@@ -14,7 +14,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SAFE_CRATES = {"allblue", "allblue-core", "allblue-hid", "allblue-hwsim"}
 RUNTIME_FREE = {
-    "allblue", "allblue-core", "allblue-ffi", "allblue-hid", "allblue-hid-ffi", "allblue-wasm",
+    "allblue", "allblue-core", "allblue-ffi", "allblue-hid", "allblue-hid-ffi", "allblue-net", "allblue-wasm",
 }
 SOURCE_SUFFIXES = set(
     ".rs .py .pyi .js .jsx .cjs .mjs .ts .tsx .zig .c .h .cc .hh .cpp .hpp "

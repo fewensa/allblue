@@ -1,6 +1,8 @@
 //! Property types consumed by the two BlueZ transports.
+#[path = "bluez_snapshot.rs"]
+pub mod snapshot;
 use dbus::{
-    arg::{Arg, ArgType, Get, Iter, Variant},
+    arg::{Arg, ArgType, Dict, Get, Iter, Variant},
     Path, Signature,
 };
 use std::collections::BTreeMap;
@@ -70,17 +72,39 @@ impl<'a> Get<'a> for Property {
                 "as" => Self::Strings(value.get()?),
                 "ay" => Self::Bytes(value.get()?),
                 "a{qv}" => {
-                    let entries: BTreeMap<u16, Variant<Iter<'_>>> = value.get()?;
-                    Self::Manufacturer(
-                        entries
-                            .into_iter()
-                            .filter_map(|(id, mut item)| Some((id, item.0.get::<Vec<u8>>()?)))
-                            .collect(),
-                    )
+                    let entries: Dict<u16, Variant<Iter<'_>>, Iter<'_>> = value.get()?;
+                    let mut records = Vec::new();
+                    for (id, mut item) in entries {
+                        let data = item.0.get::<Vec<u8>>();
+                        match (records.binary_search_by_key(&id, |(key, _)| *key), data) {
+                            (Ok(i), Some(bytes)) => records[i].1 = bytes,
+                            (Err(i), Some(bytes)) => records.insert(i, (id, bytes)),
+                            (Ok(i), None) => {
+                                records.remove(i);
+                            }
+                            (Err(_), None) => {}
+                        }
+                    }
+                    Self::Manufacturer(records)
                 }
                 _ => Self::Other,
             },
             _ => Self::Other,
         })
     }
+}
+
+/// Send a BlueZ call independently of the concrete argument and reply tuple types.
+pub fn request(
+    connection: &dyn dbus::blocking::BlockingSender,
+    path: &str,
+    interface: &str,
+    member: &str,
+    args: &dyn dbus::arg::AppendAll,
+    timeout: std::time::Duration,
+) -> Result<dbus::Message, dbus::Error> {
+    let mut message = dbus::Message::new_method_call("org.bluez", path, interface, member)
+        .map_err(|e| dbus::Error::new_failed(&e))?;
+    args.append(&mut dbus::arg::IterAppend::new(&mut message));
+    connection.send_with_reply_and_block(message, timeout)
 }

@@ -17,6 +17,12 @@ pub enum ErrorCode {
 
 #[derive(Debug, Clone)]
 pub struct Error {
+    // Keep Result small across driver and ABI calls on the success path.
+    detail: Box<ErrorDetail>,
+}
+
+#[derive(Debug, Clone)]
+struct ErrorDetail {
     code: ErrorCode,
     message: Box<str>,
     os_error: Option<i32>,
@@ -26,36 +32,38 @@ pub struct Error {
 impl Error {
     pub fn new(code: ErrorCode, message: impl Into<Box<str>>) -> Self {
         Self {
-            code,
-            message: message.into(),
-            os_error: None,
-            bytes_written: 0,
+            detail: Box::new(ErrorDetail {
+                code,
+                message: message.into(),
+                os_error: None,
+                bytes_written: 0,
+            }),
         }
     }
 
     pub fn with_os_error(mut self, os_error: i32) -> Self {
-        self.os_error = Some(os_error);
+        self.detail.os_error = Some(os_error);
         self
     }
 
     /// Confirmed prefix of the payload accepted before this write failed.
     pub fn bytes_written(&self) -> usize {
-        self.bytes_written
+        self.detail.bytes_written
     }
 
     pub fn with_bytes_written(mut self, count: usize) -> Self {
-        self.bytes_written = count;
+        self.detail.bytes_written = count;
         self
     }
 
     pub fn code(&self) -> ErrorCode {
-        self.code
+        self.detail.code
     }
     pub fn message(&self) -> &str {
-        &self.message
+        &self.detail.message
     }
     pub fn os_error(&self) -> Option<i32> {
-        self.os_error
+        self.detail.os_error
     }
 
     pub fn disconnected() -> Self {
@@ -70,7 +78,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.message())?;
-        if let Some(code) = self.os_error {
+        if let Some(code) = self.detail.os_error {
             write!(f, " (OS error {code})")?;
         }
         Ok(())

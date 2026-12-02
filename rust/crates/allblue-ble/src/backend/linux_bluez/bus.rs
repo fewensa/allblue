@@ -2,7 +2,6 @@ use allblue_core::{Error, ErrorCode, Result};
 use dbus::arg::{Append, AppendAll, Arg, IterAppend, ReadAll, Variant};
 use dbus::blocking::{Proxy, SyncConnection};
 use dbus::{message::MatchRule, Message, MessageType};
-use std::collections::BTreeMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -15,9 +14,7 @@ pub(super) const ADAPTER: &str = "org.bluez.Adapter1";
 pub(super) const DEVICE: &str = "org.bluez.Device1";
 pub(super) const SERVICE: &str = "org.bluez.GattService1";
 pub(super) const CHARACTERISTIC: &str = "org.bluez.GattCharacteristic1";
-pub(super) use allblue_pal::bluez::{Interfaces, Props};
-
-pub(super) type Objects = BTreeMap<String, Interfaces>;
+pub(super) use allblue_pal::bluez::snapshot::{Interfaces, Objects, Properties as Props, Snapshot};
 /// BlueZ method options share the a{sv} signature even when no keys are set.
 pub(super) enum Options<'a> {
     Empty,
@@ -69,8 +66,8 @@ impl Connection {
         method: &str,
         args: A,
     ) -> Result<R> {
-        self.proxy(path)
-            .method_call(iface, method, args)
+        allblue_pal::bluez::request(&self.inner, path, iface, method, &args, self.timeout)
+            .and_then(|reply| reply.read_all())
             .map_err(error)
     }
 }
@@ -120,12 +117,8 @@ pub(super) fn open(address: Option<&str>, timeout: Duration) -> Result<Connectio
 }
 
 pub(super) fn objects(bus: &Connection) -> Result<Objects> {
-    let (wire,): (allblue_pal::bluez::ManagedObjects,) =
-        bus.call("/", MANAGER, "GetManagedObjects", ())?;
-    Ok(wire
-        .into_iter()
-        .map(|(p, ifaces)| (p.to_string(), ifaces))
-        .collect())
+    let (objects,): (Snapshot,) = bus.call("/", MANAGER, "GetManagedObjects", ())?;
+    Ok(objects.0)
 }
 
 pub(super) fn join(worker: std::thread::JoinHandle<()>) {

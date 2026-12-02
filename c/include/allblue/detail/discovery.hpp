@@ -2,9 +2,10 @@
 
 #include "channel.hpp"
 #include "endpoint.hpp"
+#include "net_discovery.hpp"
 
 namespace allblue {
-enum class Transport { All, Ble, Classic, Usb, Serial };
+enum class Transport { All, Ble, Classic, Usb, Serial, Net };
 struct BleDetail {
     int16_t rssi;
     bool connectable;
@@ -20,9 +21,19 @@ struct ALLBlueDevice {
     std::string id;
     std::optional<std::string> name;
     Transport transport;
-    std::variant<BleDetail, ClassicDetail, UsbDetail, SerialDetail> detail;
+    std::variant<BleDetail, ClassicDetail, UsbDetail, SerialDetail, NetDetail> detail;
 
     Endpoint to_endpoint() const {
+        if (auto net = std::get_if<NetDetail>(&detail)) {
+            if (net->protocol == NetProtocol::Tcp) {
+                TcpEndpoint ep(net->host, net->port);
+                ep.bind = net->bind;
+                return ep;
+            }
+            UdpEndpoint ep(net->host, net->port);
+            ep.bind = net->bind;
+            return ep;
+        }
         if (auto usb = std::get_if<UsbDetail>(&detail)) {
             UsbEndpoint ep(usb->vid, usb->pid);
             ep.device_id(id).interface_number(usb->interface_number);
@@ -75,6 +86,16 @@ public:
             return Channel(std::move(h));
         });
     }
+    static Result<Channel> open_tcp_nothrow(const TcpEndpoint& ep) noexcept {
+        return detail::attempt([&] { return open_nothrow(ep); });
+    }
+    static Result<Channel> open_udp_nothrow(const UdpEndpoint& ep) noexcept {
+        return detail::attempt([&] { return open_nothrow(ep); });
+    }
+    static Result<DiscoverSubscription> discover_net_nothrow(const NetDiscoveryConfig& config,
+            std::function<void(const NetDetail&)> callback) noexcept {
+        return detail::discover_net<DiscoverSubscription>(config, std::move(callback));
+    }
     static Result<std::vector<ALLBlueDevice>> devices_nothrow(Transport transport = Transport::All, DevicePredicate filter = {}) noexcept {
         return detail::attempt([&]() -> Result<std::vector<ALLBlueDevice>> {
             auto accept = filter ? Callbacks::accept : nullptr;
@@ -95,6 +116,12 @@ public:
     }
 
 #ifdef ALLBLUE_HAS_EXCEPTIONS
+    static Channel open_tcp(const TcpEndpoint& ep) { return open_tcp_nothrow(ep).unwrap(); }
+    static Channel open_udp(const UdpEndpoint& ep) { return open_udp_nothrow(ep).unwrap(); }
+    static DiscoverSubscription discover_net(const NetDiscoveryConfig& config,
+            std::function<void(const NetDetail&)> callback) {
+        return discover_net_nothrow(config, std::move(callback)).unwrap();
+    }
     static Channel open(const Endpoint& ep) {
         return open_nothrow(ep).unwrap();
     }

@@ -265,10 +265,18 @@ type DataCallback = Box<dyn Fn(&[u8]) + Send + Sync>;
 type Doorbell = Box<dyn Fn() + Send + Sync>;
 
 impl Channel {
-    pub fn open_with<F>(mut config: ChannelConfig, factory: F) -> Result<Self>
+    pub fn open_with<F>(config: ChannelConfig, factory: F) -> Result<Self>
     where
         F: FnOnce(Arc<dyn InboundSink>) -> Result<Box<dyn RawDriver>>,
     {
+        let channel = Self::connecting(config);
+        let sink = WeakChannelSink(Arc::downgrade(channel.shared()));
+        let driver = factory(Arc::new(sink))?;
+        channel.install(driver)?;
+        Ok(channel)
+    }
+
+    fn connecting(mut config: ChannelConfig) -> Self {
         let flow = FlowGate::new(false, config.ivt_initial_credits, config.ivt_initial_mtu);
         flow.set_custom_flow(config.custom_flow.take());
         let shared = Arc::new(ChannelShared {
@@ -283,19 +291,20 @@ impl Channel {
             #[cfg(feature = "async")]
             readers: Default::default(),
         });
-        let channel = Self(Arc::new(ChannelOwner {
-            shared: shared.clone(),
-        }));
-        let driver = factory(Arc::new(WeakChannelSink(Arc::downgrade(&shared))))?;
+        Self(Arc::new(ChannelOwner { shared }))
+    }
+
+    fn install(&self, driver: Box<dyn RawDriver>) -> Result<()> {
+        let shared = self.shared();
         shared
             .driver
             .set(driver)
             .map_err(|_| Error::new(ErrorCode::Internal, "Driver already installed"))?;
         shared.set_state(ConnectionState::Connected);
-        if channel.state() != ConnectionState::Connected {
+        if self.state() != ConnectionState::Connected {
             return Err(Error::disconnected());
         }
-        Ok(channel)
+        Ok(())
     }
 
     pub(crate) fn shared(&self) -> &Arc<ChannelShared> {

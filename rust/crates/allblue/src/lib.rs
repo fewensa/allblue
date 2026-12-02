@@ -13,6 +13,8 @@ mod discovery;
 mod endpoint;
 mod io_adapter;
 mod native;
+#[cfg(feature = "net")]
+pub use allblue_net as net;
 #[cfg(feature = "serial")]
 pub mod serial;
 #[cfg(feature = "usb")]
@@ -20,14 +22,14 @@ pub mod usb;
 
 pub use allblue_core::{
     ALLBlueDevice, BleDetail, ChannelConfig, ClassicDetail, ConnectionState, CustomFlowConfig,
-    DeviceDetail, Error, ErrorCode, FlowController, FlowDecision, InboundSink, OverflowPolicy,
-    Packet, PacketSource, PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport,
-    UsbDetail, Watcher, WriteMode,
+    DeviceDetail, Error, ErrorCode, FlowController, FlowDecision, InboundSink, NetDetail,
+    NetProtocol, OverflowPolicy, Packet, PacketSource, PacketWatcher, RawDriver, Result,
+    SerialDetail, StateWatcher, Transport, UsbDetail, Watcher, WriteMode,
 };
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};
 pub use client::{ALLBlue, Channel};
-pub use discovery::{DeviceFilter, DeviceWatcher};
+pub use discovery::{DeviceFilter, DeviceWatcher, DiscoveryRequest};
 pub use endpoint::{ALLBlueDeviceExt, Endpoint};
 pub use io_adapter::{StdIoBuilder, StdIoChannel};
 

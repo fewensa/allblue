@@ -43,6 +43,7 @@ typedef enum allblue_transport_t {
     ALLBLUE_TRANSPORT_CLASSIC = 2,
     ALLBLUE_TRANSPORT_USB     = 3,
     ALLBLUE_TRANSPORT_SERIAL  = 4,
+    ALLBLUE_TRANSPORT_NET     = 5,
 } allblue_transport_t;
 
 /* Connection Lifecycle States */
@@ -83,6 +84,7 @@ typedef allblue_conn_state_t allblue_state_t;
 
 
 [export.rename]
+"WifiSession" = "allblue_wifi_session_t"
 "ChannelHandle" = "allblue_channel"
 "WatcherHandle" = "allblue_watcher"
 "Discoverer" = "allblue_discoverer"

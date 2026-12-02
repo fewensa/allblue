@@ -77,6 +77,7 @@ impl allblue_device_t {
                 item.serial_number = nullable(u.serial_number)?;
                 Vec::new()
             }
+            DeviceDetail::Net(_) => Vec::new(),
             DeviceDetail::Serial(s) => {
                 item.vid = s.vid.unwrap_or_default();
                 item.pid = s.pid.unwrap_or_default();

@@ -43,6 +43,10 @@ impl ALLBlue {
                 }
                 crate::native::open_serial(ep.0)
             }
+            #[cfg(feature = "net")]
+            Endpoint::Tcp(ep) => crate::net::TcpChannelDriver::open(ep, config.unwrap_or_default()),
+            #[cfg(feature = "net")]
+            Endpoint::Udp(ep) => crate::net::UdpChannelDriver::open(ep, config.unwrap_or_default()),
             Endpoint::Custom(factory) => {
                 allblue_core::Channel::open_with(config.unwrap_or_default(), factory)
             }
@@ -59,8 +63,11 @@ impl ALLBlue {
     ) -> Result<Vec<ALLBlueDevice>> {
         discovery::devices(transport, filter)
     }
-    pub fn discover(transport: Transport, filter: Option<DeviceFilter>) -> Result<DeviceWatcher> {
-        discovery::discover(transport, filter)
+    pub fn discover(
+        transport: impl Into<crate::DiscoveryRequest>,
+        filter: Option<DeviceFilter>,
+    ) -> Result<DeviceWatcher> {
+        discovery::request(transport.into(), filter)
     }
 }
 
