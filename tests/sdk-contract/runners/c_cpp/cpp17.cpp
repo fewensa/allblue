@@ -4,6 +4,7 @@
 
 using namespace allblue;
 using namespace std::chrono;
+int sdk_net_transport(void) { return static_cast<int>(Transport::Net); }
 struct Sdk {
     Channel ch;
     hid::ALLBlueHidDevice hid;

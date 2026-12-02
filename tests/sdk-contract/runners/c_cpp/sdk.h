@@ -6,6 +6,7 @@ extern "C" {
 typedef struct Sdk Sdk;
 typedef void (*Receive)(const uint8_t *, size_t, void *);
 Sdk *sdk_new(void);
+int sdk_net_transport(void);
 void sdk_free(Sdk *);
 int sdk_open(Sdk *, Peer *, int cap, int mode);
 int sdk_hid_open(Sdk *, Peer *, int features);

@@ -57,11 +57,13 @@ def staged(root, version):
                 for pkg in expected["packages"]:
                     with tarfile.open(root / file / (pkg + ".tar.gz")) as archive:
                         dart_archive(archive, pkg)
+                    print(f"Verified staged Dart package {pkg}@{version}", file=sys.stderr)
                 doc = json.loads((dist / "manifest.json").read_bytes())
                 expected["hashes"] = {pkg: {r["asset"]: r["sha256"] for r in info["targets"].values()}
                                       for pkg, info in doc["packages"].items()}
             require(receipt == expected,
                     f"Incomplete {registry} packaging checks")
+            print(f"Verified {registry} readiness: {', '.join(receipt['packages'])}", file=sys.stderr)
         yield registry, readiness
 
 

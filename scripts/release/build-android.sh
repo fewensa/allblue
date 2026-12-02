@@ -21,12 +21,24 @@ for pkg in allblue allblue-hid; do
     so="platforms/android/src/main/jniLibs/${abi}/lib${stem}.so"
     mkdir -p "$(dirname "$so")"
     cp "rust/target/$triple/release-ffi/lib${stem}.so" "$so"
+    if [[ "$pkg" == allblue ]]; then
+      build="$RUNNER_TEMP/jni-android-$abi"
+      cmake -S jvm/allblue-jni/src/main/native -B "$build" -DCMAKE_BUILD_TYPE=MinSizeRel \
+        -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+        -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-21 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+      cmake --build "$build" --parallel 4
+      cp "$build/liballblue_jni.so" "$(dirname "$so")/"
+    fi
     if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "x86_64" ]; then
-      "$readelf" -l "$so" | awk '/^[[:space:]]*LOAD/{if ($NF != "0x4000") exit 1}'
+      for library in "$(dirname "$so")"/*.so; do
+        "$readelf" -l "$library" | awk '/^[[:space:]]*LOAD/{if ($NF != "0x4000") exit 1}'
+      done
     fi
   done
 
-  gradle --max-workers=4 -p platforms/android -PallblueArtifact="$pkg" clean assembleRelease --no-daemon
+  extra=()
+  if [[ "$pkg" == allblue ]]; then extra=(-I "$PWD/scripts/release/android-sdk.gradle"); fi
+  gradle "${extra[@]}" --max-workers=4 -p platforms/android -PallblueArtifact="$pkg" clean assembleRelease --no-daemon
   aar="dist/${pkg}-v${VERSION}-android-universal.aar"
   cp platforms/android/build/outputs/aar/*-release.aar "$aar"
   aar_entries=$(unzip -l "$aar")

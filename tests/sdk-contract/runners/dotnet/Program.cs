@@ -145,6 +145,9 @@ internal sealed class Fixture
                     catch (OperationCanceledException e) { Equal(e.CancellationToken, stop.Token); }
                 }
                 break;
+            case "ASSERT_NET_TRANSPORT":
+                if ((int)Transport.Net != N(0)) throw new InvalidDataException("Net transport code");
+                break;
             case "ASSERT_ELAPSED":
                 if (elapsed < N(0) || elapsed >= N(1)) throw new InvalidDataException($"Elapsed {elapsed}ms");
                 break;

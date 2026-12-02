@@ -1,6 +1,7 @@
 #include "sdk.h"
 #include <stdlib.h>
 
+int sdk_net_transport(void) { return ALLBLUE_TRANSPORT_NET; }
 struct Sdk {
     allblue_channel_t *ch;
     allblue_hid_device_t *hid;
