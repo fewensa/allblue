@@ -145,21 +145,29 @@ pub(crate) mod monitor {
     use super::*;
     use allblue_core::DiscoveryBackend;
     use std::{
-        collections::BTreeMap,
         sync::{mpsc, Mutex, PoisonError},
         thread::{self, JoinHandle},
     };
 
     #[derive(Default)]
-    pub(crate) struct Snapshot(BTreeMap<String, ALLBlueDevice>);
+    pub(crate) struct Snapshot(Vec<ALLBlueDevice>);
     impl Snapshot {
         pub(crate) fn refresh(&mut self, sink: &dyn DiscoverySink) -> Result<()> {
-            let current = native_devices()?
-                .into_iter()
-                .map(|p| (p.id.clone(), p))
-                .collect::<BTreeMap<_, _>>();
-            for (path, port) in &current {
-                if self.0.get(path) != Some(port) {
+            let mut current = native_devices()?;
+            // Linux enumeration already returns ports in ID order.
+            #[cfg(not(target_os = "linux"))]
+            current.sort_by(|a, b| a.id.cmp(&b.id));
+            // Keep the last port for each ID, as when collecting into a map.
+            current.dedup_by(|later, earlier| {
+                if later.id != earlier.id {
+                    return false;
+                }
+                std::mem::swap(later, earlier);
+                true
+            });
+            for port in &current {
+                let previous = self.0.binary_search_by(|old| old.id.cmp(&port.id));
+                if previous.ok().map(|i| &self.0[i]) != Some(port) {
                     sink.push_device(port.clone());
                 }
             }
