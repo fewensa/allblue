@@ -1,3 +1,4 @@
+import { CancelledError } from "@allbluex/core";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
@@ -109,7 +110,7 @@ test("abort stops watching without closing the channel; close delivers the termi
   const state = ch.watchState().getReader();
   const pending = reader.read();
   stop.abort();
-  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal((await pending).done, true);
   assert.equal(ch.state, "connected");
   const values = [];
   const drained = (async () => {
@@ -151,7 +152,7 @@ test("serial snapshot, discovery cancellation and abort", async () => {
   const pending = reader.read();
   await delay(25);
   stop.abort();
-  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal((await pending).done, true);
   await ALLBlue.discover({ transport: "serial" }).cancel();
 });
 
@@ -207,7 +208,7 @@ test("aborting a pending exact read preserves subsequent channel I/O", async () 
   const pending = ch.readExact(2, { signal: controller.signal, timeoutMs: 2000 });
   await delay(30);
   controller.abort();
-  await assert.rejects(pending, error => error === controller.signal.reason);
+  await assert.rejects(pending, error => error instanceof CancelledError && error.code === -11 && error.cause === controller.signal.reason);
   await ch.write(Uint8Array.of(42));
   assert.deepEqual(await ch.readExact(1), Uint8Array.of(42));
 });

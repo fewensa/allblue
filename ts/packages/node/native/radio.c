@@ -1,4 +1,16 @@
 #include "common.h"
+enum { wifi_security_open = 0, wifi_security_wpa2 = 1, wifi_security_wpa3 = 2,
+       wifi_security_unsupported = 3 };
+
+static const char *wifi_security_name(int32_t value) {
+    switch (value) {
+    case wifi_security_open: return "open";
+    case wifi_security_wpa2: return "wpa2Personal";
+    case wifi_security_wpa3: return "wpa3Personal";
+    default: return "unsupported";
+    }
+}
+
 
 typedef struct AccessPoint {
     const char *ssid;
@@ -98,7 +110,7 @@ int prepare_radio(napi_env env, Job *j, napi_value arg) {
         c->ssid = net_string(env, &j->arena, property(env, arg, "ssid"));
         c->passphrase = net_string(env, &j->arena, property(env, arg, "passphrase"));
         c->timeout_ms = net_number(env, arg, "timeoutMs", UINT32_MAX);
-        c->security = net_number(env, arg, "security", 2);
+        c->security = net_number(env, arg, "security", wifi_security_unsupported);
         c->match_prefix = net_number(env, arg, "matchPrefix", 1);
         c->persistent = net_number(env, arg, "persistent", 1);
     } else if (j->op == WIFI_CLOSE) {
@@ -187,7 +199,7 @@ napi_value radio_value(napi_env env, Job *j) {
             napi_create_object(env, &obj);
             radio_fields(env, obj, &p->radio);
             set_text(env, obj, "ssid", p->ssid);
-            set_text(env, obj, "security", p->security == 2 ? "wpa3Personal" : p->security == 1 ? "wpa2Personal" : "open");
+            set_text(env, obj, "security", wifi_security_name(p->security));
             napi_set_element(env, value, --i, obj);
         }
     } else if (j->radio.info) {

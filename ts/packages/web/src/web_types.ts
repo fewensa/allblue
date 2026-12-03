@@ -1,3 +1,4 @@
+import { CancelledError, abortError } from "@allbluex/core";
 import {
   ALLBlueError,
   BusyError,
@@ -197,6 +198,8 @@ export function mapWebError(error: unknown, fallbackMessage: string): Error {
   }
   if (error instanceof Error) {
     switch (error.name) {
+      case "AbortError":
+        return new CancelledError(error.message || fallbackMessage);
       case "NotFoundError":
         return new NotFoundError(error.message || fallbackMessage);
       case "NotAllowedError":
@@ -229,10 +232,10 @@ export function raceAbort<T>(signal: AbortSignal | undefined, promise: Promise<T
     return promise;
   }
   if (signal.aborted) {
-    return Promise.reject(signal.reason ?? new Error("Operation aborted"));
+    return Promise.reject(abortError(signal));
   }
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason ?? new Error("Operation aborted"));
+    const onAbort = () => reject(abortError(signal));
     signal.addEventListener("abort", onAbort, { once: true });
     promise.then(
       value => {

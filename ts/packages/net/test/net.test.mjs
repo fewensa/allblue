@@ -3,7 +3,7 @@ import { createSocket } from "node:dgram";
 import { once } from "node:events";
 import { createServer } from "node:net";
 import test from "node:test";
-import { ALLBlue } from "@allbluex/net";
+import { ALLBlue, CancelledError, UnsupportedError, WifiHotspot, errorFromStatus, wifiSecurityCodes } from "@allbluex/net";
 
 const host = "127.0.0.1";
 async function tcpPeer(t) {
@@ -112,4 +112,13 @@ test("reset errors reach packet subscribers", async t => {
   const [socket] = await accepted;
   socket.resetAndDestroy();
   await assert.rejects(reader.read(), /reset/i);
+});
+
+test("hotspot joins distinguish cancellation and unsupported security", async () => {
+  assert.equal(wifiSecurityCodes.unsupported, 3);
+  assert.ok(errorFromStatus(-11, "stopped") instanceof CancelledError);
+  await assert.rejects(WifiHotspot.connect({ ssid: "test", security: "unsupported" }), UnsupportedError);
+  const signal = AbortSignal.abort("stopped");
+  await assert.rejects(WifiHotspot.connect({ ssid: "test", signal }),
+    error => error instanceof CancelledError && error.status === -11 && error.cause === signal.reason);
 });

@@ -1,4 +1,4 @@
-/// Canonical status codes matching `allblue_status_t` (`-1` .. `-10`).
+/// Canonical status codes matching `allblue_status_t` (`-1` .. `-11`).
 enum ErrorCode {
   invalidArg(-1),
   notFound(-2),
@@ -9,7 +9,8 @@ enum ErrorCode {
   unsupported(-7),
   busy(-8),
   io(-9),
-  internal(-10);
+  internal(-10),
+  cancelled(-11);
 
   const ErrorCode(this.code);
 
@@ -28,10 +29,13 @@ enum ErrorCode {
       -7 => ErrorCode.unsupported,
       -8 => ErrorCode.busy,
       -9 => ErrorCode.io,
+      -11 => ErrorCode.cancelled,
       _ => ErrorCode.internal,
     };
   }
 }
+
+typedef ALLBlueErrorCode = ErrorCode;
 
 /// Base sealed exception hierarchy for all ALLBlue failures.
 sealed class ALLBlueException implements Exception {
@@ -56,6 +60,7 @@ sealed class ALLBlueException implements Exception {
       -7 => ALLBlueUnsupportedException(text),
       -8 => ALLBlueBusyException(text),
       -9 => ALLBlueIoException(text),
+      -11 => ALLBlueCancelledException(text),
       _ => ALLBlueInternalException(text),
     };
   }
@@ -110,4 +115,9 @@ final class ALLBlueIoException extends ALLBlueException {
 final class ALLBlueInternalException extends ALLBlueException {
   const ALLBlueInternalException(String message)
       : super(ErrorCode.internal, message);
+}
+
+final class ALLBlueCancelledException extends ALLBlueException {
+  const ALLBlueCancelledException(String message)
+      : super(ErrorCode.cancelled, message);
 }

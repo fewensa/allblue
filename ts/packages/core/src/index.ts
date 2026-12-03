@@ -1,3 +1,4 @@
+export * from "./abort.js";
 export * from "./channel.js";
 export * from "./device.js";
 export * from "./endpoints.js";

@@ -1,7 +1,9 @@
 const std = @import("std");
 const c = @import("c.zig").abi;
 
-pub const Error = error{ InvalidArg, NotFound, Permission, Timeout, Disconnected, PacketTooBig, Unsupported, Busy, Io, Internal };
+const cancelled_status: i32 = -11;
+
+pub const Error = error{ InvalidArg, NotFound, Permission, Timeout, Disconnected, PacketTooBig, Unsupported, Busy, Io, Internal, Cancelled };
 
 pub fn check(status: i32) Error!void {
     return switch (status) {
@@ -16,6 +18,7 @@ pub fn check(status: i32) Error!void {
         c.ALLBLUE_ERR_BUSY => error.Busy,
         c.ALLBLUE_ERR_IO => error.Io,
         c.ALLBLUE_ERR_INTERNAL => error.Internal,
+        cancelled_status => error.Cancelled,
         else => error.Internal,
     };
 }

@@ -2,6 +2,7 @@ package allblue_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"testing"
@@ -65,7 +66,8 @@ func TestCancelledHotspotConnect(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := (ab.WifiHotspot{}).ConnectContext(ctx, ab.WifiHotspotConfig{SSID: "test"})
-	if err != context.Canceled {
+	var native *ab.Error
+	if !errors.As(err, &native) || native.Code != ab.ErrorCodeCancelled || !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected cancellation, got %v", err)
 	}
 }

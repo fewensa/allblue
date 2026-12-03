@@ -1,3 +1,4 @@
+export { CancelledError } from "@allbluex/core";
 export {
   ALLBlueHidError,
   HidBusyError,

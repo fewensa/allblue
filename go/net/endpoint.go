@@ -30,24 +30,25 @@ type WifiHotspot = allblue.WifiHotspot
 type WifiHotspotSession = allblue.WifiHotspotSession
 
 const (
-	BandUnknown        = allblue.BandUnknown
-	Band2GHz           = allblue.Band2GHz
-	Band5GHz           = allblue.Band5GHz
-	Band6GHz           = allblue.Band6GHz
-	OverflowBlock      = allblue.OverflowBlock
-	OverflowDropOldest = allblue.OverflowDropOldest
-	OverflowDropNewest = allblue.OverflowDropNewest
-	TCP                = allblue.TCP
-	UDP                = allblue.UDP
-	SubnetBroadcast    = allblue.SubnetBroadcast
-	GlobalBroadcast    = allblue.GlobalBroadcast
-	Multicast          = allblue.Multicast
-	Unicast            = allblue.Unicast
-	WifiOpen           = allblue.WifiOpen
-	Wpa2Personal       = allblue.Wpa2Personal
-	Wpa3Personal       = allblue.Wpa3Personal
-	Exact              = allblue.Exact
-	Prefix             = allblue.Prefix
+	BandUnknown             = allblue.BandUnknown
+	Band2GHz                = allblue.Band2GHz
+	Band5GHz                = allblue.Band5GHz
+	Band6GHz                = allblue.Band6GHz
+	OverflowBlock           = allblue.OverflowBlock
+	OverflowDropOldest      = allblue.OverflowDropOldest
+	OverflowDropNewest      = allblue.OverflowDropNewest
+	TCP                     = allblue.TCP
+	UDP                     = allblue.UDP
+	SubnetBroadcast         = allblue.SubnetBroadcast
+	GlobalBroadcast         = allblue.GlobalBroadcast
+	Multicast               = allblue.Multicast
+	Unicast                 = allblue.Unicast
+	WifiOpen                = allblue.WifiOpen
+	Wpa2Personal            = allblue.Wpa2Personal
+	Wpa3Personal            = allblue.Wpa3Personal
+	WifiSecurityUnsupported = allblue.WifiSecurityUnsupported
+	Exact                   = allblue.Exact
+	Prefix                  = allblue.Prefix
 )
 
 func OpenTCP(ctx context.Context, endpoint TcpEndpoint) (*allblue.Channel, error) {

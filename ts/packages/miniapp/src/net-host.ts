@@ -37,6 +37,7 @@ export interface HostAccessPoint {
   SSID: string;
   BSSID?: string;
   secure?: boolean;
+  security?: import("@allbluex/core").WifiSecurity;
   signalStrength?: number;
   RSSI?: number;
   timestamp?: number;

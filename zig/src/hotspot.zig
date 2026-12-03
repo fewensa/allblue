@@ -4,7 +4,7 @@ const c = @import("c.zig").abi;
 const net = @import("net.zig");
 const errors = @import("error.zig");
 
-pub const WifiSecurity = enum(i32) { open, wpa2_personal, wpa3_personal };
+pub const WifiSecurity = enum(i32) { open, wpa2_personal, wpa3_personal, unsupported = 3 };
 pub const SsidMatch = union(enum) { exact: [:0]const u8, prefix: [:0]const u8 };
 pub const WifiAccessPoint = struct {
     ssid: [:0]const u8,
@@ -131,6 +131,7 @@ pub const WifiHotspot = struct {
         return info;
     }
     pub fn connect(a: Allocator, cfg: WifiHotspotConfig) !WifiHotspotSession {
+        if (cfg.security == .unsupported) return error.Unsupported;
         var result = InfoResult{ .a = a };
         var raw: ?*c.allblue_wifi_session_t = null;
         const opts: c.allblue_wifi_config_t = .{

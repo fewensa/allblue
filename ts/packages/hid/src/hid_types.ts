@@ -1,3 +1,5 @@
+import { CancelledError } from "@allbluex/core";
+
 export type HidBusType = "unknown" | "usb" | "bluetooth" | "ble-hogp";
 
 const BUS_TYPES: readonly HidBusType[] = ["unknown", "usb", "bluetooth", "ble-hogp"];
@@ -128,6 +130,7 @@ const HID_ERRORS = [
   HidBusyError,
   HidIoError,
   HidInternalError,
+  CancelledError,
 ];
 
 export function hidErrorFromStatus(status: number, message: string): ALLBlueHidError {

@@ -1,3 +1,4 @@
+import { throwIfAborted, abortable } from "@allbluex/core";
 import {
   HidOp,
   HidWatchKind,
@@ -37,28 +38,6 @@ function ensureLoaded(): Promise<void> {
     }));
 }
 
-async function abortable<T>(
-  signal: AbortSignal | undefined,
-  operation: () => Promise<T>,
-  cancel?: () => void,
-): Promise<T> {
-  signal?.throwIfAborted();
-  if (!signal) return operation();
-  let onAbort: () => void;
-  const aborted = new Promise<never>((_, reject) => {
-    onAbort = () => {
-      reject(signal.reason ?? new Error("Operation aborted"));
-      cancel?.();
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-  try {
-    return await Promise.race([aborted, operation()]);
-  } finally {
-    signal.removeEventListener("abort", onAbort!);
-  }
-}
-
 function createNativeStream<T>(
   signal: AbortSignal | undefined,
   register: (sink: {
@@ -80,7 +59,7 @@ function createNativeStream<T>(
     stopFn?.();
     stopFn = undefined;
   };
-  const onAbort = () => sink.fail(signal?.reason ?? new Error("Stream aborted"));
+  const onAbort = () => sink.finish();
 
   const sink = {
     push(value: T) {
@@ -121,7 +100,7 @@ function createNativeStream<T>(
       start(c) {
         controller = c;
         if (signal?.aborted) {
-          sink.fail(signal.reason ?? new Error("Stream aborted"));
+          sink.finish();
           return;
         }
         signal?.addEventListener("abort", onAbort, { once: true });
@@ -161,7 +140,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     filterOrOptions?: HidDeviceFilter | HidDiscoverOptions,
   ): Promise<ALLBlueHidInfo[]> {
     const { filter, signal } = normalizeDiscoverOptions(filterOrOptions);
-    signal?.throwIfAborted();
+    throwIfAborted(signal);
     await ensureLoaded();
     const raw = await abortable(signal, () =>
       nativeHidCall(() => hidAddon().run(HidOp.Devices, null, null, 0)),
@@ -201,7 +180,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     target: ALLBlueHidInfo | string,
     options?: HidOpenOptions,
   ): Promise<ALLBlueHidDevice> {
-    options?.signal?.throwIfAborted();
+    throwIfAborted(options?.signal);
     const deviceIdOrPath = typeof target === "string" ? target : target.path || target.id;
     if (!deviceIdOrPath) {
       throw new HidInvalidArgumentError("HID target must specify a non-empty id or path");
@@ -209,15 +188,17 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     await ensureLoaded();
     const handle = await abortable(options?.signal, () =>
       nativeHidCall(() => hidAddon().run(HidOp.Open, null, deviceIdOrPath, 0)),
+      undefined, handle => new ALLBlueHidDevice(handle).close(),
     );
     return new ALLBlueHidDevice(handle);
   }
 
   static async openCustomLoopback(options?: HidSignalOptions): Promise<ALLBlueHidDevice> {
-    options?.signal?.throwIfAborted();
+    throwIfAborted(options?.signal);
     await ensureLoaded();
     const handle = await abortable(options?.signal, () =>
       nativeHidCall(() => hidAddon().run(HidOp.Loopback, null, null, 0)),
+      undefined, handle => new ALLBlueHidDevice(handle).close(),
     );
     return new ALLBlueHidDevice(handle);
   }

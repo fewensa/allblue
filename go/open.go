@@ -8,6 +8,7 @@ import (
 
 	"github.com/fewensa/allblue/go/ble"
 	"github.com/fewensa/allblue/go/internal/ffi"
+	"github.com/fewensa/allblue/go/internal/model"
 	"github.com/fewensa/allblue/go/serial"
 	"github.com/fewensa/allblue/go/usb"
 )
@@ -25,7 +26,7 @@ func milliseconds(d time.Duration) uint32 {
 
 // Open returns when the endpoint opens or ctx ends. A late native open is closed automatically.
 func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
-	if err := ctx.Err(); err != nil {
+	if err := model.ContextError(ctx.Err()); err != nil {
 		return nil, err
 	}
 	if ep == nil {
@@ -66,7 +67,7 @@ func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
 	if deadline, ok := ctx.Deadline(); ok {
 		ms = milliseconds(time.Until(deadline))
 		if ms == 0 {
-			return nil, context.DeadlineExceeded
+			return nil, model.ContextError(context.DeadlineExceeded)
 		}
 	}
 	type result struct {
@@ -87,8 +88,15 @@ func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
 	}()
 	select {
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, model.ContextError(ctx.Err())
 	case r := <-opened:
+		if err := model.ContextError(ctx.Err()); err != nil {
+			if r.raw != nil {
+				r.raw.Close()
+				r.raw.Free()
+			}
+			return nil, err
+		}
 		if r.err != nil {
 			return nil, r.err
 		}

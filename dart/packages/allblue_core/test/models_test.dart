@@ -65,7 +65,10 @@ void main() {
   });
 
   group('ALLBlueException mapping', () {
-    test('maps every C status -1..-10 to its sealed exception subclass', () {
+    test('maps every C status -1..-11 to its sealed exception subclass', () {
+      expect(ALLBlueException.fromStatus(-11), isA<ALLBlueCancelledException>());
+      expect(ALLBlueErrorCode.fromStatus(-11), ALLBlueErrorCode.cancelled);
+      expect(WifiSecurity.values[3], WifiSecurity.unsupported);
       expect(
         ALLBlueException.fromStatus(-1, 'bad'),
         isA<ALLBlueInvalidArgException>(),

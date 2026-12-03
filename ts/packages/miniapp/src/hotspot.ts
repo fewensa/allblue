@@ -1,8 +1,7 @@
-import { DisconnectedError, InvalidArgumentError, UnsupportedError, type ReadOptions } from "@allbluex/core";
+import { DisconnectedError, InvalidArgumentError, UnsupportedError, type ReadOptions, wifiBandFromFrequencyMhz } from "@allbluex/core";
 import { host, type MiniAppConfig } from "./host.js";
 import { invoke, netError } from "./host-call.js";
 import type { HostAccessPoint, MiniAppWifiApi, WifiList, WifiParams, WifiResult } from "./net-host.js";
-import { wifiBandFromFrequencyMhz } from "@allbluex/core";
 import type { WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession } from "./net-types.js";
 import { size } from "./ring.js";
 import { bounded, check } from "./wait.js";
@@ -54,6 +53,7 @@ function point(raw: HostAccessPoint): WifiAccessPoint {
     ...(rssi !== undefined && Number.isFinite(rssi) && { rssiDbm: rssi }),
     ...(seen !== undefined && Number.isSafeInteger(seen) && seen >= 0 && { seenTimestampMs: seen }),
     ...(raw.BSSID !== undefined && { bssid: raw.BSSID }),
+    ...(raw.security !== undefined && { security: raw.security }),
     ...(raw.secure !== undefined && { secure: raw.secure }),
     ...(raw.signalStrength !== undefined && { signalStrength: raw.signalStrength }),
     ...(raw.frequency !== undefined && { frequency: raw.frequency, frequencyMhz: raw.frequency }) };
@@ -72,6 +72,12 @@ async function current(api: MiniAppWifiApi, partialInfo?: boolean) {
   }
 }
 export class MiniAppWifiHotspot {
+  private readonly pending = new Set<AbortController>();
+
+  cancelConnect() {
+    for (const join of this.pending) join.abort();
+  }
+
   constructor(private config: MiniAppConfig = {}) {}
 
   async scan({ signal, timeoutMs = 30000 }: ReadOptions = {}): Promise<WifiAccessPoint[]> {
@@ -110,7 +116,24 @@ export class MiniAppWifiHotspot {
       return await bounded(() => current(api), signal, deadline);
     } finally { await release(radio, signal, deadline); }
   }
-  async connect({ ssid, passphrase, partialInfo, signal, timeoutMs = 30000 }: WifiHotspotConfig): Promise<WifiHotspotSession> {
+  async connect(config: WifiHotspotConfig): Promise<WifiHotspotSession> {
+    const join = new AbortController();
+    const signal = config.signal;
+    const abort = () => join.abort(signal?.reason);
+    if (signal?.aborted) abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    this.pending.add(join);
+    try {
+      return await this.join({ ...config, signal: join.signal });
+    } finally {
+      this.pending.delete(join);
+      signal?.removeEventListener("abort", abort);
+    }
+  }
+
+  private async join({ ssid, security, passphrase, partialInfo, signal, timeoutMs = 30000 }: WifiHotspotConfig): Promise<WifiHotspotSession> {
+    check(signal);
+    if (security === "unsupported") throw new UnsupportedError("Unsupported Wi-Fi security");
     if (typeof ssid !== "string") {
       if (ssid.kind === "prefix") throw new UnsupportedError("The host requires an exact SSID");
       ssid = ssid.value;

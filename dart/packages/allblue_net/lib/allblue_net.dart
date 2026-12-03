@@ -1,6 +1,8 @@
 export 'package:allblue_core/allblue_core.dart'
     show
         ALLBlueChannel,
+        ALLBlueErrorCode,
+        ALLBlueCancelledException,
         ALLBluePacketWatching,
         ALLBluePacket,
         ALLBlueDevice,

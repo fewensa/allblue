@@ -96,10 +96,19 @@ func (c *Channel) ClearReadBuffer() error {
 	return c.raw.Clear()
 }
 
-func (c *Channel) Read(p []byte) (int, error)    { return c.read(p, false) }
-func (c *Channel) TryRead(p []byte) (int, error) { return c.read(p, true) }
+func (c *Channel) Read(p []byte) (int, error)    { return c.ReadContext(context.Background(), p) }
+func (c *Channel) TryRead(p []byte) (int, error) { return c.read(context.Background(), p, true) }
 func (c *Channel) ReadExact(p []byte) error      { _, err := io.ReadFull(c, p); return err }
-func (c *Channel) read(p []byte, try bool) (int, error) {
+
+// ReadContext waits for data until ctx ends or the channel read deadline expires.
+func (c *Channel) ReadContext(ctx context.Context, p []byte) (int, error) {
+	return c.read(ctx, p, false)
+}
+
+func (c *Channel) read(ctx context.Context, p []byte, try bool) (int, error) {
+	if err := model.ContextError(ctx.Err()); err != nil {
+		return 0, err
+	}
 	if len(p) == 0 {
 		return 0, nil
 	}
@@ -108,12 +117,25 @@ func (c *Channel) read(p []byte, try bool) (int, error) {
 	}
 	defer c.owner.End()
 	for {
+		if err := model.ContextError(ctx.Err()); err != nil {
+			return 0, err
+		}
 		// Short native waits allow deadline changes to wake a read already in flight.
 		wait := 50 * time.Millisecond
+		if d, ok := ctx.Deadline(); ok {
+			left := time.Until(d)
+			if left <= 0 {
+				if err := model.ContextError(ctx.Err()); err != nil {
+					return 0, err
+				}
+				return 0, model.ContextError(context.DeadlineExceeded)
+			}
+			wait = min(wait, left)
+		}
 		if d := c.readDeadline.Load(); !try && d != nil && !d.IsZero() {
 			left := time.Until(*d)
 			if left <= 0 {
-				return 0, ErrTimeout
+				return 0, model.ContextError(context.DeadlineExceeded)
 			}
 			wait = min(wait, left)
 		}
@@ -122,6 +144,9 @@ func (c *Channel) read(p []byte, try bool) (int, error) {
 			continue
 		}
 		if errors.Is(err, ErrDisconnected) {
+			if cause := model.ContextError(ctx.Err()); cause != nil {
+				return n, cause
+			}
 			return n, io.EOF
 		}
 		return n, err
@@ -166,7 +191,12 @@ func (c *Channel) WriteCharacteristic(p []byte, characteristicUUID string, withR
 }
 
 func (c *Channel) Write(p []byte) (int, error) {
-	if err := c.WriteWithMode(p, WriteDefault); err != nil {
+	return c.WriteContext(context.Background(), p)
+}
+
+// WriteContext closes the channel to interrupt a blocked native write if ctx ends.
+func (c *Channel) WriteContext(ctx context.Context, p []byte) (int, error) {
+	if err := c.writeWithContext(ctx, p, WriteDefault); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -180,13 +210,20 @@ func (c *Channel) writeTime() (time.Time, <-chan struct{}) {
 
 // WriteWithMode interrupts an expired in-flight native write by closing the channel.
 func (c *Channel) WriteWithMode(p []byte, mode WriteMode) error {
+	return c.writeWithContext(context.Background(), p, mode)
+}
+
+func (c *Channel) writeWithContext(ctx context.Context, p []byte, mode WriteMode) error {
+	if err := model.ContextError(ctx.Err()); err != nil {
+		return err
+	}
 	if !c.owner.Start() {
 		return io.ErrClosedPipe
 	}
 	deadline, changed := c.writeTime()
 	if !deadline.IsZero() && !time.Now().Before(deadline) {
 		c.owner.End()
-		return ErrTimeout
+		return model.ContextError(context.DeadlineExceeded)
 	}
 	done := make(chan error, 1)
 	go func() {
@@ -210,6 +247,18 @@ func (c *Channel) WriteWithMode(p []byte, mode WriteMode) error {
 				timer.Stop()
 			}
 			return err
+		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
+			select {
+			case err := <-done:
+				return err
+			default:
+			}
+			c.Close()
+			<-done
+			return model.ContextError(ctx.Err())
 		case <-changed:
 			if timer != nil {
 				timer.Stop()
@@ -227,7 +276,7 @@ func (c *Channel) WriteWithMode(p []byte, mode WriteMode) error {
 			}
 			c.Close()
 			<-done
-			return ErrTimeout
+			return model.ContextError(context.DeadlineExceeded)
 		}
 	}
 }

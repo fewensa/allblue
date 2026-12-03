@@ -1,4 +1,5 @@
 from .device import (
+    ALLBlueCancelledError,
     ALLBlueHidDevice,
     ALLBlueHidInfo,
     HidDeviceWatcher,
@@ -6,6 +7,7 @@ from .device import (
 )
 
 __all__ = [
+    "ALLBlueCancelledError",
     "ALLBlueHidDevice",
     "ALLBlueHidInfo",
     "HidDeviceWatcher",

@@ -4,6 +4,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:allblue_core/allblue_core.dart';
+import 'package:allblue_core/allblue_web.dart';
 
 import '../wasm/serial_wasm_abi.dart';
 import 'serial_web_driver.dart';
@@ -355,7 +356,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
   @override
   Future<List<ALLBlueDevice>> getPorts() async {
     final serial = _requireSerial();
-    final list = (await serial.getPorts().toDart).toDart;
+    final list = (await serial.getPorts().toALLBlueFuture).toDart;
     _known.clear();
     final out = <ALLBlueDevice>[];
     for (var i = 0; i < list.length; i++) {
@@ -435,7 +436,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
         (endpoint.flowControl == SerialFlowControl.rtsCts ? 'hardware' : 'none')
             .toJS;
 
-    await port.open(opts).toDart;
+    await port.open(opts).toALLBlueFuture;
     final adapter = _BrowserSerialPortAdapter(port);
     adapter.startReadLoop();
     return adapter;
@@ -472,7 +473,7 @@ final class _BrowserSerialPortAdapter implements SerialWebPortAdapter {
     }
     try {
       while (!_closed) {
-        final res = await reader.read().toDart;
+        final res = await reader.read().toALLBlueFuture;
         if (res.done || _closed) {
           break;
         }
@@ -505,7 +506,7 @@ final class _BrowserSerialPortAdapter implements SerialWebPortAdapter {
     }
     final writer = writable.getWriter();
     try {
-      await writer.write(chunk.toJS).toDart;
+      await writer.write(chunk.toJS).toALLBlueFuture;
     } finally {
       writer.releaseLock();
     }
@@ -526,13 +527,13 @@ final class _BrowserSerialPortAdapter implements SerialWebPortAdapter {
     final reader = _reader;
     if (reader != null) {
       try {
-        await reader.cancel().toDart;
+        await reader.cancel().toALLBlueFuture;
       } on Object {
         // Ignore reader cancellation errors on teardown.
       }
     }
     try {
-      await _port.close().toDart;
+      await _port.close().toALLBlueFuture;
     } on Object {
       // Ignore port close errors on teardown.
     }

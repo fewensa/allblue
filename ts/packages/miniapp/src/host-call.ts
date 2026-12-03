@@ -1,4 +1,4 @@
-import { ALLBlueError, BusyError, DisconnectedError, InvalidArgumentError, IoError, NotFoundError, PermissionError,
+import { ALLBlueError, CancelledError, BusyError, DisconnectedError, InvalidArgumentError, IoError, NotFoundError, PermissionError,
   TimeoutError, UnsupportedError } from "@allbluex/core";
 
 export class PermissionDeniedError extends PermissionError {}
@@ -12,6 +12,7 @@ export function netError(error: unknown): ALLBlueError {
   if (code === 12001 || /not support|unsupported|not available on ios/i.test(message)) {
     return new UnsupportedError(message);
   }
+  if (/(?:^|:)fail cancel(?:led)?$/i.test(message)) return new CancelledError(message);
   if (code === 12004) return new BusyError(message);
   if (code === 12008) return new InvalidArgumentError(message);
   if ([12002, 12006, 12007, 12009, 12011, 12014].includes(code) || /permission|denied|auth deny|eacces/i.test(message)) {

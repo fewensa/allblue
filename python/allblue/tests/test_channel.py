@@ -250,7 +250,7 @@ def test_cancel_pending_async_read_preserves_next_byte(loopback):
         pending = asyncio.create_task(ch.read(1, timeout=None))
         await asyncio.sleep(0.02)
         assert pending.cancel()
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(allblue.ALLBlueCancelledError):
             await pending
         await ch.write(b"x")
         assert await ch.read(1, timeout=0.5) == b"x"

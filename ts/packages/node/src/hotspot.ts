@@ -1,7 +1,7 @@
+import { throwIfAborted, UnsupportedError, wifiSecurityCodes, abortable } from "@allbluex/core";
 import type { ReadOptions, WifiHotspotConfig, WifiHotspotSession } from "@allbluex/core";
 import { addon, nativeCall, Op } from "./binding.js";
 import { load } from "./entry.js";
-import { abortable } from "./abort.js";
 
 const pending = new Set<AbortController>();
 export const WifiHotspot = {
@@ -11,7 +11,7 @@ export const WifiHotspot = {
   scan({ timeoutMs = 30000, signal }: ReadOptions = {}) {
     return abortable(signal, async () => {
       await load();
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       return nativeCall(() => addon().run(Op.WifiScan, null, timeoutMs, 0));
     });
   },
@@ -20,6 +20,8 @@ export const WifiHotspot = {
     return nativeCall(() => addon().run(Op.WifiCurrent, null, null, 0));
   },
   async connect(config: WifiHotspotConfig): Promise<WifiHotspotSession> {
+    throwIfAborted(config.signal);
+    if (config.security === "unsupported") throw new UnsupportedError("Unsupported Wi-Fi security");
     const join = new AbortController();
     const signal = config.signal ? AbortSignal.any([join.signal, config.signal]) : join.signal;
     let token: object | undefined;
@@ -27,12 +29,12 @@ export const WifiHotspot = {
     try {
       return await abortable(signal, async () => {
         await load();
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         token = addon().wifiToken();
         const ssid = typeof config.ssid === "string" ? { kind: "exact", value: config.ssid } : config.ssid;
         const { handle, info } = await nativeCall(() => addon().run(Op.WifiConnect, null, {
           token, ssid: ssid.value, matchPrefix: +(ssid.kind === "prefix"), persistent: +(config.joinOnce === false),
-          security: ["open", "wpa2Personal", "wpa3Personal"].indexOf(config.security ?? "open"),
+          security: wifiSecurityCodes[config.security ?? "open"],
           passphrase: config.passphrase, timeoutMs: config.timeoutMs,
         }, 0));
         let closing: Promise<void> | undefined;

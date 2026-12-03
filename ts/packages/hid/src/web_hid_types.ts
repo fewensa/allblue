@@ -1,3 +1,4 @@
+import { ALLBlueError, CancelledError } from "@allbluex/core";
 import {
   ALLBlueHidError,
   HidBusyError,
@@ -95,9 +96,11 @@ export function lookupRegisteredWebHidDevice(id: string): WebHidDeviceLike | und
 }
 
 export function mapWebHidError(error: unknown, fallback: string): Error {
-  if (error instanceof ALLBlueHidError) return error;
+  if (error instanceof ALLBlueError || error instanceof ALLBlueHidError) return error;
   if (error instanceof Error) {
     switch (error.name) {
+      case "AbortError":
+        return new CancelledError(error.message || fallback);
       case "NotFoundError":
         return new HidNotFoundError(error.message || fallback);
       case "NotAllowedError":

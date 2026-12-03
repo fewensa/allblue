@@ -87,6 +87,7 @@ const (
 	WifiOpen WifiSecurity = iota
 	Wpa2Personal
 	Wpa3Personal
+	WifiSecurityUnsupported WifiSecurity = 3
 )
 
 type SsidMatch int

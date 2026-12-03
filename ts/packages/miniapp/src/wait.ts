@@ -1,7 +1,7 @@
-import { TimeoutError } from "@allbluex/core";
+import { throwIfAborted, TimeoutError } from "@allbluex/core";
 
 export function check(signal?: AbortSignal, deadline = Infinity) {
-  if (signal?.aborted) throw signal.reason ?? Object.assign(new Error("Aborted"), { name: "AbortError" });
+  throwIfAborted(signal);
   if (Date.now() >= deadline) throw new TimeoutError("Mini-program operation timed out");
 }
 

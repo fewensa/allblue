@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
+import '../exception.dart';
 import '../net.dart';
 import 'library_loader.dart';
 import 'net_open.dart';
@@ -114,6 +115,12 @@ abstract final class WifiHotspot {
   static Future<WifiHotspotSession> connect(WifiHotspotConfig config,
       {WifiConnectToken? cancelToken}) async {
     final token = cancelToken ?? WifiConnectToken();
+    if (token.isCancelled) {
+      throw const ALLBlueCancelledException('Wi-Fi join cancelled');
+    }
+    if (config.security == WifiSecurity.unsupported) {
+      throw const ALLBlueUnsupportedException('Unsupported Wi-Fi security');
+    }
     final lib = AllblueNativeLibrary.instance.library;
     final ptr =
         lib.lookupFunction<Pointer<Void> Function(), Pointer<Void> Function()>(
@@ -127,7 +134,17 @@ abstract final class WifiHotspot {
     _pending[ptr.address] = token;
     token.addListener(signal);
     try {
-      return await _connect(config, ptr.address);
+      final session = await _connect(config, ptr.address);
+      if (token.isCancelled) {
+        await session.close();
+        throw const ALLBlueCancelledException('Wi-Fi join cancelled');
+      }
+      return session;
+    } on ALLBlueException {
+      if (token.isCancelled) {
+        throw const ALLBlueCancelledException('Wi-Fi join cancelled');
+      }
+      rethrow;
     } finally {
       token.removeListener(signal);
       _pending.remove(ptr.address);

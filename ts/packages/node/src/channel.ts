@@ -1,7 +1,6 @@
-import { writeModes, DisconnectedError, TimeoutError, type ALLBlueChannel, type ConnectionState,
-  type CustomFlowConfig, type Packet, type ReadOptions, type WriteOptions, type WatchOptions, type SignalOptions } from "@allbluex/core";
+import { throwIfAborted, writeModes, DisconnectedError, TimeoutError, type ALLBlueChannel, type ConnectionState,
+  type CustomFlowConfig, type Packet, type ReadOptions, type WriteOptions, type WatchOptions, type SignalOptions, abortable } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind, type Handle } from "./binding.js";
-import { abortable } from "./abort.js";
 import { nativeFlow } from "./endpoint.js";
 import { stream } from "./stream.js";
 
@@ -25,13 +24,13 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
   }
   private readBytes(op: Op.Read | Op.Exact, n: number, { timeoutMs = 30000, signal }: ReadOptions) {
     if (!signal || !Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 0xffffffff) {
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       return nativeCall(() => addon().run(op, this.handle, n, timeoutMs));
     }
     return this.readCancellable(op, n, timeoutMs, signal);
   }
   private async readCancellable(op: Op.Read | Op.Exact, n: number, timeoutMs: number, signal: AbortSignal) {
-    signal.throwIfAborted();
+    throwIfAborted(signal);
     const deadline = performance.now() + timeoutMs;
     const chunks: Uint8Array[] = [];
     let received = 0;
@@ -43,11 +42,11 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
       try {
         chunk = await nativeCall(() => addon().run(Op.Read, this.handle, n - received, Math.min(20, remaining)));
       } catch (error) {
-        signal.throwIfAborted();
+        throwIfAborted(signal);
         if (error instanceof TimeoutError && performance.now() < deadline) continue;
         throw error;
       }
-      signal.throwIfAborted();
+      throwIfAborted(signal);
       if (op === Op.Read || chunk.length === n) return chunk;
       chunks.push(chunk);
       received += chunk.length;
