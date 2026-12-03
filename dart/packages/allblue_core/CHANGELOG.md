@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Synchronize package versions for ALLBlue 0.2.2.
+
 ## 0.2.1
 
 - Report caller cancellation as `-11` across SDKs. Native WatchHub subscribers now receive data through independent queues.

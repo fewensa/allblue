@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Synchronize package versions for ALLBlue 0.2.2.
+
 ## 0.2.1
 
 - Use the 0.2.1 core with USB zero-length packet support and preserved packet boundaries on the web.

@@ -1,6 +1,6 @@
 {
   "name": "@allbluex/miniapp",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Bluetooth LE, raw TCP and UDP channels for WeChat Mini-Program, UniApp, and Taro",
   "repository": {
     "type": "git",

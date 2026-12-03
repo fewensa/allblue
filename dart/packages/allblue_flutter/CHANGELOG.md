@@ -1,3 +1,7 @@
+## 0.2.2
+
+- Synchronize package versions for ALLBlue 0.2.2.
+
 ## 0.2.1
 
 - Use the 0.2.1 Android host bridge. Android artifacts are published to a Maven repository that supports anonymous reads.
