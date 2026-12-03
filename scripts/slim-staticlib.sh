@@ -140,8 +140,8 @@ else
     # Inspect the native object before packaging. Older symbol readers may try
     # to decode embedded bitcode even when the native symbol table is present.
     xcrun otool -l "$tmp/api.o" > "$tmp/load-commands"
+    objcopy="$(dirname "$(rustc --print target-libdir)")/bin/rust-objcopy"
     if grep -Eq '^[[:space:]]*segname __LLVM$' "$tmp/load-commands"; then
-        objcopy="$(dirname "$(rustc --print target-libdir)")/bin/rust-objcopy"
         if [[ -x "$objcopy" ]]; then
             DYLD_LIBRARY_PATH="$(rustc --print sysroot)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
                 "$objcopy" --wildcard --remove-section='__LLVM,*' "$tmp/api.o" "$tmp/native.o"
@@ -168,6 +168,20 @@ else
             "$source" -o "$tmp/personality.o"
         xcrun ld "${link[@]}" -exported_symbols_list "$tmp/api" "$tmp/api.o" "$tmp/personality.o" -o "$tmp/resolved.o"
         mv "$tmp/resolved.o" "$tmp/api.o"
+    fi
+    # Darwin strip synthesizes numbered names for local function atoms. Their
+    # relocation targets are symbol indices. Share one string-table entry while
+    # keeping every atom, address, relocation and public symbol in the object.
+    if [[ -x "$objcopy" ]]; then
+        xcrun nm -m -p "$tmp/api.o" | awk '
+            NF == 4 && $2 == "(__TEXT,__text)" && $3 == "non-external" && $4 ~ /^l[0-9]+$/ {
+                print $4, "l_private"
+            }' > "$tmp/local-functions"
+        if [[ -s "$tmp/local-functions" ]]; then
+            DYLD_LIBRARY_PATH="$(rustc --print sysroot)/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+                "$objcopy" --redefine-syms="$tmp/local-functions" "$tmp/api.o" "$tmp/compact.o"
+            mv "$tmp/compact.o" "$tmp/api.o"
+        fi
     fi
     xcrun libtool -static -o "$tmp/slim.a" "$tmp/api.o"
 fi
