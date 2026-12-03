@@ -73,7 +73,7 @@ pub unsafe fn scan_shared(
                 let filter: Vec<crate::Uuid> = (services as *const NSArray<CBUUID>)
                     .as_ref()
                     .into_iter()
-                    .flat_map(|ids| ids.iter())
+                    .flat_map(NSArray::to_vec)
                     .filter_map(|u| u.UUIDString().to_string().parse().ok())
                     .collect();
                 let scan: NativeScan = Arc::new(move |ad, p, dict| {
