@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4
+
+- Synchronize package versions for ALLBlue 0.2.4.
+- The release pipeline publishes npm packages in dependency order, then
+  waits for registry readback and verifies tarball integrity and provenance
+  across the full package set. (#190)
+
 ## 0.2.3
 
 - Synchronize package versions for ALLBlue 0.2.3.

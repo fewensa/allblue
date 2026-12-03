@@ -24,12 +24,12 @@ libusb = ["usb", "allblue-usb/libusb"]
 async = ["allblue-core/async", "dep:futures-core", "dep:futures-io", "dep:futures-channel"]
 
 [dependencies]
-allblue-net = { version = "0.2.3", path = "../allblue-net", optional = true }
-allblue-core = { version = "0.2.3", path = "../allblue-core" }
-allblue-ble = { version = "0.2.3", path = "../allblue-ble", optional = true }
-allblue-classic = { version = "0.2.3", path = "../allblue-classic", optional = true }
-allblue-usb = { version = "0.2.3", path = "../allblue-usb", optional = true }
-allblue-serial = { version = "0.2.3", path = "../allblue-serial", optional = true }
+allblue-net = { version = "0.2.4", path = "../allblue-net", optional = true }
+allblue-core = { version = "0.2.4", path = "../allblue-core" }
+allblue-ble = { version = "0.2.4", path = "../allblue-ble", optional = true }
+allblue-classic = { version = "0.2.4", path = "../allblue-classic", optional = true }
+allblue-usb = { version = "0.2.4", path = "../allblue-usb", optional = true }
+allblue-serial = { version = "0.2.4", path = "../allblue-serial", optional = true }
 futures-channel = { version = "0.3", optional = true }
 futures-core = { version = "0.3", optional = true }
 futures-io = { version = "0.3", optional = true }

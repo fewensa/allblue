@@ -97,7 +97,7 @@ final class DartTcpChannel implements ALLBlueChannel {
   final ListQueue<_PendingRead> _reads = ListQueue<_PendingRead>();
   final Set<_ByteWatcher> _watchers = <_ByteWatcher>{};
   final Set<StreamController<ConnectionState>> _stateWatchers = {};
-  final Completer<void> _closedSignal = Completer<void>();
+  _PendingWrite? _activeWrite;
   Future<void>? _closeFuture;
   Future<void> _writeTail = Future<void>.value();
   int _bufferOffset = 0;
@@ -148,17 +148,45 @@ final class DartTcpChannel implements ALLBlueChannel {
     final result = _writeTail.then((_) async {
       _requireWritable();
       socket.add(bytes);
-      await Future.any<void>([
-        socket.flush(),
-        _closedSignal.future.then(
-          (_) => throw const ALLBlueDisconnectedException(
-            'TCP channel closed during write',
-          ),
-        ),
-      ]);
+      await _flushCurrentWrite();
     });
     _writeTail = result.catchError((Object _) {});
     return result;
+  }
+
+  Future<void> _flushCurrentWrite() {
+    final pending = _PendingWrite();
+    _activeWrite = pending;
+    try {
+      // The socket may complete this Future after a close or reset. Keep its
+      // error handler attached, but retain only the currently active write.
+      unawaited(socket.flush().then<void>(
+            (_) => _finishWrite(pending),
+            onError: (Object error, StackTrace stack) =>
+                _finishWrite(pending, error, stack),
+          ));
+    } catch (error, stack) {
+      // A Socket implementation may throw synchronously from flush().
+      _finishWrite(pending, error, stack);
+    }
+    return pending.completer.future;
+  }
+
+  void _finishWrite(_PendingWrite pending, [Object? error, StackTrace? stack]) {
+    if (!identical(_activeWrite, pending)) return;
+    _activeWrite = null;
+    if (error == null) {
+      pending.completer.complete();
+    } else {
+      pending.completer.completeError(error, stack);
+    }
+  }
+
+  void _interruptWrite(Object error, [StackTrace? stack]) {
+    final pending = _activeWrite;
+    if (pending == null) return;
+    _activeWrite = null;
+    pending.completer.completeError(error, stack);
   }
 
   @override
@@ -288,7 +316,8 @@ final class DartTcpChannel implements ALLBlueChannel {
     if (_closed) return;
     _setState(ConnectionState.disconnecting);
     _closed = true;
-    if (!_closedSignal.isCompleted) _closedSignal.complete();
+    _interruptWrite(
+        const ALLBlueDisconnectedException('TCP channel closed during write'));
     socket.destroy();
     await _subscription.cancel();
     _failReads(const ALLBlueDisconnectedException('TCP channel is closed'));
@@ -320,7 +349,7 @@ final class DartTcpChannel implements ALLBlueChannel {
     if (_closed || _eof) return;
     _terminalError = error;
     _eof = true;
-    if (!_closedSignal.isCompleted) _closedSignal.complete();
+    _interruptWrite(error, stack);
     _drainReads();
     for (final watcher in _watchers.toList()) {
       watcher.addError(error, stack);
@@ -337,7 +366,8 @@ final class DartTcpChannel implements ALLBlueChannel {
   void _onDone() {
     if (_closed || _eof) return;
     _eof = true;
-    if (!_closedSignal.isCompleted) _closedSignal.complete();
+    _interruptWrite(
+        const ALLBlueDisconnectedException('TCP peer closed during write'));
     _drainReads();
     _finishStreams();
     _setState(ConnectionState.disconnected);
@@ -434,6 +464,10 @@ final class DartTcpChannel implements ALLBlueChannel {
       _subscription.resume();
     }
   }
+}
+
+final class _PendingWrite {
+  final Completer<void> completer = Completer<void>();
 }
 
 final class _PendingRead {

@@ -211,6 +211,75 @@ void main() {
     expect(eventLoopRan, isTrue);
   });
 
+  test('completed writes release their Zones before connection close',
+      () async {
+    if (!Platform.isLinux) return;
+    final server = await ServerSocket.bind(host, 0);
+    addTearDown(server.close);
+    var accepts = 0;
+    final accepted = Completer<Socket>();
+    server.listen((peer) {
+      accepts++;
+      accepted.complete(peer);
+    });
+    final channel = await DartTcpChannel.connect(host, server.port);
+    addTearDown(channel.close);
+    final peer = await accepted.future.timeout(wait);
+    addTearDown(peer.destroy);
+    final received = <int>[];
+    final allReceived = Completer<void>();
+    peer.listen((data) {
+      received.addAll(data);
+      if (received.length == 256 && !allReceived.isCompleted) {
+        allReceived.complete();
+      }
+    }, onError: allReceived.completeError);
+    final activations = List<int>.filled(256, 0);
+    final expected = <int>[];
+    for (var i = 0; i < 128; i++) {
+      final channelByte = i;
+      final rawByte = 128 + i;
+      expected.addAll([channelByte, rawByte]);
+      await runZoned(() => channel.write(Uint8List.fromList([channelByte])),
+          zoneSpecification: ZoneSpecification(run: <R>(self, parent, zone, f) {
+            activations[channelByte]++;
+            return parent.run(zone, f);
+          }, runUnary: <R, T>(self, parent, zone, f, arg) {
+            activations[channelByte]++;
+            return parent.runUnary(zone, f, arg);
+          }));
+      await runZoned(() async {
+        channel.socket.add([rawByte]);
+        await channel.socket.flush();
+      },
+          zoneSpecification: ZoneSpecification(run: <R>(self, parent, zone, f) {
+            activations[rawByte]++;
+            return parent.run(zone, f);
+          }, runUnary: <R, T>(self, parent, zone, f, arg) {
+            activations[rawByte]++;
+            return parent.runUnary(zone, f, arg);
+          }));
+    }
+    await allReceived.future.timeout(wait);
+    expect(accepts, 1);
+    expect(received, expected);
+    await Future<void>.delayed(Duration.zero);
+    final beforeClose = List<int>.of(activations);
+    await channel.close();
+    await Future<void>.delayed(Duration.zero);
+    final repeatedChannelZones = [
+      for (var i = 0; i < 128; i++)
+        if (activations[i] > beforeClose[i]) i
+    ];
+    final repeatedRawZones = [
+      for (var i = 128; i < 256; i++)
+        if (activations[i] > beforeClose[i]) i
+    ];
+    expect(repeatedRawZones, isEmpty);
+    expect(repeatedChannelZones, isEmpty,
+        reason: 'Completed write callbacks must not survive until close');
+  });
+
   test('channel write waits for the Socket.flush future', () async {
     final (server, supplied, peer) = await pair();
     addTearDown(server.close);
@@ -242,6 +311,112 @@ void main() {
     await expectLater(
         write.timeout(wait), throwsA(isA<ALLBlueDisconnectedException>()));
     gate.releaseFlush.complete();
+  });
+
+  test('close interrupts queued writes and consumes late flush error',
+      () async {
+    final (server, supplied, peer) = await pair();
+    addTearDown(server.close);
+    addTearDown(peer.destroy);
+    final uncaught = <Object>[];
+    await runZonedGuarded<Future<void>>(() async {
+      final gate = _FlushGateSocket(supplied); // ignore: close_sinks
+      final channel = DartTcpChannel.adopt(gate);
+      addTearDown(channel.close);
+      final first = channel.write(Uint8List.fromList([1]));
+      final second = channel.write(Uint8List.fromList([2]));
+      final third = channel.write(Uint8List.fromList([3]));
+      final failures = [first, second, third].map((write) =>
+          expectLater(write, throwsA(isA<ALLBlueDisconnectedException>())));
+      await gate.flushStarted.future.timeout(wait);
+      await channel.close().timeout(wait);
+      await Future.wait(failures).timeout(wait);
+      gate.releaseFlush.completeError(StateError('late flush error'));
+      await Future<void>.delayed(Duration.zero);
+    }, (error, stack) => uncaught.add(error));
+    expect(uncaught, isEmpty);
+  });
+
+  test('peer EOF interrupts active and queued writes before flush settles',
+      () async {
+    final (server, supplied, peer) = await pair();
+    addTearDown(server.close);
+    addTearDown(peer.destroy);
+    final gate = _FlushGateSocket(supplied); // ignore: close_sinks
+    final channel = DartTcpChannel.adopt(gate);
+    addTearDown(channel.close);
+    final disconnected = channel
+        .watchState()
+        .firstWhere((state) => state == ConnectionState.disconnected)
+        .timeout(wait);
+    final first = channel.write(Uint8List.fromList([1]));
+    final second = channel.write(Uint8List.fromList([2]));
+    final failures = [first, second].map((write) =>
+        expectLater(write, throwsA(isA<ALLBlueDisconnectedException>())));
+    await gate.flushStarted.future.timeout(wait);
+    await peer.close();
+    await disconnected;
+    await Future.wait(failures).timeout(wait);
+    gate.releaseFlush.complete();
+  });
+
+  test('peer reset interrupts active write with original socket error',
+      () async {
+    if (!Platform.isLinux) return;
+    final server = await RawServerSocket.bind(host, 0);
+    addTearDown(server.close);
+    final accepted = Completer<RawSocket>();
+    server.listen(accepted.complete);
+    // The adopted channel owns and closes this socket.
+    // ignore: close_sinks
+    final supplied = await Socket.connect(host, server.port);
+    unawaited(supplied.done.catchError((Object _) {}));
+    final gate = _FlushGateSocket(supplied); // ignore: close_sinks
+    final channel = DartTcpChannel.adopt(gate);
+    addTearDown(channel.close);
+    final peer = await accepted.future.timeout(wait);
+    addTearDown(peer.close);
+    final disconnected = channel
+        .watchState()
+        .firstWhere((state) => state == ConnectionState.disconnected)
+        .timeout(wait);
+    final write = channel.write(Uint8List.fromList([1]));
+    final failure = expectLater(write, throwsA(isA<SocketException>()));
+    await gate.flushStarted.future.timeout(wait);
+    final linger = ByteData(8)..setInt32(0, 1, Endian.host);
+    peer.setRawOption(RawSocketOption(1, 13, linger.buffer.asUint8List()));
+    await peer.close();
+    await disconnected;
+    await failure.timeout(wait);
+    expect(channel.terminalError, isA<SocketException>());
+    gate.releaseFlush.completeError(StateError('late flush error'));
+    await Future<void>.delayed(Duration.zero);
+  });
+
+  test('synchronous flush failure leaves a following write usable', () async {
+    final (server, supplied, peer) = await pair();
+    addTearDown(server.close);
+    addTearDown(peer.destroy);
+    final gate = _FlushGateSocket(supplied); // ignore: close_sinks
+    final channel = DartTcpChannel.adopt(gate);
+    addTearDown(channel.close);
+    final received = <int>[];
+    final allReceived = Completer<void>();
+    peer.listen((data) {
+      received.addAll(data);
+      if (received.length == 2 && !allReceived.isCompleted) {
+        allReceived.complete();
+      }
+    });
+    final failure = StateError('synchronous flush failure');
+    gate.nextFlushError = failure;
+    gate.releaseFlush.complete();
+    final first = channel.write(Uint8List.fromList([1]));
+    final second = channel.write(Uint8List.fromList([2]));
+    await expectLater(first, throwsA(same(failure)));
+    await second.timeout(wait);
+    await allReceived.future.timeout(wait);
+    expect(received, [1, 2]);
   });
 
   test('readExact timeout restores bytes; paused watch reports overflow',
@@ -300,6 +475,7 @@ final class _FlushGateSocket implements Socket {
   final Socket inner;
   final Completer<void> flushStarted = Completer<void>();
   final Completer<void> releaseFlush = Completer<void>();
+  Object? nextFlushError;
 
   @override
   StreamSubscription<Uint8List> listen(void Function(Uint8List)? onData,
@@ -309,10 +485,14 @@ final class _FlushGateSocket implements Socket {
   @override
   void add(List<int> data) => inner.add(data);
   @override
-  Future<void> flush() async {
+  Future<void> flush() {
+    final error = nextFlushError;
+    if (error != null) {
+      nextFlushError = null;
+      throw error;
+    }
     if (!flushStarted.isCompleted) flushStarted.complete();
-    await releaseFlush.future;
-    await inner.flush();
+    return releaseFlush.future.then((_) => inner.flush());
   }
 
   @override
