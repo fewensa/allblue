@@ -204,6 +204,32 @@ class ReleaseRecoveryTests(unittest.TestCase):
                     stage.publish_npm(NAME, VERSION, tarball, Path(temp))
             publish.assert_not_called()
 
+    def test_npm_exact_readback_converges_through_metadata_tarball_and_attestation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            tarball = Path(temp) / "core.tgz"
+            tarball.write_bytes(b"published tarball")
+            digest = hashlib.sha512(tarball.read_bytes()).digest()
+            row = {"name": NAME, "version": VERSION, "dist": {
+                "integrity": "sha512-" + base64.b64encode(digest).decode(),
+                "tarball": "https://registry.npmjs.org/core.tgz", "attestations": {"url": "https://registry.npmjs.org/attest"}}}
+            subject = {"name": "pkg:npm/%40allbluex/core@0.2.2", "digest": {"sha512": digest.hex()}}
+            provenance = {"attestations": [{"predicateType": "https://slsa.dev/provenance/v1", "bundle": {
+                "dsseEnvelope": {"payload": base64.b64encode(json.dumps({"subject": [subject]}).encode()).decode()}}}]}
+            missing_tar = catalog.HTTPError(row["dist"]["tarball"], 404, "not found", {}, None)
+            missing_attest = catalog.HTTPError(row["dist"]["attestations"]["url"], 404, "not found", {}, None)
+            states = []
+            with patch.object(stage, "metadata", side_effect=[None, row, row, row]), \
+                 patch.object(stage, "fetch", side_effect=[missing_tar, tarball.read_bytes(), missing_attest,
+                                                          tarball.read_bytes(), json.dumps(provenance).encode()]):
+                for _ in range(4):
+                    diagnostic = {}
+                    states.append((stage.npm_published(NAME, VERSION, tarball, diagnostic), diagnostic["state"]))
+            self.assertEqual([state for state, _ in states], [None, False, False, True])
+            self.assertIn("metadata is not indexed", states[0][1])
+            self.assertIn("tarball is not downloadable", states[1][1])
+            self.assertIn("attestation is not indexed", states[2][1])
+            self.assertIn("verified tarball and SLSA", states[3][1])
+
     def test_npm_readback_digest_mismatch_is_hard_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             tarball = Path(temp) / "core.tgz"
@@ -351,19 +377,36 @@ class ReleaseRecoveryTests(unittest.TestCase):
                 Path(args[-1], filename).write_bytes(pkg.encode())
                 return json.dumps([{"filename": filename}]).encode()
 
+            now = [0]
+            published = []
+
+            def readback(name, version, tarball, diagnostic=None):
+                if diagnostic is None:
+                    return None
+                self.assertEqual(published, [NAME, "@allbluex/node"])
+                diagnostic["state"] = "exact version metadata is not indexed"
+                return name != NAME or now[0] >= 130
+
+            def accepted(args, **kwargs):
+                published.append(json.loads(kwargs["cwd"].joinpath("package.json").read_text())["name"])
+                return Process("+ " + published[-1], 0)
+
             original = Path.cwd()
             try:
                 os.chdir(root)
                 with patch.object(stage, "NPM", {"core": NAME, "node": "@allbluex/node"}), \
                      patch.object(stage, "ADDONS", {}), \
                      patch.object(stage.subprocess, "check_output", side_effect=packed), \
-                     patch.object(stage, "publish_npm", return_value=False) as publish, \
-                     patch.object(stage, "wait_npm_publications") as wait:
+                     patch.object(stage.subprocess, "Popen", side_effect=accepted) as publish, \
+                     patch.object(stage, "npm_published", side_effect=readback), \
+                     patch.object(stage.time, "monotonic", side_effect=lambda: now[0]), \
+                     patch.object(stage.time, "sleep", side_effect=lambda seconds: now.__setitem__(0, now[0] + seconds)):
                     stage.pack_npm(VERSION, False, root / "out")
             finally:
                 os.chdir(original)
-            self.assertEqual([call.args[0] for call in publish.call_args_list], [NAME, "@allbluex/node"])
-            self.assertEqual(set(wait.call_args.args[0]), {NAME, "@allbluex/node"})
+            self.assertEqual(published, [NAME, "@allbluex/node"])
+            self.assertEqual(publish.call_count, 2)
+            self.assertGreaterEqual(now[0], 130)
 
     def test_npm_auth_error_does_not_wait_on_indexed_version(self):
         with tempfile.TemporaryDirectory() as temp:
