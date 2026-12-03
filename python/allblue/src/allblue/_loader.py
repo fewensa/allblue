@@ -14,7 +14,7 @@ from typing import Any
 
 PACKAGE = "allblue"
 MODULE = PACKAGE.replace("-", "_")
-VERSION = "0.2.2"
+VERSION = "0.2.3"
 
 
 def _member() -> Path:
