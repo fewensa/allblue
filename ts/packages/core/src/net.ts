@@ -28,6 +28,8 @@ export interface TcpEndpoint extends NetEndpoint {
   bindWifi?: boolean;
   nodelay?: boolean;
   keepalive?: TcpKeepalive | null;
+  overflowPolicy?: import("./endpoints.js").OverflowPolicy;
+  readBufferCapacity?: number;
   recvBufferSize?: number;
   sendBufferSize?: number;
   connectTimeoutMs?: number;
@@ -41,6 +43,12 @@ export interface UdpEndpoint extends NetEndpoint {
   broadcast?: boolean;
   maxDatagramSize?: number;
 }
+/** A native UDP listener accepting datagrams from any peer. */
+export type UdpListenEndpoint = Omit<UdpEndpoint, "remoteHost" | "remotePort"> & {
+  remoteHost?: never;
+  remotePort?: never;
+  localPort: number;
+};
 export interface NetDetail {
   readonly kind: "net";
   readonly host: string;
@@ -48,6 +56,7 @@ export interface NetDetail {
   readonly protocol: NetProtocol;
   readonly bind?: NetworkBinding;
   readonly hostname?: string;
+  readonly serviceInstanceName?: string;
   readonly serviceType?: string;
   readonly txtRecords?: ReadonlyArray<{key: string; value: Uint8Array}>;
   readonly rawProbeResponse: Uint8Array;
@@ -65,10 +74,12 @@ export interface UdpProbeSpec {
   target: UdpProbeTarget;
   port: number;
   payload: Uint8Array;
+  localPort?: number;
   responsePort?: number;
   intervalMs?: number;
 }
 export interface NetDiscoveryOptions {
+  deduplicateResponses?: boolean;
   bind?: NetworkBinding;
   mdnsServiceTypes?: readonly string[];
   mdnsDestination?: string;
@@ -120,7 +131,7 @@ export function netDevice(detail: NetDetail): NetDevice {
   const { host, port, protocol, bind } = detail;
   const binding = bind === undefined ? {} : { bind };
   return {
-    id: `${protocol}://${host.includes(":") ? "[" + host + "]" : host}:${port}`, name: detail.hostname ?? null, transport: "net", detail,
+    id: `${protocol}://${host.includes(":") ? "[" + host + "]" : host}:${port}`, name: detail.serviceInstanceName || detail.hostname || null, transport: "net", detail,
     toEndpoint: () => protocol === "tcp" ? { transport: "net", protocol, host, port, ...binding }
       : { transport: "net", protocol, remoteHost: host, remotePort: port, ...binding },
   };

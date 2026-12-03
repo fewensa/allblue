@@ -4,6 +4,9 @@ from dataclasses import dataclass
 from enum import IntEnum
 
 
+from .types import OverflowPolicy
+
+
 class NetProtocol(IntEnum):
     TCP = 0
     UDP = 1
@@ -34,12 +37,14 @@ class TcpEndpoint:
     keepalive: TcpKeepalive | None = TcpKeepalive()
     recv_buffer_size: int = 0
     send_buffer_size: int = 0
+    read_buffer_capacity: int = 0
+    overflow_policy: OverflowPolicy = OverflowPolicy.DEFAULT
 
 
 @dataclass(frozen=True)
 class UdpEndpoint:
-    remote_host: str
-    remote_port: int
+    remote_host: str = ""
+    remote_port: int = 0
     bind: NetworkBinding | None = None
     local_port: int = 0
     max_datagram_size: int = 0
@@ -57,6 +62,7 @@ class NetDetail:
     service_type: str | None = None
     txt_records: tuple[tuple[str, bytes], ...] = ()
     raw_probe_response: bytes = b""
+    service_instance_name: str | None = None
 
 
 class UdpProbeTarget(IntEnum):
@@ -74,6 +80,7 @@ class UdpProbeSpec:
     host: str | None = None
     interval: float = 1.0
     response_port: int = 0
+    local_port: int | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +90,29 @@ class NetDiscoveryOptions:
     mdns_service_types: tuple[str, ...] = ()
     tcp_candidates: tuple[tuple[str, int], ...] = ()
     mdns_destination: str | None = None
+    deduplicate_responses: bool = True
+
+
+class WifiBand(IntEnum):
+    UNKNOWN = 0
+    BAND_2_GHZ = 1
+    BAND_5_GHZ = 2
+    BAND_6_GHZ = 3
+
+
+class WifiRadio:
+    frequency_mhz: int | None
+
+    @property
+    def band(self) -> WifiBand:
+        mhz = self.frequency_mhz or 0
+        if 2400 <= mhz <= 2500:
+            return WifiBand.BAND_2_GHZ
+        if 4900 <= mhz <= 5900:
+            return WifiBand.BAND_5_GHZ
+        if 5925 <= mhz <= 7125:
+            return WifiBand.BAND_6_GHZ
+        return WifiBand.UNKNOWN
 
 
 class WifiSecurity(IntEnum):
@@ -97,9 +127,13 @@ class SsidMatch(IntEnum):
 
 
 @dataclass(frozen=True)
-class WifiAccessPoint:
+class WifiAccessPoint(WifiRadio):
     ssid: str
     security: WifiSecurity
+    bssid: str | None = None
+    rssi_dbm: int | None = None
+    frequency_mhz: int | None = None
+    seen_timestamp_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -113,8 +147,12 @@ class WifiHotspotConfig:
 
 
 @dataclass(frozen=True)
-class WifiHotspotInfo:
+class WifiHotspotInfo(WifiRadio):
     ssid: str
     prefix_len: int
     gateway_ip: str | None
     bind: NetworkBinding
+    bssid: str | None = None
+    rssi_dbm: int | None = None
+    frequency_mhz: int | None = None
+    seen_timestamp_ms: int | None = None

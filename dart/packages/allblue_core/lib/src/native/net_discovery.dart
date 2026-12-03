@@ -25,6 +25,8 @@ final class _Port extends Struct {
   external int port;
   external Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>
       post;
+  external Pointer<NativeFunction<Pointer<Utf8> Function(Pointer<Void>)>>
+      instanceName;
 }
 
 Pointer<NativeNetOptions> _options(Arena arena, NetDiscoveryOptions options) {
@@ -33,6 +35,7 @@ Pointer<NativeNetOptions> _options(Arena arena, NetDiscoveryOptions options) {
     ..structSize = sizeOf<NativeNetOptions>()
     ..bind = nativeBinding(arena, options.bind)
     ..mdnsDestination = nativeText(arena, options.mdnsDestination)
+    ..repeatResponses = options.deduplicateResponses ? 0 : 1
     ..probeCount = options.udpProbes.length
     ..serviceCount = options.mdnsServiceTypes.length
     ..candidateCount = options.tcpCandidates.length;
@@ -45,7 +48,7 @@ Pointer<NativeNetOptions> _options(Arena arena, NetDiscoveryOptions options) {
         ..target = p.target.kind.index
         ..host = nativeText(arena, p.target.host)
         ..port = u16(p.port)
-        ..responsePort = u16(p.responsePort ?? 0)
+        ..responsePort = u16(p.localPort ?? p.responsePort ?? 0)
         ..intervalMs = u32(p.interval.inMilliseconds)
         ..payloadLen = p.payload.length;
       if (p.payload.isNotEmpty) {
@@ -94,15 +97,18 @@ ALLBlueDevice _device(List<Object?> f) {
       protocol: NetProtocol.values[f[2]! as int],
       hostname: f[7] as String?,
       serviceType: f[8] as String?,
+      serviceInstanceName: f[10] as String?,
       rawProbeResponse: f[9]! as Uint8List,
       txtRecords: [
-        for (var i = 10; i < f.length; i += 2)
+        for (var i = 11; i < f.length; i += 2)
           (f[i]! as String, f[i + 1]! as Uint8List)
       ],
       bind: binding);
   return ALLBlueDevice(
       id: Uri(scheme: detail.protocol.name, host: host, port: port).toString(),
-      name: detail.hostname,
+      name: (detail.serviceInstanceName?.isNotEmpty ?? false)
+          ? detail.serviceInstanceName
+          : detail.hostname,
       transport: Transport.net,
       detail: detail);
 }
@@ -145,7 +151,9 @@ Stream<ALLBlueDevice> discoverNet(NetDiscoveryOptions options) {
       context = calloc<_Port>();
       context.ref
         ..port = port.sendPort.nativePort
-        ..post = NativeApi.postCObject;
+        ..post = NativeApi.postCObject
+        ..instanceName =
+            lib.library.lookup('allblue_net_service_instance_name');
       using((arena) {
         final out = arena<Pointer<AllblueDiscoverer>>();
         lib.checkStatus(start(

@@ -20,7 +20,17 @@ type CustomFlowConfig struct {
 }
 type ConnectionState int32
 
+type PacketKind uint8
+
+const (
+	PacketData PacketKind = iota
+	PacketFlowControl
+)
+
 type Packet struct {
+	Kind               PacketKind
+	RemoteIP, Source   string
+	RemotePort         uint16
 	Data               []byte
 	ServiceUUID        string
 	CharacteristicUUID string

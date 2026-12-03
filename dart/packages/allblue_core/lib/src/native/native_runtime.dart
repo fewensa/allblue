@@ -24,7 +24,8 @@ final class NativeALLBlueRuntime implements ALLBlueRuntime {
 
     switch (endpoint) {
       case NetEndpoint():
-        return FfiALLBlueChannel.fromAddress(await openNet(endpoint));
+        return FfiALLBlueChannel.fromAddress(await openNet(endpoint),
+            tcp: endpoint is TcpEndpoint);
       case BleEndpoint():
         CustomFlowBridge? flowBridge;
         if (endpoint.customFlow != null) {

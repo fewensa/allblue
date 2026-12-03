@@ -15,6 +15,7 @@ Future<int> runOpenBle(
 }) async {
   final deviceId = endpoint.deviceId;
   final profile = endpoint.profile.code;
+  final order = endpoint.serviceSelectionOrder.index;
   final serviceUuid = endpoint.serviceUuid;
   final writeUuid = endpoint.writeUuid;
   final notifyUuid = endpoint.notifyUuid;
@@ -63,6 +64,7 @@ Future<int> runOpenBle(
       opts.ref
         ..structSize = sizeOf<AllblueBleOpenOpts>()
         ..deviceId = allocStr(deviceId)
+        ..serviceSelectionOrder = order
         ..profile = profile
         ..serviceUuid = allocStr(serviceUuid)
         ..writeUuid = allocStr(writeUuid)
@@ -94,6 +96,7 @@ Future<int> runOpenClassic(ClassicEndpoint endpoint) async {
   final deviceId = endpoint.deviceId;
   final sppUuid = endpoint.sppUuid;
   final mfiProtocol = endpoint.mfiProtocol;
+  final overflow = endpoint.overflowPolicy.index;
   final secure = endpoint.secure ? 1 : 0;
   final connectTimeoutMs = endpoint.connectTimeout.inMilliseconds;
   final ringCapacity = endpoint.ringCapacity;
@@ -118,6 +121,7 @@ Future<int> runOpenClassic(ClassicEndpoint endpoint) async {
         ..deviceId = allocStr(deviceId)
         ..sppUuid = allocStr(sppUuid)
         ..mfiProtocol = allocStr(mfiProtocol)
+        ..overflowPolicy = overflow
         ..secure = secure
         ..connectTimeoutMs = connectTimeoutMs
         ..ringCapacity = ringCapacity;
@@ -152,6 +156,7 @@ Future<int> runOpenUsb(UsbEndpoint endpoint) async {
   final inEndpoint = endpoint.inEndpoint ?? -1;
   final outEndpoint = endpoint.outEndpoint ?? -1;
   final backend = endpoint.backend.code;
+  final zlp = endpoint.zeroLengthInPolicy.index;
   final androidFd = endpoint.androidFd ?? -1;
   final openTimeoutMs = endpoint.openTimeout.inMilliseconds;
   final ringCapacity = endpoint.ringCapacity;
@@ -185,6 +190,7 @@ Future<int> runOpenUsb(UsbEndpoint endpoint) async {
         ..interfaceNumber = interfaceNumber
         ..inEndpoint = inEndpoint
         ..outEndpoint = outEndpoint
+        ..zeroLengthInPolicy = zlp
         ..backend = backend
         ..androidFd = androidFd
         ..openTimeoutMs = openTimeoutMs

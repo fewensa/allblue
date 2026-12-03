@@ -16,6 +16,7 @@ int start_net(napi_env env, Api *api, napi_value obj, allblue_net_device_fn cb, 
     Arena a = {0};
     allblue_net_discovery_options_t opts = {0};
     opts.struct_size = sizeof(opts);
+    opts.repeat_responses = net_number(env, obj, "repeatResponses", 1);
     opts.bind = net_bind(env, &a, property(env, obj, "bind"));
     opts.mdns_destination = net_string(env, &a, property(env, obj, "mdnsDestination"));
     napi_value services = array(env, obj, "mdnsServiceTypes", &opts.mdns_service_count);

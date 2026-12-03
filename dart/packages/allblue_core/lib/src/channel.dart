@@ -3,11 +3,23 @@ import 'dart:typed_data';
 import 'connection_state.dart';
 import 'write_mode.dart';
 
+enum PacketKind { data, flowControl }
+
 /// One incoming packet. BLE notifications can carry canonical source UUIDs.
 final class ALLBluePacket {
-  const ALLBluePacket(this.data, {this.serviceUuid, this.characteristicUuid});
+  const ALLBluePacket(this.data,
+      {this.serviceUuid,
+      this.characteristicUuid,
+      this.kind = PacketKind.data,
+      this.remoteIp,
+      this.remotePort,
+      this.source});
 
   final Uint8List data;
+  final PacketKind kind;
+  final String? remoteIp;
+  final int? remotePort;
+  final String? source;
   final String? serviceUuid;
   final String? characteristicUuid;
 }
@@ -24,6 +36,30 @@ extension ALLBluePacketWatching on ALLBlueChannel {
     if (channel is ALLBluePacketChannel) return channel.watchPackets();
     return Stream.error(
         UnsupportedError('This channel does not expose packets'));
+  }
+}
+
+abstract interface class BleCharacteristicChannel {
+  Future<void> writeCharacteristic(Uint8List data,
+      {String? characteristicUuid,
+      bool? withResponse,
+      WriteMode mode = WriteMode.defaultMode});
+}
+
+extension BleCharacteristicWriting on ALLBlueChannel {
+  Future<void> writeCharacteristic(Uint8List data,
+      {String? characteristicUuid,
+      bool? withResponse,
+      WriteMode mode = WriteMode.defaultMode}) {
+    final channel = this;
+    if (channel is BleCharacteristicChannel) {
+      return (channel as BleCharacteristicChannel).writeCharacteristic(data,
+          characteristicUuid: characteristicUuid,
+          withResponse: withResponse,
+          mode: mode);
+    }
+    return Future.error(
+        UnsupportedError('BLE characteristic writes are unavailable'));
   }
 }
 

@@ -28,6 +28,7 @@ class Tcp(C.Structure):
         ("recv_buffer_size", C.c_size_t),
         ("send_buffer_size", C.c_size_t),
         ("bind", C.POINTER(Binding)),
+        ("read_buffer_capacity", C.c_size_t), ("overflow_policy", C.c_size_t),
     ]
 
 
@@ -74,6 +75,7 @@ class Options(C.Structure):
         ("tcp_candidates", C.POINTER(Candidate)),
         ("tcp_candidate_count", C.c_size_t),
         ("mdns_destination", C.c_char_p),
+        ("repeat_responses", C.c_uint8),
     ]
 
 
@@ -116,6 +118,14 @@ class Info(C.Structure):
     ]
 
 
+class Radio(C.Structure):
+    _fields_ = [
+        ("bssid", C.c_char_p), ("rssi_dbm", C.c_int16), ("has_rssi", C.c_uint8),
+        ("band", C.c_uint8), ("frequency_mhz", C.c_uint32), ("seen_timestamp_ms", C.c_uint64),
+        ("has_timestamp", C.c_uint8),
+    ]
+
+
 class Config(C.Structure):
     _fields_ = [
         ("struct_size", C.c_uint32),
@@ -125,6 +135,7 @@ class Config(C.Structure):
         ("security", C.c_int32),
         ("passphrase", C.c_char_p),
         ("timeout_ms", C.c_uint32),
+        ("cancellation", C.c_void_p),
     ]
 
 
@@ -152,4 +163,15 @@ def library() -> C.CDLL:
         fn.restype = C.c_int32
     lib.allblue_discover_stop.argtypes = [C.c_void_p]
     lib.allblue_discover_stop.restype = None
+    for name, result, parameters in (
+        ("allblue_wifi_access_point_radio", C.POINTER(Radio), [C.POINTER(Point)]),
+        ("allblue_wifi_info_radio", C.POINTER(Radio), [C.POINTER(Info)]),
+        ("allblue_net_service_instance_name", C.c_char_p, [C.POINTER(Detail)]),
+        ("allblue_wifi_cancellation_new", C.c_void_p, []),
+        ("allblue_wifi_cancellation_free", None, [C.c_void_p]),
+        ("allblue_wifi_cancel", None, [C.c_void_p]),
+    ):
+        fn = getattr(lib, name)
+        fn.restype = result
+        fn.argtypes = parameters
     return lib

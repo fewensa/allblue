@@ -47,6 +47,9 @@ Future<int> openNet(NetEndpoint endpoint) => Isolate.run(() => using((arena) {
             ..idleSecs = u32(endpoint.keepalive?.idle.inSeconds ?? 0)
             ..intervalSecs = u32(endpoint.keepalive?.interval.inSeconds ?? 0)
             ..retries = u32(endpoint.keepalive?.retries ?? 0)
+            ..readBufferCapacity =
+                RangeError.checkNotNegative(endpoint.readBufferCapacity)
+            ..overflowPolicy = endpoint.overflowPolicy.index
             ..recvBufferSize =
                 RangeError.checkNotNegative(endpoint.recvBufferSize ?? 0)
             ..sendBufferSize =

@@ -45,6 +45,22 @@ func call(fn func() C.allblue_status_t) error {
 }
 
 func bytesPtr(p []byte) *C.uint8_t { return (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(p))) }
+func (c *Channel) WriteCharacteristic(p []byte, uuid string, withResponse *bool, mode model.WriteMode) error {
+	var a stringsArg
+	defer a.free()
+	id := a.get(uuid)
+	if a.err != nil {
+		return a.err
+	}
+	response := C.int32_t(-1)
+	if withResponse != nil {
+		response = C.int32_t(flag(*withResponse))
+	}
+	return call(func() C.allblue_status_t {
+		return C.allblue_ble_write_characteristic(c.ptr, id, response, C.int32_t(mode), bytesPtr(p), C.size_t(len(p)))
+	})
+}
+
 func (c *Channel) Write(p []byte, mode model.WriteMode) error {
 	return call(func() C.allblue_status_t {
 		return C.allblue_channel_write(c.ptr, bytesPtr(p), C.size_t(len(p)), C.int32_t(mode))

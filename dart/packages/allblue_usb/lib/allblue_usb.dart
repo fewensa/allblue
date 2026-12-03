@@ -12,6 +12,7 @@ export 'package:allblue_core/allblue_core.dart'
         DeviceFilter,
         FlowDecision,
         Transport,
+        ZeroLengthInPolicy,
         UsbBackend,
         UsbDetail,
         UsbEndpoint,

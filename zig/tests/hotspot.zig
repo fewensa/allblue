@@ -9,6 +9,13 @@ const info: c.allblue_wifi_info_t = .{
     .prefix_len = 24,
     .bind = .{ .local_ip = "127.0.0.1", .interface_name = "test", .interface_index = 3, .network_handle = 4 },
 };
+const radio: c.allblue_wifi_radio_t = .{ .bssid = "01:23:45:67:89:ab", .rssi_dbm = -42, .has_rssi = 1, .frequency_mhz = 2412, .band = 1, .has_timestamp = 1, .seen_timestamp_ms = 0 };
+export fn allblue_wifi_access_point_radio(_: [*c]const c.allblue_wifi_access_point_t) [*c]const c.allblue_wifi_radio_t {
+    return &radio;
+}
+export fn allblue_wifi_info_radio(_: [*c]const c.allblue_wifi_info_t) [*c]const c.allblue_wifi_radio_t {
+    return &radio;
+}
 export fn allblue_wifi_scan(_: u32, cb: c.allblue_wifi_scan_fn, ctx: ?*anyopaque) c.allblue_status_t {
     cb.?(&.{ .ssid = "sample", .security = 1 }, ctx);
     return c.ALLBLUE_OK;
@@ -31,6 +38,9 @@ fn scan(a: std.mem.Allocator) !void {
     const points = try sdk.WifiHotspot.scanAccessPoints(a, 10);
     defer sdk.WifiHotspot.freeAccessPoints(a, points);
     try t.expectEqualStrings("sample", points[0].ssid);
+    try t.expectEqualStrings("01:23:45:67:89:ab", points[0].bssid.?);
+    try t.expectEqual(sdk.WifiBand.band_2_ghz, points[0].band);
+    try t.expectEqual(@as(?u64, 0), points[0].seen_timestamp_ms);
 }
 fn current(a: std.mem.Allocator) !void {
     const i = (try sdk.WifiHotspot.currentNetwork(a)).?;

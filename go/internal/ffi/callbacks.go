@@ -20,11 +20,12 @@ func goAllblueData(p *C.uint8_t, n C.size_t, token C.uintptr_t) {
 }
 
 //export goAllbluePacket
-func goAllbluePacket(p *C.uint8_t, n C.size_t, service, characteristic *C.char, token C.uintptr_t) {
+func goAllbluePacket(p *C.allblue_packet_detail_t, token C.uintptr_t) {
 	cgo.Handle(token).Value().(func(model.Packet))(model.Packet{
-		Data:               copyBytes(p, n),
-		ServiceUUID:        C.GoString(service),
-		CharacteristicUUID: C.GoString(characteristic),
+		Kind: model.PacketKind(p.kind), RemoteIP: C.GoString(p.remote_ip), RemotePort: uint16(p.remote_port), Source: C.GoString(p.source),
+		Data:               copyBytes(p.data, p.length),
+		ServiceUUID:        C.GoString(p.service_uuid),
+		CharacteristicUUID: C.GoString(p.characteristic_uuid),
 	})
 }
 

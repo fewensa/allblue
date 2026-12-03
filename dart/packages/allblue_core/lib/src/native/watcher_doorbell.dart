@@ -103,7 +103,15 @@ final class ChannelDataWatcher {
         _outRead,
       );
       if (status != 0) {
-        // Channel or watcher closed.
+        final lib = AllblueNativeLibrary.instance;
+        final cause = lib.library.lookupFunction<
+                Int32 Function(Pointer<AllblueChannel>),
+                int Function(Pointer<AllblueChannel>)>(
+            'allblue_channel_terminal_error')(channel);
+        if (cause != 0) {
+          _controller.addError(
+              ALLBlueException.fromStatus(cause, lib.lastErrorMessage()));
+        }
         unawaited(close());
         return;
       }

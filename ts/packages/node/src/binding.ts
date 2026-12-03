@@ -4,7 +4,7 @@ import { errorFromStatus } from "@allbluex/core";
 import type { RawDevice } from "./device.js";
 
 export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Clear, SetFlow, Close, WifiScan, WifiCurrent, WifiConnect, WifiClose }
-export const enum StreamKind { Data, State, Discover, Packet, Net }
+export const enum StreamKind { Data, State, Discover, Packet, Net, Classic }
 export type Handle = object;
 export interface Binding {
   load(path: string): void;
@@ -16,6 +16,8 @@ export interface Binding {
   run(op: Op.WifiCurrent, handle: null, arg: null, aux: number): Promise<import("@allbluex/core").WifiHotspotInfo | null>;
   run(op: Op.WifiConnect, handle: null, arg: object, aux: number): Promise<{info: import("@allbluex/core").WifiHotspotInfo; handle: Handle}>;
   run(op: Op.WifiClose, handle: null, arg: Handle, aux: number): Promise<void>;
+  wifiToken(): Handle | undefined;
+  wifiCancel(token: Handle): void;
   inspect(handle: Handle, field: number): number;
   observe<T>(kind: StreamKind, handle: Handle | null, option: number | object, notify: (value: T) => void): Handle;
   stop(subscription: Handle): Promise<void> | undefined;

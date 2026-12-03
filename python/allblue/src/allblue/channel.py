@@ -9,7 +9,7 @@ from weakref import WeakSet
 from ._cdefs import ffi
 from ._loader import native
 from .errors import DisconnectedError, TimeoutError, check
-from .types import Buffer, ConnectionState, CustomFlowConfig, Packet, WriteMode
+from .types import Buffer, ConnectionState, CustomFlowConfig, Packet, PacketKind, WriteMode
 from .watcher import PacketWatcher, StateWatcher, Watcher, _Inbox, _Subscription
 
 S = TypeVar("S", Watcher, PacketWatcher, StateWatcher)
@@ -44,11 +44,12 @@ def _data(data: Any, length: int, context: Any) -> None:
     ffi.from_handle(context).push(ffi.buffer(data, length)[:])
 
 
-def _packet(data: Any, length: int, service: Any, characteristic: Any, context: Any) -> None:
+def _packet(p: Any, context: Any) -> None:
+    def text(ptr: Any) -> str | None:
+        return bytes(ffi.string(ptr)).decode() if ptr else None
     ffi.from_handle(context).push(Packet(
-        bytes(ffi.buffer(data, length)),
-        bytes(ffi.string(service)).decode("ascii") if service else None,
-        bytes(ffi.string(characteristic)).decode("ascii") if characteristic else None,
+        bytes(ffi.buffer(p.data, p.length)), text(p.service_uuid), text(p.characteristic_uuid),
+        PacketKind(p.kind), text(p.remote_ip), p.remote_port if p.remote_ip else None, text(p.source),
     ))
 
 
@@ -90,8 +91,16 @@ class Channel:
     def max_packet_size(self) -> int:
         return int(self._lib.allblue_channel_max_packet_size(self._live()))
 
-    def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT) -> None:
+    def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
+              characteristic_uuid: str | None = None, with_response: bool | None = None) -> None:
         view = ffi.from_buffer("const uint8_t[]", data)
+        if characteristic_uuid is not None or with_response is not None:
+            if characteristic_uuid and "\0" in characteristic_uuid:
+                raise ValueError("Embedded NUL in characteristic UUID")
+            check(self._lib.allblue_ble_write_characteristic(self._live(),
+                  ffi.NULL if characteristic_uuid is None else characteristic_uuid.encode(),
+                  -1 if with_response is None else int(with_response), mode, view, len(view)))
+            return
         check(self._lib.allblue_channel_write(self._live(), view, len(view), mode))
 
     def read(self, max_bytes: int, timeout: float | None = 2.0) -> bytes:
@@ -144,8 +153,8 @@ class Channel:
                            ffi.callback("allblue_watch_data_fn", _data))
 
     def watch_packets(self) -> PacketWatcher:
-        return self._watch(PacketWatcher, self._lib.allblue_channel_watch_packets,
-                           ffi.callback("allblue_packet_watcher_t", _packet))
+        return self._watch(PacketWatcher, self._lib.allblue_channel_watch_packet_details,
+                           ffi.callback("allblue_packet_detail_fn", _packet))
 
     def watch_state(self) -> StateWatcher:
         return self._watch(StateWatcher, self._lib.allblue_channel_watch_state,
@@ -186,8 +195,10 @@ class AsyncChannel:
     def max_packet_size(self) -> int:
         return self._channel.max_packet_size
 
-    async def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT) -> None:
-        await asyncio.to_thread(self._channel.write, data, mode)
+    async def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
+                    characteristic_uuid: str | None = None, with_response: bool | None = None) -> None:
+        await asyncio.to_thread(self._channel.write, data, mode,
+                                characteristic_uuid=characteristic_uuid, with_response=with_response)
 
     async def read(self, max_bytes: int, timeout: float | None = 2.0) -> bytes:
         return await self._read(max_bytes, timeout, exact=False)

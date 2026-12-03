@@ -23,6 +23,7 @@ final class BleEndpoint extends ALLBlueEndpoint {
   const BleEndpoint({
     required this.deviceId,
     this.profile = BleProfile.auto,
+    this.serviceSelectionOrder = BleServiceSelectionOrder.auto,
     this.serviceUuid,
     this.writeUuid,
     this.notifyUuid,
@@ -40,6 +41,7 @@ final class BleEndpoint extends ALLBlueEndpoint {
 
   /// Preset or custom GATT profile.
   final BleProfile profile;
+  final BleServiceSelectionOrder serviceSelectionOrder;
 
   /// Custom GATT service UUID (required when [profile] is [BleProfile.custom]).
   final String? serviceUuid;
@@ -80,9 +82,13 @@ final class ClassicEndpoint extends ALLBlueEndpoint {
     this.sppUuid,
     this.mfiProtocol,
     this.secure = true,
+    this.overflowPolicy = OverflowPolicy.defaultPolicy,
     this.connectTimeout = const Duration(seconds: 10),
-    super.ringCapacity = 0,
-  });
+    int ringCapacity = 0,
+    int? readBufferCapacity,
+  }) : super(ringCapacity: readBufferCapacity ?? ringCapacity);
+
+  int get readBufferCapacity => ringCapacity;
 
   /// Bluetooth MAC address or Apple ExternalAccessory identifier.
   final String deviceId;
@@ -95,6 +101,7 @@ final class ClassicEndpoint extends ALLBlueEndpoint {
 
   /// Whether to request an authenticated/encrypted RFCOMM socket.
   final bool secure;
+  final OverflowPolicy overflowPolicy;
 
   /// Connection establishment timeout.
   final Duration connectTimeout;
@@ -118,6 +125,7 @@ final class UsbEndpoint extends ALLBlueEndpoint {
     this.inEndpoint,
     this.outEndpoint,
     this.backend = UsbBackend.auto,
+    this.zeroLengthInPolicy = ZeroLengthInPolicy.ignore,
     this.androidFd,
     this.openTimeout = const Duration(seconds: 5),
     super.ringCapacity = 0,
@@ -149,6 +157,7 @@ final class UsbEndpoint extends ALLBlueEndpoint {
 
   /// USB transport driver backend.
   final UsbBackend backend;
+  final ZeroLengthInPolicy zeroLengthInPolicy;
 
   /// Detached Android `UsbDeviceConnection` file descriptor (`null` maps to `-1`).
   final int? androidFd;
@@ -221,6 +230,8 @@ final class TcpEndpoint extends NetEndpoint {
       super.bind,
       this.connectTimeout = const Duration(seconds: 5),
       this.nodelay = true,
+      this.readBufferCapacity = 0,
+      this.overflowPolicy = OverflowPolicy.defaultPolicy,
       this.keepalive = const TcpKeepalive(),
       this.recvBufferSize,
       this.sendBufferSize});
@@ -228,6 +239,8 @@ final class TcpEndpoint extends NetEndpoint {
   final int port;
   final Duration connectTimeout;
   final bool nodelay;
+  final int readBufferCapacity;
+  final OverflowPolicy overflowPolicy;
   final TcpKeepalive? keepalive;
   final int? recvBufferSize;
   final int? sendBufferSize;
@@ -235,8 +248,8 @@ final class TcpEndpoint extends NetEndpoint {
 
 final class UdpEndpoint extends NetEndpoint {
   const UdpEndpoint(
-      {required this.remoteHost,
-      required this.remotePort,
+      {this.remoteHost = '',
+      this.remotePort = 0,
       super.bind,
       this.localPort,
       this.broadcast = false,

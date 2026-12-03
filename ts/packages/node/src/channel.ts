@@ -17,8 +17,10 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
   }
   get state() { return states[addon().inspect(this.handle, 0)]; }
   get maxPacketSize() { return addon().inspect(this.handle, 1); }
-  write(data: Uint8Array, { mode = "default", signal }: WriteOptions = {}) {
-    return abortable(signal, () => nativeCall(() => addon().run(Op.Write, this.handle, data, writeModes[mode])),
+  write(data: Uint8Array, { mode = "default", signal, withResponse, characteristicUuid }: WriteOptions = {}) {
+    return abortable(signal, () => nativeCall(() => addon().run(Op.Write, this.handle,
+      withResponse === undefined && characteristicUuid === undefined ? data :
+        { data, characteristicUuid, response: withResponse === undefined ? -1 : +withResponse }, writeModes[mode])),
       () => { void this.close().catch(() => {}); });
   }
   private readBytes(op: Op.Read | Op.Exact, n: number, { timeoutMs = 30000, signal }: ReadOptions) {
@@ -68,9 +70,25 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
     return stream<T>(signal, sink => {
       if (this.closing) throw new DisconnectedError("Channel closed");
       const token = addon().observe<R>(kind, this.handle, capacity ?? 0, raw => sink.push(convert(raw)));
-      const finish = async () => { await addon().stop(token); sink.finish(); };
+      let stateToken: Handle | undefined;
+      let finishing: Promise<void> | undefined;
+      const drain = () => Promise.all([addon().stop(token), stateToken && addon().stop(stateToken)]);
+      const finish = () => finishing ??= (async () => {
+        let cause: unknown;
+        try { addon().inspect(this.handle, 2); } catch (error) { cause = error; }
+        await drain();
+        if (cause) sink.fail(cause); else sink.finish();
+      })();
+      if (kind !== StreamKind.State) {
+        try {
+          stateToken = addon().observe<number>(StreamKind.State, this.handle, 0, state => {
+            if (state === 3) void finish();
+          });
+          if (this.state === "disconnected") void finish();
+        } catch (error) { void drain(); throw error; }
+      }
       this.subscriptions.add(finish);
-      return () => { this.subscriptions.delete(finish); addon().stop(token); };
+      return () => { this.subscriptions.delete(finish); void drain(); };
     }, capacity);
   }
   watch({ signal, queueCapacity }: WatchOptions = {}) {

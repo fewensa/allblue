@@ -89,6 +89,8 @@ int parse_net(napi_env env, Job *j, napi_value obj) {
         e->port = net_number(env, obj, "port", UINT16_MAX);
         e->connect_timeout_ms = net_number(env, obj, "connectTimeoutMs", UINT32_MAX);
         e->enable_nagle = net_number(env, obj, "enableNagle", 1);
+        e->overflow_policy = net_number(env, obj, "overflowPolicy", 3);
+        e->read_buffer_capacity = net_number(env, obj, "readBufferCapacity", UINT32_MAX);
         e->disable_keepalive = net_number(env, obj, "disableKeepalive", 1);
         e->keepalive_idle_secs = net_number(env, obj, "idleSecs", UINT32_MAX);
         e->keepalive_interval_secs = net_number(env, obj, "intervalSecs", UINT32_MAX);

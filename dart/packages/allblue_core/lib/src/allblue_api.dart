@@ -2,6 +2,7 @@ import 'channel.dart';
 import 'device.dart';
 import 'endpoint.dart';
 import 'net.dart';
+import 'options.dart';
 import 'platform/net_stub.dart' if (dart.library.ffi) 'native/net_api.dart'
     as network;
 import 'platform/runtime_stub.dart'
@@ -45,7 +46,12 @@ abstract final class ALLBlue {
     DeviceFilter? filter,
     int queueCapacity = 256,
     NetDiscoveryOptions? net,
+    ClassicDiscoveryOptions? classic,
   }) {
+    if (classic != null) {
+      final devices = network.discoverClassic(classic);
+      return filter == null ? devices : devices.where(filter);
+    }
     if (net != null) {
       final devices = network.discoverNet(net);
       return filter == null ? devices : devices.where(filter);

@@ -61,6 +61,11 @@ char *string_copy(napi_env env, napi_value value) {
 // ABI v1 gained these optional operations after the original release.
 static bool optional_symbol(const char *name) {
     return strcmp(name, "allblue_channel_watch_packets") == 0 ||
+        strcmp(name, "allblue_channel_watch_packet_details") == 0 ||
+        strcmp(name, "allblue_channel_terminal_error") == 0 ||
+        strcmp(name, "allblue_discover_classic") == 0 ||
+        strcmp(name, "allblue_ble_write_characteristic") == 0 ||
+        strcmp(name, "allblue_net_service_instance_name") == 0 ||
         strcmp(name, "allblue_channel_write_report") == 0 ||
         strcmp(name, "allblue_open_tcp") == 0 || strcmp(name, "allblue_open_udp") == 0 ||
         strcmp(name, "allblue_discover_net") == 0 || strncmp(name, "allblue_wifi_", 13) == 0;
@@ -118,9 +123,15 @@ void tag_channel(napi_env env, napi_value value) {
 static napi_value inspect(napi_env env, napi_callback_info info) {
     napi_value args[2];
     int64_t field;
-    if (!get_args(env, info, 2, args, NULL) || !number(env, args[1], 0, 1, &field)) return NULL;
+    if (!get_args(env, info, 2, args, NULL) || !number(env, args[1], 0, 2, &field)) return NULL;
     Channel *c = channel_arg(env, args[0]);
     if (!c) return NULL;
+    if (field == 2) {
+        const int status = c->raw && c->api.allblue_channel_terminal_error
+            ? c->api.allblue_channel_terminal_error(c->raw) : ALLBLUE_OK;
+        if (status) { napi_throw(env, js_error(env, status, c->api.allblue_last_error_message())); return NULL; }
+        return integer(env, 0);
+    }
     if (!c->raw) return integer(env, field ? 0 : ALLBLUE_STATE_DISCONNECTED);
     return field ? integer(env, (int64_t)c->api.allblue_channel_max_packet_size(c->raw)) :
                    integer(env, c->api.allblue_channel_state(c->raw));
@@ -139,6 +150,7 @@ NAPI_MODULE_INIT() {
     napi_property_descriptor methods[] = {
         METHOD("load", load), METHOD("run", run_job), METHOD("inspect", inspect),
         METHOD("observe", observe), METHOD("stop", stop_observing),
+        METHOD("wifiToken", wifi_token), METHOD("wifiCancel", wifi_cancel),
         METHOD("lock", lock_file),
     };
     napi_define_properties(env, exports, sizeof(methods)/sizeof(*methods), methods);

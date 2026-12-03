@@ -4,6 +4,27 @@
     {"id": "net_transport_wire_code", "steps": [
       {"op":"open_channel","ring_capacity":64,"write_mode":"default","max_packet_size":64},
       {"op":"assert_net_transport","code":5}
+    ]},
+    {"id": "wifi_band_frequency_boundaries", "requires_capability": "wifi_band", "steps": [
+      {"op":"open_channel","ring_capacity":64,"write_mode":"default","max_packet_size":64},
+      {"op":"assert_wifi_band","frequency_mhz":0,"band":"unknown"},
+      {"op":"assert_wifi_band","frequency_mhz":2400,"band":"2.4ghz"},
+      {"op":"assert_wifi_band","frequency_mhz":2500,"band":"2.4ghz"},
+      {"op":"assert_wifi_band","frequency_mhz":2501,"band":"unknown"},
+      {"op":"assert_wifi_band","frequency_mhz":4900,"band":"5ghz"},
+      {"op":"assert_wifi_band","frequency_mhz":5900,"band":"5ghz"},
+      {"op":"assert_wifi_band","frequency_mhz":5924,"band":"unknown"},
+      {"op":"assert_wifi_band","frequency_mhz":5925,"band":"6ghz"},
+      {"op":"assert_wifi_band","frequency_mhz":7125,"band":"6ghz"},
+      {"op":"assert_wifi_band","frequency_mhz":7126,"band":"unknown"}
+    ]},
+    {"id": "raw_byte_paths_exclude_flow_control", "steps": [
+      {"op":"open_channel","ring_capacity":64,"write_mode":"ivt_ff03","max_packet_size":64},
+      {"op":"watch_open","id":0},
+      {"op":"peer_push_flow","hex":"0102"},
+      {"op":"peer_push_rx","hex":"030405"},
+      {"op":"assert_read","length":5,"timeout_ms":1000,"expect_hex":"030405"},
+      {"op":"assert_watch_next","id":0,"expect_hex":"030405"}
     ]}
   ]
 }

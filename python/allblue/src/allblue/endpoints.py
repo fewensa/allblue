@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Union
 
 from .net_types import NetDetail, NetProtocol, TcpEndpoint, UdpEndpoint
-from .types import (BleProfile, CustomFlowConfig, SerialFlowControl, SerialParity,
+from .types import (BleServiceSelectionOrder, ZeroLengthInPolicy, OverflowPolicy, BleProfile, CustomFlowConfig, SerialFlowControl, SerialParity,
                     Transport, UsbBackend, WriteMode, WriteWithResponse)
 
 
@@ -22,6 +22,7 @@ class BleEndpoint:
     custom_flow: CustomFlowConfig | None = None
     connect_timeout: float = 0
     ring_capacity: int = 0
+    service_selection_order: BleServiceSelectionOrder = BleServiceSelectionOrder.AUTO
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,8 @@ class ClassicEndpoint:
     secure: bool = True
     connect_timeout: float = 0
     ring_capacity: int = 0
+    overflow_policy: OverflowPolicy = OverflowPolicy.DEFAULT
+    read_buffer_capacity: int | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +53,7 @@ class UsbEndpoint:
     configuration_value: int | None = None
     alternate_setting: int | None = None
     detach_kernel_driver: bool | None = None
+    zero_length_in_policy: ZeroLengthInPolicy = ZeroLengthInPolicy.IGNORE
 
 
 @dataclass(frozen=True)

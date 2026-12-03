@@ -8,6 +8,10 @@ const Channel = @import("channel.zig").Channel;
 /// All slices are borrowed until the packet callback returns.
 pub const Packet = struct {
     data: []const u8,
+    kind: @import("types.zig").PacketKind = .data,
+    remote_ip: ?[:0]const u8 = null,
+    remote_port: ?u16 = null,
+    source: ?[:0]const u8 = null,
     service_uuid: ?[:0]const u8,
     characteristic_uuid: ?[:0]const u8,
 };
@@ -41,16 +45,20 @@ pub fn watch(owner: *Channel, channel: *c.allblue_channel_t, ctx: anytype, compt
 
 pub fn watchPackets(owner: *Channel, channel: *c.allblue_channel_t, ctx: anytype, comptime cb: fn (@TypeOf(ctx), Packet) void) errors.Error!PacketWatcher {
     const Callback = struct {
-        fn call(bytes: [*c]const u8, len: usize, service: [*c]const u8, characteristic: [*c]const u8, user: ?*anyopaque) callconv(.c) void {
+        fn call(p: [*c]const c.allblue_packet_detail_t, user: ?*anyopaque) callconv(.c) void {
             cb(@ptrCast(@alignCast(user)), .{
-                .data = bytes[0..len],
-                .service_uuid = if (service != null) std.mem.span(service) else null,
-                .characteristic_uuid = if (characteristic != null) std.mem.span(characteristic) else null,
+                .data = if (p.*.length == 0) &.{} else p.*.data[0..p.*.length],
+                .kind = @enumFromInt(p.*.kind),
+                .remote_ip = @import("net.zig").string(p.*.remote_ip),
+                .remote_port = if (p.*.remote_ip != null) p.*.remote_port else null,
+                .source = @import("net.zig").string(p.*.source),
+                .service_uuid = @import("net.zig").string(p.*.service_uuid),
+                .characteristic_uuid = @import("net.zig").string(p.*.characteristic_uuid),
             });
         }
     };
     var id: u64 = undefined;
-    try errors.check(c.allblue_channel_watch_packets(channel, Callback.call, @constCast(ctx), &id));
+    try errors.check(c.allblue_channel_watch_packet_details(channel, Callback.call, @constCast(ctx), &id));
     return .{ .channel = owner, .id = id };
 }
 

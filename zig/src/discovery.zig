@@ -41,6 +41,20 @@ pub const ALLBlue = struct {
         a.free(list);
     }
 
+    pub fn discoverClassic(options: ClassicDiscoveryOptions, ctx: anytype, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void, comptime on_complete: fn (@TypeOf(ctx)) void) errors.Error!DiscoverSubscription {
+        const Callback = struct {
+            fn complete(user: ?*anyopaque) callconv(.c) void {
+                on_complete(@ptrCast(@alignCast(user)));
+            }
+            fn found(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.c) void {
+                on_device(@ptrCast(@alignCast(user)), ALLBlueDevice.borrowed(@ptrCast(raw)));
+            }
+        };
+        var handle: ?*c.allblue_discoverer_t = null;
+        try errors.check(c.allblue_discover_classic(@intFromBool(options.include_cached), Callback.complete, null, Callback.found, @constCast(ctx), &handle));
+        return .{ .raw = handle };
+    }
+
     pub fn discover(transport: Transport, ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueDevice) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void) errors.Error!DiscoverSubscription {
         const Callback = struct {
             fn accept(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.c) u8 {
@@ -67,3 +81,5 @@ pub fn copySnapshot(a: Allocator, raw: []const c.allblue_device_t) Allocator.Err
     }
     return list;
 }
+
+pub const ClassicDiscoveryOptions = struct { include_cached: bool = true };

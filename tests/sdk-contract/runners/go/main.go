@@ -176,6 +176,9 @@ func (f *fixture) execute(op string, a []string) {
 			panic("pending read ignored deadline")
 		}
 		must(ch.SetReadDeadline(time.Time{}))
+	case "ASSERT_WIFI_BAND":
+		bands := map[string]ab.WifiBand{"unknown": ab.BandUnknown, "2.4ghz": ab.Band2GHz, "5ghz": ab.Band5GHz, "6ghz": ab.Band6GHz}
+		equal(ab.WifiBandFromFrequencyMHz(uint32(number(a[0]))), bands[a[1]])
 	case "ASSERT_NET_TRANSPORT":
 		equal(int(ab.TransportNet), number(a[0]))
 	case "ASSERT_ELAPSED":

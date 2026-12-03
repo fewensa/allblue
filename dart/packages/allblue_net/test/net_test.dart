@@ -51,7 +51,12 @@ void main() {
     final packets = channel
         .watchPackets()
         .take(2)
-        .map((p) => p.data)
+        .map((p) {
+          expect(p.kind, PacketKind.data);
+          expect((p.remoteIp, p.remotePort, p.source),
+              (host, peer.port, '$host:${peer.port}'));
+          return p.data;
+        })
         .toList()
         .timeout(timeout);
     final first = Uint8List.fromList([0, 255]);

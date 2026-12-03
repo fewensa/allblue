@@ -7,6 +7,7 @@ from .net_types import (
     NetDetail,
     UdpProbeTarget,
     UdpProbeSpec,
+    WifiBand,
     NetDiscoveryOptions,
     WifiSecurity,
     SsidMatch,
@@ -14,6 +15,7 @@ from .net_types import (
     WifiHotspotConfig,
     WifiHotspotInfo,
 )
+from .hotspot import WifiConnectToken
 from .hotspot import (
     WifiHotspot,
     WifiHotspotSession,
@@ -83,6 +85,7 @@ from .types import (
     ConnectionState,
     CustomFlowConfig,
     FlowDecision,
+    BleServiceSelectionOrder, ClassicDiscoveryOptions, OverflowPolicy, PacketKind, ZeroLengthInPolicy,
     Packet,
     SerialFlowControl,
     SerialParity,
@@ -157,6 +160,8 @@ __all__ = [
     "InvalidArgError",
     "IoError",
     "NotFoundError",
+    "BleServiceSelectionOrder", "ClassicDiscoveryOptions", "OverflowPolicy", "PacketKind",
+    "ZeroLengthInPolicy", "WifiBand", "WifiConnectToken",
     "Packet",
     "PacketWatcher",
     "PacketTooBigError",

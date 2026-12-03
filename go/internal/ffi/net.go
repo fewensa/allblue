@@ -90,6 +90,8 @@ func openNet(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			keepalive_interval_secs: C.uint32_t(e.Keepalive.IntervalSeconds),
 			keepalive_retries:       C.uint32_t(e.Keepalive.Retries),
 			recv_buffer_size:        C.size_t(e.RecvBufferSize),
+			overflow_policy:         C.size_t(e.OverflowPolicy),
+			read_buffer_capacity:    C.size_t(e.ReadBufferCapacity),
 			send_buffer_size:        C.size_t(e.SendBufferSize),
 			bind:                    a.binding(e.Bind),
 		}
@@ -125,11 +127,15 @@ func DiscoverNet(e model.NetDiscoveryOptions, emit func(Device)) (func(), error)
 	for i, v := range e.UdpProbes {
 		data := nativeArray[C.uint8_t](&a, len(v.Payload))
 		copy(unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(data))), len(data)), v.Payload)
+		replyPort := v.LocalPort
+		if replyPort == 0 {
+			replyPort = v.ResponsePort
+		}
 		probes[i] = C.allblue_udp_probe_t{
 			target:        C.int32_t(v.Target),
 			host:          a.get(v.Host),
 			port:          C.uint16_t(v.Port),
-			response_port: C.uint16_t(v.ResponsePort),
+			response_port: C.uint16_t(replyPort),
 			interval_ms:   C.uint32_t(v.IntervalMS),
 			payload:       unsafe.SliceData(data),
 			payload_len:   C.size_t(len(data)),
@@ -152,6 +158,7 @@ func DiscoverNet(e model.NetDiscoveryOptions, emit func(Device)) (func(), error)
 		mdns_service_count:  C.size_t(len(services)),
 		tcp_candidates:      unsafe.SliceData(candidates),
 		tcp_candidate_count: C.size_t(len(candidates)),
+		repeat_responses:    flag(e.DeduplicateResponses != nil && !*e.DeduplicateResponses),
 		mdns_destination:    a.get(e.MdnsDestination),
 	}
 	if a.err != nil {
@@ -169,16 +176,21 @@ func DiscoverNet(e model.NetDiscoveryOptions, emit func(Device)) (func(), error)
 //export goNetDevice
 func goNetDevice(p *C.allblue_net_detail_t, token C.uintptr_t) {
 	n := &model.NetDetail{
-		Host:             C.GoString(p.host),
-		Port:             uint16(p.port),
-		Protocol:         model.NetProtocol(p.protocol),
-		Bind:             readBinding(p.bind),
-		Hostname:         C.GoString(p.hostname),
-		ServiceType:      C.GoString(p.service_type),
-		RawProbeResponse: copyBytes(p.raw_probe_response, p.raw_probe_length),
+		Host:                C.GoString(p.host),
+		Port:                uint16(p.port),
+		Protocol:            model.NetProtocol(p.protocol),
+		Bind:                readBinding(p.bind),
+		Hostname:            C.GoString(p.hostname),
+		ServiceInstanceName: C.GoString(C.allblue_net_service_instance_name(p)),
+		ServiceType:         C.GoString(p.service_type),
+		RawProbeResponse:    copyBytes(p.raw_probe_response, p.raw_probe_length),
 	}
 	for _, t := range unsafe.Slice(p.txt_records, int(p.txt_count)) {
 		n.TxtRecords = append(n.TxtRecords, model.TxtRecord{Key: C.GoString(t.key), Value: copyBytes(t.value, t.length)})
+	}
+	name := n.ServiceInstanceName
+	if name == "" {
+		name = n.Hostname
 	}
 	protocol := "tcp"
 	if n.Protocol == model.UDP {
@@ -186,7 +198,7 @@ func goNetDevice(p *C.allblue_net_detail_t, token C.uintptr_t) {
 	}
 	cgo.Handle(token).Value().(func(Device))(Device{
 		ID:        fmt.Sprintf("%s://%s:%d", protocol, n.Host, n.Port),
-		Name:      n.Hostname,
+		Name:      name,
 		Transport: model.Net,
 		Net:       n,
 	})

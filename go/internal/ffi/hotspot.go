@@ -5,21 +5,44 @@ package ffi
 */
 import "C"
 import (
+	"context"
 	"github.com/fewensa/allblue/go/internal/model"
 	"runtime/cgo"
 	"sync"
 )
 
+func radio(p *C.allblue_wifi_radio_t) (r model.WifiRadio) {
+	if p == nil {
+		return
+	}
+	r.BSSID = C.GoString(p.bssid)
+	r.Band = model.WifiBand(p.band)
+	if p.has_rssi != 0 {
+		v := int16(p.rssi_dbm)
+		r.RSSIDBm = &v
+	}
+	if p.frequency_mhz != 0 {
+		v := uint32(p.frequency_mhz)
+		r.FrequencyMHz = &v
+	}
+	if p.has_timestamp != 0 {
+		v := uint64(p.seen_timestamp_ms)
+		r.SeenTimestampMS = &v
+	}
+	return
+}
+
 //export goAccessPoint
 func goAccessPoint(p *C.allblue_wifi_access_point_t, token C.uintptr_t) {
 	out := cgo.Handle(token).Value().(*[]model.WifiAccessPoint)
-	*out = append(*out, model.WifiAccessPoint{SSID: C.GoString(p.ssid), Security: model.WifiSecurity(p.security)})
+	*out = append(*out, model.WifiAccessPoint{WifiRadio: radio(C.allblue_wifi_access_point_radio(p)), SSID: C.GoString(p.ssid), Security: model.WifiSecurity(p.security)})
 }
 
 //export goHotspotInfo
 func goHotspotInfo(p *C.allblue_wifi_info_t, token C.uintptr_t) {
 	out := cgo.Handle(token).Value().(**model.WifiHotspotInfo)
 	*out = &model.WifiHotspotInfo{
+		WifiRadio: radio(C.allblue_wifi_info_radio(p)),
 		SSID:      C.GoString(p.ssid),
 		GatewayIP: C.GoString(p.gateway_ip),
 		PrefixLen: uint8(p.prefix_len),
@@ -55,13 +78,29 @@ func (s *WifiHotspotSession) Close() error {
 	return s.close()
 }
 
-func WifiConnect(e model.WifiHotspotConfig) (*WifiHotspotSession, error) {
+func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSession, error) {
 	var a stringsArg
 	defer a.free()
 	if e.Match != model.Exact && e.Match != model.Prefix {
 		return nil, model.ErrInvalidArg
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	token := C.allblue_wifi_cancellation_new()
+	if token == nil {
+		return nil, &model.Error{Code: -10, Message: "Cannot allocate cancellation token"}
+	}
+	defer C.allblue_wifi_cancellation_free(token)
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { C.allblue_wifi_cancel(token); close(done) })
+	defer func() {
+		if !stop() {
+			<-done
+		}
+	}()
 	opts := C.allblue_wifi_config_t{
+		cancellation: token,
 		struct_size:  C.sizeof_allblue_wifi_config_t,
 		ssid:         a.get(e.SSID),
 		match_prefix: flag(e.Match == model.Prefix),
@@ -78,6 +117,9 @@ func WifiConnect(e model.WifiHotspotConfig) (*WifiHotspotSession, error) {
 	defer h.Delete()
 	var out *C.allblue_wifi_session_t
 	if err := call(func() C.allblue_status_t { return C.wifi_connect(&opts, C.uintptr_t(h), &out) }); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, err
 	}
 	closeSession := sync.OnceValue(func() error { return call(func() C.allblue_status_t { return C.allblue_wifi_session_close(out) }) })

@@ -6,18 +6,17 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import '../channel.dart';
+import '../exception.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
 
-typedef _PacketCallback = Void Function(
-    Pointer<Uint8>, Size, Pointer<Utf8>, Pointer<Utf8>, Pointer<Void>);
+typedef _PacketCallback = Void Function(Pointer<Void>, Pointer<Void>);
 
 @Native<_PacketCallback>(
   symbol: 'allblue_dart_post_packet',
   assetId: 'package:allblue_core/packet_port',
 )
-external void _postPacket(Pointer<Uint8> data, int size, Pointer<Utf8> service,
-    Pointer<Utf8> characteristic, Pointer<Void> context);
+external void _postPacket(Pointer<Void> packet, Pointer<Void> context);
 
 final class _PacketPort extends Struct {
   @Int64()
@@ -33,6 +32,9 @@ Stream<ALLBluePacket> openPacketStream(
   Pointer<_PacketPort> context = nullptr;
   Pointer<AllblueChannel> handle = nullptr;
   int? watchId;
+  int? stateId;
+  NativeCallable<AllblueWatchStateNative>? stateCallback;
+  ALLBlueException? terminal;
 
   void stop() {
     final id = watchId;
@@ -40,6 +42,12 @@ Stream<ALLBluePacket> openPacketStream(
       AllblueNativeLibrary.instance.bindings.channelUnwatch(handle, id);
       watchId = null;
     }
+    if (stateId != null) {
+      AllblueNativeLibrary.instance.bindings.channelUnwatch(handle, stateId!);
+      stateId = null;
+    }
+    stateCallback?.close();
+    stateCallback = null;
     active.remove(stop);
     if (context != nullptr) {
       calloc.free(context);
@@ -48,6 +56,19 @@ Stream<ALLBluePacket> openPacketStream(
     // The unwatch drained native callbacks. Finish after their queued messages.
     messages?.sendPort.send(null);
     messages = null;
+  }
+
+  void onState(int state, Pointer<Void> _) {
+    if (state != 3 || watchId == null) return;
+    final lib = AllblueNativeLibrary.instance;
+    final status = lib.library.lookupFunction<
+        Int32 Function(Pointer<AllblueChannel>),
+        int Function(
+            Pointer<AllblueChannel>)>('allblue_channel_terminal_error')(handle);
+    if (status != 0) {
+      terminal = ALLBlueException.fromStatus(status, lib.lastErrorMessage());
+    }
+    stop();
   }
 
   void start() {
@@ -60,13 +81,18 @@ Stream<ALLBluePacket> openPacketStream(
     messages = port;
     port.listen((dynamic message) {
       if (message == null) {
+        if (terminal != null) controller.addError(terminal!);
         port.close();
         unawaited(controller.close());
       } else {
         final fields = message as List<Object?>;
         controller.add(ALLBluePacket(fields[0]! as Uint8List,
             serviceUuid: fields[1] as String?,
-            characteristicUuid: fields[2] as String?));
+            characteristicUuid: fields[2] as String?,
+            kind: PacketKind.values[fields[3]! as int],
+            remoteIp: fields[4] as String?,
+            remotePort: fields[4] == null ? null : fields[5] as int?,
+            source: fields[6] as String?));
       }
     });
     final out = calloc<Uint64>();
@@ -82,7 +108,7 @@ Stream<ALLBluePacket> openPacketStream(
               Pointer<AllblueChannel>,
               Pointer<NativeFunction<_PacketCallback>>,
               Pointer<Void>,
-              Pointer<Uint64>)>('allblue_channel_watch_packets');
+              Pointer<Uint64>)>('allblue_channel_watch_packet_details');
       context = calloc<_PacketPort>();
       context.ref
         ..port = port.sendPort.nativePort
@@ -94,6 +120,11 @@ Stream<ALLBluePacket> openPacketStream(
           out));
       watchId = out.value;
       active.add(stop);
+      stateCallback = NativeCallable<AllblueWatchStateNative>.listener(onState);
+      lib.checkStatus(lib.bindings.channelWatchState(
+          handle, stateCallback!.nativeFunction, nullptr, out));
+      stateId = out.value;
+      onState(lib.bindings.channelState(handle), nullptr);
     } catch (error, stack) {
       controller.addError(error, stack);
       stop();

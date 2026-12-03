@@ -68,8 +68,23 @@ test "UDP channel exchanges datagrams on an ephemeral port" {
     var ch = try sdk.open(.{ .udp = .{ .remote_host = host, .remote_port = peer.port, .max_datagram_size = 100 } });
     defer ch.close();
     try t.expectEqual(@as(usize, 100), ch.maxPacketSize());
+    const Receiver = struct {
+        done: std.Thread.ResetEvent = .{},
+        port: u16,
+        matches: bool = false,
+        fn receive(self: *@This(), packet: sdk.Packet) void {
+            self.matches = packet.kind == .data and packet.remote_port == self.port and
+                std.mem.eql(u8, packet.remote_ip orelse "", host) and packet.source != null;
+            self.done.set();
+        }
+    };
+    var receiver: Receiver = .{ .port = peer.port };
+    var sub = try ch.watchPackets(&receiver, Receiver.receive);
+    defer sub.cancel();
     try ch.write(query, .single_packet);
     try peer.replyUdp();
+    try receiver.done.timedWait(4 * std.time.ns_per_s);
+    try t.expect(receiver.matches);
     var buf: [reply.len]u8 = undefined;
     try ch.readExact(&buf, 4000);
     try t.expectEqualSlices(u8, reply, &buf);

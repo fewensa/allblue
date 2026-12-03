@@ -53,7 +53,10 @@ test("packet watchers preserve consecutive writes and leave the byte reader inde
   await using ch = await openCustomLoopback();
   const packets = ch.watchPackets().getReader();
   for (const bytes of [[1, 2], [3, 4, 5]]) await ch.write(Uint8Array.from(bytes));
-  for (const bytes of [[1, 2], [3, 4, 5]]) assert.deepEqual((await packets.read()).value, { data: Uint8Array.from(bytes) });
+  for (const data of [[1, 2], [3, 4, 5]]) {
+    assert.deepEqual((await packets.read()).value, { data: Uint8Array.from(data), kind: "data" });
+    assert.deepEqual((await packets.read()).value, { data: Uint8Array.of(1, 1), kind: "flowControl" });
+  }
   assert.deepEqual(await ch.readExact(5), Uint8Array.of(1, 2, 3, 4, 5));
   await packets.cancel();
 });

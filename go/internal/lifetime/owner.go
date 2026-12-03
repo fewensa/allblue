@@ -73,6 +73,10 @@ func Subscribe[T any](ctx context.Context, o *Owner, disconnected <-chan struct{
 
 // Discover runs user filtering outside the native callback thread.
 func Discover[T any](ctx context.Context, filter func(T) bool, register func(func(T)) (func(), error)) (<-chan T, error) {
+	return DiscoverUntil(ctx, filter, func(emit func(T), _ func()) (func(), error) { return register(emit) })
+}
+
+func DiscoverUntil[T any](ctx context.Context, filter func(T) bool, register func(func(T), func()) (func(), error)) (<-chan T, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -82,7 +86,7 @@ func Discover[T any](ctx context.Context, filter func(T) bool, register func(fun
 		case queue <- v:
 		default:
 		}
-	})
+	}, func() { close(queue) })
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +98,10 @@ func Discover[T any](ctx context.Context, filter func(T) bool, register func(fun
 			select {
 			case <-ctx.Done():
 				return
-			case v := <-queue:
+			case v, ok := <-queue:
+				if !ok {
+					return
+				}
 				if filter == nil || filter(v) {
 					select {
 					case out <- v:

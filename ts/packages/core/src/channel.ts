@@ -4,15 +4,22 @@ import type { CustomFlowConfig, WriteMode } from "./flow.js";
 
 export type ConnectionState = "connecting" | "connected" | "disconnecting" | "disconnected";
 export interface SignalOptions { signal?: AbortSignal }
+export interface ClassicDiscoveryOptions { includeCached?: boolean }
 export interface DeviceOptions extends SignalOptions {
   transport?: Transport;
+  classic?: ClassicDiscoveryOptions;
   net?: import("./net.js").NetDiscoveryOptions;
   filter?: (device: ALLBlueDevice) => boolean;
 }
 export interface ReadOptions extends SignalOptions { timeoutMs?: number }
-export interface WriteOptions extends SignalOptions { mode?: WriteMode }
+export interface WriteOptions extends SignalOptions { mode?: WriteMode; characteristicUuid?: string; withResponse?: boolean }
 export interface WatchOptions extends SignalOptions { queueCapacity?: number }
+export type PacketKind = "data" | "flowControl";
 export interface Packet {
+  readonly kind?: PacketKind;
+  readonly remoteIp?: string;
+  readonly remotePort?: number;
+  readonly source?: string;
   readonly data: Uint8Array;
   readonly serviceUuid?: string;
   readonly characteristicUuid?: string;
@@ -33,8 +40,8 @@ export interface ALLBlueChannel extends AsyncDisposable {
   close(): Promise<void>;
   [Symbol.asyncDispose](): Promise<void>;
 }
-export interface ALLBlueNamespace<Channel extends ALLBlueChannel = ALLBlueChannel> {
-  open(endpoint: Endpoint, options?: SignalOptions): Promise<Channel>;
+export interface ALLBlueNamespace<Channel extends ALLBlueChannel = ALLBlueChannel, Target = Endpoint> {
+  open(endpoint: Target, options?: SignalOptions): Promise<Channel>;
   devices(options?: DeviceOptions): Promise<ALLBlueDevice[]>;
   discover(options?: DeviceOptions): ReadableStream<ALLBlueDevice>;
 }

@@ -38,7 +38,7 @@ ALLBlueDevice marshalNativeDevice(AllblueDeviceNative native) {
       final sppUuids = <String>[];
       final mfiProtocols = <String>[];
       for (final item in uuids) {
-        if (_looksLikeUuid(item)) {
+        if (isDeviceUuid(item)) {
           sppUuids.add(item);
         } else {
           mfiProtocols.add(item);
@@ -99,4 +99,4 @@ final _uuidPattern = RegExp(
   r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
 );
 
-bool _looksLikeUuid(String value) => _uuidPattern.hasMatch(value);
+bool isDeviceUuid(String value) => _uuidPattern.hasMatch(value);

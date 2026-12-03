@@ -140,6 +140,17 @@ class Fixture {
         await ch.close();
       case 'SCHEDULE_CLOSE':
         closing = Future<void>.delayed(ms(0), ch.close);
+      case 'ASSERT_WIFI_BAND':
+        const bands = {
+          'unknown': WifiBand.unknown,
+          '2.4ghz': WifiBand.band2Ghz,
+          '5ghz': WifiBand.band5Ghz,
+          '6ghz': WifiBand.band6Ghz,
+        };
+        equal(
+          WifiAccessPoint('ap', WifiSecurity.open, frequencyMhz: n(0)).band,
+          bands[a[1]],
+        );
       case 'ASSERT_NET_TRANSPORT':
         if (Transport.net.code != n(0)) throw StateError('Net transport code');
       case 'ASSERT_ELAPSED':

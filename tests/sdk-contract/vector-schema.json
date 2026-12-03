@@ -19,6 +19,7 @@
             "enum": [
               "hid",
               "operation_cancel",
+              "wifi_band",
               "write_stall_timeout"
             ]
           },
@@ -38,6 +39,7 @@
                   {"type": "object", "properties": {"op": {"const": "assert_read"}, "length": {"$ref": "#/$defs/uint"}, "timeout_ms": {"$ref": "#/$defs/uint"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "length", "timeout_ms", "expect_hex"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "assert_read_exact"}, "length": {"$ref": "#/$defs/uint"}, "timeout_ms": {"$ref": "#/$defs/uint"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "length", "timeout_ms", "expect_hex"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "assert_watch_next"}, "id": {"$ref": "#/$defs/id"}, "expect_hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "id", "expect_hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_wifi_band"}, "frequency_mhz": {"type": "integer", "minimum": 0, "maximum": 4294967295}, "band": {"enum": ["unknown", "2.4ghz", "5ghz", "6ghz"]}}, "required": ["op", "frequency_mhz", "band"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "assert_net_transport"}, "code": {"$ref": "#/$defs/uint"}}, "required": ["op", "code"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "assert_elapsed"}, "min_ms": {"$ref": "#/$defs/uint"}, "max_ms": {"$ref": "#/$defs/uint"}}, "required": ["op", "min_ms", "max_ms"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "assert_write"}, "hex": {"$ref": "#/$defs/hex"}, "status": {"$ref": "#/$defs/status"}}, "required": ["op", "hex", "status"], "additionalProperties": false},

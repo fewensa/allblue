@@ -61,6 +61,7 @@ class Fixture {
       case "UNSET_CUSTOM_FLOW": await ch.setCustomFlow(null); break;
       case "ASSERT_CLOSE": await ch.close(); break;
       case "SCHEDULE_CLOSE": this.closing = delay(n).then(() => ch.close()); break;
+      case "ASSERT_WIFI_BAND": assert.equal(this.api.wifiBandFromFrequencyMhz(n), a[1]); break;
       case "ASSERT_NET_TRANSPORT": assert.equal(this.api.transports.net, n); break;
       case "ASSERT_ELAPSED": assert.ok(this.elapsed >= n && this.elapsed < m, "Elapsed ms: " + this.elapsed); break;
       case "HID_OUTPUT": await hid.writeOutputReport(n, bytes(a[1])); break;

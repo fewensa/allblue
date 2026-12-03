@@ -175,6 +175,14 @@ final class AllblueBleOpenOpts extends Struct {
 
   @Size()
   external int ringCapacity;
+  @Uint16()
+  external int preferredMtu;
+  @Uint8()
+  external int ivtFallback;
+  @Uint32()
+  external int writeStallTimeout;
+  @Size()
+  external int serviceSelectionOrder;
 }
 
 final class AllblueClassicOpenOpts extends Struct {
@@ -195,6 +203,10 @@ final class AllblueClassicOpenOpts extends Struct {
 
   @Size()
   external int ringCapacity;
+  @Uint8()
+  external int rfcommChannel;
+  @Size()
+  external int overflowPolicy;
 }
 
 final class AllblueUsbOpenOpts extends Struct {
@@ -241,6 +253,8 @@ final class AllblueUsbOpenOpts extends Struct {
   external int alternateSetting;
   @Int8()
   external int detachKernelDriver;
+  @Size()
+  external int zeroLengthInPolicy;
 }
 
 final class AllblueSerialOpenOpts extends Struct {

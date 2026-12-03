@@ -11,11 +11,13 @@ pub const UdpProbeSpec = struct {
     port: u16,
     payload: []const u8,
     interval_ms: u32 = 1000,
+    local_port: ?u16 = null,
     response_port: u16 = 0,
 };
 pub const TcpCandidate = struct { host: [:0]const u8, port: u16 };
 pub const NetDiscoveryOptions = struct {
     bind: ?net.NetworkBinding = null,
+    deduplicate_responses: bool = true,
     udp_probes: []const UdpProbeSpec = &.{},
     mdns_service_types: []const [:0]const u8 = &.{},
     tcp_candidates: []const TcpCandidate = &.{},
@@ -31,7 +33,7 @@ pub fn discoverNet(a: std.mem.Allocator, opts: NetDiscoveryOptions, ctx: anytype
         v.* = .{
             .target = @intFromEnum(p.target),
             .port = p.port,
-            .response_port = p.response_port,
+            .response_port = p.local_port orelse p.response_port,
             .interval_ms = p.interval_ms,
             .payload = p.payload.ptr,
             .payload_len = p.payload.len,
@@ -51,6 +53,7 @@ pub fn discoverNet(a: std.mem.Allocator, opts: NetDiscoveryOptions, ctx: anytype
     const raw: c.allblue_net_discovery_options_t = .{
         .struct_size = @sizeOf(c.allblue_net_discovery_options_t),
         .bind = if (b) |*v| v else null,
+        .repeat_responses = @intFromBool(!opts.deduplicate_responses),
         .udp_probes = probes.ptr,
         .udp_probe_count = probes.len,
         .mdns_service_types = services.ptr,
@@ -61,11 +64,13 @@ pub fn discoverNet(a: std.mem.Allocator, opts: NetDiscoveryOptions, ctx: anytype
     };
     const Callback = struct {
         fn found(p: [*c]const c.allblue_net_detail_t, user: ?*anyopaque) callconv(.c) void {
-            const d = net.NetDetail.borrowed(p.*);
+            var d = net.NetDetail.borrowed(p.*);
+            d.service_instance_name = net.string(c.allblue_net_service_instance_name(p));
+            const name = if (d.service_instance_name) |s| (if (s.len != 0) s else d.hostname) else d.hostname;
             // N01 supplies a resolved numeric IP address for every discovery method.
             var buf: [128]u8 = undefined;
             const id = std.fmt.bufPrintZ(&buf, "{s}://{s}:{d}", .{ @tagName(d.protocol), d.host, d.port }) catch unreachable;
-            on_device(@ptrCast(@alignCast(user)), .{ .id = id, .name = d.hostname, .transport = .net, .detail = .{ .net = d } });
+            on_device(@ptrCast(@alignCast(user)), .{ .id = id, .name = name, .transport = .net, .detail = .{ .net = d } });
         }
     };
     var handle: ?*c.allblue_discoverer_t = null;

@@ -67,9 +67,10 @@ def test_packet_watcher_copies_source_metadata(loopback, monkeypatch):
     stopped = []
 
     class Source:
-        def allblue_channel_watch_packets(self, ptr, cb, ctx, watch_id):
+        def allblue_channel_watch_packet_details(self, ptr, cb, ctx, watch_id):
             watch_id[0] = 17
-            cb(data, 2, service, characteristic, ctx)
+            cb(ffi.new("allblue_packet_detail_t *", dict(data=data, length=2, kind=1,
+                service_uuid=service, characteristic_uuid=characteristic)), ctx)
             return 0
 
         def allblue_channel_unwatch(self, ptr, watch_id):
@@ -82,6 +83,7 @@ def test_packet_watcher_copies_source_metadata(loopback, monkeypatch):
         service[0] = characteristic[0] = b"x"
         assert next(watcher) == allblue.Packet(
             bytes([1, 2]), "0000180f-0000-1000-8000-00805f9b34fb", "00002a19-0000-1000-8000-00805f9b34fb",
+            kind=allblue.PacketKind.FLOW_CONTROL,
         )
     assert stopped == [17]
 

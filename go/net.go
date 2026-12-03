@@ -18,6 +18,21 @@ type UdpProbeTarget = model.UdpProbeTarget
 type UdpProbeSpec = model.UdpProbeSpec
 type TcpCandidate = model.TcpCandidate
 type NetDiscoveryOptions = model.NetDiscoveryOptions
+type WifiBand = model.WifiBand
+type WifiRadio = model.WifiRadio
+type OverflowPolicy = model.OverflowPolicy
+
+const (
+	BandUnknown        = model.BandUnknown
+	Band2GHz           = model.Band2GHz
+	Band5GHz           = model.Band5GHz
+	Band6GHz           = model.Band6GHz
+	OverflowDefault    = model.OverflowDefault
+	OverflowBlock      = model.OverflowBlock
+	OverflowDropOldest = model.OverflowDropOldest
+	OverflowDropNewest = model.OverflowDropNewest
+)
+
 type WifiSecurity = model.WifiSecurity
 type SsidMatch = model.SsidMatch
 type WifiAccessPoint = model.WifiAccessPoint
@@ -52,5 +67,12 @@ func (WifiHotspot) ScanAccessPoints(timeoutMS uint32) ([]WifiAccessPoint, error)
 }
 func (WifiHotspot) CurrentNetwork() (*WifiHotspotInfo, error) { return ffi.WifiCurrent() }
 func (WifiHotspot) Connect(opts WifiHotspotConfig) (*WifiHotspotSession, error) {
-	return ffi.WifiConnect(opts)
+	return ffi.WifiConnect(context.Background(), opts)
 }
+
+// ConnectContext aborts a pending association when ctx is cancelled.
+func (WifiHotspot) ConnectContext(ctx context.Context, opts WifiHotspotConfig) (*WifiHotspotSession, error) {
+	return ffi.WifiConnect(ctx, opts)
+}
+
+func WifiBandFromFrequencyMHz(mhz uint32) WifiBand { return model.WifiBandFromFrequencyMHz(mhz) }

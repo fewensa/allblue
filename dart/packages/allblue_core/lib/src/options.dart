@@ -1,3 +1,14 @@
+final class ClassicDiscoveryOptions {
+  const ClassicDiscoveryOptions({this.includeCached = true});
+  final bool includeCached;
+}
+
+enum BleServiceSelectionOrder { auto, declarationOrder }
+
+enum ZeroLengthInPolicy { ignore, emitEmptyPacket, closeStream }
+
+enum OverflowPolicy { defaultPolicy, block, dropOldest, dropNewest }
+
 /// BLE GATT preset profiles matching `allblue_ble_profile_t`.
 enum BleProfile {
   /// Automatically probe known GATT profiles.

@@ -20,7 +20,15 @@ const (
 	WriteResponse
 )
 
+type BleServiceSelectionOrder uint
+
+const (
+	Auto BleServiceSelectionOrder = iota
+	DeclarationOrder
+)
+
 type Endpoint struct {
+	ServiceSelectionOrder                                  BleServiceSelectionOrder
 	DeviceID, ServiceUUID, WriteUUID, NotifyUUID, FlowUUID string
 	Profile                                                Profile
 	WriteWithResponse                                      WriteWithResponse
