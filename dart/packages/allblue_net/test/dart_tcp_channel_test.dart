@@ -229,6 +229,21 @@ void main() {
     expect(await peer.first.timeout(wait), [42]);
   });
 
+  test('close interrupts a channel write waiting in Socket.flush', () async {
+    final (server, supplied, peer) = await pair();
+    addTearDown(server.close);
+    addTearDown(peer.destroy);
+    final gate = _FlushGateSocket(supplied); // ignore: close_sinks
+    final channel = DartTcpChannel.adopt(gate);
+    addTearDown(channel.close);
+    final write = channel.write(Uint8List.fromList([17]));
+    await gate.flushStarted.future.timeout(wait);
+    await channel.close();
+    await expectLater(
+        write.timeout(wait), throwsA(isA<ALLBlueDisconnectedException>()));
+    gate.releaseFlush.complete();
+  });
+
   test('readExact timeout restores bytes; paused watch reports overflow',
       () async {
     final (server, supplied, peer) = await pair();
