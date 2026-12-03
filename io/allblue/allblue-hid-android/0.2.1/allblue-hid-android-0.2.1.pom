@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>io.allblue</groupId>
+  <artifactId>allblue-hid-android</artifactId>
+  <version>0.2.1</version>
+  <packaging>aar</packaging>
+  <name>allblue-hid-android</name>
+  <description>ALLBlue HID Android library for four native ABIs</description>
+  <url>https://github.com/fewensa/allblue</url>
+  <licenses>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/licenses/MIT</url>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <id>fewensa</id>
+      <name>ALLBlue contributors</name>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://github.com/fewensa/allblue.git</connection>
+    <url>https://github.com/fewensa/allblue</url>
+  </scm>
+  <dependencies>
+    <dependency>
+      <groupId>io.allblue</groupId>
+      <artifactId>allblue-hid</artifactId>
+      <version>0.2.1</version>
+      <scope>compile</scope>
+    </dependency>
+  </dependencies>
+</project>
