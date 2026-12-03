@@ -11,7 +11,7 @@ import static java.nio.file.StandardCopyOption.*;
 import static java.nio.file.StandardOpenOption.*;
 
 final class NativeLibraryLoader {
-    static final String VERSION = "v0.2.2";
+    static final String VERSION = "v0.2.3";
     private static boolean bridgeLoaded;
 
     static synchronized void load(String pkg) {

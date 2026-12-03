@@ -22,15 +22,15 @@ libusb = ["usb", "allblue-usb/libusb"]
 serial = ["dep:allblue-serial"]
 
 [dependencies]
-allblue-net = { version = "0.2.2", path = "../allblue-net", optional = true }
-allblue-core = { version = "0.2.2", path = "../allblue-core" }
-allblue-ble = { version = "0.2.2", path = "../allblue-ble", optional = true }
-allblue-classic = { version = "0.2.2", path = "../allblue-classic", optional = true }
-allblue-usb = { version = "0.2.2", path = "../allblue-usb", optional = true }
-allblue-serial = { version = "0.2.2", path = "../allblue-serial", optional = true }
+allblue-net = { version = "0.2.3", path = "../allblue-net", optional = true }
+allblue-core = { version = "0.2.3", path = "../allblue-core" }
+allblue-ble = { version = "0.2.3", path = "../allblue-ble", optional = true }
+allblue-classic = { version = "0.2.3", path = "../allblue-classic", optional = true }
+allblue-usb = { version = "0.2.3", path = "../allblue-usb", optional = true }
+allblue-serial = { version = "0.2.3", path = "../allblue-serial", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-allblue-pal = { version = "0.2.2", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.3", path = "../allblue-pal" }
 
 [lints.rust]
 unsafe_code = "allow"

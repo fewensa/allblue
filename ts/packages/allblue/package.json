@@ -1,6 +1,6 @@
 {
   "name": "allbluex",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "ALLBlue byte-stream SDK for Node.js and browsers",
   "repository": {
     "type": "git",
