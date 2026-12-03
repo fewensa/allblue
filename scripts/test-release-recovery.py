@@ -145,13 +145,25 @@ class ReleaseRecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             tarball = Path(temp) / "core.tgz"
             tarball.write_bytes(b"x")
-            with patch.object(stage, "npm_published", side_effect=[None, None, True]), \
+            with patch.object(stage, "npm_published", side_effect=[None, None, None, True]), \
                  patch.object(stage.subprocess, "Popen", side_effect=[Process(CONFLICT, 1), Process("published\n", 0)]) as popen, \
                  patch.object(stage.time, "sleep") as sleep:
                 stage.publish_npm(NAME, VERSION, tarball, Path(temp))
             self.assertEqual(popen.call_count, 2)
             self.assertEqual(sleep.call_count, 1)
             self.assertIn("--provenance", popen.call_args.args[0])
+
+    def test_npm_indexed_during_backoff_is_not_republished(self):
+        with tempfile.TemporaryDirectory() as temp:
+            tarball = Path(temp) / "core.tgz"
+            tarball.write_bytes(b"x")
+            with patch.object(stage, "npm_published", side_effect=[None, None, False]), \
+                 patch.object(stage, "wait_npm_published", return_value=True) as wait, \
+                 patch.object(stage.subprocess, "Popen", return_value=Process(CONFLICT, 1)) as popen, \
+                 patch.object(stage.time, "sleep"):
+                stage.publish_npm(NAME, VERSION, tarball, Path(temp))
+            self.assertEqual(popen.call_count, 1)
+            wait.assert_called_once()
 
     def test_npm_conflict_with_verified_published_package_does_not_retry(self):
         with tempfile.TemporaryDirectory() as temp:

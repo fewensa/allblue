@@ -104,6 +104,14 @@ def publish_npm(name, version, tarball, stage):
         return
     args = ("npm", "publish", str(tarball), "--provenance", "--access", "public")
     for attempt in range(4):
+        if attempt:
+            state = npm_published(name, version, tarball)
+            if state is True:
+                return
+            if state is False:
+                require(wait_npm_published(name, version, tarball),
+                        f"Published npm version lacks a readable artifact or provenance: {name} {version}")
+                return
         with subprocess.Popen(args, cwd=stage, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace") as process:
             lines = []
