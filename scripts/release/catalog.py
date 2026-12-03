@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tarfile
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 import zipfile
@@ -99,8 +100,11 @@ def metadata(registry, pkg, version):
         if registry == "dart":
             doc = json.loads(fetch(f"https://pub.dev/api/packages/{pkg}"))
             return next((e for e in doc["versions"] if e["version"] == version), None)
-        return json.loads(fetch(f"https://registry.npmjs.org/{pkg}/{version}"))
+        # Ask the registry edge for a fresh exact-version read during publish
+        # propagation. fetch also sends no-cache headers for every request.
+        return json.loads(fetch(f"https://registry.npmjs.org/{pkg}/{version}?allblue_readback={time.time_ns()}"))
     except HTTPError as exc:
         if exc.code != 404:
             raise
+        exc.close()
         return None

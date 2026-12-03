@@ -51,67 +51,96 @@ def rewrite_manifest(source, version):
     return result
 
 
-def npm_published(name, version, tarball):
+def fresh_url(url):
+    return url + ("&" if "?" in url else "?") + f"allblue_readback={time.time_ns()}"
+
+
+def npm_published(name, version, tarball, diagnostic=None):
+    def pending(reason, present):
+        if diagnostic is not None:
+            diagnostic["state"] = reason
+        return False if present else None
+
     row = metadata("npm", name, version)
     if not row:
-        return None
+        return pending("exact version metadata is not indexed", False)
     require(row["name"] == name and row["version"] == version and not row.get("deprecated"),
             f"Invalid published npm version: {name} {version}")
     digest = hashlib.sha512(tarball.read_bytes()).digest()
     integrity = "sha512-" + base64.b64encode(digest).decode()
     record = row["dist"]
     require(record["integrity"] == integrity, f"Published npm tarball differs: {name} {version}")
+    attest_url = record.get("attestations", {}).get("url")
+    if not attest_url:
+        return pending("exact version indexed; attestation URL is not indexed", True)
     try:
-        published = fetch(record["tarball"])
-        attest_url = record.get("attestations", {}).get("url")
-        if not attest_url:
-            return False
-        attestations = json.loads(fetch(attest_url))["attestations"]
+        published = fetch(fresh_url(record["tarball"]))
     except HTTPError as exc:
         if exc.code != 404:
             raise
         exc.close()
-        return False
+        return pending("exact version indexed; tarball is not downloadable", True)
     require(hashlib.sha512(published).digest() == digest, f"Npm tarball unavailable or corrupt: {name} {version}")
+    try:
+        attestations = json.loads(fetch(fresh_url(attest_url)))["attestations"]
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise
+        exc.close()
+        return pending("exact version and tarball ready; attestation is not indexed", True)
     if not attestations:
-        return False
+        return pending("exact version and tarball ready; attestation list is empty", True)
     subject = f"pkg:npm/{name.replace('@', '%40')}@{version}"
     expected = {"name": subject, "digest": {"sha512": digest.hex()}}
-    require(any(entry["predicateType"].startswith("https://slsa.dev/provenance/") and
-                expected in json.loads(base64.b64decode(entry["bundle"]["dsseEnvelope"]["payload"]))["subject"]
-                for entry in attestations), f"Missing matching npm provenance: {name} {version}")
+    provenance = [entry for entry in attestations
+                  if entry["predicateType"].startswith("https://slsa.dev/provenance/")]
+    if not provenance:
+        return pending("exact version and tarball ready; SLSA attestation is not indexed", True)
+    require(any(expected in json.loads(base64.b64decode(entry["bundle"]["dsseEnvelope"]["payload"]))["subject"]
+                for entry in provenance), f"Missing matching npm provenance: {name} {version}")
+    if diagnostic is not None:
+        diagnostic["state"] = "verified tarball and SLSA provenance"
     print(f"Verified published npm tarball and provenance: {name} {version}", flush=True)
     return True
 
 
-def wait_npm_published(name, version, tarball, seconds=120):
+def wait_npm_publications(pending, version, seconds=1200):
+    # One shared wait keeps a slow first package from blocking publication of
+    # the rest, and caps total visibility time for the whole npm job.
     deadline = time.monotonic() + seconds
-    while True:
-        if npm_published(name, version, tarball):
-            return True
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(5)
+    states = {}
+    while pending:
+        for name, tarball in tuple(pending.items()):
+            diagnostic = {}
+            if npm_published(name, version, tarball, diagnostic):
+                del pending[name]
+                states.pop(name, None)
+            elif states.get(name) != diagnostic["state"]:
+                states[name] = diagnostic["state"]
+                print(f"Waiting for npm {name} {version}: {diagnostic['state']}", flush=True)
+        if not pending:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            detail = "; ".join(f"{name} {version}: {states[name]}" for name in pending)
+            raise TimeoutError(f"npm publication readback did not converge within {seconds}s: {detail}")
+        time.sleep(min(10, remaining))
 
 
 def publish_npm(name, version, tarball, stage):
     state = npm_published(name, version, tarball)
     if state is True:
-        return
+        return True
     if state is False:
-        require(wait_npm_published(name, version, tarball),
-                f"Published npm version lacks a readable artifact or provenance: {name} {version}")
-        return
+        return False
     args = ("npm", "publish", str(tarball), "--provenance", "--access", "public")
     for attempt in range(4):
         if attempt:
             state = npm_published(name, version, tarball)
             if state is True:
-                return
+                return True
             if state is False:
-                require(wait_npm_published(name, version, tarball),
-                        f"Published npm version lacks a readable artifact or provenance: {name} {version}")
-                return
+                return False
         with subprocess.Popen(args, cwd=stage, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, errors="replace") as process:
             lines = []
@@ -120,19 +149,19 @@ def publish_npm(name, version, tarball, stage):
                 lines.append(line)
             status = process.wait()
         if status == 0:
-            require(wait_npm_published(name, version, tarball),
-                    f"npm publish returned success but registry artifact is absent: {name} {version}")
-            return
+            print(f"npm accepted {name} {version}; continuing ordered publication before registry readback",
+                  flush=True)
+            return False
         output = "".join(lines)
         error = subprocess.CalledProcessError(status, args, output=output)
+        conflict = "TLOG_CREATE_ENTRY_ERROR" in output and "409" in output and "equivalent entry" in output
         state = npm_published(name, version, tarball)
         if state is True:
-            return
+            return True
         if state is False:
-            require(wait_npm_published(name, version, tarball),
-                    f"Published npm version lacks a readable artifact or provenance: {name} {version}")
-            return
-        conflict = "TLOG_CREATE_ENTRY_ERROR" in output and "409" in output and "equivalent entry" in output
+            if conflict:
+                return False
+            raise error
         if not conflict:
             raise error
         if attempt == 3:
@@ -146,6 +175,7 @@ def publish_npm(name, version, tarball, stage):
 def pack_npm(version, dry, out):
     npm_version = subprocess.check_output(["npm", "--version"], text=True).strip()
     require(tuple(map(int, npm_version.split("."))) >= (11, 5, 1), "npm >= 11.5.1 required")
+    pending = {}
     for pkg, name in NPM.items():
         source = Path("ts/packages") / pkg
         with tempfile.TemporaryDirectory() as tmp:
@@ -172,7 +202,10 @@ def pack_npm(version, dry, out):
             if pkg in ("net", "allblue"):
                 npm_tarball(tarball, name, version, Path("dist"))
             if not dry:
-                publish_npm(name, version, tarball, stage)
+                if not publish_npm(name, version, tarball, stage):
+                    pending[name] = tarball
+    if pending:
+        wait_npm_publications(pending, version)
 
 
 if __name__ == "__main__":
