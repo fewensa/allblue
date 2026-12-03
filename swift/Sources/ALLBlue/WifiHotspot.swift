@@ -1,11 +1,27 @@
 import CALLBlue
 import Foundation
 
+public enum WifiBand: UInt8, Sendable { case unknown, band2Ghz, band5Ghz, band6Ghz }
 public enum WifiSecurity: Int32, Sendable { case open, wpa2Personal, wpa3Personal }
 public enum SsidMatch: Sendable { case exact(String), prefix(String) }
 public struct WifiAccessPoint: Sendable {
     public let ssid: String
     public let security: WifiSecurity
+    public let bssid: String?
+    public let rssiDbm: Int16?
+    public let frequencyMhz: UInt32?
+    public let seenTimestampMs: UInt64?
+    public let band: WifiBand
+    init(_ raw: UnsafePointer<allblue_wifi_access_point_t>, security: WifiSecurity) {
+        ssid = String(cString: raw.pointee.ssid)
+        self.security = security
+        let radio = allblue_wifi_access_point_radio(raw)?.pointee
+        bssid = radio?.bssid.map(String.init(cString:))
+        rssiDbm = radio.flatMap { $0.has_rssi == 0 ? nil : $0.rssi_dbm }
+        frequencyMhz = radio.flatMap { $0.frequency_mhz == 0 ? nil : $0.frequency_mhz }
+        seenTimestampMs = radio.flatMap { $0.has_timestamp == 0 ? nil : $0.seen_timestamp_ms }
+        band = radio.flatMap { WifiBand(rawValue: $0.band) } ?? .unknown
+    }
 }
 public struct WifiHotspotConfig: Sendable {
     public var ssid: SsidMatch
@@ -28,7 +44,20 @@ public struct WifiHotspotInfo: Sendable {
     public let gatewayIp: String?
     public let binding: NetworkBinding
 
-    init(_ raw: allblue_wifi_info_t) {
+    public let bssid: String?
+    public let rssiDbm: Int16?
+    public let frequencyMhz: UInt32?
+    public let seenTimestampMs: UInt64?
+    public let band: WifiBand
+
+    init(_ pointer: UnsafePointer<allblue_wifi_info_t>) {
+        let raw = pointer.pointee
+        let radio = allblue_wifi_info_radio(pointer)?.pointee
+        bssid = radio?.bssid.map(String.init(cString:))
+        rssiDbm = radio.flatMap { $0.has_rssi == 0 ? nil : $0.rssi_dbm }
+        frequencyMhz = radio.flatMap { $0.frequency_mhz == 0 ? nil : $0.frequency_mhz }
+        seenTimestampMs = radio.flatMap { $0.has_timestamp == 0 ? nil : $0.seen_timestamp_ms }
+        band = radio.flatMap { WifiBand(rawValue: $0.band) } ?? .unknown
         ssid = String(cString: raw.ssid)
         prefixLength = raw.prefix_len
         gatewayIp = raw.gateway_ip.map(String.init(cString:))
@@ -56,7 +85,15 @@ public final class WifiHotspotSession: @unchecked Sendable {
 
 private func captureInfo(_ raw: UnsafePointer<allblue_wifi_info_t>?, _ context: UnsafeMutableRawPointer?) {
     guard let raw, let context else { return }
-    context.assumingMemoryBound(to: WifiHotspotInfo?.self).pointee = WifiHotspotInfo(raw.pointee)
+    context.assumingMemoryBound(to: WifiHotspotInfo?.self).pointee = WifiHotspotInfo(raw)
+}
+
+/// A one-shot cancellation token. Native connect and cancel may borrow it concurrently.
+public final class WifiConnectCancellation: @unchecked Sendable {
+    fileprivate let pointer = allblue_wifi_cancellation_new()
+    public init() {}
+    public func cancelConnect() { allblue_wifi_cancel(pointer) }
+    deinit { allblue_wifi_cancellation_free(pointer) }
 }
 
 public enum WifiHotspot {
@@ -67,7 +104,7 @@ public enum WifiHotspot {
                 try check(allblue_wifi_scan(try milliseconds(timeout), { raw, context in
                     guard let raw, let context, let security = WifiSecurity(rawValue: raw.pointee.security) else { return }
                     context.assumingMemoryBound(to: [WifiAccessPoint].self).pointee.append(
-                        WifiAccessPoint(ssid: String(cString: raw.pointee.ssid), security: security))
+                        WifiAccessPoint(raw, security: security))
                 }, context))
             }
             return points
@@ -80,12 +117,22 @@ public enum WifiHotspot {
             return info
         }
     }
-    public static func connect(_ config: WifiHotspotConfig) async throws -> WifiHotspotSession {
+    public static func connect(_ config: WifiHotspotConfig, cancellation: WifiConnectCancellation = .init())
+        async throws -> WifiHotspotSession {
+        try await withTaskCancellationHandler {
+            try await associate(config, cancellation)
+        } onCancel: { cancellation.cancelConnect() }
+    }
+
+    private static func associate(_ config: WifiHotspotConfig, _ cancellation: WifiConnectCancellation)
+        async throws -> WifiHotspotSession {
         try await offload {
             let strings = Strings()
             defer { withExtendedLifetime(strings) {} }
             var raw = allblue_wifi_config_t()
             raw.struct_size = UInt32(MemoryLayout.size(ofValue: raw))
+            defer { withExtendedLifetime(cancellation) {} }
+            raw.cancellation = cancellation.pointer
             switch config.ssid {
             case .exact(let ssid): raw.ssid = try strings.copy(ssid)
             case .prefix(let ssid): raw.ssid = try strings.copy(ssid); raw.match_prefix = 1

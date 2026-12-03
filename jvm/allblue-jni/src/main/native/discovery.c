@@ -1,4 +1,4 @@
-#include "bridge.h"
+#include "net_args.h"
 
 static jobjectArray strings(JNIEnv *env, const char *const *items, size_t count) {
     if (count > INT_MAX) {
@@ -82,6 +82,19 @@ jlong CORE(discover)(JNIEnv *env, jclass type, jint transport, jobject events) {
     sub->discoverer = d;
     return TOKEN(sub);
 }
+jlong CORE(discoverClassic)(JNIEnv *env, jclass type, jboolean cached, jobject events) {
+    REQUIRE_NET(env, discover_classic, 0);
+    subscription *sub = subscribe(env, events);
+    if (!sub) return 0;
+    allblue_discoverer_t *d = NULL;
+    if (!check(env, core.discover_classic(cached, on_complete, NULL, on_device, sub, &d), 0)) {
+        release(env, sub);
+        return 0;
+    }
+    sub->discoverer = d;
+    return TOKEN(sub);
+}
+
 void CORE(stop)(JNIEnv *env, jclass type, jlong token) {
     subscription *sub = HANDLE(subscription, token);
     core.discover_stop(sub->discoverer);

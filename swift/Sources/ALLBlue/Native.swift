@@ -60,7 +60,11 @@ final class HandleSlot: @unchecked Sendable {
 
 final class CallbackBox<Value: Sendable>: Sendable {
     let receive: @Sendable (Value) -> Void
-    init(_ receive: @escaping @Sendable (Value) -> Void) { self.receive = receive }
+    let complete: @Sendable () -> Void
+    init(complete: @escaping @Sendable () -> Void = {}, _ receive: @escaping @Sendable (Value) -> Void) {
+        self.complete = complete
+        self.receive = receive
+    }
 }
 
 // Only registration and dictionary access run under this lock. Unwatch and

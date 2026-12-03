@@ -17,6 +17,8 @@ public final class UsbEndpoint implements Endpoint {
     private final int outEndpoint;
     private final Backend backend;
     private final Duration openTimeout;
+    private final int androidFd;
+    private final ZeroLengthInPolicy zeroLengthInPolicy;
     private final int ringCapacity;
 
     private UsbEndpoint(Builder builder) {
@@ -32,6 +34,8 @@ public final class UsbEndpoint implements Endpoint {
         outEndpoint = builder.outEndpoint;
         backend = Objects.requireNonNull(builder.backend);
         openTimeout = Objects.requireNonNull(builder.openTimeout);
+        androidFd = builder.androidFd;
+        zeroLengthInPolicy = Objects.requireNonNull(builder.zeroLengthInPolicy);
         ringCapacity = builder.ringCapacity;
         if (vid < 0 || vid > 65535) throw new IllegalArgumentException("vid");
         if (pid < 0 || pid > 65535) throw new IllegalArgumentException("pid");
@@ -56,6 +60,8 @@ public final class UsbEndpoint implements Endpoint {
     public int outEndpoint() { return outEndpoint; }
     public Backend backend() { return backend; }
     public Duration openTimeout() { return openTimeout; }
+    public int androidFd() { return androidFd; }
+    public ZeroLengthInPolicy zeroLengthInPolicy() { return zeroLengthInPolicy; }
     public int ringCapacity() { return ringCapacity; }
 
     public static Builder builder(int vid, int pid) { return new Builder(vid, pid); }
@@ -72,6 +78,8 @@ public final class UsbEndpoint implements Endpoint {
         private int outEndpoint = -1;
         private Backend backend = Backend.AUTO;
         private Duration openTimeout = Duration.ZERO;
+        private int androidFd = -1;
+        private ZeroLengthInPolicy zeroLengthInPolicy = ZeroLengthInPolicy.IGNORE;
         private int ringCapacity;
 
         private Builder(int vid, int pid) {
@@ -79,6 +87,9 @@ public final class UsbEndpoint implements Endpoint {
             this.pid = pid;
         }
 
+        public Builder endpointIn(int value) { return inEndpoint(value); }
+        public Builder endpointOut(int value) { return outEndpoint(value); }
+        public Builder deviceName(String value) { return deviceId(value); }
         public Builder deviceId(String value) { deviceId = value; return this; }
         public Builder configurationValue(Integer value) { configurationValue = value; return this; }
         public Builder alternateSetting(Integer value) { alternateSetting = value; return this; }
@@ -89,6 +100,8 @@ public final class UsbEndpoint implements Endpoint {
         public Builder outEndpoint(int value) { outEndpoint = value; return this; }
         public Builder backend(Backend value) { backend = value; return this; }
         public Builder openTimeout(Duration value) { openTimeout = value; return this; }
+        public Builder androidFd(int value) { androidFd = value; return this; }
+        public Builder zeroLengthInPolicy(ZeroLengthInPolicy value) { zeroLengthInPolicy = value; return this; }
         public Builder ringCapacity(int value) { ringCapacity = value; return this; }
         public UsbEndpoint build() { return new UsbEndpoint(this); }
     }

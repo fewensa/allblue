@@ -19,6 +19,9 @@ public final class CoreNative {
     public static native void stop(long subscription);
     public static native int transfer(long channel, int operation, byte[] array, ByteBuffer direct,
                                       int offset, int length, long timeout, int mode);
+    public static native void writeCharacteristic(long channel, byte[] data, byte[] uuid, int response, int mode);
+    public static native void checkTerminalError(long channel);
+    public static native long discoverClassic(boolean includeCached, Events events);
     public static native int state(long channel);
     public static native int maxPacketSize(long channel);
     public static native void clear(long channel);

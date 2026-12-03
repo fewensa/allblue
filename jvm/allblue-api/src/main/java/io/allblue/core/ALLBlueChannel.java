@@ -11,6 +11,10 @@ public interface ALLBlueChannel extends AutoCloseable {
     ConnectionState state();
     int maxPacketSize();
 
+    default void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {
+        throw new UnsupportedOperationException("This channel does not support GATT writes");
+    }
+    default void checkTerminalError() {}
     void write(byte[] data);
     void write(byte[] data, WriteMode mode);
     void write(byte[] data, int offset, int length, WriteMode mode);
@@ -41,9 +45,35 @@ public interface ALLBlueChannel extends AutoCloseable {
     default WatchSubscription watchPackets(Consumer<ALLBluePacket> listener) {
         throw new UnsupportedOperationException("This channel does not support packet watching");
     }
+    default WatchSubscription watchPackets(Consumer<ALLBluePacket> listener, Consumer<Throwable> onError) {
+        return ChannelErrors.observe(this, watchPackets(listener), onError);
+    }
+    default WatchSubscription watch(Consumer<byte[]> listener, Consumer<Throwable> onError) {
+        return ChannelErrors.observe(this, watch(listener), onError);
+    }
     WatchSubscription watchState(Consumer<ConnectionState> listener);
     void setCustomFlow(CustomFlowConfig flow);
     InputStream asInputStream(Duration timeout);
     OutputStream asOutputStream(WriteMode mode);
     @Override void close();
+}
+
+final class ChannelErrors {
+    private ChannelErrors() {}
+    static WatchSubscription observe(ALLBlueChannel channel, WatchSubscription data, Consumer<Throwable> onError) {
+        java.util.concurrent.atomic.AtomicBoolean reported = new java.util.concurrent.atomic.AtomicBoolean();
+        Consumer<ConnectionState> inspect = state -> {
+            if (state != ConnectionState.DISCONNECTED) return;
+            try { channel.checkTerminalError(); }
+            catch (ALLBlueException failure) {
+                if (reported.compareAndSet(false, true)) onError.accept(failure);
+            } catch (IllegalStateException closed) { /* Local close released the handle. */ }
+        };
+        WatchSubscription states;
+        try { states = channel.watchState(inspect); }
+        catch (RuntimeException error) { data.close(); throw error; }
+        try { inspect.accept(channel.state()); }
+        catch (RuntimeException error) { states.close(); data.close(); throw error; }
+        return () -> { try { states.close(); } finally { data.close(); } };
+    }
 }

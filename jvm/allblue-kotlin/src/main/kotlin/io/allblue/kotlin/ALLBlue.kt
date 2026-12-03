@@ -97,6 +97,11 @@ object ALLBlue {
         }
     }
 
+    fun discover(options: io.allblue.core.ClassicDiscoveryOptions): Flow<ALLBlueDevice> = callbackFlow {
+        val sub = io.allblue.java.ALLBlue.discover(options, { trySend(it) }, { close() }, { close(it) })
+        awaitClose { sub.close() }
+    }.buffer(Channel.UNLIMITED)
+
     fun discover(options: io.allblue.core.NetDiscoveryOptions): Flow<ALLBlueDevice> = callbackFlow {
         val sub = io.allblue.java.ALLBlue.discover(options) { device -> trySend(device) }
         awaitClose { sub.close() }

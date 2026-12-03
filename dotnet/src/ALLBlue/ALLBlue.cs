@@ -40,12 +40,19 @@ public static class ALLBlue
         }
     }
 
-    public static async IAsyncEnumerable<ALLBlueDevice> DiscoverAsync(Transport transport = Transport.All,
-        Func<ALLBlueDevice, bool>? filter = null, [EnumeratorCancellation] CancellationToken ct = default)
+    public static IAsyncEnumerable<ALLBlueDevice> DiscoverAsync(Transport transport = Transport.All,
+        Func<ALLBlueDevice, bool>? filter = null, CancellationToken ct = default)
+        => Discover(transport, filter, null, ct);
+
+    public static IAsyncEnumerable<ALLBlueDevice> DiscoverAsync(ClassicDiscoveryOptions options, CancellationToken ct = default)
+        => Discover(Transport.Classic, null, options, ct);
+
+    private static async IAsyncEnumerable<ALLBlueDevice> Discover(Transport transport, Func<ALLBlueDevice, bool>? filter,
+        ClassicDiscoveryOptions? options, [EnumeratorCancellation] CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         using var bell = new DiscoveryEvents();
-        using var registration = Discovery.Start(transport, bell);
+        using var registration = Discovery.Start(transport, bell, options);
         using var cancellation = registration.DrainOnCancellation(ct);
         while (true)
         {
@@ -54,6 +61,7 @@ public static class ALLBlue
             {
                 if (filter?.Invoke(item) != false) yield return item;
             }
+            else if (bell.Ended) yield break;
             else await bell.WaitAsync(ct).ConfigureAwait(false);
         }
     }

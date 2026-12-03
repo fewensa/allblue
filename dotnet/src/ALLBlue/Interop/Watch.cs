@@ -51,7 +51,10 @@ internal unsafe struct PacketChunk
 {
     internal byte* Bytes;
     internal nuint Count;
-    internal nint Service, Characteristic;
+    internal PacketKind Kind;
+    internal nint Service, Characteristic, RemoteIp;
+    internal ushort RemotePort;
+    internal nint Source;
 }
 
 internal sealed unsafe class PacketEvents : InboundEvents<PacketChunk, ALLBluePacket>
@@ -59,18 +62,23 @@ internal sealed unsafe class PacketEvents : InboundEvents<PacketChunk, ALLBluePa
     protected override void Store(ref PacketChunk value, ref FieldWriter fields)
     {
         value.Bytes = fields.Bytes(value.Bytes, value.Count);
+        value.RemoteIp = fields.Text(value.RemoteIp);
+        value.Source = fields.Text(value.Source);
         value.Service = fields.Text(value.Service);
         value.Characteristic = fields.Text(value.Characteristic);
     }
 
     protected override ALLBluePacket Copy(PacketChunk packet) => new(
         new ReadOnlySpan<byte>(packet.Bytes, checked((int)packet.Count)).ToArray(),
-        Marshal.PtrToStringUTF8(packet.Service), Marshal.PtrToStringUTF8(packet.Characteristic));
+        Marshal.PtrToStringUTF8(packet.Service), Marshal.PtrToStringUTF8(packet.Characteristic))
+    {
+        Kind = packet.Kind, RemoteIp = Marshal.PtrToStringUTF8(packet.RemoteIp),
+        RemotePort = packet.RemoteIp == 0 ? null : packet.RemotePort, Source = Marshal.PtrToStringUTF8(packet.Source)
+    };
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    internal static void Received(byte* bytes, nuint count, nint service, nint characteristic, nint context) =>
-        ((PacketEvents)GCHandle.FromIntPtr(context).Target!).Publish(new PacketChunk {
-            Bytes = bytes, Count = count, Service = service, Characteristic = characteristic });
+    internal static void Received(PacketChunk* packet, nint context) =>
+        ((PacketEvents)GCHandle.FromIntPtr(context).Target!).Publish(*packet);
 }
 
 internal enum WatchKind { Data, Packets, State }

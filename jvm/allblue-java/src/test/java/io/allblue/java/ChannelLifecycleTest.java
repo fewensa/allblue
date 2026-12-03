@@ -44,7 +44,7 @@ class ChannelLifecycleTest {
             new Random(12).nextBytes(frame);
             ch.write(frame, WriteMode.CHUNKED);
             assertArrayEquals(frame, ch.readExact(128, WAIT));
-            for (BlockingQueue<byte[]> queue : List.of(a, b)) {
+            for (BlockingQueue<byte[]> queue : java.util.Arrays.asList(a, b)) {
                 assertArrayEquals(old, queue.poll(2, TimeUnit.SECONDS));
                 assertArrayEquals(Arrays.copyOfRange(frame, 0, 64), queue.poll(2, TimeUnit.SECONDS));
                 assertArrayEquals(Arrays.copyOfRange(frame, 64, 128), queue.poll(2, TimeUnit.SECONDS));

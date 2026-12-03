@@ -6,11 +6,13 @@ public struct NetDetail: Sendable {
     public let port: UInt16
     public let `protocol`: NetProtocol
     public let binding: NetworkBinding
-    public let hostname, serviceType: String?
+    public let hostname, serviceType, serviceInstanceName: String?
     public let txtRecords: [(key: String, value: Data)]
     public let rawProbeResponse: Data
 
-    init(_ raw: allblue_net_detail_t) {
+    init(_ pointer: UnsafePointer<allblue_net_detail_t>) {
+        let raw = pointer.pointee
+        serviceInstanceName = allblue_net_service_instance_name(pointer).map(String.init(cString:))
         host = String(cString: raw.host)
         port = raw.port
         self.protocol = raw.protocol == 0 ? .tcp : .udp
@@ -31,6 +33,10 @@ public struct UdpProbeSpec: Sendable {
     public var payload: Data
     public var target: UdpProbeTarget
     public var interval: TimeInterval
+    public var localPort: UInt16 {
+        get { responsePort }
+        set { responsePort = newValue }
+    }
     public var responsePort: UInt16
 
     public init(port: UInt16, payload: Data, target: UdpProbeTarget, interval: TimeInterval, responsePort: UInt16 = 0) {
@@ -46,6 +52,7 @@ public struct NetDiscoveryOptions: Sendable {
     public var udpProbes: [UdpProbeSpec] = []
     public var mdnsServiceTypes: [String] = []
     public var tcpCandidates: [(host: String, port: UInt16)] = []
+    public var deduplicateResponses = true
     public var mdnsDestination: String?
     public init() {}
 
@@ -78,6 +85,7 @@ public struct NetDiscoveryOptions: Sendable {
         let services = try mdnsServiceTypes.map { try strings.copy($0) }
         var raw = allblue_net_discovery_options_t()
         raw.struct_size = UInt32(MemoryLayout.size(ofValue: raw))
+        raw.repeat_responses = deduplicateResponses ? 0 : 1
         raw.mdns_destination = try strings.copy(mdnsDestination)
         try strings.withBinding(bind) { binding in
             raw.bind = binding
@@ -93,7 +101,7 @@ public struct NetDiscoveryOptions: Sendable {
                         try check(allblue_discover_net(&raw, { detail, context in
                             guard let detail, let context else { return }
                             let sink = Unmanaged<CallbackBox<ALLBlueDevice>>.fromOpaque(context).takeUnretainedValue()
-                            sink.receive(ALLBlueDevice(NetDetail(detail.pointee)))
+                            sink.receive(ALLBlueDevice(NetDetail(detail)))
                         }, context, &pointer))
                     }
                 }

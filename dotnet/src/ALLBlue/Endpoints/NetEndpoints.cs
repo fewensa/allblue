@@ -6,6 +6,8 @@ public sealed record TcpEndpoint(string Host, ushort Port, NetworkBinding? Bind 
     public bool NoDelay { get; init; } = true;
     public TcpKeepalive? Keepalive { get; init; } = new();
     public nuint ReceiveBufferSize { get; init; }
+    public nuint ReadBufferCapacity { get => RingCapacity; init => RingCapacity = value; }
+    public OverflowPolicy OverflowPolicy { get; init; }
     public nuint SendBufferSize { get; init; }
 }
 

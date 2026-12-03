@@ -15,6 +15,7 @@ public final class SerialEndpoint implements Endpoint {
     private final FlowControl flowControl;
     private final int vid;
     private final int pid;
+    private final int androidFd;
     private final int ringCapacity;
 
     private SerialEndpoint(Builder builder) {
@@ -26,6 +27,7 @@ public final class SerialEndpoint implements Endpoint {
         flowControl = Objects.requireNonNull(builder.flowControl);
         vid = builder.vid;
         pid = builder.pid;
+        androidFd = builder.androidFd;
         ringCapacity = builder.ringCapacity;
         if (baudRate <= 0) throw new IllegalArgumentException("baudRate");
         if (dataBits < 5 || dataBits > 8) throw new IllegalArgumentException("dataBits");
@@ -43,12 +45,13 @@ public final class SerialEndpoint implements Endpoint {
     public FlowControl flowControl() { return flowControl; }
     public int vid() { return vid; }
     public int pid() { return pid; }
+    public int androidFd() { return androidFd; }
     public int ringCapacity() { return ringCapacity; }
 
     public static Builder builder(String path) { return new Builder(path); }
 
     public static final class Builder {
-        private final String path;
+        private String path;
         private int baudRate = 115200;
         private int dataBits = 8;
         private Parity parity = Parity.NONE;
@@ -56,12 +59,14 @@ public final class SerialEndpoint implements Endpoint {
         private FlowControl flowControl = FlowControl.NONE;
         private int vid;
         private int pid;
+        private int androidFd = -1;
         private int ringCapacity;
 
         private Builder(String path) {
             this.path = path;
         }
 
+        public Builder deviceName(String value) { path = value; return this; }
         public Builder baudRate(int value) { baudRate = value; return this; }
         public Builder dataBits(int value) { dataBits = value; return this; }
         public Builder parity(Parity value) { parity = value; return this; }
@@ -69,6 +74,7 @@ public final class SerialEndpoint implements Endpoint {
         public Builder flowControl(FlowControl value) { flowControl = value; return this; }
         public Builder vid(int value) { vid = value; return this; }
         public Builder pid(int value) { pid = value; return this; }
+        public Builder androidFd(int value) { androidFd = value; return this; }
         public Builder ringCapacity(int value) { ringCapacity = value; return this; }
         public SerialEndpoint build() { return new SerialEndpoint(this); }
     }

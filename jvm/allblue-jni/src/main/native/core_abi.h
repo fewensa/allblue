@@ -44,6 +44,16 @@ typedef struct {
     allblue_status_t (*wifi_current)(allblue_wifi_info_fn, void *);
     allblue_status_t (*wifi_connect)(const allblue_wifi_config_t *, allblue_wifi_info_fn, void *, allblue_wifi_session_t **);
     allblue_status_t (*wifi_session_close)(allblue_wifi_session_t *);
+    allblue_status_t (*channel_watch_packet_details)(allblue_channel_t *ch, allblue_packet_detail_fn cb, void *user_data, uint64_t *out_watch_id);
+    allblue_status_t (*channel_terminal_error)(const allblue_channel_t *ch);
+    allblue_status_t (*ble_write_characteristic)(allblue_channel_t *ch, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len);
+    allblue_status_t (*discover_classic)(uint8_t include_cached, allblue_doorbell_fn complete, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
+    const char *(*net_service_instance_name)(const struct allblue_net_detail_t *detail);
+    struct allblue_wifi_cancellation_t *(*wifi_cancellation_new)(void);
+    void (*wifi_cancel)(const struct allblue_wifi_cancellation_t *token);
+    void (*wifi_cancellation_free)(struct allblue_wifi_cancellation_t *token);
+    const struct allblue_wifi_radio_t *(*wifi_access_point_radio)(const struct allblue_wifi_access_point_t *ap);
+    const struct allblue_wifi_radio_t *(*wifi_info_radio)(const struct allblue_wifi_info_t *info);
 } core_api;
 extern core_api core;
 

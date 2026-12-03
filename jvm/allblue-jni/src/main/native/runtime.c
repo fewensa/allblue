@@ -14,7 +14,7 @@ jclass record_class, bytes_class;
 jmethodID net_receive;
 static jclass failure_class;
 static jmethodID failure_ctor;
-jmethodID record_ctor, packet_method, received_packet_method, state_method, device_method, flow_method;
+jmethodID record_ctor, packet_method, detail_method, complete_method, received_packet_method, state_method, device_method, flow_method;
 
 static jclass retain_class(JNIEnv *env, const char *name) {
     jclass local = (*env)->FindClass(env, name);
@@ -43,6 +43,8 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     METHOD(failure_ctor, failure_class, "<init>", "(I[B)V");
     METHOD(packet_method, events, "packet", "(I[B)V");
     METHOD(received_packet_method, events, "receivedPacket", "([BLjava/lang/String;Ljava/lang/String;)V");
+    METHOD(detail_method, events, "receivedPacket", "([BLjava/lang/String;Ljava/lang/String;ILjava/lang/String;ILjava/lang/String;)V");
+    METHOD(complete_method, events, "complete", "()V");
     METHOD(state_method, events, "state", "(I)V");
     METHOD(flow_method, events, "flow", "([B)J");
     METHOD(device_method, events, "device", "(Lio/allblue/jni/DeviceRecord;)V");
@@ -167,6 +169,16 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(open_tcp);
         OPTIONAL(open_udp);
         OPTIONAL(discover_net);
+        OPTIONAL(channel_watch_packet_details);
+        OPTIONAL(channel_terminal_error);
+        OPTIONAL(ble_write_characteristic);
+        OPTIONAL(discover_classic);
+        OPTIONAL(net_service_instance_name);
+        OPTIONAL(wifi_cancellation_new);
+        OPTIONAL(wifi_cancel);
+        OPTIONAL(wifi_cancellation_free);
+        OPTIONAL(wifi_access_point_radio);
+        OPTIONAL(wifi_info_radio);
         OPTIONAL(wifi_scan);
         OPTIONAL(wifi_current);
         OPTIONAL(wifi_connect);

@@ -11,7 +11,7 @@ static char *element(net_args *args, jobjectArray array, jsize i, int text, size
 
 jlong NET(discover)(JNIEnv *env, jclass type, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
         jobjectArray hosts, jobjectArray payloads, jintArray fields, jobjectArray services,
-        jobjectArray candidates, jintArray ports, jbyteArray destination, jobject listener) {
+        jobjectArray candidates, jintArray ports, jbyteArray destination, jboolean deduplicate, jobject listener) {
     REQUIRE_NET(env, discover_net, 0);
     if (!hosts || !payloads || !fields || !services || !candidates || !ports) {
         raise_java(env, "java/lang/NullPointerException", "Missing discovery arrays");
@@ -29,6 +29,7 @@ jlong NET(discover)(JNIEnv *env, jclass type, jbyteArray name, jlong index, jbyt
     allblue_net_discovery_options_t o = {0};
     o.struct_size = sizeof(o);
     o.bind = net_bind(&args, &binding, name, index, local_ip, handle);
+    o.repeat_responses = !deduplicate;
     o.mdns_destination = net_bytes(&args, destination, 1, NULL);
     allblue_udp_probe_t *p = net_alloc(&args, (size_t)np, sizeof(*p));
     for (jsize i = 0; i < np && !(*env)->ExceptionCheck(env); ++i) {

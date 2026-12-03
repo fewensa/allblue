@@ -32,6 +32,60 @@ class NetTest {
         peer.send(new DatagramPacket(response, response.length, packet.getSocketAddress()));
     }
 
+    @Test void delayedBurstWithOpenPeer() throws Exception { burst(false); }
+    @Test void delayedBurstWithHalfClosedPeer() throws Exception { burst(true); }
+
+    private void burst(boolean halfClose) throws Exception {
+        byte[] expected = new byte[1_048_576];
+        new Random(168).nextBytes(expected);
+        try (ServerSocket server = tcp();
+             ALLBlueChannel channel = ALLBlue.open(TcpEndpoint.builder(LOCAL, server.getLocalPort()).build());
+             Socket peer = server.accept()) {
+            CountDownLatch started = new CountDownLatch(1);
+            CompletableFuture<Void> writer = CompletableFuture.runAsync(() -> {
+                started.countDown();
+                try {
+                    peer.getOutputStream().write(expected);
+                    if (halfClose) peer.shutdownOutput();
+                } catch (java.io.IOException e) { throw new CompletionException(e); }
+            });
+            assertTrue(started.await(4, TimeUnit.SECONDS));
+            Thread.sleep(500);
+            byte[] received = new byte[expected.length];
+            int offset = 0;
+            while (offset < received.length) {
+                int n = channel.read(received, offset, Math.min(16384, received.length - offset), TIME);
+                assertTrue(n > 0);
+                offset += n;
+            }
+            assertArrayEquals(expected, received);
+            writer.get(4, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test void resetReportsIoErrorAndHalfCloseReportsEof() throws Exception {
+        for (boolean reset : new boolean[]{true, false}) {
+            CompletableFuture<Throwable> failure = new CompletableFuture<>();
+            try (ServerSocket server = tcp();
+                 ALLBlueChannel channel = ALLBlue.open(TcpEndpoint.builder(LOCAL, server.getLocalPort()).build());
+                 Socket peer = server.accept();
+                 WatchSubscription watch = channel.watchPackets(ignored -> {}, failure::complete)) {
+                if (reset) {
+                    peer.setSoLinger(true, 0);
+                    peer.close();
+                    Throwable error = failure.get(4, TimeUnit.SECONDS);
+                    assertTrue(error instanceof ALLBlueException.Io, error.toString());
+                    assertThrows(ALLBlueException.Io.class, () -> channel.read(1, TIME));
+                } else {
+                    peer.shutdownOutput();
+                    assertEquals(-1, channel.asInputStream(TIME).read());
+                    channel.checkTerminalError();
+                    assertFalse(failure.isDone());
+                }
+            }
+        }
+    }
+
     @Test void tcpDuplex() throws Exception {
         try (ServerSocket server = tcp();
              ALLBlueChannel channel = ALLBlue.open(TcpEndpoint.builder(LOCAL, server.getLocalPort()).build());
@@ -54,7 +108,13 @@ class NetTest {
             for (byte[] bytes : new byte[][]{{1, 0, 3}, {4, 5}}) {
                 channel.write(bytes);
                 reply(peer, bytes, bytes);
-                assertArrayEquals(bytes, frames.poll(TIME.toMillis(), TimeUnit.MILLISECONDS).data());
+                ALLBluePacket frame = frames.poll(TIME.toMillis(), TimeUnit.MILLISECONDS);
+                assertNotNull(frame);
+                assertArrayEquals(bytes, frame.data());
+                assertEquals(PacketKind.DATA, frame.kind());
+                assertEquals(LOCAL, frame.remoteIp());
+                assertEquals(Integer.valueOf(peer.getLocalPort()), frame.remotePort());
+                assertEquals(LOCAL + ":" + peer.getLocalPort(), frame.source());
             }
         }
     }
@@ -69,6 +129,33 @@ class NetTest {
                 TcpEndpoint endpoint = (TcpEndpoint)found.get(TIME.toMillis(), TimeUnit.MILLISECONDS).toEndpoint();
                 assertEquals(LOCAL, endpoint.host());
                 assertEquals(server.getLocalPort(), endpoint.port());
+            }
+        }
+    }
+
+    @Test void distinctAndRepeatedRepliesOnFixedLocalPort() throws Exception {
+        for (boolean deduplicate : new boolean[]{true, false}) {
+            try (DatagramSocket peer = udp()) {
+                int localPort;
+                try (DatagramSocket reservation = udp()) { localPort = reservation.getLocalPort(); }
+                UdpProbeSpec probe = new UdpProbeSpec(peer.getLocalPort(), new byte[]{9},
+                        UdpProbeTarget.UNICAST, LOCAL, TIME, localPort);
+                BlockingQueue<byte[]> replies = new LinkedBlockingQueue<>();
+                NetDiscoveryOptions options = new NetDiscoveryOptions(BIND, Arrays.asList(probe, probe),
+                        Collections.emptyList(), Collections.emptyList(), null, deduplicate);
+                try (WatchSubscription scan = ALLBlue.discover(options,
+                        dev -> replies.add(((NetDetail)dev.detail()).rawProbeResponse()))) {
+                    DatagramPacket query = new DatagramPacket(new byte[64], 64);
+                    peer.receive(query);
+                    assertEquals(probe.localPort(), query.getPort());
+                    for (byte[] reply : new byte[][]{{0}, {1, 2}, {1, 2}, {3}}) {
+                        peer.send(new DatagramPacket(reply, reply.length, query.getSocketAddress()));
+                    }
+                    assertArrayEquals(new byte[]{0}, replies.poll(4, TimeUnit.SECONDS));
+                    assertArrayEquals(new byte[]{1, 2}, replies.poll(4, TimeUnit.SECONDS));
+                    if (!deduplicate) assertArrayEquals(new byte[]{1, 2}, replies.poll(4, TimeUnit.SECONDS));
+                    assertArrayEquals(new byte[]{3}, replies.poll(4, TimeUnit.SECONDS));
+                }
             }
         }
     }

@@ -74,6 +74,16 @@ private func first(_ stream: AsyncThrowingStream<ALLBlueDevice, Error>) async th
 }
 
 final class NetTests: XCTestCase, @unchecked Sendable {
+    func testCancellationPrecedesRadioAccess() async throws {
+        let token = WifiConnectCancellation()
+        token.cancelConnect()
+        do {
+            let session = try await WifiHotspot.connect(.init(ssid: .exact("example"), timeout: 30), cancellation: token)
+            try session.close()
+            XCTFail("Expected cancelled association")
+        } catch let error as ALLBlueError { XCTAssertEqual(error.code, .disconnected) }
+    }
+
     func testTcpDuplex() async throws {
         let peer = try Peer(stream)
         let channel = try await ALLBlue.open(TcpEndpoint(host: local, port: peer.port))
@@ -106,6 +116,10 @@ final class NetTests: XCTestCase, @unchecked Sendable {
         for bytes in frames {
             let frame = await packets.next()
             XCTAssertEqual(frame?.data, bytes)
+            XCTAssertEqual(frame?.kind, .data)
+            XCTAssertEqual(frame?.remoteIp, local)
+            XCTAssertEqual(frame?.remotePort, peer.port)
+            XCTAssertEqual(frame?.source, "\(local):\(peer.port)")
         }
     }
 

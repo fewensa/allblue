@@ -28,7 +28,7 @@ typedef struct {
 
 extern JavaVM *vm;
 extern jclass record_class, bytes_class;
-extern jmethodID record_ctor, packet_method, received_packet_method, state_method, device_method, flow_method;
+extern jmethodID record_ctor, packet_method, detail_method, complete_method, received_packet_method, state_method, device_method, flow_method;
 void raise_java(JNIEnv *env, const char *type, const char *message);
 void *allocate(JNIEnv *env, size_t count);
 int check(JNIEnv *env, int status, int is_hid);
@@ -38,6 +38,8 @@ subscription *subscribe(JNIEnv *env, jobject events);
 void release(JNIEnv *env, subscription *sub);
 void on_data(const uint8_t *data, size_t size, void *ctx);
 void on_packet(const uint8_t *data, size_t size, const char *service, const char *characteristic, void *ctx);
+void on_complete(void *ctx);
+void on_detail(const allblue_packet_detail_t *detail, void *ctx);
 void on_state(int32_t state, void *ctx);
 void on_report(uint8_t id, const uint8_t *data, size_t size, void *ctx);
 void on_flow(const uint8_t *data, size_t size, int32_t *credits, int32_t *mtu, void *ctx);

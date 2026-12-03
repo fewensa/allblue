@@ -21,6 +21,7 @@ internal unsafe struct TcpOptions
     internal uint Timeout, Idle, Interval, Retries;
     internal nuint Receive, Send;
     internal BindingOptions* Bind;
+    internal nuint ReadCapacity, OverflowPolicy;
 }
 internal unsafe struct UdpOptions
 {
@@ -52,6 +53,7 @@ internal unsafe struct NetOptions
     internal Candidate* Candidates;
     internal nuint CandidateCount;
     internal nint Destination;
+    internal byte RepeatResponses;
 }
 internal unsafe struct TxtRecord { internal nint Key; internal byte* Value; internal nuint Length; }
 internal unsafe struct NetRecord
@@ -65,6 +67,16 @@ internal unsafe struct NetRecord
     internal nuint TxtCount;
     internal byte* Response;
     internal nuint Length;
+}
+internal struct WifiRadio
+{
+    internal nint Bssid;
+    internal short Rssi;
+    internal byte HasRssi;
+    internal WifiBand Band;
+    internal uint Frequency;
+    internal ulong Timestamp;
+    internal byte HasTimestamp;
 }
 internal struct AccessPoint { internal nint Ssid; internal WifiSecurity Security; }
 internal struct HotspotInfo
@@ -82,10 +94,35 @@ internal struct HotspotOptions
     internal WifiSecurity Security;
     internal nint Passphrase;
     internal uint Timeout;
+    internal nint Cancellation;
 }
 
 internal static unsafe partial class Native
 {
+    [LibraryImport("allblue", EntryPoint = "allblue_wifi_cancellation_free")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial void FreeCancellation(nint token);
+
+    [LibraryImport("allblue", EntryPoint = "allblue_wifi_cancel")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial void WifiCancel(nint token);
+
+    [LibraryImport("allblue", EntryPoint = "allblue_wifi_cancellation_new")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial nint NewCancellation();
+
+    [LibraryImport("allblue", EntryPoint = "allblue_net_service_instance_name")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial nint InstanceName(NetRecord* info);
+
+    [LibraryImport("allblue", EntryPoint = "allblue_wifi_info_radio")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial WifiRadio* InfoRadio(HotspotInfo* p);
+
+    [LibraryImport("allblue", EntryPoint = "allblue_wifi_access_point_radio")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial WifiRadio* PointRadio(AccessPoint* p);
+
     [LibraryImport("allblue", EntryPoint = "allblue_open_tcp")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int OpenTcp(TcpOptions* options, out nint channel);

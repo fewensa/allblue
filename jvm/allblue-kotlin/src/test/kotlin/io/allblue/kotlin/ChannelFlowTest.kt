@@ -200,27 +200,27 @@ class ChannelFlowTest {
             val stateJob = launch(Dispatchers.Default) {
                 ch.watchState().collect { }
             }
-            // Wait until both native watchers are registered.
+            // The byte flow monitors its terminal error, alongside the explicit state flow.
             val deadline = System.nanoTime() + 2_000_000_000L
-            while ((tracked.dataWatches.get() < 1 || tracked.stateWatches.get() < 1)
+            while ((tracked.dataWatches.get() < 1 || tracked.stateWatches.get() < 2)
                 && System.nanoTime() < deadline
             ) {
                 Thread.sleep(5)
             }
             assertEquals(1, tracked.dataWatches.get())
-            assertEquals(1, tracked.stateWatches.get())
+            assertEquals(2, tracked.stateWatches.get())
 
             dataJob.cancelAndJoin()
             stateJob.cancelAndJoin()
 
             assertEquals(1, dataCancels.get())
-            assertEquals(1, stateCancels.get())
+            assertEquals(2, stateCancels.get())
 
             // Verify watchState emits DISCONNECTED when channel closes.
             val stateDeferred = async(Dispatchers.Default) {
                 ch.watchState().first()
             }
-            while (tracked.stateWatches.get() < 2 && System.nanoTime() < deadline) {
+            while (tracked.stateWatches.get() < 3 && System.nanoTime() < deadline) {
                 Thread.sleep(5)
             }
             ch.close()
@@ -228,7 +228,7 @@ class ChannelFlowTest {
                 withTimeout(2.seconds) { stateDeferred.await() }
             }
             assertEquals(ConnectionState.DISCONNECTED, terminal)
-            assertEquals(2, stateCancels.get())
+            assertEquals(3, stateCancels.get())
         }
     }
 

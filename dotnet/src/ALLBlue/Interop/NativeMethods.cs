@@ -11,6 +11,18 @@ internal static unsafe partial class Native
         if (AbiVersion() != 1) throw new BadImageFormatException("Unsupported ALLBlue ABI.");
     }
 
+    [LibraryImport("allblue", EntryPoint = "allblue_discover_classic")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int DiscoverClassic(byte cached, delegate* unmanaged[Cdecl]<nint, void> complete, nint filter, delegate* unmanaged[Cdecl]<DeviceInfo*, nint, void> notify, nint context, out nint discoverer);
+
+    [LibraryImport("allblue", EntryPoint = "allblue_ble_write_characteristic")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int WriteCharacteristic(SafeChannelHandle channel, nint characteristic, int response, WriteMode mode, byte* data, nuint count);
+
+    [LibraryImport("allblue", EntryPoint = "allblue_channel_terminal_error")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int TerminalError(SafeChannelHandle channel);
+
     [LibraryImport("allblue", EntryPoint = "allblue_abi_version")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial uint AbiVersion();
@@ -120,10 +132,10 @@ internal static unsafe partial class Native
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int Unwatch(nint channel, ulong id);
 
-    [LibraryImport("allblue", EntryPoint = "allblue_channel_watch_packets")]
+    [LibraryImport("allblue", EntryPoint = "allblue_channel_watch_packet_details")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int WatchPackets(SafeChannelHandle channel,
-        delegate* unmanaged[Cdecl]<byte*, nuint, nint, nint, nint, void> callback, nint context, out ulong id);
+        delegate* unmanaged[Cdecl]<PacketChunk*, nint, void> callback, nint context, out ulong id);
 
     [LibraryImport("allblue", EntryPoint = "allblue_channel_watch")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

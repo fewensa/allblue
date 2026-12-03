@@ -5,6 +5,9 @@ public enum Transport: Int32, Sendable { case all, ble, classic, usb, serial, ne
 public enum ConnectionState: Int32, Sendable { case connecting, connected, disconnecting, disconnected }
 public enum WriteMode: Int32, Sendable { case `default`, singlePacket, chunked, ivtFf03, customFlow = 1000 }
 public enum BleProfile: Int32, Sendable { case auto, ivtFf00, fscUart, custom = 1000 }
+public enum BleServiceSelectionOrder: Int, Sendable { case auto, declarationOrder }
+public enum ZeroLengthInPolicy: Int, Sendable { case ignore, emitEmptyPacket, closeStream }
+public enum OverflowPolicy: Int, Sendable { case `default`, block, dropOldest, dropNewest }
 public enum UsbBackend: Int32, Sendable { case auto, usbPrint, winUsb, libusb }
 public enum Parity: UInt8, Sendable { case none, odd, even }
 public enum StopBits: UInt8, Sendable { case one = 1, two }
@@ -15,13 +18,15 @@ public enum ALLBlueEndpoint: Sendable {
     case ble(deviceId: String, profile: BleProfile = .auto, serviceUuid: String? = nil,
              writeUuid: String? = nil, notifyUuid: String? = nil, flowUuid: String? = nil,
              writeWithResponse: Bool? = nil, writeMode: WriteMode = .default, overrideChunkSize: Int = 0,
-             customFlow: CustomFlowConfig? = nil, connectTimeout: TimeInterval = 0)
+             customFlow: CustomFlowConfig? = nil, connectTimeout: TimeInterval = 0,
+             serviceSelectionOrder: BleServiceSelectionOrder = .auto)
     case classic(deviceId: String, sppUuid: String? = nil, mfiProtocol: String? = nil,
-                 secure: Bool = true, connectTimeout: TimeInterval = 0)
+                 secure: Bool = true, connectTimeout: TimeInterval = 0, readBufferCapacity: Int = 0,
+                 overflowPolicy: OverflowPolicy = .default)
     case usb(vid: UInt16, pid: UInt16, serialNumber: String? = nil, interfaceNumber: UInt8? = nil,
              inEndpoint: UInt8? = nil, outEndpoint: UInt8? = nil, backend: UsbBackend = .auto,
              openTimeout: TimeInterval = 0, deviceId: String? = nil, configurationValue: UInt8? = nil,
-             alternateSetting: UInt8? = nil, detachKernelDriver: Bool? = nil)
+             alternateSetting: UInt8? = nil, detachKernelDriver: Bool? = nil, zeroLengthInPolicy: ZeroLengthInPolicy = .ignore)
     case serial(path: String, baudRate: UInt32 = 115_200, dataBits: UInt8 = 8, parity: Parity = .none,
                 stopBits: StopBits = .one, flowControl: SerialFlowControl = .none)
 }
@@ -40,7 +45,8 @@ final class Strings {
 }
 
 extension ALLBlueEndpoint {
-    func open() throws -> ALLBlueChannel {
+    func open(bleOpen: (UnsafePointer<allblue_ble_open_opts_t>?, UnsafeMutablePointer<OpaquePointer?>?)
+              -> allblue_status_t = allblue_open_ble) throws -> ALLBlueChannel {
         let strings = Strings()
         defer { withExtendedLifetime(strings) {} }
         var pointer: OpaquePointer?
@@ -48,11 +54,12 @@ extension ALLBlueEndpoint {
         switch self {
         case .tcp(let endpoint): try endpoint.open(strings, &pointer)
         case .udp(let endpoint): try endpoint.open(strings, &pointer)
-        case let .ble(id, profile, service, write, notify, flow, response, mode, chunk, config, timeout):
+        case let .ble(id, profile, service, write, notify, flow, response, mode, chunk, config, timeout, order):
             guard chunk >= 0 else { throw ALLBlueError.invalid("Negative chunk size") }
             var options = allblue_ble_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
             options.device_id = try strings.copy(id)
+            options.service_selection_order = order.rawValue
             options.profile = profile.rawValue
             options.service_uuid = try strings.copy(service)
             options.write_uuid = try strings.copy(write)
@@ -64,18 +71,21 @@ extension ALLBlueEndpoint {
             options.connect_timeout_ms = try milliseconds(timeout)
             parser = try withFlow(config) { descriptor in
                 options.custom_flow = descriptor
-                try check(allblue_open_ble(&options, &pointer))
+                try check(bleOpen(&options, &pointer))
             }
-        case let .classic(id, uuid, mfi, secure, timeout):
+        case let .classic(id, uuid, mfi, secure, timeout, capacity, policy):
+            guard capacity >= 0 else { throw ALLBlueError.invalid("Negative read capacity") }
             var options = allblue_classic_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
             options.device_id = try strings.copy(id)
+            options.ring_capacity = capacity
+            options.overflow_policy = policy.rawValue
             options.spp_uuid = try strings.copy(uuid)
             options.mfi_protocol = try strings.copy(mfi)
             options.secure = secure ? 1 : 0
             options.connect_timeout_ms = try milliseconds(timeout)
             try check(allblue_open_classic(&options, &pointer))
-        case let .usb(vid, pid, serial, interface, input, output, backend, timeout, id, configuration, alternate, detach):
+        case let .usb(vid, pid, serial, interface, input, output, backend, timeout, id, configuration, alternate, detach, zlp):
             var options = allblue_usb_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
             options.device_id = try strings.copy(id)
@@ -91,6 +101,7 @@ extension ALLBlueEndpoint {
             options.in_endpoint = input.map(Int32.init) ?? -1
             options.out_endpoint = output.map(Int32.init) ?? -1
             options.android_fd = -1
+            options.zero_length_in_policy = zlp.rawValue
             options.backend = backend.rawValue
             options.open_timeout_ms = try milliseconds(timeout)
             try check(allblue_open_usb(&options, &pointer))

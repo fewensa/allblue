@@ -4,6 +4,38 @@ import XCTest
 @testable import ALLBlue
 
 final class ChannelTests: XCTestCase, @unchecked Sendable {
+    func testDiscoveryAndWriteOptions() async throws {
+        let request = ALLBlueEndpoint.ble(deviceId: "example", serviceSelectionOrder: .declarationOrder)
+        // Inspect the exact C struct while its borrowed fields are live.
+        XCTAssertThrowsError(try request.open { options, _ in
+            XCTAssertEqual(options?.pointee.service_selection_order, BleServiceSelectionOrder.declarationOrder.rawValue)
+            return ALLBLUE_ERR_UNSUPPORTED
+        })
+        let channel = try Loopback().open()
+        defer { channel.close() }
+        for response in [true, false] {
+            do {
+                try await channel.write(Data([1]), withResponse: response, characteristicUuid: "invalid-uuid")
+                XCTFail("Expected invalid GATT characteristic")
+            } catch let error as ALLBlueError { XCTAssertEqual(error.code, .invalidArgument) }
+        }
+    }
+
+    func testFlowControlFramesAreTaggedAndExcludedFromReads() async throws {
+        let driver = Loopback()
+        let channel = try driver.open()
+        defer { channel.close() }
+        var packets = channel.watchPackets().makeAsyncIterator()
+        driver.credit([1, 2])
+        try await channel.write(Data([3, 4]))
+        let flow = await packets.next()
+        let data = await packets.next()
+        XCTAssertEqual(flow?.kind, .flowControl)
+        XCTAssertEqual(flow?.data, Data([1, 2]))
+        XCTAssertEqual(data?.kind, .data)
+        XCTAssertEqual(try channel.tryRead(), Data([3, 4]))
+    }
+
     func testPacketBoundaries() async throws {
         let channel = try Loopback().open()
         defer { channel.close() }
@@ -26,7 +58,7 @@ final class ChannelTests: XCTestCase, @unchecked Sendable {
             raw.id = id
             raw.transport = Transport.usb.rawValue
             let device = try XCTUnwrap(ALLBlueDevice(raw))
-            guard case let .usb(_, _, _, _, _, _, _, _, deviceId, _, _, _) = device.toEndpoint() else {
+            guard case let .usb(_, _, _, _, _, _, _, _, deviceId, _, _, _, _) = device.toEndpoint() else {
                 return XCTFail("Expected USB endpoint")
             }
             XCTAssertEqual(deviceId, device.id)

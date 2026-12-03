@@ -10,6 +10,7 @@ public final class ClassicEndpoint implements Endpoint {
     private final String mfiProtocol;
     private final boolean secure;
     private final Duration connectTimeout;
+    private final OverflowPolicy overflowPolicy;
     private final int ringCapacity;
 
     private ClassicEndpoint(Builder builder) {
@@ -18,6 +19,7 @@ public final class ClassicEndpoint implements Endpoint {
         mfiProtocol = builder.mfiProtocol;
         secure = builder.secure;
         connectTimeout = Objects.requireNonNull(builder.connectTimeout);
+        overflowPolicy = Objects.requireNonNull(builder.overflowPolicy);
         ringCapacity = builder.ringCapacity;
         if (ringCapacity < 0) throw new IllegalArgumentException("ringCapacity");
     }
@@ -28,6 +30,7 @@ public final class ClassicEndpoint implements Endpoint {
     public String mfiProtocol() { return mfiProtocol; }
     public boolean secure() { return secure; }
     public Duration connectTimeout() { return connectTimeout; }
+    public OverflowPolicy overflowPolicy() { return overflowPolicy; }
     public int ringCapacity() { return ringCapacity; }
 
     public static Builder builder(String deviceId) { return new Builder(deviceId); }
@@ -38,6 +41,7 @@ public final class ClassicEndpoint implements Endpoint {
         private String mfiProtocol;
         private boolean secure = true;
         private Duration connectTimeout = Duration.ZERO;
+        private OverflowPolicy overflowPolicy = OverflowPolicy.DEFAULT;
         private int ringCapacity;
 
         private Builder(String deviceId) {
@@ -48,6 +52,8 @@ public final class ClassicEndpoint implements Endpoint {
         public Builder mfiProtocol(String value) { mfiProtocol = value; return this; }
         public Builder secure(boolean value) { secure = value; return this; }
         public Builder connectTimeout(Duration value) { connectTimeout = value; return this; }
+        public Builder overflowPolicy(OverflowPolicy value) { overflowPolicy = value; return this; }
+        public Builder readBufferCapacity(int value) { return ringCapacity(value); }
         public Builder ringCapacity(int value) { ringCapacity = value; return this; }
         public ClassicEndpoint build() { return new ClassicEndpoint(this); }
     }

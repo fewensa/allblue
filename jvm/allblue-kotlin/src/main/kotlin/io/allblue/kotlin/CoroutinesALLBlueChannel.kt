@@ -42,6 +42,11 @@ class CoroutinesALLBlueChannel(
         withContext(dispatcher) { raw.write(data, mode) }
     }
 
+    suspend fun write(data: ByteArray, withResponse: Boolean?, characteristicUuid: String? = null,
+                      mode: WriteMode = WriteMode.DEFAULT) {
+        withContext(dispatcher) { raw.write(data, mode, withResponse, characteristicUuid) }
+    }
+
     /** Writes [length] bytes from [data] starting at [offset] using [mode]. */
     suspend fun write(
         data: ByteArray,
@@ -146,15 +151,13 @@ class CoroutinesALLBlueChannel(
      * [awaitClose].
      */
     fun watch(): Flow<ByteArray> = callbackFlow {
-        val sub = raw.watch { chunk ->
-            trySend(chunk)
-        }
+        val sub = raw.watch({ trySend(it) }, { close(it) })
         awaitClose { sub.close() }
     }.buffer(Channel.UNLIMITED)
 
     /** One event per native packet, including the BLE source when available. */
     fun watchPackets(): Flow<ALLBluePacket> = callbackFlow {
-        val sub = raw.watchPackets { trySend(it) }
+        val sub = raw.watchPackets({ trySend(it) }, { close(it) })
         awaitClose { sub.close() }
     }.buffer(Channel.UNLIMITED)
 

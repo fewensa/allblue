@@ -3,7 +3,14 @@ using AllBlue.Interop;
 
 namespace AllBlue;
 
-public sealed record ALLBluePacket(ReadOnlyMemory<byte> Data, string? ServiceUuid = null, string? CharacteristicUuid = null);
+public enum PacketKind : byte { Data, FlowControl }
+public sealed record ALLBluePacket(ReadOnlyMemory<byte> Data, string? ServiceUuid = null, string? CharacteristicUuid = null)
+{
+    public PacketKind Kind { get; init; }
+    public string? RemoteIp { get; init; }
+    public ushort? RemotePort { get; init; }
+    public string? Source { get; init; }
+}
 
 public sealed partial class ALLBlueChannel
 {
@@ -18,7 +25,7 @@ public sealed partial class ALLBlueChannel
         {
             ct.ThrowIfCancellationRequested();
             if (events.Take(out var chunk)) yield return chunk;
-            else if (events.Ended) yield break;
+            else if (events.Ended) { if (handle.Open) CheckTerminalError(); yield break; }
             else await events.WaitAsync(ct).ConfigureAwait(false);
         }
     }
@@ -34,7 +41,7 @@ public sealed partial class ALLBlueChannel
         {
             ct.ThrowIfCancellationRequested();
             if (events.Take(out var chunk)) yield return chunk;
-            else if (events.Ended) yield break;
+            else if (events.Ended) { if (handle.Open) CheckTerminalError(); yield break; }
             else await events.WaitAsync(ct).ConfigureAwait(false);
         }
     }

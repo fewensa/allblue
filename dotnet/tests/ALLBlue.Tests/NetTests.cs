@@ -12,6 +12,43 @@ public class NetTests
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(5));
 
     [Fact]
+    public async Task TaggedFlowFramesAreExcludedFromReads()
+    {
+        using var limit = Deadline();
+        using var loop = new Loopback();
+        await using var packets = loop.Channel.WatchPacketsAsync(limit.Token).GetAsyncEnumerator();
+        var next = packets.MoveNextAsync();
+        loop.Flow([1, 2]);
+        loop.Channel.Write(new byte[] { 3, 4 });
+        Assert.True(await next);
+        Assert.Equal(PacketKind.FlowControl, packets.Current.Kind);
+        Assert.Equal(new byte[] { 1, 2 }, packets.Current.Data.ToArray());
+        Assert.True(await packets.MoveNextAsync());
+        Assert.Equal(PacketKind.Data, packets.Current.Kind);
+        Assert.Equal(new byte[] { 3, 4 }, loop.Channel.TryRead());
+    }
+
+    [Fact]
+    public void BleWriteOverridesReachTheNativeUuidParser()
+    {
+        using var loop = new Loopback();
+        foreach (bool response in new[] { true, false })
+        {
+            var ex = Assert.Throws<Exceptions.ALLBlueException>(() =>
+                loop.Channel.Write(new byte[] { 1 }, response, "invalid-uuid"));
+            Assert.Equal(Exceptions.ErrorCode.InvalidArgument, ex.Code);
+        }
+    }
+
+    [Fact]
+    public void CancelBeforeAssociation()
+    {
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        Assert.Throws<OperationCanceledException>(() => WifiHotspot.Connect(new("sample"), stop.Token));
+    }
+
+    [Fact]
     public async Task TcpDuplex()
     {
         using var limit = Deadline();
@@ -44,6 +81,10 @@ public class NetTests
             await server.SendAsync(bytes, received.RemoteEndPoint, limit.Token);
             Assert.True(await next);
             Assert.Equal(bytes, packets.Current.Data.ToArray());
+            Assert.Equal(PacketKind.Data, packets.Current.Kind);
+            Assert.Equal(Local.ToString(), packets.Current.RemoteIp);
+            Assert.Equal(Port((IPEndPoint)server.Client.LocalEndPoint!), packets.Current.RemotePort);
+            Assert.Equal(server.Client.LocalEndPoint!.ToString(), packets.Current.Source);
             if (bytes.Length == 3) next = packets.MoveNextAsync();
         }
     }

@@ -54,6 +54,19 @@ final class NativeChannel implements ALLBlueChannel {
     @Override public ConnectionState state() { return ConnectionState.values()[handle.use(CoreNative::state)]; }
     @Override public int maxPacketSize() { return handle.use(CoreNative::maxPacketSize); }
 
+    @Override public void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {
+        Objects.requireNonNull(data);
+        handle.use(h -> {
+            CoreNative.writeCharacteristic(h, data, Net.utf8(characteristicUuid),
+                    withResponse == null ? -1 : (withResponse ? 1 : 0), mode.code());
+            return null;
+        });
+    }
+
+    @Override public void checkTerminalError() {
+        handle.use(h -> { CoreNative.checkTerminalError(h); return null; });
+    }
+
     @Override public void write(byte[] data) {
         write(data, WriteMode.DEFAULT);
     }
@@ -173,6 +186,11 @@ final class NativeChannel implements ALLBlueChannel {
         Events events = new Events() {
             @Override public void receivedPacket(byte[] data, String service, String characteristic) {
                 delivery.offer(new ALLBluePacket(data, service, characteristic));
+            }
+            @Override public void receivedPacket(byte[] data, String service, String characteristic, int kind,
+                                                 String remoteIp, int remotePort, String source) {
+                delivery.offer(new ALLBluePacket(data, service, characteristic, PacketKind.values()[kind],
+                        remoteIp, remoteIp == null ? null : remotePort, source));
             }
         };
         return handle.watch(h -> CoreNative.watchPackets(h, events), CoreNative::unwatch, delivery)::run;

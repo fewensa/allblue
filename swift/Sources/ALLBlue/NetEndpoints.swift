@@ -40,6 +40,8 @@ public struct TcpEndpoint: Sendable {
     public var noDelay = true
     public var keepalive: TcpKeepalive? = TcpKeepalive()
     public var receiveBufferSize = 0
+    public var readBufferCapacity = 0
+    public var overflowPolicy: OverflowPolicy = .default
     public var sendBufferSize = 0
     public init(host: String, port: UInt16, bind: NetworkBinding? = nil) {
         self.host = host
@@ -78,7 +80,7 @@ extension Strings {
 
 extension TcpEndpoint {
     func open(_ strings: Strings, _ channel: inout OpaquePointer?) throws {
-        guard receiveBufferSize >= 0, sendBufferSize >= 0 else { throw ALLBlueError.invalid("Negative buffer size") }
+        guard receiveBufferSize >= 0, sendBufferSize >= 0, readBufferCapacity >= 0 else { throw ALLBlueError.invalid("Negative buffer size") }
         var raw = allblue_tcp_endpoint_t()
         raw.struct_size = UInt32(MemoryLayout.size(ofValue: raw))
         raw.host = try strings.copy(host)
@@ -90,6 +92,8 @@ extension TcpEndpoint {
         raw.keepalive_retries = keepalive?.retries ?? 0
         raw.connect_timeout_ms = try milliseconds(connectTimeout)
         raw.recv_buffer_size = receiveBufferSize
+        raw.read_buffer_capacity = readBufferCapacity
+        raw.overflow_policy = overflowPolicy.rawValue
         raw.send_buffer_size = sendBufferSize
         try strings.withBinding(bind) {
             raw.bind = $0
