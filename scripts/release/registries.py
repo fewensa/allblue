@@ -1,6 +1,7 @@
 """Publish source packages in dependency order, or validate them without publishing."""
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+import hashlib
 import json
 from math import ceil
 import os
@@ -13,13 +14,14 @@ import tarfile
 import sys
 import time
 import tomllib
+from urllib.error import HTTPError
 
 from inspect_packages import dart_archive
-from catalog import CRATES, DART, metadata, require
+from catalog import CRATES, DART, fetch, metadata, require
 
 
-def run(*args, cwd=None):
-    subprocess.run(args, cwd=cwd, check=True)
+def run(*args, cwd=None, env=None):
+    subprocess.run(args, cwd=cwd, env=env, check=True)
 
 
 def ready(registry, package, version):
@@ -30,13 +32,62 @@ def ready(registry, package, version):
 
 
 def wait_wave(registry, wave, version):
-    deadline = time.monotonic() + 300
+    deadline = time.monotonic() + (720 if registry == "dart" else 300)
     delay = 2
-    while not all(ready(registry, pkg, version) for pkg in wave):
+    while True:
+        indexed = all(dart_ready(pkg, version) for pkg in wave) if registry == "dart" else all(
+            ready(registry, pkg, version) for pkg in wave)
+        if indexed and (registry != "dart" or dart_resolves(wave, version)):
+            return
         if time.monotonic() >= deadline:
-            raise TimeoutError(f"{registry} did not index {wave}")
+            raise TimeoutError(f"{registry} did not make {wave} {version} downloadable and resolvable")
         time.sleep(delay)
         delay = min(delay * 2, 20)
+
+
+def dart_ready(pkg, version):
+    row = metadata("dart", pkg, version)
+    if not row:
+        return None
+    require(not row.get("retracted") and row["pubspec"]["name"] == pkg,
+            f"Invalid or retracted pub version: {pkg} {version}")
+    try:
+        data = fetch(row["archive_url"])
+    except HTTPError as exc:
+        if exc.code != 404:
+            raise
+        exc.close()
+        return False
+    require(hashlib.sha256(data).hexdigest() == row["archive_sha256"],
+            f"Pub archive checksum mismatch: {pkg} {version}")
+    return True
+
+
+def dart_resolves(wave, version):
+    # A new cache on every probe avoids a cached pubspec or archive masking an
+    # index delay. This is the same hosted resolver used by downstream users.
+    tools = ("dart", "flutter") if "allblue_core" in wave else (
+        ("flutter",) if "allblue_flutter" in wave else ("dart",))
+    return all(dart_resolves_with(tool, wave, version) for tool in tools)
+
+
+def dart_resolves_with(command, wave, version):
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        flutter = command == "flutter"
+        dependencies = "  flutter:\n    sdk: flutter\n" if flutter else ""
+        dependencies += "".join(f"  {pkg}: {version}\n" for pkg in wave)
+        (root / "pubspec.yaml").write_text(
+            "name: allblue_release_probe\nversion: 0.0.0\n"
+            "environment:\n  sdk: '>=3.6.0 <4.0.0'\n"
+            "dependencies:\n" + dependencies)
+        result = subprocess.run([command, "pub", "get"], cwd=root,
+                                env=dict(os.environ, PUB_CACHE=str(root / "pub-cache")),
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if result.returncode:
+            print(f"Hosted {command} resolver still cannot install {wave} {version}:\n"
+                  f"{result.stdout[-3000:]}", flush=True)
+        return result.returncode == 0
 
 
 def crate_retry_delay(output, now, attempt):
@@ -150,14 +201,23 @@ def publish(registry, version, dry, root=Path("."), hashes=None):
                     path = root / "dart/packages" / pkg
                     spec = (path / "pubspec.yaml").read_text().splitlines()
                     require(f"version: {version}" in spec and f"name: {pkg}" in spec, f"Invalid {pkg} manifest")
-                if not dry and ready(registry, pkg, version):
-                    continue
+                if not dry:
+                    state = dart_ready(pkg, version) if registry == "dart" else ready(registry, pkg, version)
+                    if state:
+                        print(f"Verified existing {registry} version {pkg} {version}", flush=True)
+                        continue
+                    if registry == "dart" and state is False:
+                        print(f"Waiting for previously uploaded {pkg} {version} archive and resolver", flush=True)
+                        wait_wave("dart", (pkg,), version)
+                        continue
                 if registry == "dart":
                     if dry:
                         stage_dart_archive(path, pkg, version)
                     else:
                         tool = "flutter" if pkg == "allblue_flutter" else "dart"
-                        run(tool, "pub", "publish", "--force", cwd=path)
+                        with tempfile.TemporaryDirectory() as pub_cache:
+                            run(tool, "pub", "publish", "--force", cwd=path,
+                                env=dict(os.environ, PUB_CACHE=pub_cache))
                 else:
                     publish_crate(pkg, version)
             if not dry:

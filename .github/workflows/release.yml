@@ -56,6 +56,7 @@ jobs:
         run: |
           python3 scripts/sync-versions.py --check
           python3 scripts/test-release-packaging.py
+          python3 scripts/test-release-recovery.py
           python3 scripts/test-published-release.py
 
   build-linux:
@@ -356,7 +357,7 @@ jobs:
     needs: [verify-tag, publish-release]
     if: "!cancelled() && needs.publish-release.result == 'success'"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions: {contents: read}
     env:
       VERSION: ${{ needs.verify-tag.outputs.version }}
