@@ -24,9 +24,7 @@ pub enum Event {
     Disconnected,
     Services(Result<Vec<Service>>),
     Subscription(Result<()>),
-    Write(Result<()>),
     Rssi(Result<i16>),
-    Read(usize, Result<Vec<u8>>),
     Data(usize, Result<Vec<u8>>),
     Ready(bool),
 }

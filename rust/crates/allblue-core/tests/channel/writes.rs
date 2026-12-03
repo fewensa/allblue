@@ -236,3 +236,78 @@ fn credit_stall_preserves_the_exact_prefix_and_fallback_sends_only_the_suffix() 
     }
     Ok(())
 }
+
+#[test]
+fn controlled_write_expires_behind_an_existing_writer_and_channel_can_be_reused() -> Result<()> {
+    let ch = open(Default::default())?;
+    let writer = ch.clone();
+    let (active, started) = mpsc::channel();
+    let (release, hold) = mpsc::channel();
+    let hold = Mutex::new(hold);
+    let worker = thread::spawn(move || {
+        writer.write_using(b"x", WriteMode::SinglePacket, &|_, _| {
+            assert!(active.send(()).is_ok());
+            assert!(hold
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv_timeout(LIMIT)
+                .is_ok());
+            Ok(1)
+        })
+    });
+    assert!(started.recv_timeout(LIMIT).is_ok());
+    let control = WriteControl::new(Instant::now() + Duration::from_millis(30));
+    let result =
+        ch.write_using_with_control(b"y", WriteMode::SinglePacket, &control, 20, &|_, _| {
+            panic!("expired write must not submit")
+        });
+    assert!(release.send(()).is_ok());
+    worker
+        .join()
+        .unwrap_or_else(|_| panic!("Writer panicked"))?;
+    assert!(matches!(result, Err(e) if e.code() == ErrorCode::Timeout && !e.delivery_unknown()));
+
+    let control = WriteControl::new(Instant::now() + LIMIT);
+    ch.write_using_with_control(
+        b"z",
+        WriteMode::SinglePacket,
+        &control,
+        20,
+        &|driver, bytes| driver.write_packet(bytes),
+    )?;
+    assert_eq!(ch.state(), ConnectionState::Connected);
+    Ok(())
+}
+
+#[test]
+fn controlled_write_expires_waiting_for_flow_credit() -> Result<()> {
+    let ch = open(Default::default())?;
+    let control = WriteControl::new(Instant::now() + Duration::from_millis(30));
+    let result = ch.write_using_with_control(b"x", WriteMode::IvtFf03, &control, 20, &|_, _| {
+        panic!("write must wait for credit")
+    });
+    assert!(matches!(result, Err(e) if e.code() == ErrorCode::Timeout && !e.delivery_unknown()));
+    assert_eq!(ch.state(), ConnectionState::Connected);
+    Ok(())
+}
+
+#[test]
+fn uncertain_packet_keeps_credit_and_reports_only_confirmed_prefix() -> Result<()> {
+    let ch = open(ChannelConfig {
+        ivt_initial_credits: 2,
+        ivt_initial_mtu: Some(1),
+        write_stall_timeout: Some(Duration::ZERO),
+        ..Default::default()
+    })?;
+    let control = WriteControl::new(Instant::now() + LIMIT);
+    let result =
+        ch.write_using_with_control(b"xy", WriteMode::IvtFf03, &control, 20, &|_, p| match p {
+            b"x" => Ok(1),
+            _ => Err(Error::cancelled("Write cancelled").with_delivery_unknown()),
+        });
+    assert!(matches!(result, Err(e) if e.code() == ErrorCode::Cancelled
+        && e.bytes_written() == 1 && e.delivery_unknown()));
+    assert!(matches!(ch.write(b"z", WriteMode::IvtFf03), Err(e) if e.code() == ErrorCode::Timeout));
+    assert_eq!(ch.state(), ConnectionState::Connected);
+    Ok(())
+}

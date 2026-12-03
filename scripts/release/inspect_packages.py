@@ -93,6 +93,8 @@ def native_linkage(dist, version):
 def dart_archive(archive, pkg):
     entries = {m.name.removeprefix("./"): m for m in archive.getmembers() if m.isfile()}
     require("pubspec.yaml" in entries, f"Missing {pkg} pubspec")
+    require(all(PurePosixPath(name).name != "pubspec_overrides.yaml" for name in entries),
+            f"Dependency overrides in {pkg} archive")
     if pkg == "allblue_net":
         for path in ("lib/allblue_net.dart", "lib/src/net_transport.dart"):
             require(path in entries, f"Missing {pkg}/{path}")

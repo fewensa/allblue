@@ -1,8 +1,5 @@
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc, Condvar, Mutex, MutexGuard,
-};
+use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result, WriteControl};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 use windows::{
     core::RuntimeType,
@@ -67,50 +64,106 @@ impl Link {
         op: windows::core::Result<IAsyncOperation<T>>,
         deadline: Option<Instant>,
     ) -> Result<T> {
+        self.wait_operation(op, deadline, None)
+    }
+
+    pub fn wait_write<T: RuntimeType + 'static>(
+        self: &Arc<Self>,
+        op: windows::core::Result<IAsyncOperation<T>>,
+        control: &WriteControl,
+    ) -> Result<T> {
+        self.wait_operation(op, Some(control.deadline()), Some(control))
+    }
+
+    fn wait_operation<T: RuntimeType + 'static>(
+        self: &Arc<Self>,
+        op: windows::core::Result<IAsyncOperation<T>>,
+        deadline: Option<Instant>,
+        control: Option<&WriteControl>,
+    ) -> Result<T> {
         let op = op.map_err(io)?;
-        let done = Arc::new(AtomicBool::new(false));
-        let completed = done.clone();
-        let link = self.clone();
-        op.SetCompleted(&AsyncOperationCompletedHandler::new(move |_, _| {
-            let _guard = lock(&link.state);
-            completed.store(true, Ordering::Relaxed);
-            link.changed.notify_all();
-            Ok(())
-        }))
-        .map_err(io)?;
-        let pending = |s: &mut State| !s.closed && !done.load(Ordering::Relaxed);
-        let state = lock(&self.state);
-        let state = match deadline {
-            Some(end) => {
-                self.changed
-                    .wait_timeout_while(
-                        state,
-                        end.saturating_duration_since(Instant::now()),
-                        pending,
-                    )
-                    .unwrap_or_else(|e| e.into_inner())
-                    .0
+        let done = Arc::new(OnceLock::new());
+        let handler = self.completion_handler(done.clone());
+        if let Err(e) = op.SetCompleted(&handler).map_err(io) {
+            if control.is_some() {
+                let _ = op.Cancel();
+                return Err(e.with_delivery_unknown());
             }
-            None => self
-                .changed
-                .wait_while(state, pending)
-                .unwrap_or_else(|e| e.into_inner()),
-        };
-        let error = if state.closed {
-            Some(disconnected())
-        } else if !done.load(Ordering::Relaxed) {
-            Some(Error::new(
-                ErrorCode::Timeout,
-                "Bluetooth operation timed out",
-            ))
-        } else {
-            None
-        };
-        drop(state);
-        if let Some(e) = error {
-            let _ = op.Cancel();
             return Err(e);
         }
-        op.GetResults().map_err(io)
+
+        let outcome = self.wait_completion(&done, deadline, control);
+        if let Err(e) = outcome {
+            let _ = op.Cancel();
+            return Err(if control.is_some() {
+                e.with_delivery_unknown()
+            } else {
+                e
+            });
+        }
+        op.GetResults().map_err(|e| {
+            let e = io(e);
+            if control.is_some() {
+                e.with_delivery_unknown()
+            } else {
+                e
+            }
+        })
+    }
+
+    fn completion_handler<T: RuntimeType + 'static>(
+        self: &Arc<Self>,
+        done: Arc<OnceLock<Instant>>,
+    ) -> AsyncOperationCompletedHandler<T> {
+        let link = self.clone();
+        AsyncOperationCompletedHandler::new(move |_, _| {
+            let _guard = lock(&link.state);
+            let _ = done.set(Instant::now());
+            link.changed.notify_all();
+            Ok(())
+        })
+    }
+
+    fn wait_completion(
+        &self,
+        done: &OnceLock<Instant>,
+        deadline: Option<Instant>,
+        control: Option<&WriteControl>,
+    ) -> Result<()> {
+        let mut state = lock(&self.state);
+        loop {
+            if state.closed {
+                break Err(disconnected());
+            }
+            if let Some(&at) = done.get() {
+                break control.map_or(Ok(()), |control| control.check_at(at));
+            }
+            let remaining = match control {
+                Some(control) => match control.check() {
+                    Ok(()) => Some(control.wait_slice()),
+                    Err(e) => break Err(e),
+                },
+                None => deadline.map(|end| end.saturating_duration_since(Instant::now())),
+            };
+            state = match remaining {
+                Some(time) if time.is_zero() && control.is_none() => {
+                    break Err(Error::new(
+                        ErrorCode::Timeout,
+                        "Bluetooth operation timed out",
+                    ));
+                }
+                Some(time) => {
+                    self.changed
+                        .wait_timeout(state, time)
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0
+                }
+                None => self.changed.wait(state).unwrap_or_else(|e| e.into_inner()),
+            };
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "wait_tests.rs"]
+mod tests;

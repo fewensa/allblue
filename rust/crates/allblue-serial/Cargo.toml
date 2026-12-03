@@ -9,8 +9,8 @@ repository.workspace = true
 readme = "README.md"
 
 [dependencies]
-allblue-core = { version = "0.2.1", path = "../allblue-core" }
-allblue-pal = { version = "0.2.1", path = "../allblue-pal" }
+allblue-core = { version = "0.2.2", path = "../allblue-core" }
+allblue-pal = { version = "0.2.2", path = "../allblue-pal" }
 
 [target.'cfg(any(target_os = "linux", target_os = "android", target_os = "macos"))'.dependencies]
 libc = "0.2"
@@ -38,4 +38,4 @@ expect_used = "deny"
 nix = { version = "0.31", features = ["term"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
-allblue-usb = { version = "0.2.1", path = "../allblue-usb" }
+allblue-usb = { version = "0.2.2", path = "../allblue-usb" }

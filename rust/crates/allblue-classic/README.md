@@ -56,6 +56,29 @@ allblue-classic = "0.2"
 
 ---
 
+## Windows Classic discovery
+
+The default Windows scan uses `BluetoothFindFirstDevice` with inquiry enabled and
+publishes the collected batch. Its configured inquiry timeout is one 1.28-second
+unit. Time to delivery also includes enumeration and service lookup. Stopping the
+watcher prevents further callbacks after stop returns, even if an inquiry is still
+returning. `discover_with_options` with `include_cached: false` returns
+`Unsupported` on Windows because the batch does not establish a fresh sighting
+for each device.
+
+WinRT `DeviceWatcher` publishes initial inventory through `Added` and later
+property changes through `Updated`. Those events do not identify a fresh Classic
+inquiry response. The Winsock inquiry API documents that it can return cached
+results even when the caller uses its inquiry flag. The Windows SDK's
+`GUID_BLUETOOTH_RADIO_IN_RANGE` event carries device information and previous
+flags. Its provenance during an active Classic inquiry and its delivery latency
+still need native verification. No short-window native timing measurement was
+available for this change.
+[WinRT DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher)
+[Winsock device inquiry](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-wsalookupservicebegin-for-device-inquiry)
+[Win32 inquiry parameters](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/ns-bluetoothapis-bluetooth_device_search_params)
+[Windows SDK Bluetooth declarations](https://github.com/microsoft/win32metadata/blob/main/generation/WinSDK/RecompiledIdlHeaders/shared/bthdef.h)
+
 ## Stream Architecture
 
 `ClassicChannelDriver::open` validates the endpoint deadline, establishes the OS `ClassicConnection`, and spawns a dedicated `classic-reader` thread that pushes `8 KiB` inbound frames directly into `allblue-core`'s Broadcast-Tee `InboundSink`:

@@ -65,6 +65,52 @@ allblue-ble = "0.2"
 
 On Apple platforms, a one-shot read of a subscribed characteristic temporarily disables its notifications. CoreBluetooth acknowledges the pause before the read and acknowledges restoration before the call succeeds. A peripheral can omit updates while its notifications are disabled. The caller's timeout still bounds the wait.
 
+### Bounded writes and notification-preserving reads
+
+Use `allblue::Channel::write_ble_with_control` or
+`BleChannelDriver::write_characteristic_with_control` on WinRT and CoreBluetooth.
+Pass a `WriteControl::new(deadline)` with an absolute `Instant`. Clone it before
+the call to cancel that write from another thread. One control applies to the
+entire message, including waiting for the channel's write turn, flow credits, OS
+readiness, and any acknowledgement. Create a fresh control for each message.
+`Timeout` and `Cancelled` leave the channel and its subscriptions open.
+`Disconnected` reports link loss. Success for a write without response means
+the OS accepted the bytes, and success with response includes a GATT acknowledgement.
+
+After an interrupted write, `Error::bytes_written()` reports the confirmed prefix.
+If `Error::delivery_unknown()` is true, the packet in flight might also have reached
+the peer. Retry that packet only if the device protocol makes a duplicate safe.
+WinRT requests cancellation on the individual async operation. CoreBluetooth
+can skip a queued write before submission, but it exposes no per-write cancellation
+after submission. On CoreBluetooth, another write on the same characteristic waits
+for the original acknowledgement to drain. If it never arrives, reconnecting
+releases that slot. An acknowledgement on one characteristic cannot complete a
+write on another. An independent acknowledgement slot does not guarantee that
+the operating system or ATT bearer can complete another request while an
+earlier one is outstanding. A write without response has no peer acknowledgement,
+so use a peripheral trace when the test needs evidence of peer receipt.
+The Linux BlueZ backend currently uses its existing write path and returns
+`Unsupported` for controlled writes.
+
+Use `BleChannelDriver::begin_read` on CoreBluetooth to start a single read and call
+`BleReadOperation::wait(slice)` as often as needed. `Ok(None)` means the slice
+expired and the read can still complete on the next wait. For a subscribed
+characteristic, choose `BleReadPolicy::MatchResponsePrefix(prefix)` only if the
+device protocol guarantees that exactly one reply begins with that prefix and
+that notifications never do. Other values continue through the notification path.
+`BleReadPolicy::PreserveNotifications` returns `Unsupported` on a subscribed
+characteristic before submitting a read. Both policies leave notifications enabled.
+
+Dropping the read handle abandons the wait. The native slot remains until the
+identifiable reply drains or the connection closes. CoreBluetooth reports both
+reads and notifications through the same callback, including payload-less errors.
+An error during a matched read goes through the notification error path because
+its origin is ambiguous. If no identifiable reply follows, the same characteristic
+remains busy until the link closes. Opt-in operations require a delegate owned
+by ALLBlue because a shared peripheral can produce callbacks from external operations.
+Keep reads, subscription changes, and writes on the affected characteristics
+inside ALLBlue while using these operations.
+
 With the IVT profile, `watch_packets` reports both the FF03 credit frame and the FF01 application packet with their characteristic UUIDs. Ordinary byte reads and byte watchers receive the FF01 payload.
 
 ## GATT Profile Resolution & CCCD Ordering

@@ -40,7 +40,7 @@ import live
 verify = load("verify-published-release")
 fixtures = load("test-resolver-faults")
 packaging = load("test-release-packaging")
-V = "0.2.1"
+V = "0.2.2"
 
 
 class NativeAndDartArchives(unittest.TestCase):
@@ -81,6 +81,54 @@ class NativeAndDartArchives(unittest.TestCase):
                     inspect.dart_archive(archive, "allblue_core")
                 with self.assertRaisesRegex(ValueError, "Missing allblue_flutter bridge"):
                     inspect.dart_archive(archive, "allblue_flutter")
+
+    def test_flutter_dry_run_uses_local_core_and_keeps_hosted_constraint(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(contextlib.chdir(root))
+        plugin = root / "allblue_flutter"
+        plugin.mkdir()
+        core = root / "allblue_core"
+        core.mkdir()
+        core_spec = core / "pubspec.yaml"
+        core_spec.write_text(f"name: allblue_core\nversion: {V}\n")
+        spec = f"name: allblue_flutter\nversion: {V}\ndependencies:\n  allblue_core: ^{V}\n"
+        (plugin / "pubspec.yaml").write_text(spec)
+        overrides = plugin / "pubspec_overrides.yaml"
+        bridge = "android/src/main/java/io/allblue/"
+        entries = ["pubspec.yaml", overrides.name]
+        for source in ("flutter/ALLBlueFlutterPlugin", "android/ALLBlueAndroidHost",
+                       "android/ALLBlueClassicBridge", "android/BleGattOperations"):
+            member = bridge + source + ".java"
+            (plugin / member).parent.mkdir(parents=True, exist_ok=True)
+            (plugin / member).write_text("class Bridge {}")
+            entries.append(member)
+        archive_list = "Creating .tar.gz stream containing:\n" + "".join(f"    | {name}\n" for name in entries)
+
+        def dry_run(args, *, cwd, **_):
+            self.assertEqual(args, ["flutter", "pub", "publish", "--dry-run", "--verbose"])
+            self.assertEqual(cwd, plugin)
+            self.assertEqual(overrides.read_text(), "dependency_overrides:\n  allblue_core:\n    path: ../allblue_core\n")
+            self.assertEqual((plugin / "pubspec.yaml").read_text(), spec)
+            return subprocess.CompletedProcess(args, 0, stdout=archive_list)
+
+        with patch.object(registries.subprocess, "run", side_effect=dry_run) as pub:
+            core_spec.write_text("name: allblue_core\nversion: 0.0.0\n")
+            with self.assertRaisesRegex(ValueError, "Expected staged allblue_core"):
+                registries.stage_dart_archive(plugin, "allblue_flutter", V)
+            pub.assert_not_called()
+            core_spec.write_text(f"name: allblue_core\nversion: {V}\n")
+            registries.stage_dart_archive(plugin, "allblue_flutter", V)
+
+        self.assertFalse(overrides.exists())
+        with tarfile.open(root / "dart-readiness/allblue_flutter.tar.gz") as archive:
+            self.assertNotIn(overrides.name, archive.getnames())
+            self.assertEqual(archive.extractfile("pubspec.yaml").read().decode(), spec)
+
+        with patch.object(registries.subprocess, "run", return_value=subprocess.CompletedProcess(
+                ["flutter"], 1, stdout="ERR : synthetic failure")):
+            with self.assertRaisesRegex(RuntimeError, "synthetic failure"):
+                registries.stage_dart_archive(plugin, "allblue_flutter", V)
+        self.assertFalse(overrides.exists())
 
 
 class CratePublishing(unittest.TestCase):
@@ -225,7 +273,7 @@ class Packages(unittest.TestCase):
             inspect.prebuilds(self.root)
 
     def test_gzip_nuget_registration(self):
-        url = "https://api.nuget.org/v3/registration5-gz-semver2/allblue/0.2.1.json"
+        url = "https://api.nuget.org/v3/registration5-gz-semver2/allblue/0.2.2.json"
         response = MagicMock(status=200, headers={"Content-Encoding": "gzip"})
         response.read.return_value = gzip.compress(b'{"listed": true}')
         with patch.dict(os.environ, {"GH_TOKEN": "fixture"}), patch.object(catalog, "urlopen") as opener:

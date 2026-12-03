@@ -1,6 +1,6 @@
 use crate::{
     config::parse_address, discovery::ScanSink, ClassicBackend, ClassicConnection, ClassicDetail,
-    ClassicDevice, ClassicEndpoint, Uuid,
+    ClassicDevice, ClassicDiscoveryOptions, ClassicEndpoint, Uuid,
 };
 use allblue_core::{DiscoveryBackend, Error, ErrorCode, Result};
 use allblue_pal::windows::{wait_overlapped_or_cancel, CancelToken, OverlappedEvent};
@@ -12,7 +12,7 @@ use std::{
     ptr::{null, null_mut},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, OnceLock,
+        Arc, Mutex, OnceLock, PoisonError,
     },
     thread,
     time::Instant,
@@ -70,25 +70,24 @@ impl ClassicBackend for WindowsRfcomm {
         enumerate(false)
     }
     fn start_scan(&self, sink: Arc<dyn ScanSink>) -> Result<Box<dyn DiscoveryBackend>> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let stopped = stop.clone();
+        let delivery = Arc::new(ScanDelivery::default());
+        let scan = delivery.clone();
         thread::Builder::new()
             .name("classic-inquiry".into())
             .spawn(move || {
                 // Each native inquiry is bounded to one 1.28-second unit. A cancelled
                 // watcher never dispatches more results or starts another inquiry.
-                while !stopped.load(Ordering::Acquire) {
+                while !scan.stopped.load(Ordering::Acquire) {
                     match enumerate(true) {
                         Ok(devices) => {
                             for device in devices {
-                                if stopped.load(Ordering::Acquire) {
+                                if !scan.dispatch(|| sink.found(device)) {
                                     return;
                                 }
-                                sink.found(device);
                             }
                         }
                         Err(error) => {
-                            sink.report_error(error);
+                            scan.dispatch(|| sink.report_error(error));
                             return;
                         }
                     }
@@ -96,8 +95,21 @@ impl ClassicBackend for WindowsRfcomm {
                     thread::park_timeout(std::time::Duration::from_secs(1));
                 }
             })
-            .map(|worker| Box::new(Inquiry { stop, worker }) as Box<dyn DiscoveryBackend>)
+            .map(|worker| Box::new(Inquiry { delivery, worker }) as Box<dyn DiscoveryBackend>)
             .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))
+    }
+    fn start_scan_with_options(
+        &self,
+        sink: Arc<dyn ScanSink>,
+        options: ClassicDiscoveryOptions,
+    ) -> Result<Box<dyn DiscoveryBackend>> {
+        if !options.include_cached {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "Windows Classic inquiry cannot guarantee live-only sightings",
+            ));
+        }
+        self.start_scan(sink)
     }
     fn connect(&self, endpoint: &ClassicEndpoint) -> Result<Arc<dyn ClassicConnection>> {
         let deadline = endpoint.deadline()?;
@@ -285,14 +297,41 @@ impl ClassicConnection for Stream {
     }
 }
 
+#[derive(Default)]
+struct ScanDelivery {
+    stopped: AtomicBool,
+    callback: Mutex<()>,
+}
+
+impl ScanDelivery {
+    fn dispatch(&self, callback: impl FnOnce()) -> bool {
+        let _callback = self.callback.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.stopped.load(Ordering::Acquire) {
+            return false;
+        }
+        callback();
+        true
+    }
+}
+
 struct Inquiry {
-    stop: Arc<AtomicBool>,
+    delivery: Arc<ScanDelivery>,
     worker: thread::JoinHandle<()>,
 }
 impl DiscoveryBackend for Inquiry {
     fn stop(&self) {
-        self.stop.store(true, Ordering::Release);
+        self.delivery.stopped.store(true, Ordering::Release);
         self.worker.thread().unpark();
+        // Wait for any callback already in progress, without joining a blocked
+        // inquiry or deadlocking a callback that stops its own scan.
+        if self.worker.thread().id() != thread::current().id() {
+            drop(
+                self.delivery
+                    .callback
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
+        }
     }
 }
 
@@ -393,4 +432,67 @@ fn services(info: &BLUETOOTH_DEVICE_INFO) -> Vec<String> {
         }
     }
     services
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{sync::mpsc, time::Duration};
+
+    const LIMIT: Duration = Duration::from_secs(2);
+
+    struct NoSightings;
+    impl ScanSink for NoSightings {
+        fn found(&self, _: ClassicDevice) {
+            panic!("strict live-only scan must not publish the inquiry batch");
+        }
+        fn report_error(&self, _: Error) {
+            panic!("strict live-only failure must be returned at startup");
+        }
+    }
+
+    #[test]
+    fn live_only_rejects_the_legacy_inquiry_provider() {
+        let options = ClassicDiscoveryOptions {
+            include_cached: false,
+        };
+        let result = WindowsRfcomm.start_scan_with_options(Arc::new(NoSightings), options);
+        assert!(matches!(result, Err(e) if e.code() == ErrorCode::Unsupported));
+    }
+
+    #[test]
+    fn stop_fences_in_progress_callback_and_suppresses_later_callbacks() {
+        let delivery = Arc::new(ScanDelivery::default());
+        let target = delivery.clone();
+        let (entered, callback_started) = mpsc::channel();
+        let (release, callback_hold) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            assert!(target.dispatch(|| {
+                assert!(entered.send(()).is_ok());
+                assert!(callback_hold.recv_timeout(LIMIT).is_ok());
+            }));
+            assert!(!target.dispatch(|| panic!("callback after stop")));
+        });
+
+        let inquiry = Inquiry {
+            delivery: delivery.clone(),
+            worker,
+        };
+        assert!(callback_started.recv_timeout(LIMIT).is_ok());
+        let (done, stopped) = mpsc::channel();
+        let stopper = thread::spawn(move || {
+            inquiry.stop();
+            assert!(done.send(()).is_ok());
+            assert!(inquiry.worker.join().is_ok());
+        });
+        let until = Instant::now() + LIMIT;
+        while !delivery.stopped.load(Ordering::Acquire) {
+            assert!(Instant::now() < until);
+            thread::yield_now();
+        }
+        assert!(matches!(stopped.try_recv(), Err(mpsc::TryRecvError::Empty)));
+        assert!(release.send(()).is_ok());
+        assert!(stopped.recv_timeout(LIMIT).is_ok());
+        assert!(stopper.join().is_ok());
+    }
 }

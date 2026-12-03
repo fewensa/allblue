@@ -2,6 +2,7 @@ use super::{
     event::Event,
     peripheral,
     read::{Action, Reads},
+    write::{Write, Writes},
 };
 use allblue_core::{Error, ErrorCode, Result};
 use allblue_pal::objc_ext::RetainedObjcPtr as Retained;
@@ -11,7 +12,9 @@ use objc2::{
     AnyThread, DefinedClass, Message,
 };
 use objc2_core_bluetooth::*;
-use objc2_foundation::{NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSString};
+use objc2_foundation::{
+    NSData, NSDictionary, NSError, NSNumber, NSObject, NSObjectProtocol, NSString,
+};
 use std::{
     cell::{Cell, RefCell},
     sync::Arc,
@@ -24,6 +27,8 @@ pub(super) struct Fields {
     pub peripheral: RefCell<Option<Retained<CBPeripheral>>>,
     pub handles: RefCell<Vec<Retained<CBCharacteristic>>>,
     pub reads: RefCell<Reads>,
+    pub writes: RefCell<Writes>,
+    operation_error: RefCell<Option<Error>>,
     pending: Cell<usize>,
     discovery_error: RefCell<Option<Error>>,
 }
@@ -204,7 +209,9 @@ define_class!(
                         .reads
                         .borrow_mut()
                         .subscription(i, notifying, status(error));
-                self.apply(i, p, c, action);
+                if let Some(action) = action {
+                    self.apply(i, p, c, action);
+                }
             }
         }
         #[unsafe(method(peripheral:didUpdateValueForCharacteristic:error:))]
@@ -221,16 +228,24 @@ define_class!(
             }
         }
         #[unsafe(method(peripheral:didWriteValueForCharacteristic:error:))]
-        fn wrote(&self, _: &CBPeripheral, _: &CBCharacteristic, error: Option<&NSError>) {
-            self.emit(Event::Write(status(error)));
+        fn wrote(&self, p: &CBPeripheral, c: &CBCharacteristic, error: Option<&NSError>) {
+            if let Some(i) = self.index(c) {
+                self.ivars()
+                    .writes
+                    .borrow_mut()
+                    .acknowledge(i, status(error));
+                self.pump_writes(p);
+            }
         }
         #[unsafe(method(peripheral:didReadRSSI:error:))]
         fn rssi(&self, _: &CBPeripheral, rssi: &NSNumber, error: Option<&NSError>) {
             self.emit(Event::Rssi(status(error).map(|()| rssi.shortValue())));
         }
         #[unsafe(method(peripheralIsReadyToSendWriteWithoutResponse:))]
-        fn ready(&self, _: &CBPeripheral) {
-            self.emit(Event::Ready(true));
+        fn ready(&self, p: &CBPeripheral) {
+            self.pump_writes(p);
+            // SAFETY: the ready delegate callback supplies the peripheral on its queue.
+            self.emit(Event::Ready(unsafe { p.canSendWriteWithoutResponse() }));
         }
     }
 );
@@ -247,6 +262,8 @@ impl Delegate {
             peripheral: Default::default(),
             handles: Default::default(),
             reads: Default::default(),
+            writes: Default::default(),
+            operation_error: Default::default(),
             pending: Cell::new(0),
             discovery_error: Default::default(),
         };
@@ -268,12 +285,86 @@ impl Delegate {
                 Action::Read => p.readValueForCharacteristic(c),
                 Action::Notify(enabled) => p.setNotifyValue_forCharacteristic(enabled, c),
                 Action::Notification(value) => self.emit(Event::Data(i, value)),
-                Action::Complete(value) => self.emit(Event::Read(i, value)),
+                Action::Complete(reply, value) => {
+                    let _ = reply.send(value);
+                }
                 Action::Subscription(result) => self.emit(Event::Subscription(result)),
             }
         }
     }
+    pub(super) fn queue_write(&self, peripheral: &CBPeripheral, write: Write) {
+        self.ivars().writes.borrow_mut().push(write);
+        self.pump_writes(peripheral);
+    }
+
+    fn pump_writes(&self, peripheral: &CBPeripheral) {
+        loop {
+            // SAFETY: All accesses to this peripheral are on its serial queue.
+            let ready = unsafe { peripheral.canSendWriteWithoutResponse() };
+            let next = self.ivars().writes.borrow_mut().next(ready);
+            let Some(write) = next else {
+                if !ready {
+                    self.emit(Event::Ready(false));
+                }
+                return;
+            };
+            let characteristic = self.ivars().handles.borrow().get(write.index).cloned();
+            let Some(characteristic) = characteristic else {
+                write.completion.finish(Err(Error::disconnected()));
+                continue;
+            };
+            let payload = NSData::with_bytes(&write.data);
+            if !write.completion.submit() {
+                continue;
+            }
+            let kind = if write.response {
+                self.ivars().writes.borrow_mut().submitted(&write);
+                CBCharacteristicWriteType::WithResponse
+            } else {
+                CBCharacteristicWriteType::WithoutResponse
+            };
+            // SAFETY: The queue owns this peripheral and its retained characteristic.
+            unsafe {
+                peripheral.writeValue_forCharacteristic_type(&payload, &characteristic, kind)
+            };
+            if !write.response {
+                write.completion.finish(Ok(write.data.len()));
+            }
+        }
+    }
+
+    pub(super) fn check_operations(&self) -> Result<()> {
+        self.ivars()
+            .operation_error
+            .borrow()
+            .clone()
+            .map_or(Ok(()), Err)
+    }
+
+    pub(super) fn resume_writes(&self) {
+        if let Some(peripheral) = self.ivars().peripheral.borrow().clone() {
+            self.pump_writes(&peripheral);
+        }
+    }
+
+    pub(super) fn close_operations(&self, error: &Error) {
+        self.ivars()
+            .operation_error
+            .borrow_mut()
+            .get_or_insert_with(|| error.clone());
+        self.ivars().reads.borrow_mut().close(error);
+        self.ivars().writes.borrow_mut().close(error);
+    }
+
     pub(super) fn emit(&self, event: Event) {
+        match &event {
+            Event::Power(Err(error)) => self.close_operations(error),
+            Event::Disconnected => self.close_operations(&Error::disconnected()),
+            Event::Resetting if self.ivars().peripheral.borrow().is_some() => {
+                self.close_operations(&Error::disconnected());
+            }
+            _ => {}
+        }
         (self.ivars().emit)(event);
     }
     pub(super) fn connect(&self, c: &CBCentralManager, p: &CBPeripheral) {

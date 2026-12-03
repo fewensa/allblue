@@ -2,7 +2,7 @@ name: allblue_core
 description: >-
   Core Dart and Flutter FFI runtime, Native Assets build hook, channel
   abstractions, and unified device models for ALLBlue.
-version: 0.2.1
+version: 0.2.2
 repository: https://github.com/fewensa/allblue/tree/main/dart/packages/allblue_core
 resolution: workspace
 

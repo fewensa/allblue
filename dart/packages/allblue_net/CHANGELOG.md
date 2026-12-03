@@ -1,3 +1,7 @@
+## 0.2.2
+
+- Synchronize package versions for ALLBlue 0.2.2.
+
 ## 0.2.1
 
 - Report unsupported Wi-Fi scan results as `WifiSecurity.unsupported` and reject joins using that security mode. Cancelled joins return `-11`.

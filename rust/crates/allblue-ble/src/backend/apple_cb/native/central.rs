@@ -2,8 +2,10 @@ use super::{
     delegate::Delegate,
     event::{Event, Peripheral},
     peripheral,
+    write::{Completion, Write},
 };
-use allblue_core::{Error, ErrorCode, Result};
+use crate::{BleReadOperation, BleReadPolicy};
+use allblue_core::{Error, ErrorCode, Result, WriteControl};
 use allblue_pal::objc_ext::RetainedObjcPtr as Retained;
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::{
@@ -11,7 +13,7 @@ use objc2::{
     AnyThread, DefinedClass,
 };
 use objc2_core_bluetooth::*;
-use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSUUID};
+use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSUUID};
 use std::sync::{Arc, Mutex};
 
 pub(super) struct Objects {
@@ -28,7 +30,7 @@ unsafe impl Send for Objects {}
 
 pub struct Central {
     pub(super) queue: DispatchRetained<DispatchQueue>,
-    pub(super) objects: Mutex<Option<Objects>>,
+    pub(super) objects: Arc<Mutex<Option<Objects>>>,
 }
 
 fn option(key: &NSString, value: bool) -> Retained<NSDictionary<NSString, AnyObject>> {
@@ -70,7 +72,7 @@ impl Central {
         });
         Self {
             queue,
-            objects: Mutex::new(objects),
+            objects: Arc::new(Mutex::new(objects)),
         }
     }
     pub(super) fn call<T: Send>(
@@ -148,6 +150,22 @@ impl Central {
             Ok(())
         })
     }
+    pub(super) fn require_exclusive_delegate(&self) -> Result<()> {
+        let objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
+        if objects
+            .as_ref()
+            .ok_or_else(closed)?
+            .peripheral_proxy
+            .is_some()
+        {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "CoreBluetooth cannot attribute callbacks on a shared peripheral delegate",
+            ));
+        }
+        Ok(())
+    }
+
     fn peripheral<T: Send>(
         &self,
         work: impl FnOnce(&CBPeripheral, &Delegate) -> Result<T> + Send,
@@ -164,6 +182,7 @@ impl Central {
             if unsafe { p.state() } != CBPeripheralState::Connected {
                 return Err(closed());
             }
+            o.delegate.check_operations()?;
             work(&p, &o.delegate)
         })
     }
@@ -193,19 +212,28 @@ impl Central {
             Ok(())
         })
     }
-    pub fn read(&self, index: usize) -> Result<()> {
-        self.peripheral(|p, d| {
+    pub fn read(&self, index: usize, policy: Option<BleReadPolicy>) -> Result<BleReadOperation> {
+        let (reply, result) = std::sync::mpsc::channel();
+        if policy.is_some() {
+            self.require_exclusive_delegate()?;
+        }
+        self.peripheral(move |p, d| {
             let handles = d.ivars().handles.borrow();
             let c = handles.get(index).ok_or_else(closed)?;
             // SAFETY: discovery retained this characteristic on the peripheral's owner queue.
             let notifying = unsafe { c.isNotifying() };
-            let action = d.ivars().reads.borrow_mut().begin(index, notifying);
+            let action = d
+                .ivars()
+                .reads
+                .borrow_mut()
+                .begin(index, notifying, policy, reply)?;
             d.apply(index, p, c, action);
             Ok(())
-        })
+        })?;
+        Ok(BleReadOperation::from_receiver(result))
     }
 
-    pub fn subscribe(&self, index: usize) -> Result<()> {
+    pub fn subscribe(&self, index: usize, arm: impl FnOnce() + Send) -> Result<()> {
         self.peripheral(|p, d| {
             let c = d
                 .ivars()
@@ -214,6 +242,8 @@ impl Central {
                 .get(index)
                 .cloned()
                 .ok_or_else(closed)?;
+            d.ivars().reads.borrow_mut().begin_subscription(index)?;
+            arm();
             // SAFETY: The handle came from characteristic discovery on this peripheral.
             unsafe {
                 p.setNotifyValue_forCharacteristic(true, &c);
@@ -221,35 +251,66 @@ impl Central {
             Ok(())
         })
     }
-    /// Returns false if the controller must signal readiness before retrying.
-    pub fn write(&self, index: usize, response: bool, data: &[u8]) -> Result<bool> {
-        self.peripheral(|p, d| {
-            let c = d
-                .ivars()
-                .handles
-                .borrow()
-                .get(index)
-                .cloned()
-                .ok_or_else(closed)?;
-            // SAFETY: The queue serializes checking capacity and submitting the owned payload
-            // against all readiness callbacks. The characteristic belongs to this peripheral.
-            unsafe {
-                if !response && !p.canSendWriteWithoutResponse() {
-                    d.emit(Event::Ready(false));
-                    return Ok(false);
+    pub fn write(
+        &self,
+        index: usize,
+        response: bool,
+        data: &[u8],
+        control: Option<&WriteControl>,
+    ) -> Result<usize> {
+        if let Some(control) = control {
+            control.check()?;
+        }
+        let completion = Arc::new(Completion::new(control.cloned()));
+        let request = Write {
+            index,
+            response,
+            data: data.to_vec(),
+            completion: completion.clone(),
+        };
+        let objects = self.objects.clone();
+        let completion_error = completion.clone();
+        let controlled = control.is_some();
+        self.queue.exec_async(move || {
+            let objects = objects.lock().unwrap_or_else(|e| e.into_inner());
+            let result = (|| {
+                let objects = objects.as_ref().ok_or_else(closed)?;
+                if controlled && objects.peripheral_proxy.is_some() {
+                    return Err(Error::new(
+                        ErrorCode::Unsupported,
+                        "CoreBluetooth cannot attribute callbacks on a shared peripheral delegate",
+                    ));
                 }
-                let kind = if response {
-                    CBCharacteristicWriteType::WithResponse
-                } else {
-                    CBCharacteristicWriteType::WithoutResponse
-                };
-                p.writeValue_forCharacteristic_type(&NSData::with_bytes(data), &c, kind);
-                if !response && !p.canSendWriteWithoutResponse() {
-                    d.emit(Event::Ready(false));
+                let delegate = &objects.delegate;
+                delegate.check_operations()?;
+                let peripheral = delegate
+                    .ivars()
+                    .peripheral
+                    .borrow()
+                    .clone()
+                    .ok_or_else(closed)?;
+                // SAFETY: all peripheral accesses are on the owner queue.
+                if unsafe { peripheral.state() } != CBPeripheralState::Connected {
+                    return Err(closed());
                 }
+                delegate.queue_write(&peripheral, request);
+                Ok(())
+            })();
+            if let Err(error) = result {
+                completion_error.finish(Err(error));
             }
-            Ok(true)
-        })
+        });
+        let result = completion.wait();
+        if result.is_err() && control.is_some() {
+            let objects = self.objects.clone();
+            self.queue.exec_async(move || {
+                let objects = objects.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(objects) = objects.as_ref() {
+                    objects.delegate.resume_writes();
+                }
+            });
+        }
+        result
     }
     pub fn close(&self) {
         self.queue.exec_sync(|| {
@@ -259,6 +320,7 @@ impl Central {
                 .unwrap_or_else(|e| e.into_inner())
                 .take();
             if let Some(o) = objects {
+                o.delegate.close_operations(&closed());
                 // SAFETY: Unregister weak delegates and cancel on the manager queue, before
                 // dropping the last owned references to the manager, peripheral, and delegate.
                 unsafe {

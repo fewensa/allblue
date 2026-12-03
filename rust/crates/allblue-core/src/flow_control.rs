@@ -1,4 +1,4 @@
-use crate::{Error, ErrorCode, RawDriver, Result};
+use crate::{Error, ErrorCode, RawDriver, Result, WriteControl};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -153,7 +153,7 @@ impl FlowGate {
     /// Waits for OS readiness and, for credit-based modes, reserves one credit.
     /// Pass a resolved mode. The permit carries the MTU at reservation time.
     pub fn reserve(&self, mode: WriteMode, timeout: Option<Duration>) -> Result<WritePermit<'_>> {
-        self.reserve_write(mode, timeout, false)
+        self.reserve_write(mode, timeout, false, None)
     }
 
     pub(crate) fn reserve_write(
@@ -161,6 +161,7 @@ impl FlowGate {
         mode: WriteMode,
         timeout: Option<Duration>,
         fallback: bool,
+        control: Option<&WriteControl>,
     ) -> Result<WritePermit<'_>> {
         let started = Instant::now();
         let mut inner = self.lock();
@@ -168,7 +169,11 @@ impl FlowGate {
             if inner.disconnected {
                 return Err(Error::disconnected());
             }
-            let ready = inner.ready;
+            if let Some(control) = control {
+                control.check()?;
+            }
+            // A controlled transport applies its operation-specific readiness at submission.
+            let ready = control.is_some() || inner.ready;
             let (balance, custom) = match mode {
                 WriteMode::IvtFf03 => (Some(&mut inner.ivt), None),
                 WriteMode::CustomFlow => {
@@ -195,7 +200,7 @@ impl FlowGate {
                     committed: false,
                 });
             }
-            inner = if let Some(timeout) = timeout {
+            let stall_remaining = if let Some(timeout) = timeout {
                 let elapsed = started.elapsed();
                 if fallback && mode == WriteMode::IvtFf03 && ready && elapsed >= timeout {
                     return Ok(WritePermit {
@@ -206,10 +211,22 @@ impl FlowGate {
                         committed: false,
                     });
                 }
-                let remaining = timeout
-                    .checked_sub(elapsed)
-                    .filter(|d| !d.is_zero())
-                    .ok_or_else(|| Error::new(ErrorCode::Timeout, "Write readiness timed out"))?;
+                Some(
+                    timeout
+                        .checked_sub(elapsed)
+                        .filter(|d| !d.is_zero())
+                        .ok_or_else(|| {
+                            Error::new(ErrorCode::Timeout, "Write readiness timed out")
+                        })?,
+                )
+            } else {
+                None
+            };
+            let wait = control.map_or(stall_remaining, |control| {
+                let slice = control.wait_slice();
+                Some(stall_remaining.map_or(slice, |remaining| remaining.min(slice)))
+            });
+            inner = if let Some(remaining) = wait {
                 self.changed
                     .wait_timeout(inner, remaining)
                     .unwrap_or_else(PoisonError::into_inner)
@@ -246,9 +263,8 @@ impl WritePermit<'_> {
         self.finish(driver.write_packet(packet))
     }
     pub(crate) fn finish(mut self, result: Result<usize>) -> Result<usize> {
-        let written = result?;
-        self.committed = true;
-        Ok(written)
+        self.committed = result.as_ref().err().is_none_or(|e| e.delivery_unknown());
+        result
     }
 }
 
