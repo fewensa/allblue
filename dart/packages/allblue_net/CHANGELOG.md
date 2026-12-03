@@ -1,3 +1,7 @@
+## Unreleased
+
+- Release completed Dart TCP write callbacks immediately after flush settles, while still interrupting an active write on close, EOF or reset.
+
 ## 0.2.3
 
 - Add the opt-in `DartTcpChannel` API via `allblue_net_io.dart` on Dart VM
