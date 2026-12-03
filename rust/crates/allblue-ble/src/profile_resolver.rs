@@ -43,7 +43,7 @@ impl Characteristic {
         self.properties & (Self::NOTIFY | Self::INDICATE) != 0
     }
 
-    fn write_property(&self, mode: WritePropertyMode) -> Option<WritePropertyMode> {
+    pub(crate) fn write_property(&self, mode: WritePropertyMode) -> Option<WritePropertyMode> {
         use WritePropertyMode::*;
         if mode != WithResponse && self.properties & Self::WRITE_WITHOUT_RESPONSE != 0 {
             Some(WithoutResponse)
@@ -189,6 +189,14 @@ pub fn resolve_gatt_profile(
                         endpoint.flow_uuid,
                     )
                 })
+        }
+        BleProfile::Auto
+            if endpoint.service_selection_order
+                == crate::BleServiceSelectionOrder::DeclarationOrder =>
+        {
+            services
+                .iter()
+                .find_map(|s| s.known().or_else(|| s.generic()))
         }
         BleProfile::Auto => [FF00, FSC, NUS]
             .into_iter()

@@ -20,13 +20,19 @@ struct NetDiscoveryConfig {
     std::vector<std::string> mdns_service_types;
     std::vector<std::pair<std::string, uint16_t>> tcp_candidates;
     std::string mdns_destination;
+    bool deduplicate_responses = true;
 };
 
 namespace detail {
+inline NetDetail copy_resolved_detail(const allblue_net_detail_t& n) {
+    auto result = NetDetail::copy(n);
+    result.service_instance_name = optional_string(allblue_net_service_instance_name(&n));
+    return result;
+}
 template<class Subscription>
 Result<Subscription> discover_net(const NetDiscoveryConfig& config,
                                   std::function<void(const NetDetail&)> callback) noexcept {
-    using Callbacks = DiscoveryCallbacks<NetDetail, allblue_net_detail_t, NetDetail::copy>;
+    using Callbacks = DiscoveryCallbacks<NetDetail, allblue_net_detail_t, copy_resolved_detail>;
     return attempt([&]() -> Result<Subscription> {
         std::vector<allblue_udp_probe_t> probes;
         std::vector<allblue_net_candidate_t> candidates;
@@ -43,7 +49,8 @@ Result<Subscription> discover_net(const NetDiscoveryConfig& config,
         allblue_net_discovery_options_t options{
             sizeof(options), config.bind ? &binding : nullptr, probes.data(), probes.size(),
             services.data(), services.size(), candidates.data(), candidates.size(),
-            config.mdns_destination.empty() ? nullptr : config.mdns_destination.c_str()
+            config.mdns_destination.empty() ? nullptr : config.mdns_destination.c_str(),
+            static_cast<uint8_t>(!config.deduplicate_responses)
         };
         return discover<Subscription, allblue_discoverer_t>(
             Callbacks{{}, std::move(callback)}, [&](auto, auto notify, void* ctx, auto out) {

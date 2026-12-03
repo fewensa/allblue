@@ -130,7 +130,6 @@ pub(super) fn join(worker: std::thread::JoinHandle<()>) {
 pub(super) fn listen(
     backend: &super::adapter::LinuxBluezBackend,
     timeout: Duration,
-    value_path: Option<&str>,
 ) -> Result<(Connection, MatchRule<'static>)> {
     let bus = backend.bus(timeout)?;
     let daemon = bus
@@ -139,15 +138,9 @@ pub(super) fn listen(
     let (owner,): (String,) = daemon
         .method_call("org.freedesktop.DBus", "GetNameOwner", (BLUEZ,))
         .map_err(error)?;
-    let mut rule = MatchRule::new()
+    let rule = MatchRule::new()
         .with_type(MessageType::Signal)
         .with_strict_sender(owner);
-    if let Some(path) = value_path {
-        rule = rule
-            .with_path(path.to_owned())
-            .with_interface(PROPERTIES)
-            .with_member("PropertiesChanged");
-    }
     bus.inner
         .add_match_no_cb(&rule.match_str())
         .map_err(error)?;
@@ -167,9 +160,9 @@ impl Listener {
     ) -> Result<Self> {
         let stopped = Arc::new(AtomicBool::new(false));
         let stopping = stopped.clone();
-        let worker = std::thread::Builder::new()
-            .name("bluez-signals".into())
-            .spawn(move || {
+        let worker = allblue_core::spawn_worker(
+            Some("bluez-signals"),
+            Box::new(move || {
                 while !stopping.load(Ordering::Acquire) {
                     match bus
                         .inner
@@ -184,8 +177,9 @@ impl Listener {
                         }
                     }
                 }
-            })
-            .map_err(io)?;
+            }),
+        )
+        .map_err(io)?;
         Ok(Self {
             stopped,
             worker: Some(worker),

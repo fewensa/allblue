@@ -138,6 +138,9 @@ impl allblue_ble::ScanSink for RadioSink {
 }
 #[cfg(feature = "classic")]
 impl allblue_classic::discovery::ScanSink for RadioSink {
+    fn complete(&self) {
+        self.0.complete();
+    }
     fn found(&self, device: allblue_classic::ClassicDevice) {
         self.0.push_device(device.into());
     }

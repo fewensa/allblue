@@ -64,12 +64,16 @@ pub fn devices(
 }
 
 pub trait ScanSink: Send + Sync {
+    fn complete(&self) {}
     fn found(&self, device: ClassicDevice);
     fn report_error(&self, error: Error);
 }
 
 struct FilteredScan(Arc<dyn DiscoverySink>, Option<DeviceFilter>);
 impl ScanSink for FilteredScan {
+    fn complete(&self) {
+        self.0.complete();
+    }
     fn found(&self, device: ClassicDevice) {
         let device = device.into();
         if self.1.as_ref().is_none_or(|f| f(&device)) {
@@ -85,10 +89,32 @@ pub fn discover(
     backend: &dyn ClassicBackend,
     filter: Option<DeviceFilter>,
 ) -> Result<DeviceWatcher> {
+    discover_with_options(backend, filter, Default::default())
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ClassicDiscoveryOptions {
+    pub include_cached: bool,
+}
+impl Default for ClassicDiscoveryOptions {
+    fn default() -> Self {
+        Self {
+            include_cached: true,
+        }
+    }
+}
+
+pub fn discover_with_options(
+    backend: &dyn ClassicBackend,
+    filter: Option<DeviceFilter>,
+    options: ClassicDiscoveryOptions,
+) -> Result<DeviceWatcher> {
     DeviceWatcher::open(256, None, |sink| {
         let sink = Arc::new(FilteredScan(sink, filter));
-        for device in backend.devices()? {
-            sink.found(device);
+        if options.include_cached {
+            for device in backend.devices()? {
+                sink.found(device);
+            }
         }
         backend.start_scan(sink)
     })
@@ -111,7 +137,7 @@ pub(crate) mod bluez {
         channel::{BusType, Channel},
         Path,
     };
-    use std::{thread, time::Duration};
+    use std::time::Duration;
 
     const BLUEZ: &str = "org.bluez";
     const ADAPTER: &str = "org.bluez.Adapter1";
@@ -123,9 +149,11 @@ pub(crate) mod bluez {
 
     fn device(p: &Props) -> Option<ClassicDevice> {
         // BlueZ provides Class for BR/EDR devices. LE-only peers carry Appearance instead.
-        let Property::Uint32(class) = *p.get("Class")? else {
-            return None;
+        let class = match p.get("Class") {
+            Some(Property::Uint32(class)) => Some(*class),
+            _ => None,
         };
+        let mut spp = false;
         let mut spp_uuids = Vec::new();
         for text in p
             .get("UUIDs")
@@ -144,11 +172,15 @@ pub(crate) mod bluez {
             };
             if let Some(uuid) = uuid {
                 if uuid == crate::SPP_STANDARD_UUID {
+                    spp = true;
                     spp_uuids.insert(0, uuid.to_string());
                 } else {
                     spp_uuids.push(uuid.to_string());
                 }
             }
+        }
+        if class.is_none() && !spp {
+            return None;
         }
         Some(ClassicDevice {
             id: p.get("Address")?.text()?.to_owned(),
@@ -158,7 +190,7 @@ pub(crate) mod bluez {
                 .or_else(|| p.get("Name")?.text())
                 .map(str::to_owned),
             detail: ClassicDetail {
-                class_of_device: Some(class),
+                class_of_device: class,
                 paired: p.get("Paired").and_then(Property::flag).unwrap_or(false),
                 rssi: p.get("RSSI").and_then(Property::rssi),
                 spp_uuids,
@@ -188,7 +220,6 @@ pub(crate) mod bluez {
     fn assigned_classic_services_are_preserved_with_spp_first() {
         let props: Props = [
             ("Address".into(), Property::String("peer".into())),
-            ("Class".into(), Property::Uint32(1)),
             (
                 "UUIDs".into(),
                 Property::Strings(
@@ -205,6 +236,7 @@ pub(crate) mod bluez {
         ]
         .into_iter()
         .collect();
+        assert!(device(&props).is_some_and(|p| p.detail.class_of_device.is_none()));
         let services = device(&props)
             .map(|p| p.detail.spp_uuids)
             .unwrap_or_default();
@@ -241,6 +273,16 @@ pub(crate) mod bluez {
         fn stop(&self) {
             let _ = self.0.wake();
         }
+    }
+
+    fn inquiry_ended(msg: &dbus::Message, owner: &str) -> bool {
+        msg.msg_type() == dbus::MessageType::Signal
+            && msg.sender().as_deref() == Some(owner)
+            && msg.interface().as_deref() == Some("org.freedesktop.DBus.Properties")
+            && msg.member().as_deref() == Some("PropertiesChanged")
+            && msg.read2::<String, Props>().is_ok_and(|(iface, props)| {
+                iface == ADAPTER && props.get("Discovering").and_then(Property::flag) == Some(false)
+            })
     }
 
     fn sighting(bus: &Connection, msg: dbus::Message, owner: &str) -> Option<ClassicDevice> {
@@ -320,11 +362,17 @@ pub(crate) mod bluez {
         }
         let wake = Arc::new(WakePipe::new().map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?);
         let stop = wake.clone();
-        thread::Builder::new()
-            .name("classic-inquiry".into())
-            .spawn(move || {
+        allblue_core::spawn_worker(
+            Some("classic-inquiry"),
+            Box::new(move || {
                 if let Err(e) = crate::backend::linux_bluez::process_bus(&bus, &stop, |msg| {
-                    if let Some(peer) = sighting(&bus, msg, &owner) {
+                    if inquiry_ended(&msg, &owner) {
+                        adapters.retain(|a| msg.path().as_deref() != Some(a.as_str()));
+                        if adapters.is_empty() {
+                            sink.complete();
+                            let _ = stop.wake();
+                        }
+                    } else if let Some(peer) = sighting(&bus, msg, &owner) {
                         sink.found(peer);
                     }
                 }) {
@@ -335,8 +383,9 @@ pub(crate) mod bluez {
                     let _: std::result::Result<(), _> =
                         proxy.method_call(ADAPTER, "StopDiscovery", ());
                 }
-            })
-            .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
+            }),
+        )
+        .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
         Ok(Box::new(Scan(wake)))
     }
 }

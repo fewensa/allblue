@@ -98,7 +98,160 @@ fn udp_preserves_large_small_and_empty_datagrams() -> Result<(), Box<dyn std::er
             got = packets.try_next().ok().flatten();
             got.is_some()
         });
-        assert_eq!(got.ok_or("missing datagram")?.data, data);
+        let packet = got.ok_or("missing datagram")?;
+        assert_eq!(packet.remote_ip.as_deref(), Some("127.0.0.1"));
+        assert_eq!(packet.remote_port, Some(peer.local_addr()?.port()));
+        assert_eq!(packet.source_address, Some(peer.local_addr()?.to_string()));
+        assert_eq!(packet.data, data);
     }
+    Ok(())
+}
+
+#[test]
+fn delayed_reader_preserves_open_and_half_closed_bursts() -> Result<(), Box<dyn std::error::Error>>
+{
+    let bytes: Vec<_> = (0..1_048_576u32)
+        .map(|i| (i ^ (i >> 8) ^ (i >> 16)) as u8)
+        .collect();
+    for half_close in [false, true] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let ch = TcpChannelDriver::open(
+            TcpEndpoint::new("127.0.0.1", listener.local_addr()?.port()),
+            Default::default(),
+        )?;
+        let (mut peer, _) = listener.accept()?;
+        let (tx, rx) = mpsc::channel();
+        let data = bytes.clone();
+        let writer = std::thread::spawn(move || -> std::io::Result<()> {
+            peer.set_write_timeout(Some(LIMIT))?;
+            peer.write_all(&data)?;
+            if half_close {
+                peer.shutdown(std::net::Shutdown::Write)?;
+            }
+            let _ = rx.recv_timeout(LIMIT);
+            Ok(())
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        let mut received = vec![0; bytes.len()];
+        let mut n = 0;
+        let start = Instant::now();
+        while n < received.len() {
+            n += if half_close {
+                ch.try_read(&mut received[n..])?
+            } else {
+                ch.read(&mut received[n..], Some(LIMIT))?
+            };
+            assert!(start.elapsed() < LIMIT);
+            std::thread::yield_now();
+        }
+        assert!(received == bytes);
+        assert_eq!(ch.dropped_inbound_bytes(), 0);
+        tx.send(())?;
+        writer.join().map_err(|_| "peer panicked")??;
+    }
+    Ok(())
+}
+
+#[test]
+fn reset_preserves_socket_error_and_fin_closes_cleanly() -> Result<(), Box<dyn std::error::Error>> {
+    for reset in [false, true] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let ch = TcpChannelDriver::open(
+            TcpEndpoint::new("127.0.0.1", listener.local_addr()?.port()),
+            Default::default(),
+        )?;
+        let (peer, _) = listener.accept()?;
+        let bytes = ch.watch();
+        let packets = ch.watch_packets();
+        if reset {
+            socket2::SockRef::from(&peer).set_linger(Some(Duration::ZERO))?;
+        } else {
+            peer.shutdown(std::net::Shutdown::Write)?;
+        }
+        drop(peer);
+        let error = ch
+            .read(&mut [0], Some(LIMIT))
+            .err()
+            .ok_or("expected terminal error")?;
+        let code = if reset {
+            allblue_core::ErrorCode::Io
+        } else {
+            allblue_core::ErrorCode::Disconnected
+        };
+        assert_eq!(error.code(), code);
+        assert_eq!(ch.terminal_error().is_some(), reset);
+        if reset {
+            assert_eq!(
+                std::io::Error::from_raw_os_error(error.os_error().ok_or("missing errno")?).kind(),
+                std::io::ErrorKind::ConnectionReset
+            );
+        }
+        wait(|| packets.try_next().is_err());
+        assert_eq!(
+            packets
+                .try_next()
+                .err()
+                .ok_or("expected terminal error")?
+                .code(),
+            code
+        );
+        assert_eq!(
+            bytes
+                .try_read(&mut [0])
+                .err()
+                .ok_or("expected terminal error")?
+                .code(),
+            code
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn receive_only_udp_retains_each_sender() -> Result<(), Box<dyn std::error::Error>> {
+    let local = (Ipv4Addr::LOCALHOST, 0);
+    let port = UdpSocket::bind(local)?.local_addr()?.port();
+    let ch = UdpChannelDriver::open(UdpEndpoint::listen(port), Default::default())?;
+    let packets = ch.watch_packets();
+    let peers = [UdpSocket::bind(local)?, UdpSocket::bind(local)?];
+    for (peer, data) in peers.iter().zip([&[0][..], &[1, 2]]) {
+        peer.send_to(data, (Ipv4Addr::LOCALHOST, port))?;
+        let mut packet = None;
+        wait(|| {
+            packet = packets.try_next().ok().flatten();
+            packet.is_some()
+        });
+        let packet = packet.ok_or("missing sender")?;
+        assert_eq!(packet.data, data);
+        assert_eq!(packet.remote_ip.as_deref(), Some("127.0.0.1"));
+        assert_eq!(packet.remote_port, Some(peer.local_addr()?.port()));
+    }
+    Ok(())
+}
+
+#[test]
+fn late_subscriber_reads_entire_burst_after_fin() -> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let ch = TcpChannelDriver::open(
+        TcpEndpoint::new("127.0.0.1", listener.local_addr()?.port()),
+        Default::default(),
+    )?;
+    let (mut peer, _) = listener.accept()?;
+    let data: Vec<_> = (0..1_048_576u32).map(|i| (i ^ (i >> 9)) as u8).collect();
+    let payload = data.clone();
+    let writer = std::thread::spawn(move || peer.write_all(&payload));
+    std::thread::sleep(Duration::from_millis(500));
+    let watch = ch.open_doorbell_watcher(1, None)?;
+    let mut got = vec![0; data.len()];
+    let mut count = 0;
+    let start = Instant::now();
+    while count < got.len() {
+        count += watch.try_read(&mut got[count..])?;
+        assert!(start.elapsed() < LIMIT);
+        std::thread::yield_now();
+    }
+    writer.join().map_err(|_| "peer panicked")??;
+    assert!(data == got);
+    assert_eq!(ch.dropped_inbound_bytes(), 0);
     Ok(())
 }

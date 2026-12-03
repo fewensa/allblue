@@ -98,17 +98,47 @@ define_class!(
             }
         }
         #[unsafe(method(centralManager:didConnectPeripheral:))]
-        fn connected(&self, _: &CBCentralManager, _: &CBPeripheral) {
+        fn connected(&self, _: &CBCentralManager, p: &CBPeripheral) {
+            if !self
+                .ivars()
+                .peripheral
+                .borrow()
+                .as_ref()
+                .is_some_and(|peer| std::ptr::eq(&**peer, p))
+            {
+                return;
+            }
+
             self.emit(Event::Connected(Ok(())));
         }
         #[unsafe(method(centralManager:didFailToConnectPeripheral:error:))]
-        fn failed(&self, _: &CBCentralManager, _: &CBPeripheral, error: Option<&NSError>) {
+        fn failed(&self, _: &CBCentralManager, p: &CBPeripheral, error: Option<&NSError>) {
+            if !self
+                .ivars()
+                .peripheral
+                .borrow()
+                .as_ref()
+                .is_some_and(|peer| std::ptr::eq(&**peer, p))
+            {
+                return;
+            }
+
             self.emit(Event::Connected(Err(status(error).err().unwrap_or_else(
                 || Error::new(ErrorCode::Io, "Bluetooth connection failed"),
             ))));
         }
         #[unsafe(method(centralManager:didDisconnectPeripheral:error:))]
-        fn lost(&self, _: &CBCentralManager, _: &CBPeripheral, _: Option<&NSError>) {
+        fn lost(&self, _: &CBCentralManager, p: &CBPeripheral, _: Option<&NSError>) {
+            if !self
+                .ivars()
+                .peripheral
+                .borrow()
+                .as_ref()
+                .is_some_and(|peer| std::ptr::eq(&**peer, p))
+            {
+                return;
+            }
+
             self.emit(Event::Disconnected);
         }
     }

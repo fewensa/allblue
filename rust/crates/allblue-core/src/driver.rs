@@ -8,6 +8,9 @@ pub trait InboundSink: Send + Sync + 'static {
     fn push_packet(&self, bytes: &[u8], _source: crate::PacketSource) {
         self.push_data(bytes);
     }
+    fn push_datagram(&self, bytes: &[u8], _remote: std::net::SocketAddr) {
+        self.push_data(bytes);
+    }
     fn push_flow_control(&self, bytes: &[u8]);
     fn push_flow_packet(&self, bytes: &[u8], _source: crate::PacketSource) {
         self.push_flow_control(bytes);
@@ -15,6 +18,9 @@ pub trait InboundSink: Send + Sync + 'static {
     fn notify_write_ready(&self);
     fn notify_state_changed(&self, state: ConnectionState);
     fn report_error(&self, err: Error);
+    fn report_terminal_error(&self, err: Error) {
+        self.report_error(err);
+    }
 }
 
 pub trait RawDriver: Send + Sync + Any {
@@ -28,10 +34,23 @@ pub trait RawDriver: Send + Sync + Any {
 
 /// Discovery callbacks may outlive the watcher that started the scan.
 pub trait DiscoverySink: Send + Sync + 'static {
+    fn complete(&self) {}
     fn push_device(&self, device: ALLBlueDevice);
     fn report_error(&self, err: Error);
 }
 
 pub trait DiscoveryBackend: Send + Sync + 'static {
     fn stop(&self);
+}
+
+/// Start a transport worker using a common thread entry point across backends.
+pub fn spawn_worker(
+    name: Option<&str>,
+    run: Box<dyn FnOnce() + Send>,
+) -> std::io::Result<std::thread::JoinHandle<()>> {
+    let mut builder = std::thread::Builder::new();
+    if let Some(name) = name {
+        builder = builder.name(name.to_owned());
+    }
+    builder.spawn(run)
 }

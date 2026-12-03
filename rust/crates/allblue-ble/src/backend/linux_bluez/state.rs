@@ -18,6 +18,7 @@ struct Status {
 }
 
 pub(super) struct Link {
+    pub notifications: Mutex<Vec<(String, crate::NotificationHandler)>>,
     pub wake: WakePipe,
     pub mtu: AtomicUsize,
     status: Mutex<Status>,
@@ -27,6 +28,7 @@ pub(super) struct Link {
 impl Link {
     pub fn new() -> Result<Self> {
         Ok(Self {
+            notifications: Mutex::default(),
             wake: WakePipe::new().map_err(bus::io)?,
             mtu: AtomicUsize::new(23),
             status: Mutex::default(),
@@ -112,13 +114,32 @@ impl Link {
                     }
                 }
             }
-            (Some(PROPERTIES), Some("PropertiesChanged"))
-                if message.path().is_some_and(|p| &*p == path) =>
-            {
+            (Some(PROPERTIES), Some("PropertiesChanged")) => {
+                let Some(source) = message.path() else { return };
+                let handler = if &*source != path {
+                    let handler = lock(&self.notifications)
+                        .iter()
+                        .find(|(p, _)| p == &*source)
+                        .map(|(_, f)| f.clone());
+                    if handler.is_none() {
+                        return;
+                    }
+                    handler
+                } else {
+                    None
+                };
                 let Ok((iface, props, invalid)) = message.read3::<String, Props, Vec<String>>()
                 else {
                     return;
                 };
+                if iface == bus::CHARACTERISTIC {
+                    if let (Some(handler), Some(allblue_pal::bluez::Property::Bytes(bytes))) =
+                        (handler, props.get("Value"))
+                    {
+                        handler(bytes);
+                    }
+                    return;
+                }
                 if iface != DEVICE {
                     return;
                 }

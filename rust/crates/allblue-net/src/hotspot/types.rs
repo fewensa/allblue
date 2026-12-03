@@ -26,12 +26,61 @@ pub enum WifiSecurity {
     Wpa2Personal,
     Wpa3Personal,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum WifiBand {
+    #[default]
+    Unknown,
+    Band2Ghz,
+    Band5Ghz,
+    Band6Ghz,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WifiRadioInfo {
+    pub bssid: Option<String>,
+    pub rssi_dbm: Option<i16>,
+    pub frequency_mhz: Option<u32>,
+    pub seen_timestamp_ms: Option<u64>,
+}
+impl WifiRadioInfo {
+    pub fn band(&self) -> WifiBand {
+        match self.frequency_mhz {
+            Some(2400..=2500) => WifiBand::Band2Ghz,
+            Some(4900..=5900) => WifiBand::Band5Ghz,
+            Some(5925..=7125) => WifiBand::Band6Ghz,
+            _ => WifiBand::Unknown,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct WifiAccessPoint {
+    pub radio: WifiRadioInfo,
     pub ssid: String,
     pub security: WifiSecurity,
 }
+/// One-shot cancellation shared by the caller and any pending join.
+#[derive(Clone, Default)]
+pub struct WifiJoinCancellation(std::sync::Arc<std::sync::atomic::AtomicBool>);
+impl WifiJoinCancellation {
+    pub fn cancel(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+    pub(crate) fn check(&self) -> Result<()> {
+        if self.is_cancelled() {
+            Err(Error::new(ErrorCode::Disconnected, "Wi-Fi join cancelled"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
 pub struct WifiHotspotConfig {
+    pub cancellation: Option<WifiJoinCancellation>,
     pub ssid: SsidMatch,
     pub passphrase: Option<String>,
     pub security: WifiSecurity,
@@ -43,6 +92,7 @@ impl WifiHotspotConfig {
         Self {
             ssid,
             passphrase: None,
+            cancellation: None,
             security: WifiSecurity::Open,
             join_once: true,
             timeout: Duration::from_secs(30),
@@ -51,6 +101,7 @@ impl WifiHotspotConfig {
 }
 #[derive(Clone, Debug)]
 pub struct WifiHotspotInfo {
+    pub radio: WifiRadioInfo,
     pub ssid: String,
     pub local_ip: IpAddr,
     pub prefix_len: u8,
@@ -117,6 +168,9 @@ impl WifiHotspot {
                 ))
             }
         }
+        if let Some(cancel) = &cfg.cancellation {
+            cancel.check()?;
+        }
         platform::connect(cfg)
     }
 }
@@ -131,6 +185,7 @@ pub(super) fn info(ssid: String, bind: NetworkBinding) -> Result<WifiHotspotInfo
         crate::discovery::interfaces::routes::gateway(i.binding.interface_index.unwrap_or(0))
             .map_err(crate::socket_sys::error)?;
     Ok(WifiHotspotInfo {
+        radio: WifiRadioInfo::default(),
         ssid,
         local_ip: i
             .binding
@@ -140,4 +195,18 @@ pub(super) fn info(ssid: String, bind: NetworkBinding) -> Result<WifiHotspotInfo
         gateway_ip,
         binding: i.binding,
     })
+}
+
+impl std::ops::Deref for WifiAccessPoint {
+    type Target = WifiRadioInfo;
+    fn deref(&self) -> &WifiRadioInfo {
+        &self.radio
+    }
+}
+
+impl std::ops::Deref for WifiHotspotInfo {
+    type Target = WifiRadioInfo;
+    fn deref(&self) -> &WifiRadioInfo {
+        &self.radio
+    }
 }

@@ -32,7 +32,7 @@ impl Default for ChannelConfig {
     fn default() -> Self {
         Self {
             ring_capacity: crate::DEFAULT_RING_CAPACITY,
-            overflow_policy: OverflowPolicy::DropOldest,
+            overflow_policy: OverflowPolicy::TransportDefault,
             write_mode: WriteMode::Chunked,
             override_chunk_size: None,
             ivt_fallback_on_credit_timeout: false,
@@ -100,6 +100,8 @@ impl WriteGate {
 pub(crate) struct ChannelShared {
     state: AtomicStateCell,
     driver: OnceLock<Box<dyn RawDriver>>,
+    reliable_stream: bool,
+    terminal: OnceLock<Option<Error>>,
     driver_closed: AtomicBool,
     write_gate: WriteGate,
     flow: FlowGate,
@@ -123,13 +125,19 @@ impl ChannelShared {
     }
 
     pub(crate) fn close(&self) -> Result<()> {
+        self.close_with_error(None)
+    }
+
+    fn close_with_error(&self, cause: Option<Error>) -> Result<()> {
+        let error = self.terminal.get_or_init(|| cause);
         self.state.transition(ConnectionState::Disconnected);
         self.ring.close();
         self.flow.disconnect();
         self.write_gate.wake();
         #[cfg(feature = "async")]
         self.readers.wake();
-        self.hub.close();
+        self.hub
+            .finish(error.as_ref().unwrap_or(&Error::disconnected()));
         if let Some(driver) = self.driver.get() {
             if !self.driver_closed.swap(true, Ordering::AcqRel) {
                 return driver.close();
@@ -138,8 +146,11 @@ impl ChannelShared {
         Ok(())
     }
 
-    fn push_packet(&self, bytes: &[u8], source: Option<crate::PacketSource>) {
-        self.hub.push_packet(bytes, source);
+    fn push_packet(&self, bytes: &[u8], meta: crate::PacketMetadata) {
+        if self.reliable_stream && !self.ring.wait_for_consumer() {
+            return;
+        }
+        self.hub.publish_packet(bytes, meta);
         #[cfg(feature = "async")]
         if self.config.overflow_policy == OverflowPolicy::Block {
             // Publish progress to async readers before waiting for more space.
@@ -157,7 +168,10 @@ impl ChannelShared {
         self.readers.wake();
     }
 
-    pub(crate) fn write(&self, mut data: &[u8], mode: WriteMode) -> Result<()> {
+    pub(crate) fn write(&self, data: &[u8], mode: WriteMode) -> Result<()> {
+        self.write_using(data, mode, &|driver, chunk| driver.write_packet(chunk))
+    }
+    fn write_using(&self, mut data: &[u8], mode: WriteMode, send: &PacketWriter<'_>) -> Result<()> {
         let _turn = self.write_gate.enter(&self.state)?;
         let driver = self.driver.get().ok_or_else(Error::disconnected)?;
         let mut written = 0;
@@ -190,7 +204,7 @@ impl ChannelShared {
                 permit.peer_mtu(),
             )
             .map_err(|e| e.with_bytes_written(written))?;
-            let n = permit.write_packet(driver.as_ref(), chunk).map_err(|e| {
+            let n = permit.finish(send(driver.as_ref(), chunk)).map_err(|e| {
                 let progress = written + e.bytes_written().min(chunk.len());
                 e.with_bytes_written(progress)
             })?;
@@ -214,23 +228,54 @@ struct WeakChannelSink(Weak<ChannelShared>);
 impl InboundSink for WeakChannelSink {
     fn push_data(&self, bytes: &[u8]) {
         if let Some(shared) = self.0.upgrade() {
-            shared.push_packet(bytes, None);
+            shared.push_packet(bytes, Default::default());
         }
     }
     fn push_packet(&self, bytes: &[u8], source: crate::PacketSource) {
         if let Some(shared) = self.0.upgrade() {
-            shared.push_packet(bytes, Some(source));
+            shared.push_packet(
+                bytes,
+                crate::PacketMetadata {
+                    source: Some(source),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+    fn push_datagram(&self, bytes: &[u8], remote: std::net::SocketAddr) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.push_packet(
+                bytes,
+                crate::PacketMetadata {
+                    remote: Some(remote),
+                    ..Default::default()
+                },
+            );
         }
     }
     fn push_flow_control(&self, bytes: &[u8]) {
         if let Some(shared) = self.0.upgrade() {
             shared.flow.on_flow_frame(bytes);
+            shared.hub.publish_packet(
+                bytes,
+                crate::PacketMetadata {
+                    kind: crate::PacketKind::FlowControl,
+                    ..Default::default()
+                },
+            );
         }
     }
     fn push_flow_packet(&self, bytes: &[u8], source: crate::PacketSource) {
         if let Some(shared) = self.0.upgrade() {
             shared.flow.on_flow_frame(bytes);
-            shared.hub.push_flow_packet(bytes, source);
+            shared.hub.publish_packet(
+                bytes,
+                crate::PacketMetadata {
+                    kind: crate::PacketKind::FlowControl,
+                    source: Some(source),
+                    remote: None,
+                },
+            );
         }
     }
     fn notify_write_ready(&self) {
@@ -251,6 +296,11 @@ impl InboundSink for WeakChannelSink {
             self.notify_state_changed(ConnectionState::Disconnected);
         }
     }
+    fn report_terminal_error(&self, err: Error) {
+        if let Some(shared) = self.0.upgrade() {
+            let _ = shared.close_with_error(Some(err));
+        }
+    }
 }
 
 /// The last channel handle closes even if a driver callback is still using the sink.
@@ -267,6 +317,7 @@ impl Drop for ChannelOwner {
 #[derive(Clone)]
 pub struct Channel(Arc<ChannelOwner>);
 
+type PacketWriter<'a> = dyn Fn(&dyn RawDriver, &[u8]) -> Result<usize> + 'a;
 type DataCallback = Box<dyn Fn(&[u8]) + Send + Sync>;
 type Doorbell = Box<dyn Fn() + Send + Sync>;
 
@@ -275,24 +326,41 @@ impl Channel {
     where
         F: FnOnce(Arc<dyn InboundSink>) -> Result<Box<dyn RawDriver>>,
     {
-        let channel = Self::connecting(config);
+        Self::open_inner(config, false, factory)
+    }
+    /// Open a byte-stream transport. Buffer the first read in its producer until
+    /// a pull reader or subscriber is ready, then apply bounded backpressure.
+    pub fn open_stream_with<F>(config: ChannelConfig, factory: F) -> Result<Self>
+    where
+        F: FnOnce(Arc<dyn InboundSink>) -> Result<Box<dyn RawDriver>>,
+    {
+        let reliable = config.overflow_policy == OverflowPolicy::Block;
+        Self::open_inner(config, reliable, factory)
+    }
+    fn open_inner<F>(config: ChannelConfig, reliable_stream: bool, factory: F) -> Result<Self>
+    where
+        F: FnOnce(Arc<dyn InboundSink>) -> Result<Box<dyn RawDriver>>,
+    {
+        let channel = Self::connecting(config, reliable_stream);
         let sink = WeakChannelSink(Arc::downgrade(channel.shared()));
         let driver = factory(Arc::new(sink))?;
         channel.install(driver)?;
         Ok(channel)
     }
 
-    fn connecting(mut config: ChannelConfig) -> Self {
+    fn connecting(mut config: ChannelConfig, reliable_stream: bool) -> Self {
         let flow = FlowGate::new(false, config.ivt_initial_credits, config.ivt_initial_mtu);
         flow.set_custom_flow(config.custom_flow.take());
         let shared = Arc::new(ChannelShared {
             state: AtomicStateCell::new(ConnectionState::Connecting),
             driver: OnceLock::new(),
+            reliable_stream,
+            terminal: OnceLock::new(),
             driver_closed: AtomicBool::new(false),
             write_gate: WriteGate::default(),
             flow,
             ring: RingBuffer::new(config.ring_capacity, config.overflow_policy),
-            hub: WatchHub::default(),
+            hub: WatchHub::new(reliable_stream),
             config,
             #[cfg(feature = "async")]
             readers: Default::default(),
@@ -336,20 +404,34 @@ impl Channel {
         self.shared().write(data, mode)
     }
 
+    /// Serialize and pace a message using a transport-specific packet operation.
+    pub fn write_using(&self, data: &[u8], mode: WriteMode, send: &PacketWriter<'_>) -> Result<()> {
+        self.shared().write_using(data, mode, send)
+    }
+
     pub fn write_report(&self, data: &[u8], mode: WriteMode) -> Result<usize> {
         self.write(data, mode).map(|()| data.len())
     }
 
     pub fn read(&self, buf: &mut [u8], timeout: Option<Duration>) -> Result<usize> {
-        self.shared().ring.read(buf, timeout)
+        self.shared()
+            .ring
+            .read(buf, timeout)
+            .map_err(|e| self.read_error(e))
     }
 
     pub fn read_exact(&self, buf: &mut [u8], timeout: Duration) -> Result<()> {
-        self.shared().ring.read_exact(buf, timeout)
+        self.shared()
+            .ring
+            .read_exact(buf, timeout)
+            .map_err(|e| self.read_error(e))
     }
 
     pub fn try_read(&self, buf: &mut [u8]) -> Result<usize> {
-        self.shared().ring.try_read(buf)
+        self.shared()
+            .ring
+            .try_read(buf)
+            .map_err(|e| self.read_error(e))
     }
 
     pub fn clear_read_buffer(&self) {
@@ -360,17 +442,45 @@ impl Channel {
         self.shared().ring.dropped_inbound_bytes()
     }
 
+    fn subscribed<T>(&self, watcher: T) -> T {
+        if self.shared().reliable_stream {
+            self.shared().ring.subscribe();
+        }
+        watcher
+    }
+
     pub fn watch(&self) -> Watcher {
-        self.shared().hub.watch()
+        self.subscribed(self.shared().hub.watch())
     }
     /// Includes source-tagged BLE flow-control notifications (such as FF03).
     /// The byte stream and byte watchers receive only application data.
     pub fn watch_packets(&self) -> crate::PacketWatcher {
-        self.shared().hub.watch_packets()
+        self.subscribed(self.shared().hub.watch_packets())
     }
 
     pub fn watch_packets_with_callback(&self, callback: crate::PacketCallback) -> Result<u64> {
-        self.shared().hub.watch_packets_with_callback(callback)
+        self.watch_packet_details(Box::new(move |bytes, meta| {
+            if meta.kind == crate::PacketKind::Data {
+                callback(bytes, meta.source);
+            }
+        }))
+    }
+
+    pub fn watch_packet_details(&self, callback: crate::PacketDetailCallback) -> Result<u64> {
+        self.shared()
+            .hub
+            .watch_packet_details(callback)
+            .map(|w| self.subscribed(w))
+    }
+    pub fn terminal_error(&self) -> Option<Error> {
+        self.shared().terminal.get().and_then(Clone::clone)
+    }
+    fn read_error(&self, e: Error) -> Error {
+        if e.code() == ErrorCode::Disconnected {
+            self.terminal_error().unwrap_or(e)
+        } else {
+            e
+        }
     }
 
     pub fn watch_state(&self) -> StateWatcher {
@@ -390,7 +500,10 @@ impl Channel {
     }
 
     pub fn watch_with_callback(&self, callback: DataCallback) -> Result<u64> {
-        self.shared().hub.watch_with_callback(callback)
+        self.shared()
+            .hub
+            .watch_with_callback(callback)
+            .map(|w| self.subscribed(w))
     }
     pub fn watch_state_with_callback(
         &self,
@@ -406,7 +519,10 @@ impl Channel {
         capacity: usize,
         bell: Option<Doorbell>,
     ) -> Result<Watcher> {
-        self.shared().hub.open_doorbell_watcher(capacity, bell)
+        self.shared()
+            .hub
+            .open_doorbell_watcher(capacity, bell)
+            .map(|w| self.subscribed(w))
     }
     pub fn open_state_watcher(&self, capacity: usize, bell: Option<Doorbell>) -> StateWatcher {
         self.shared().hub.open_state_watcher(capacity, bell)

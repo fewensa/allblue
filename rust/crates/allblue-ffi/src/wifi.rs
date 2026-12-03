@@ -7,10 +7,74 @@ use {
     std::{ffi::CString, time::Duration},
 };
 
+pub struct WifiCancellation {
+    #[cfg(feature = "net")]
+    token: WifiJoinCancellation,
+}
+#[no_mangle]
+pub extern "C" fn allblue_wifi_cancellation_new() -> *mut WifiCancellation {
+    Box::into_raw(Box::new(WifiCancellation {
+        #[cfg(feature = "net")]
+        token: WifiJoinCancellation::default(),
+    }))
+}
+/// Signal all joins using this token. Keep the token live through connect and cancel.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_wifi_cancel(token: *const WifiCancellation) {
+    #[cfg(feature = "net")]
+    // SAFETY: caller keeps its token live for the duration of this call.
+    if let Some(handle) = unsafe { token.as_ref() } {
+        handle.token.cancel();
+    }
+    #[cfg(not(feature = "net"))]
+    let _ = token;
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_wifi_cancellation_free(token: *mut WifiCancellation) {
+    if !token.is_null() {
+        // SAFETY: the caller releases the owned token once, after all borrowers finish.
+        drop(unsafe { Box::from_raw(token) });
+    }
+}
 /// Opaque owned radio association.
 pub struct WifiSession {
     #[cfg(feature = "net")]
     session: WifiHotspotSession,
+}
+#[repr(C)]
+struct WithRadio<T> {
+    base: T,
+    radio: allblue_wifi_radio_t,
+}
+#[cfg(feature = "net")]
+fn radio(info: &WifiRadioInfo, bssid: Option<&CString>) -> allblue_wifi_radio_t {
+    allblue_wifi_radio_t {
+        bssid: bssid.map_or(ptr::null(), |s| s.as_ptr()),
+        band: info.band() as u8,
+        has_rssi: info.rssi_dbm.is_some().into(),
+        rssi_dbm: info.rssi_dbm.unwrap_or_default(),
+        frequency_mhz: info.frequency_mhz.unwrap_or_default(),
+        has_timestamp: info.seen_timestamp_ms.is_some().into(),
+        seen_timestamp_ms: info.seen_timestamp_ms.unwrap_or_default(),
+    }
+}
+/// Borrow radio measurements from the original scan callback pointer until return.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_wifi_access_point_radio(
+    ap: *const allblue_wifi_access_point_t,
+) -> *const allblue_wifi_radio_t {
+    // SAFETY: the callback pointer identifies the first field of a live WithRadio.
+    unsafe { ap.cast::<WithRadio<allblue_wifi_access_point_t>>().as_ref() }
+        .map_or(ptr::null(), |p| &p.radio)
+}
+/// Borrow radio measurements from the original link callback pointer until return.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_wifi_info_radio(
+    info: *const allblue_wifi_info_t,
+) -> *const allblue_wifi_radio_t {
+    // SAFETY: the callback pointer identifies the first field of a live WithRadio.
+    unsafe { info.cast::<WithRadio<allblue_wifi_info_t>>().as_ref() }
+        .map_or(ptr::null(), |p| &p.radio)
 }
 #[cfg(feature = "net")]
 fn notify(info: &WifiHotspotInfo, callback: allblue_wifi_info_fn, ctx: *mut c_void) -> Result<()> {
@@ -20,8 +84,10 @@ fn notify(info: &WifiHotspotInfo, callback: allblue_wifi_info_fn, ctx: *mut c_vo
     let local = cstr(info.local_ip.to_string())?;
     let name = info.binding.interface_name.clone().map(cstr).transpose()?;
     let gateway = info.gateway_ip.map(|ip| cstr(ip.to_string())).transpose()?;
-    cb(
-        &allblue_wifi_info_t {
+    let bssid = info.bssid.clone().map(cstr).transpose()?;
+    let full = WithRadio {
+        radio: radio(&info.radio, bssid.as_ref()),
+        base: allblue_wifi_info_t {
             ssid: ssid.as_ptr(),
             prefix_len: info.prefix_len,
             gateway_ip: gateway.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
@@ -32,8 +98,8 @@ fn notify(info: &WifiHotspotInfo, callback: allblue_wifi_info_fn, ctx: *mut c_vo
                 network_handle: info.binding.android_network_handle.unwrap_or(0),
             },
         },
-        ctx,
-    );
+    };
+    cb(std::ptr::from_ref(&full).cast(), ctx);
     Ok(())
 }
 /// Each access point is borrowed during its synchronous callback.
@@ -49,13 +115,15 @@ pub extern "C" fn allblue_wifi_scan(
             let cb = callback.ok_or_else(|| invalid("Missing access point callback"))?;
             for ap in WifiHotspot::scan_access_points(Duration::from_millis(timeout_ms.into()))? {
                 let ssid = CString::new(ap.ssid).map_err(|_| invalid("Invalid SSID"))?;
-                cb(
-                    &allblue_wifi_access_point_t {
+                let bssid = ap.radio.bssid.as_deref().and_then(|s| CString::new(s).ok());
+                let full = WithRadio {
+                    radio: radio(&ap.radio, bssid.as_ref()),
+                    base: allblue_wifi_access_point_t {
                         ssid: ssid.as_ptr(),
                         security: ap.security as i32,
                     },
-                    ctx,
-                )
+                };
+                cb(std::ptr::from_ref(&full).cast(), ctx);
             }
             Ok(())
         }
@@ -110,6 +178,7 @@ pub unsafe extern "C" fn allblue_wifi_connect(
                 } else {
                     SsidMatch::Prefix(ssid)
                 });
+                cfg.cancellation = o.cancellation.as_ref().map(|handle| handle.token.clone());
                 cfg.passphrase = crate::net::text(o.passphrase)?;
                 cfg.security = match o.security {
                     0 => WifiSecurity::Open,

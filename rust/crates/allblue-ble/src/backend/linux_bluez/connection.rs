@@ -1,6 +1,6 @@
 use super::adapter::LinuxBluezBackend;
 use super::bus::Options;
-use super::bus::{self, Connection, Props, CHARACTERISTIC, DEVICE};
+use super::bus::{self, Connection, CHARACTERISTIC, DEVICE};
 use super::objects::{self, Table};
 use super::socket::{self, Writer};
 use super::state::{lock, Link};
@@ -8,19 +8,18 @@ use crate::{BleConnection, DiscoveredService, NotificationHandler, Uuid, WritePr
 use allblue_core::{Error, ErrorCode, InboundSink, Result};
 use allblue_pal::unix::OwnedFd;
 use dbus::blocking::{stdintf::org_freedesktop_dbus::Properties, Proxy, SyncConnection};
-use std::collections::BTreeMap;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
 struct Resources {
     monitor: Option<bus::Listener>,
-    fallback: BTreeMap<String, bus::Listener>,
-    readers: BTreeMap<String, JoinHandle<()>>,
+    flow: Option<Uuid>,
+    data_uses_signals: bool,
+    reader: Option<(String, std::thread::JoinHandle<()>)>,
     // A profile normally writes to one characteristic. Keep negative acquisition
     // results as well, so unsupported sockets fall back without another bus call.
     writers: Vec<(String, Option<Arc<Writer>>)>,
@@ -28,7 +27,6 @@ struct Resources {
 }
 
 pub(super) struct GattConnection {
-    backend: LinuxBluezBackend,
     bus: Connection,
     device: String,
     table: Table,
@@ -63,7 +61,6 @@ impl GattConnection {
         let (device, props) = objects::device(&initial, &adapter, id)?;
         let connected = objects::flag(props, "Connected");
         let mut connection = Self {
-            backend: backend.clone(),
             bus,
             device,
             table: Table::default(),
@@ -78,7 +75,7 @@ impl GattConnection {
                 .call::<_, ()>(&connection.device, DEVICE, "Connect", ())?;
         }
 
-        let (signal_bus, iterator) = bus::listen(backend, remaining(deadline)?, None)?;
+        let (signal_bus, iterator) = bus::listen(backend, remaining(deadline)?)?;
         let path = connection.device.clone();
         let state = connection.link.clone();
         lock(&connection.handles).monitor =
@@ -101,24 +98,6 @@ impl GattConnection {
             connection.link.wait(revision, deadline)?;
         }
     }
-
-    fn listen_value(&self, path: &str, handler: NotificationHandler) -> Result<bus::Listener> {
-        let (bus, iterator) = bus::listen(&self.backend, Duration::from_secs(10), Some(path))?;
-        let link = self.link.clone();
-        bus::Listener::spawn(bus, iterator, move |message| {
-            let Ok(message) = message else {
-                link.end(true);
-                return;
-            };
-            if let Ok((iface, props, _)) = message.read3::<String, Props, Vec<String>>() {
-                if iface == CHARACTERISTIC {
-                    if let Some(allblue_pal::bluez::Property::Bytes(bytes)) = props.get("Value") {
-                        handler(bytes);
-                    }
-                }
-            }
-        })
-    }
 }
 
 impl BleConnection for GattConnection {
@@ -131,6 +110,13 @@ impl BleConnection for GattConnection {
         self.link.attach(sink)
     }
 
+    fn order_notifications(&self, flow: Uuid, data: Uuid) {
+        let mut handles = lock(&self.handles);
+        handles.flow = Some(flow);
+        handles.data_uses_signals =
+            flow == Uuid::assigned(0xff03) && data == Uuid::assigned(0xff01);
+    }
+
     fn subscribe(
         &self,
         service: Uuid,
@@ -141,24 +127,38 @@ impl BleConnection for GattConnection {
         let proxy = self.bus.proxy(path);
         let mut handles = lock(&self.handles);
         self.link.revision()?;
-        if handles.readers.contains_key(path) || handles.fallback.contains_key(path) {
+        if handles.reader.as_ref().is_some_and(|(p, _)| p == path)
+            || lock(&self.link.notifications)
+                .iter()
+                .any(|(p, _)| p == path)
+        {
             return Err(Error::new(
                 ErrorCode::Busy,
                 "GATT notifications already enabled",
             ));
         }
-        if let Some((fd, mtu)) = acquire(&proxy, "AcquireNotify")? {
-            self.link.update_mtu(mtu);
-            let worker = socket::receive(fd, mtu, self.link.clone(), handler)?;
-            handles.readers.insert(path.to_owned(), worker);
+        // Separate acquired sockets cannot encode cross-characteristic arrival order.
+        // Multi-characteristic channels use the connection monitor's ordered D-Bus queue.
+        let acquired = if handles.data_uses_signals
+            || handles.flow == Some(characteristic)
+            || handles.reader.is_some()
+        {
+            None
         } else {
-            let listener = self.listen_value(path, handler)?;
+            acquire(&proxy, "AcquireNotify")?
+        };
+        if let Some((fd, mtu)) = acquired {
+            self.link.update_mtu(mtu);
+            handles.reader = Some((
+                path.to_owned(),
+                socket::receive(fd, mtu, self.link.clone(), handler)?,
+            ));
+        } else {
+            lock(&self.link.notifications).push((path.to_owned(), handler));
             if let Err(e) = proxy.method_call::<(), _, _, _>(CHARACTERISTIC, "StartNotify", ()) {
-                drop(handles);
-                drop(listener);
+                lock(&self.link.notifications).retain(|(p, _)| p != path);
                 return Err(bus::error(e));
             }
-            handles.fallback.insert(path.to_owned(), listener);
         }
         Ok(())
     }
@@ -265,14 +265,14 @@ impl BleConnection for GattConnection {
         drop(handles.writers);
         drop(handles.active_writer);
         let mut result = Ok(());
-        for (path, listener) in handles.fallback {
+        let notifications = std::mem::take(&mut *lock(&self.link.notifications));
+        for (path, _) in notifications {
             let stop = self
                 .bus
                 .call::<_, ()>(&path, CHARACTERISTIC, "StopNotify", ());
             result = result.and(stop);
-            drop(listener);
         }
-        for worker in handles.readers.into_values() {
+        if let Some((_, worker)) = handles.reader {
             bus::join(worker);
         }
         drop(handles.monitor);

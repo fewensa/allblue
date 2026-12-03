@@ -10,10 +10,16 @@ use std::{
 };
 
 pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
-    let rows = nm(
+    scan_join(timeout, None)
+}
+fn scan_join(
+    timeout: Duration,
+    cancel: Option<&WifiJoinCancellation>,
+) -> Result<Vec<WifiAccessPoint>> {
+    let rows = command::nm_join(
         &[
             "--fields",
-            "SECURITY,SSID",
+            "BSSID,FREQ,SECURITY,SSID",
             "device",
             "wifi",
             "list",
@@ -22,11 +28,13 @@ pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
         ],
         timeout,
         None,
+        cancel,
     )?;
     Ok(rows
         .lines()
         .filter_map(|r| {
-            let (security, ssid) = r.split_once(':')?;
+            let (radio, rest) = radio_row(r)?;
+            let (security, ssid) = rest.split_once(':')?;
             if ssid.is_empty() {
                 return None;
             }
@@ -38,12 +46,28 @@ pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
                 WifiSecurity::Open
             };
             Some(WifiAccessPoint {
+                radio,
                 ssid: ssid.into(),
                 security,
             })
         })
         .collect())
 }
+// nmcli runs with --escape no. BSSID has a fixed width and SSID is always last.
+fn radio_row(row: &str) -> Option<(WifiRadioInfo, &str)> {
+    let (bssid, tail) = row.split_at_checked(17)?;
+    let (frequency, rest) = tail.strip_prefix(':')?.split_once(':')?;
+    let frequency_mhz = frequency.split_ascii_whitespace().next()?.parse().ok();
+    Some((
+        WifiRadioInfo {
+            bssid: Some(bssid.into()),
+            frequency_mhz,
+            ..Default::default()
+        },
+        rest,
+    ))
+}
+
 fn link_info(ssid: String, name: &str) -> Result<WifiHotspotInfo> {
     let mut details = types::info(
         ssid,
@@ -73,7 +97,7 @@ pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
     let rows = nm(
         &[
             "--fields",
-            "IN-USE,DEVICE,SSID",
+            "IN-USE,BSSID,FREQ,DEVICE,SSID",
             "device",
             "wifi",
             "list",
@@ -84,8 +108,12 @@ pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
         None,
     )?;
     for row in rows.lines() {
-        if let Some((name, ssid)) = row.strip_prefix("*:").and_then(|r| r.split_once(':')) {
-            return link_info(ssid.into(), name).map(Some);
+        if let Some((radio, rest)) = row.strip_prefix("*:").and_then(radio_row) {
+            if let Some((name, ssid)) = rest.split_once(':') {
+                let mut info = link_info(ssid.into(), name)?;
+                info.radio = radio;
+                return Ok(Some(info));
+            }
         }
     }
     Ok(None)
@@ -94,7 +122,7 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let ssid = match &cfg.ssid {
         SsidMatch::Exact(s) => s.clone(),
         SsidMatch::Prefix(_) => {
-            scan(cfg.timeout)?
+            scan_join(cfg.timeout, cfg.cancellation.as_ref())?
                 .into_iter()
                 .find(|ap| cfg.ssid.matches(&ap.ssid) && ap.security == cfg.security)
                 .ok_or_else(|| Error::new(ErrorCode::NotFound, "No matching access point"))?
@@ -137,9 +165,14 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             },
         ])
     }
-    nm(&args, cfg.timeout, None)?;
+    if let Err(e) = command::nm_join(&args, cfg.timeout, None, cfg.cancellation.as_ref()) {
+        if cfg.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
+            let _ = nm(&["connection", "delete", "id", &profile], cfg.timeout, None);
+        }
+        return Err(e);
+    }
     let activate = || {
-        nm(
+        command::nm_join(
             &[
                 "connection",
                 "up",
@@ -150,8 +183,9 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             ],
             cfg.timeout,
             cfg.passphrase.as_deref(),
+            cfg.cancellation.as_ref(),
         )?;
-        let name = nm(
+        let name = command::nm_join(
             &[
                 "--get-values",
                 "GENERAL.DEVICES",
@@ -162,8 +196,15 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             ],
             cfg.timeout,
             None,
+            cfg.cancellation.as_ref(),
         )?;
-        link_info(ssid, name.trim())
+        if let Some(info) = current()?
+            .filter(|i| i.binding.interface_name.as_deref() == Some(name.trim()) && i.ssid == ssid)
+        {
+            Ok(info)
+        } else {
+            link_info(ssid, name.trim())
+        }
     };
     match activate() {
         Ok(details) => Ok(WifiHotspotSession::new(details, move || {

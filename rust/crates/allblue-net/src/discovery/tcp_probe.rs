@@ -29,36 +29,39 @@ pub(super) fn start(
             scan.clone(),
             next.clone(),
         );
-        std::thread::Builder::new().spawn(move || {
-            while scan.running() {
-                let Some((host, port)) = candidates.get(next.fetch_add(1, Ordering::Relaxed))
-                else {
-                    break;
-                };
-                let Ok(addrs) = (host.as_str(), *port).to_socket_addrs() else {
-                    continue;
-                };
-                for addr in addrs {
-                    for link in links.iter().filter(|i| {
-                        i.binding
-                            .local_ip
-                            .is_some_and(|v| v.is_ipv4() == addr.is_ipv4())
-                    }) {
-                        if !scan.running() {
-                            return;
-                        }
-                        let probe =
-                            socket_sys::socket(addr, Type::STREAM, Some(&link.binding), None)
-                                .and_then(|s| {
-                                    s.connect_timeout(&addr.into(), Duration::from_millis(500))
-                                });
-                        if probe.is_ok() {
-                            scan.emit(detail(addr, NetProtocol::Tcp, &link.binding));
+        allblue_core::spawn_worker(
+            None,
+            Box::new(move || {
+                while scan.running() {
+                    let Some((host, port)) = candidates.get(next.fetch_add(1, Ordering::Relaxed))
+                    else {
+                        break;
+                    };
+                    let Ok(addrs) = (host.as_str(), *port).to_socket_addrs() else {
+                        continue;
+                    };
+                    for addr in addrs {
+                        for link in links.iter().filter(|i| {
+                            i.binding
+                                .local_ip
+                                .is_some_and(|v| v.is_ipv4() == addr.is_ipv4())
+                        }) {
+                            if !scan.running() {
+                                return;
+                            }
+                            let probe =
+                                socket_sys::socket(addr, Type::STREAM, Some(&link.binding), None)
+                                    .and_then(|s| {
+                                        s.connect_timeout(&addr.into(), Duration::from_millis(500))
+                                    });
+                            if probe.is_ok() {
+                                scan.emit(detail(addr, NetProtocol::Tcp, &link.binding));
+                            }
                         }
                     }
                 }
-            }
-        })?;
+            }),
+        )?;
     }
     Ok(())
 }

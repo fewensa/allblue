@@ -1,10 +1,11 @@
 language = "C"
-line_length = 148
+line_length = 185
 include_guard = "ALLBLUE_H"
 cpp_compat = true
 usize_is_size_t = true
 style = "both"
 documentation = true
+documentation_style = "c99"
 no_includes = true
 sys_includes = ["stddef.h", "stdint.h"]
 after_includes = """
@@ -80,11 +81,21 @@ typedef enum allblue_usb_backend_t {
     ALLBLUE_USB_BACKEND_LIBUSB   = 3,
 } allblue_usb_backend_t;
 
+typedef enum allblue_packet_kind_t { ALLBLUE_PACKET_DATA, ALLBLUE_PACKET_FLOW_CONTROL } allblue_packet_kind_t;
+typedef enum allblue_wifi_band_t { ALLBLUE_WIFI_BAND_UNKNOWN, ALLBLUE_WIFI_BAND_2GHZ, ALLBLUE_WIFI_BAND_5GHZ, ALLBLUE_WIFI_BAND_6GHZ } allblue_wifi_band_t;
+typedef enum allblue_overflow_policy_t { ALLBLUE_OVERFLOW_DEFAULT, ALLBLUE_OVERFLOW_BLOCK, ALLBLUE_OVERFLOW_DROP_OLDEST, ALLBLUE_OVERFLOW_DROP_NEWEST } allblue_overflow_policy_t;
+typedef enum allblue_ble_service_order_t { ALLBLUE_BLE_AUTO_ORDER, ALLBLUE_BLE_DECLARATION_ORDER } allblue_ble_service_order_t;
+typedef enum allblue_usb_zlp_t { ALLBLUE_USB_ZLP_IGNORE, ALLBLUE_USB_ZLP_EMIT_EMPTY, ALLBLUE_USB_ZLP_CLOSE } allblue_usb_zlp_t;
+
 typedef allblue_conn_state_t allblue_state_t;
 """
 
 
+[fn]
+args = "horizontal"
+
 [export.rename]
+"WifiCancellation" = "allblue_wifi_cancellation_t"
 "WifiSession" = "allblue_wifi_session_t"
 "ChannelHandle" = "allblue_channel"
 "WatcherHandle" = "allblue_watcher"

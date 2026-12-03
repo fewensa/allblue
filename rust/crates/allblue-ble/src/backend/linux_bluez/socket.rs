@@ -11,7 +11,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc,
 };
-use std::thread::{Builder, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 fn poll(fd: &OwnedFd, link: &Link, events: i16, deadline: Option<Instant>) -> Result<i16> {
@@ -30,9 +30,9 @@ pub(super) fn receive(
     link: Arc<Link>,
     handler: NotificationHandler,
 ) -> Result<JoinHandle<()>> {
-    Builder::new()
-        .name("bluez-notify".into())
-        .spawn(move || {
+    allblue_core::spawn_worker(
+        Some("bluez-notify"),
+        Box::new(move || {
             let mut buffer = vec![0; usize::from(mtu).max(23)];
             while let Ok(events) = poll(&fd, &link, libc::POLLIN | libc::POLLRDHUP, None) {
                 if events & libc::POLLIN != 0 {
@@ -47,8 +47,9 @@ pub(super) fn receive(
                 }
             }
             link.end(true);
-        })
-        .map_err(bus::io)
+        }),
+    )
+    .map_err(bus::io)
 }
 
 fn writable(fd: &OwnedFd, link: &Link, deadline: Option<Instant>) -> Result<bool> {
@@ -74,9 +75,9 @@ impl Writer {
         let stopping = retired.clone();
         // Keep one parked worker for the lease. A burst needs only one pending POLLOUT wait.
         let (requests, waits) = mpsc::sync_channel(1);
-        let worker = Builder::new()
-            .name("bluez-write-ready".into())
-            .spawn(move || {
+        let worker = allblue_core::spawn_worker(
+            Some("bluez-write-ready"),
+            Box::new(move || {
                 while waits.recv().is_ok() {
                     let ready = writable(&poll_fd, &link, None);
                     if stopping.load(Ordering::Acquire) {
@@ -88,8 +89,9 @@ impl Writer {
                     }
                     link.ready();
                 }
-            })
-            .map_err(bus::io)?;
+            }),
+        )
+        .map_err(bus::io)?;
         Ok(Self {
             fd,
             retired,

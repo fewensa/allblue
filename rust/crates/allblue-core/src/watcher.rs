@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 mod packets;
-pub use packets::{Packet, PacketCallback, PacketSource, PacketWatcher};
+pub use packets::{
+    Packet, PacketCallback, PacketDetailCallback, PacketKind, PacketMetadata, PacketSource,
+    PacketWatcher,
+};
 
 const DEFAULT_CAPACITY: usize = 256;
 type Doorbell = Box<dyn Fn() + Send + Sync>;
@@ -17,100 +20,12 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-struct Items<T> {
-    fifo: VecDeque<T>,
-    terminal: Option<Error>,
-}
-
-/// Capacity counts events. A slow consumer loses its oldest queued event.
-struct Queue<T> {
-    capacity: usize,
-    items: Mutex<Items<T>>,
-    changed: Condvar,
-    bell: Option<Doorbell>,
-    #[cfg(feature = "async")]
-    waker: atomic_waker::AtomicWaker,
-}
-
-impl<T> Queue<T> {
-    fn new(capacity: usize, bell: Option<Doorbell>) -> Arc<Self> {
-        Arc::new(Self {
-            capacity: if capacity == 0 {
-                DEFAULT_CAPACITY
-            } else {
-                capacity
-            },
-            items: Mutex::new(Items {
-                fifo: VecDeque::new(),
-                terminal: None,
-            }),
-            changed: Condvar::new(),
-            bell,
-            #[cfg(feature = "async")]
-            waker: atomic_waker::AtomicWaker::new(),
-        })
-    }
-
-    fn update(&self, item: Option<T>, terminal: Option<Error>) {
-        let mut items = lock(&self.items);
-        if items.terminal.is_some() {
-            return;
-        }
-        let ring = items.fifo.is_empty() || terminal.is_some();
-        if let Some(item) = item {
-            if items.fifo.len() == self.capacity {
-                items.fifo.pop_front();
-            }
-            items.fifo.push_back(item);
-        }
-        items.terminal = terminal;
-        drop(items);
-        self.changed.notify_all();
-        #[cfg(feature = "async")]
-        self.waker.wake();
-        if ring {
-            if let Some(bell) = &self.bell {
-                bell();
-            }
-        }
-    }
-
-    fn try_next(&self) -> Result<Option<T>> {
-        let mut items = lock(&self.items);
-        if let Some(item) = items.fifo.pop_front() {
-            return Ok(Some(item));
-        }
-        match &items.terminal {
-            Some(err) => Err(err.clone()),
-            None => Ok(None),
-        }
-    }
-
-    fn next(&self) -> Option<T> {
-        self.changed
-            .wait_while(lock(&self.items), |i| {
-                i.fifo.is_empty() && i.terminal.is_none()
-            })
-            .unwrap_or_else(PoisonError::into_inner)
-            .fifo
-            .pop_front()
-    }
-
-    #[cfg(feature = "async")]
-    fn poll(&self, cx: &mut std::task::Context<'_>) -> std::task::Poll<Option<T>> {
-        use std::task::Poll;
-        self.waker.register(cx.waker());
-        match self.try_next() {
-            Ok(Some(item)) => Poll::Ready(Some(item)),
-            Ok(None) => Poll::Pending,
-            Err(_) => Poll::Ready(None),
-        }
-    }
-}
+mod queue;
+use queue::Queue;
 
 #[derive(Clone, Copy)]
 enum Event<'a> {
-    Data(&'a [u8], Option<PacketSource>, bool),
+    Data(&'a [u8], PacketMetadata),
     State(ConnectionState),
     Device(&'a ALLBlueDevice),
     End {
@@ -130,11 +45,12 @@ struct Entry {
 struct Registry {
     entries: Arc<Vec<Arc<Entry>>>,
     last_id: u64,
-    closed: bool,
+    closed: Option<Error>,
 }
 
 #[derive(Default)]
 struct Shared {
+    reliable: bool,
     active_watchers: AtomicUsize,
     registry: Mutex<Registry>,
     drain_cv: Condvar,
@@ -166,8 +82,8 @@ impl Drop for Invocation<'_> {
 impl Shared {
     fn add(&self, dispatch: impl Fn(Event<'_>) + Send + Sync + 'static) -> Result<u64> {
         let mut reg = lock(&self.registry);
-        if reg.closed {
-            return Err(Error::disconnected());
+        if let Some(error) = &reg.closed {
+            return Err(error.clone());
         }
         let id = reg
             .last_id
@@ -209,7 +125,7 @@ impl Shared {
             // Reserve only the callback about to run. An earlier callback can
             // synchronously cancel another entry in this same snapshot.
             let reg = lock(&self.registry);
-            if reg.closed || !entry.active.load(Ordering::Relaxed) {
+            if reg.closed.is_some() || !entry.active.load(Ordering::Relaxed) {
                 continue;
             }
             entry.in_flight.fetch_add(1, Ordering::Relaxed);
@@ -262,7 +178,7 @@ impl Shared {
     fn close(&self, error: &Error) {
         let entries = {
             let mut reg = lock(&self.registry);
-            reg.closed = true;
+            reg.closed.get_or_insert_with(|| error.clone());
             reg.entries.clone()
         };
         for entry in entries.iter() {
@@ -283,12 +199,18 @@ impl Shared {
 pub struct WatchHub(Arc<Shared>);
 
 impl WatchHub {
+    pub(crate) fn new(reliable: bool) -> Self {
+        Self(Arc::new(Shared {
+            reliable,
+            ..Default::default()
+        }))
+    }
     pub fn active_watchers(&self) -> usize {
         self.0.active_watchers.load(Ordering::Acquire)
     }
 
     pub fn push_data(&self, bytes: &[u8]) {
-        self.push_packet(bytes, None);
+        self.publish_packet(bytes, PacketMetadata::default());
     }
 
     pub fn push_state(&self, state: ConnectionState) {
@@ -299,6 +221,9 @@ impl WatchHub {
         }
     }
 
+    pub(crate) fn finish(&self, error: &Error) {
+        self.0.close(error);
+    }
     pub fn close(&self) {
         self.0.close(&Error::disconnected());
     }
@@ -308,7 +233,14 @@ impl WatchHub {
 
     pub fn watch_with_callback(&self, cb: DataCallback) -> Result<u64> {
         self.0.add(move |event| {
-            if let Event::Data(bytes, _, false) = event {
+            if let Event::Data(
+                bytes,
+                PacketMetadata {
+                    kind: PacketKind::Data,
+                    ..
+                },
+            ) = event
+            {
                 if !bytes.is_empty() {
                     cb(bytes);
                 }
@@ -346,10 +278,14 @@ impl WatchHub {
     }
 
     fn data_queue(&self, capacity: usize, bell: Option<Doorbell>) -> Subscription<VecDeque<u8>> {
-        Subscription::new(self, capacity, bell, |event| match event {
-            Event::Data(bytes, _, false) if !bytes.is_empty() => {
-                Some(VecDeque::from(bytes.to_vec()))
-            }
+        Subscription::new(self, capacity, bell, self.0.reliable, |event| match event {
+            Event::Data(
+                bytes,
+                PacketMetadata {
+                    kind: PacketKind::Data,
+                    ..
+                },
+            ) if !bytes.is_empty() => Some(VecDeque::from(bytes.to_vec())),
             _ => None,
         })
     }
@@ -367,6 +303,7 @@ impl WatchHub {
             self,
             capacity,
             on_readable,
+            false,
             |event| match event {
                 Event::State(s) => Some(s),
                 Event::End {
@@ -389,9 +326,10 @@ impl<T: Send + 'static> Subscription<T> {
         hub: &WatchHub,
         capacity: usize,
         bell: Option<Doorbell>,
+        block: bool,
         convert: fn(Event<'_>) -> Option<T>,
     ) -> Self {
-        let queue = Queue::new(capacity, bell);
+        let queue = Queue::new(capacity, bell, block);
         let target = queue.clone();
         let id = hub.0.add(move |event| {
             let item = convert(event);
@@ -457,6 +395,9 @@ impl Watcher {
                 items.fifo.pop_front();
             }
         }
+        if written > 0 && self.0.queue.block {
+            self.0.queue.changed.notify_all();
+        }
         if written == 0 && !buf.is_empty() {
             if let Some(err) = &items.terminal {
                 return Err(err.clone());
@@ -481,6 +422,9 @@ pub struct DeviceWatcher {
 }
 
 impl DiscoverySink for Shared {
+    fn complete(&self) {
+        self.close(&Error::disconnected());
+    }
     fn push_device(&self, device: ALLBlueDevice) {
         self.publish(Event::Device(&device));
     }
@@ -496,10 +440,11 @@ impl DeviceWatcher {
         start: impl FnOnce(Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>>,
     ) -> Result<Self> {
         let hub = WatchHub::default();
-        let subscription = Subscription::new(&hub, capacity, on_readable, |event| match event {
-            Event::Device(device) => Some(device.clone()),
-            _ => None,
-        });
+        let subscription =
+            Subscription::new(&hub, capacity, on_readable, false, |event| match event {
+                Event::Device(device) => Some(device.clone()),
+                _ => None,
+            });
         let backend = start(hub.0)?;
         Ok(Self {
             subscription,

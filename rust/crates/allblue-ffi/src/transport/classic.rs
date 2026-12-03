@@ -8,6 +8,9 @@ use std::time::Duration;
 
 struct Sink(Arc<dyn DiscoverySink>);
 impl ScanSink for Sink {
+    fn complete(&self) {
+        self.0.complete();
+    }
     fn found(&self, device: ClassicDevice) {
         self.0.push_device(device.into());
     }
@@ -21,14 +24,20 @@ fn native() -> NativeBackend {
 
 pub(super) const HOOKS: Hooks = Hooks {
     snapshot: || allblue_classic::devices(&native(), None),
-    start: |sink| {
-        let backend = native();
+    start: |sink| start(sink, true),
+};
+pub(super) fn start(
+    sink: Arc<dyn DiscoverySink>,
+    include_cached: bool,
+) -> Result<Box<dyn DiscoveryBackend>> {
+    let backend = native();
+    if include_cached {
         for device in allblue_classic::devices(&backend, None)? {
             sink.push_device(device);
         }
-        backend.start_scan(Arc::new(Sink(sink)))
-    },
-};
+    }
+    backend.start_scan(Arc::new(Sink(sink)))
+}
 
 pub(super) unsafe fn open(opts: allblue_classic_open_opts_t) -> Result<ChannelHandle> {
     // SAFETY: the caller borrows these C strings for the duration of the open call.
@@ -46,6 +55,7 @@ pub(super) unsafe fn open(opts: allblue_classic_open_opts_t) -> Result<ChannelHa
     ep.rfcomm_channel = (opts.rfcomm_channel != 0).then_some(opts.rfcomm_channel);
     ep.mfi_protocol = protocol;
     ep.secure = opts.secure != 0;
+    ep.channel.overflow_policy = crate::boundary::overflow(opts.overflow_policy)?;
     ep.channel.ring_capacity = capacity(opts.ring_capacity);
     if opts.connect_timeout_ms != 0 {
         ep.connect_timeout = Duration::from_millis(opts.connect_timeout_ms.into());

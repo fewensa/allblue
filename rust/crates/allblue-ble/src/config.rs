@@ -84,10 +84,25 @@ pub struct CustomProfile {
     pub write_property: WritePropertyMode,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BleServiceSelectionOrder {
+    #[default]
+    Auto,
+    DeclarationOrder,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct BleWriteRequest {
+    pub characteristic_uuid: Option<Uuid>,
+    pub with_response: Option<bool>,
+    pub mode: WriteMode,
+}
+
 #[derive(Clone)]
 pub struct BleEndpoint {
     pub device_id: String,
     pub profile: BleProfile,
+    pub service_selection_order: BleServiceSelectionOrder,
     pub preferred_mtu: Option<u16>,
     /// Restrict automatic characteristic selection to this service.
     pub service_uuid: Option<Uuid>,
@@ -108,6 +123,7 @@ impl BleEndpoint {
         Self {
             device_id: device_id.into(),
             profile: BleProfile::Auto,
+            service_selection_order: BleServiceSelectionOrder::Auto,
             preferred_mtu: None,
             service_uuid: None,
             notify_uuid: None,

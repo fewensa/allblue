@@ -12,7 +12,10 @@ pub mod mac_parser;
 pub mod profile_resolver;
 
 pub use allblue_core::BleDetail;
-pub use config::{BleEndpoint, BleProfile, CustomProfile, Uuid, WritePropertyMode};
+pub use config::{
+    BleEndpoint, BleProfile, BleServiceSelectionOrder, BleWriteRequest, CustomProfile, Uuid,
+    WritePropertyMode,
+};
 pub use discovery::{devices, discover, Advertisement, BleDeviceExt, DeviceFilter, ScanSink};
 pub use driver::{BleBackend, BleChannelDriver, BleConnection, NotificationHandler};
 pub use mac_parser::{MacAddress, MacExtractor};

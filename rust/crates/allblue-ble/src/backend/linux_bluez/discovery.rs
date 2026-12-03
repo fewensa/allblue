@@ -94,7 +94,7 @@ pub(super) fn start(
 ) -> Result<Box<dyn DiscoveryBackend>> {
     let timeout = Duration::from_secs(10);
     let bus = backend.bus(timeout)?;
-    let (signal_bus, iterator) = bus::listen(backend, timeout, None)?;
+    let (signal_bus, iterator) = bus::listen(backend, timeout)?;
     let objects = bus::objects(&bus)?;
     let adapter = objects::adapter(&objects)?;
     let mut devices: Devices = objects

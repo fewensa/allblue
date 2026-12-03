@@ -13,6 +13,14 @@ pub enum UsbBackend {
     Libusb = 3,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ZeroLengthInPolicy {
+    #[default]
+    Ignore,
+    EmitEmptyPacket,
+    CloseStream,
+}
+
 #[derive(Clone)]
 pub struct UsbEndpoint {
     pub vid: u16,
@@ -26,6 +34,7 @@ pub struct UsbEndpoint {
     pub in_endpoint: Option<u8>,
     pub out_endpoint: Option<u8>,
     pub backend: UsbBackend,
+    pub zero_length_in_policy: ZeroLengthInPolicy,
     pub android_fd: Option<i32>,
     pub open_timeout: Duration,
     pub channel: ChannelConfig,
@@ -62,6 +71,7 @@ impl UsbEndpoint {
             in_endpoint: None,
             out_endpoint: None,
             backend: UsbBackend::Auto,
+            zero_length_in_policy: ZeroLengthInPolicy::Ignore,
             android_fd: None,
             open_timeout: Duration::from_secs(5),
             channel: ChannelConfig::default(),

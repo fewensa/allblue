@@ -11,6 +11,15 @@ pub enum OverflowPolicy {
     DropOldest,
     Block,
     DropNewest,
+    TransportDefault,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+enum Consumer {
+    #[default]
+    Pending,
+    Subscriber,
+    Reader,
 }
 
 #[derive(Debug)]
@@ -18,6 +27,7 @@ struct RingInner {
     bytes: VecDeque<u8>,
     dropped: u64,
     closed: bool,
+    consumer: Consumer,
 }
 
 /// Bounded FIFO shared by inbound producers and pull readers.
@@ -51,6 +61,7 @@ impl RingBuffer {
                 bytes: VecDeque::with_capacity(capacity),
                 dropped: 0,
                 closed: false,
+                consumer: Consumer::Pending,
             }),
             data_cv: Condvar::new(),
             space_cv: Condvar::new(),
@@ -59,6 +70,33 @@ impl RingBuffer {
 
     fn lock(&self) -> MutexGuard<'_, RingInner> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(crate) fn subscribe(&self) {
+        let mut inner = self.lock();
+        if inner.consumer == Consumer::Pending {
+            inner.consumer = Consumer::Subscriber;
+        }
+        self.space_cv.notify_all();
+    }
+
+    pub(crate) fn wait_for_consumer(&self) -> bool {
+        let inner = self
+            .space_cv
+            .wait_while(self.lock(), |i| {
+                !i.closed && i.consumer == Consumer::Pending
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        !inner.closed
+    }
+
+    fn reader(&self) -> MutexGuard<'_, RingInner> {
+        let mut inner = self.lock();
+        if inner.consumer != Consumer::Reader {
+            inner.consumer = Consumer::Reader;
+            self.space_cv.notify_all();
+        }
+        inner
     }
 
     pub fn dropped_inbound_bytes(&self) -> u64 {
@@ -72,7 +110,16 @@ impl RingBuffer {
         }
         while !bytes.is_empty() {
             let space = self.capacity - inner.bytes.len();
-            match self.policy {
+            // While the subscriber is the only consumer, its queue applies backpressure.
+            // Keep a bounded look-back for a subsequent pull reader. Once it starts,
+            // the pull ring applies independent backpressure for the rest of the session.
+            let mirror =
+                inner.consumer == Consumer::Subscriber && self.policy == OverflowPolicy::Block;
+            match if mirror {
+                OverflowPolicy::DropOldest
+            } else {
+                self.policy
+            } {
                 OverflowPolicy::Block if space == 0 => {
                     inner = self
                         .space_cv
@@ -88,12 +135,14 @@ impl RingBuffer {
                     bytes = &bytes[n..];
                     self.data_cv.notify_all();
                 }
-                OverflowPolicy::DropOldest => {
+                OverflowPolicy::DropOldest | OverflowPolicy::TransportDefault => {
                     let overflow = bytes.len().saturating_sub(space);
                     let evict = inner.bytes.len().min(overflow);
                     inner.bytes.drain(..evict);
                     inner.bytes.extend(&bytes[overflow - evict..]);
-                    inner.dropped = inner.dropped.saturating_add(overflow as u64);
+                    if !mirror {
+                        inner.dropped = inner.dropped.saturating_add(overflow as u64);
+                    }
                     self.data_cv.notify_all();
                     break;
                 }
@@ -124,7 +173,7 @@ impl RingBuffer {
 
     /// Returns zero when open and empty. After close, readers can drain the tail.
     pub fn try_read(&self, buf: &mut [u8]) -> Result<usize> {
-        let mut inner = self.lock();
+        let mut inner = self.reader();
         if inner.closed && inner.bytes.is_empty() && !buf.is_empty() {
             return Err(Error::disconnected());
         }
@@ -162,7 +211,7 @@ impl RingBuffer {
             return Ok(0);
         }
         let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
-        let mut inner = self.wait_for_data(self.lock(), deadline)?;
+        let mut inner = self.wait_for_data(self.reader(), deadline)?;
         Ok(self.drain(&mut inner, buf))
     }
 
@@ -171,7 +220,7 @@ impl RingBuffer {
     /// after close is left available for a subsequent ordinary read.
     pub fn read_exact(&self, mut buf: &mut [u8], timeout: Duration) -> Result<()> {
         let deadline = Instant::now().checked_add(timeout);
-        let mut inner = self.lock();
+        let mut inner = self.reader();
         while !buf.is_empty() {
             inner = self.wait_for_data(inner, deadline)?;
             if inner.closed && inner.bytes.len() < buf.len() {

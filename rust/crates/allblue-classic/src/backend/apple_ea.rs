@@ -1,6 +1,5 @@
 //! Apple Classic transport and ownership of its native run loops.
 use allblue_core::{Error, ErrorCode, Result};
-
 pub(crate) fn missing(message: &str) -> Error {
     Error::new(ErrorCode::NotFound, message)
 }
@@ -295,12 +294,15 @@ mod platform {
     pub struct AppleClassic;
     impl AppleClassic {
         /// Open with direct native data, disconnect, and write-ready callbacks.
-        pub fn open(&self, endpoint: ClassicEndpoint) -> Result<Channel> {
+        pub fn open(&self, mut endpoint: ClassicEndpoint) -> Result<Channel> {
+            if endpoint.channel.overflow_policy == allblue_core::OverflowPolicy::TransportDefault {
+                endpoint.channel.overflow_policy = allblue_core::OverflowPolicy::Block;
+            }
             if endpoint.device_id.is_empty() || endpoint.connect_timeout.is_zero() {
                 return Err(Error::new(ErrorCode::InvalidArg, "Invalid ID or timeout"));
             }
             let deadline = endpoint.deadline()?;
-            Channel::open_with(endpoint.channel.clone(), |sink| {
+            Channel::open_stream_with(endpoint.channel.clone(), |sink| {
                 let ready = AtomicBool::new(false);
                 let events = Arc::new(Events { sink, ready });
                 let handler = events.clone();

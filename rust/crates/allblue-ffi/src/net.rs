@@ -35,6 +35,23 @@ pub(crate) fn unavailable() -> Error {
     Error::new(ErrorCode::Unsupported, "Network backend disabled")
 }
 
+/// Borrow the DNS-SD instance name during an allblue_discover_net callback.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_net_service_instance_name(
+    detail: *const allblue_net_detail_t,
+) -> *const std::ffi::c_char {
+    #[cfg(feature = "net")]
+    // SAFETY: the caller passes the original borrowed callback pointer.
+    unsafe {
+        receiver::instance(detail)
+    }
+    #[cfg(not(feature = "net"))]
+    {
+        let _ = detail;
+        ptr::null()
+    }
+}
+
 macro_rules! opener {
     ($name:ident,$ty:ty,$open:ident) => {
         unsafe fn $name(opts: *const $ty, out: *mut *mut allblue_channel_t) -> allblue_status_t {

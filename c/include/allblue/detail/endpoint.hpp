@@ -3,6 +3,8 @@
 #include "net_endpoint.hpp"
 
 namespace allblue {
+enum class BleServiceSelectionOrder { Auto, DeclarationOrder };
+enum class ZeroLengthInPolicy { Ignore, EmitEmptyPacket, CloseStream };
 enum class BleProfile { Auto, IvtFf00, FscUart, Custom = 1000 };
 enum class UsbBackend { Auto, UsbPrint, WinUsb, Libusb };
 enum class SerialParity : uint8_t { None, Odd, Even };
@@ -41,6 +43,7 @@ class BleEndpoint {
 public:
     explicit BleEndpoint(std::string id) : id_(std::move(id)) { opts_.write_with_response = -1; }
     BleEndpoint& preferred_mtu(uint16_t mtu) { opts_.preferred_mtu = mtu; return *this; }
+    BleEndpoint& service_selection_order(BleServiceSelectionOrder order) { opts_.service_selection_order = static_cast<size_t>(order); return *this; }
     BleEndpoint& profile(BleProfile value) { opts_.profile = static_cast<int32_t>(value); return *this; }
     BleEndpoint& write_mode(WriteMode value) { opts_.write_mode = static_cast<int32_t>(value); return *this; }
     BleEndpoint& override_chunk_size(size_t value) { opts_.override_chunk_size = value; return *this; }
@@ -77,6 +80,7 @@ public:
     explicit ClassicEndpoint(std::string id) : id_(std::move(id)) { opts_.secure = 1; }
     ClassicEndpoint& rfcomm_channel(uint8_t channel) { opts_.rfcomm_channel = channel; return *this; }
     ClassicEndpoint& secure(bool value) { opts_.secure = value; return *this; }
+    ClassicEndpoint& overflow_policy(OverflowPolicy value) { opts_.overflow_policy = static_cast<size_t>(value); return *this; }
     ClassicEndpoint& ring_capacity(size_t value) { opts_.ring_capacity = value; return *this; }
     ClassicEndpoint& connect_timeout(detail::Milliseconds timeout) { timeout_ = timeout; return *this; }
     static ClassicEndpoint spp(std::string id) { return ClassicEndpoint(std::move(id)); }
@@ -109,6 +113,7 @@ public:
         opts_.pid = pid;
         opts_.android_fd = opts_.interface_number = opts_.in_endpoint = opts_.out_endpoint = -1;
     }
+    UsbEndpoint& zero_length_in_policy(ZeroLengthInPolicy value) { opts_.zero_length_in_policy = static_cast<size_t>(value); return *this; }
     UsbEndpoint& device_id(std::string id) { id_ = std::move(id); return *this; }
     UsbEndpoint& configuration_value(uint8_t value) {
         opts_.has_configuration_value = 1;

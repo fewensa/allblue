@@ -8,7 +8,6 @@ use allblue_core::{
 use std::{
     any::Any,
     sync::{Arc, Mutex, PoisonError},
-    thread,
 };
 
 pub trait ClassicBackend: Send + Sync {
@@ -30,22 +29,25 @@ pub struct ClassicChannelDriver {
 }
 
 impl ClassicChannelDriver {
-    pub fn open(backend: &dyn ClassicBackend, endpoint: ClassicEndpoint) -> Result<Channel> {
+    pub fn open(backend: &dyn ClassicBackend, mut endpoint: ClassicEndpoint) -> Result<Channel> {
         if endpoint.device_id.is_empty() || endpoint.connect_timeout.is_zero() {
             return Err(Error::new(
                 ErrorCode::InvalidArg,
                 "Expected a device ID and positive connection timeout",
             ));
         }
+        if endpoint.channel.overflow_policy == allblue_core::OverflowPolicy::TransportDefault {
+            endpoint.channel.overflow_policy = allblue_core::OverflowPolicy::Block;
+        }
         endpoint.direct_channel()?;
         endpoint.deadline()?;
         let connection = backend.connect(&endpoint)?;
-        Channel::open_with(endpoint.channel, |sink| {
+        Channel::open_stream_with(endpoint.channel, |sink| {
             let reader = connection.clone();
-            if let Err(e) = thread::Builder::new()
-                .name("classic-reader".into())
-                .spawn(move || read_stream(reader, sink))
-            {
+            if let Err(e) = allblue_core::spawn_worker(
+                Some("classic-reader"),
+                Box::new(move || read_stream(reader, sink)),
+            ) {
                 let _ = connection.close();
                 return Err(Error::new(ErrorCode::Io, e.to_string()));
             }

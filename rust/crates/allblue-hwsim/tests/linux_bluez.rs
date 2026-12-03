@@ -278,3 +278,106 @@ fn acknowledged_write_releases_the_acquired_socket() -> TestResult {
     link.close()?;
     Ok(())
 }
+
+#[test]
+fn flow_and_data_share_signal_order() -> TestResult {
+    use allblue_ble::{BleChannelDriver, BleEndpoint};
+    use allblue_core::PacketKind;
+    let f = Fixture::new(false)?;
+    let flow = format!("{}/char0003", fixture::SERVICE);
+    let data = format!("{}/char0001", fixture::SERVICE);
+    f.add_characteristic(&flow, "ff03")?;
+    f.add_characteristic(&data, "ff01")?;
+    let ch = BleChannelDriver::open(&f.backend, BleEndpoint::new(ADDRESS))?;
+    let packets = ch.watch_packets();
+    for seq in 0..32u8 {
+        for path in [&flow, &data] {
+            f.property(
+                path,
+                "org.bluez.GattCharacteristic1",
+                "Value",
+                Value::from(vec![seq]),
+            )?;
+        }
+    }
+    let deadline = std::time::Instant::now() + WAIT;
+    for seq in 0..32u8 {
+        for (uuid, kind) in [
+            (0xff03, PacketKind::FlowControl),
+            (0xff01, PacketKind::Data),
+        ] {
+            let packet = loop {
+                if let Some(p) = packets.try_next()? {
+                    break p;
+                }
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::yield_now();
+            };
+            assert_eq!(packet.kind, kind);
+            assert_eq!(
+                packet.source.map(|s| s.characteristic_uuid),
+                Some(Uuid::assigned(uuid).0)
+            );
+            assert_eq!(packet.data, [seq]);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn classic_inquiry_ends_after_live_spp_sighting() -> TestResult {
+    use allblue_classic::{discovery::discover_with_options, ClassicDiscoveryOptions};
+    if std::env::var_os("ALLBLUE_TEST_CLASSIC_CHILD").is_some() {
+        let backend = allblue_classic::backend::NativeBackend::default();
+        let mut watcher = discover_with_options(
+            &backend,
+            None,
+            ClassicDiscoveryOptions {
+                include_cached: false,
+            },
+        )?;
+        let found: Vec<_> = watcher.by_ref().collect();
+        assert_eq!(found.len(), 1);
+        assert!(
+            matches!(&found[0].detail, allblue_core::DeviceDetail::Classic(d) if d.class_of_device.is_none() && d.spp_uuids == [allblue_classic::SPP_STANDARD_UUID.to_string()])
+        );
+        return Ok(());
+    }
+    let f = Fixture::new(false)?;
+    f.state.classic.store(true, Ordering::Release);
+    let mut child = std::process::Command::new(std::env::current_exe()?)
+        .args(["--exact", "classic_inquiry_ends_after_live_spp_sighting"])
+        .env("ALLBLUE_TEST_CLASSIC_CHILD", "1")
+        .env("DBUS_SYSTEM_BUS_ADDRESS", &f.address)
+        .spawn()?;
+    let deadline = std::time::Instant::now() + WAIT;
+    while !f.state.scanning.load(Ordering::Acquire) {
+        if std::time::Instant::now() >= deadline || child.try_wait()?.is_some() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Classic inquiry did not start".into());
+        }
+        std::thread::yield_now();
+    }
+    f.bus
+        .object_server()
+        .at("/org/bluez/hci0/dev_live", Device(f.state.clone()))?;
+    f.property(
+        fixture::ADAPTER,
+        "org.bluez.Adapter1",
+        "Discovering",
+        Value::from(false),
+    )?;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            assert!(status.success());
+            return Ok(());
+        }
+        if std::time::Instant::now() >= deadline {
+            child.kill()?;
+            child.wait()?;
+            return Err("Classic inquiry did not complete".into());
+        }
+        std::thread::yield_now();
+    }
+}

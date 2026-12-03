@@ -75,6 +75,12 @@ typedef enum allblue_usb_backend_t {
     ALLBLUE_USB_BACKEND_LIBUSB   = 3,
 } allblue_usb_backend_t;
 
+typedef enum allblue_packet_kind_t { ALLBLUE_PACKET_DATA, ALLBLUE_PACKET_FLOW_CONTROL } allblue_packet_kind_t;
+typedef enum allblue_wifi_band_t { ALLBLUE_WIFI_BAND_UNKNOWN, ALLBLUE_WIFI_BAND_2GHZ, ALLBLUE_WIFI_BAND_5GHZ, ALLBLUE_WIFI_BAND_6GHZ } allblue_wifi_band_t;
+typedef enum allblue_overflow_policy_t { ALLBLUE_OVERFLOW_DEFAULT, ALLBLUE_OVERFLOW_BLOCK, ALLBLUE_OVERFLOW_DROP_OLDEST, ALLBLUE_OVERFLOW_DROP_NEWEST } allblue_overflow_policy_t;
+typedef enum allblue_ble_service_order_t { ALLBLUE_BLE_AUTO_ORDER, ALLBLUE_BLE_DECLARATION_ORDER } allblue_ble_service_order_t;
+typedef enum allblue_usb_zlp_t { ALLBLUE_USB_ZLP_IGNORE, ALLBLUE_USB_ZLP_EMIT_EMPTY, ALLBLUE_USB_ZLP_CLOSE } allblue_usb_zlp_t;
+
 typedef allblue_conn_state_t allblue_state_t;
 
 
@@ -86,9 +92,9 @@ typedef struct allblue_discoverer allblue_discoverer;
 
 typedef struct allblue_watcher allblue_watcher;
 
-/**
- * Opaque owned radio association.
- */
+typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
+
+// Opaque owned radio association.
 typedef struct allblue_wifi_session_t allblue_wifi_session_t;
 
 typedef struct allblue_channel allblue_channel_t;
@@ -103,9 +109,7 @@ typedef struct allblue_custom_flow_t {
   void *user_data;
 } allblue_custom_flow_t;
 
-/**
- * Owned by the custom driver after on_bind_sink. Release once with allblue_custom_sink_free.
- */
+// Owned by the custom driver after on_bind_sink. Release once with allblue_custom_sink_free.
 typedef struct allblue_custom_sink {
   uint32_t struct_size;
 } allblue_custom_sink;
@@ -174,13 +178,31 @@ typedef struct allblue_network_binding_t {
   uint64_t network_handle;
 } allblue_network_binding_t;
 
+typedef struct allblue_txt_record_t {
+  const char *key;
+  const uint8_t *value;
+  size_t length;
+} allblue_txt_record_t;
+
+typedef struct allblue_net_detail_t {
+  const char *host;
+  uint16_t port;
+  // 0 = TCP, 1 = UDP.
+  int32_t protocol;
+  struct allblue_network_binding_t bind;
+  const char *hostname;
+  const char *service_type;
+  const struct allblue_txt_record_t *txt_records;
+  size_t txt_count;
+  const uint8_t *raw_probe_response;
+  size_t raw_probe_length;
+} allblue_net_detail_t;
+
 typedef struct allblue_tcp_endpoint_t {
   uint32_t struct_size;
   const char *host;
   uint16_t port;
-  /**
-   * Zero selects TCP_NODELAY; set to one to enable Nagle's algorithm.
-   */
+  // Zero selects TCP_NODELAY; set to one to enable Nagle's algorithm.
   uint8_t enable_nagle;
   uint8_t disable_keepalive;
   uint32_t connect_timeout_ms;
@@ -190,6 +212,8 @@ typedef struct allblue_tcp_endpoint_t {
   size_t recv_buffer_size;
   size_t send_buffer_size;
   const struct allblue_network_binding_t *bind;
+  size_t read_buffer_capacity;
+  size_t overflow_policy;
 } allblue_tcp_endpoint_t;
 
 typedef struct allblue_udp_endpoint_t {
@@ -204,9 +228,7 @@ typedef struct allblue_udp_endpoint_t {
 } allblue_udp_endpoint_t;
 
 typedef struct allblue_udp_probe_t {
-  /**
-   * 0 = directed broadcast, 1 = global broadcast, 2 = multicast, 3 = unicast.
-   */
+  // 0 = directed broadcast, 1 = global broadcast, 2 = multicast, 3 = unicast.
   int32_t target;
   const char *host;
   uint16_t port;
@@ -230,33 +252,11 @@ typedef struct allblue_net_discovery_options_t {
   size_t mdns_service_count;
   const struct allblue_net_candidate_t *tcp_candidates;
   size_t tcp_candidate_count;
-  /**
-   * Optional numeric host:port overriding the standard multicast DNS destination.
-   */
+  // Optional numeric host:port overriding the standard multicast DNS destination.
   const char *mdns_destination;
+  // Zero deduplicates responses. Set to one to receive identical UDP beacons.
+  uint8_t repeat_responses;
 } allblue_net_discovery_options_t;
-
-typedef struct allblue_txt_record_t {
-  const char *key;
-  const uint8_t *value;
-  size_t length;
-} allblue_txt_record_t;
-
-typedef struct allblue_net_detail_t {
-  const char *host;
-  uint16_t port;
-  /**
-   * 0 = TCP, 1 = UDP.
-   */
-  int32_t protocol;
-  struct allblue_network_binding_t bind;
-  const char *hostname;
-  const char *service_type;
-  const struct allblue_txt_record_t *txt_records;
-  size_t txt_count;
-  const uint8_t *raw_probe_response;
-  size_t raw_probe_length;
-} allblue_net_detail_t;
 
 typedef void (*allblue_net_device_fn)(const struct allblue_net_detail_t*, void*);
 
@@ -277,6 +277,7 @@ typedef struct allblue_ble_open_opts_t {
   uint16_t preferred_mtu;
   uint8_t ivt_fallback_on_credit_timeout;
   uint32_t write_stall_timeout_ms;
+  size_t service_selection_order;
 } allblue_ble_open_opts_t;
 
 typedef struct allblue_classic_open_opts_t {
@@ -288,6 +289,7 @@ typedef struct allblue_classic_open_opts_t {
   uint32_t connect_timeout_ms;
   size_t ring_capacity;
   uint8_t rfcomm_channel;
+  size_t overflow_policy;
 } allblue_classic_open_opts_t;
 
 typedef struct allblue_usb_open_opts_t {
@@ -307,10 +309,9 @@ typedef struct allblue_usb_open_opts_t {
   uint8_t configuration_value;
   uint8_t has_alternate_setting;
   uint8_t alternate_setting;
-  /**
-   * Zero uses the backend default, positive enables detach, negative disables it.
-   */
+  // Zero uses the backend default, positive enables detach, negative disables it.
   int8_t detach_kernel_driver;
+  size_t zero_length_in_policy;
 } allblue_usb_open_opts_t;
 
 typedef struct allblue_serial_open_opts_t {
@@ -335,16 +336,37 @@ typedef void (*allblue_watch_data_fn)(const uint8_t*, size_t, void*);
 
 typedef void (*allblue_packet_watcher_t)(const uint8_t*, size_t, const char*, const char*, void*);
 
+typedef struct allblue_packet_detail_t {
+  const uint8_t *data;
+  size_t length;
+  uint8_t kind;
+  const char *service_uuid;
+  const char *characteristic_uuid;
+  const char *remote_ip;
+  uint16_t remote_port;
+  const char *source;
+} allblue_packet_detail_t;
+
+typedef void (*allblue_packet_detail_fn)(const struct allblue_packet_detail_t*, void*);
+
 typedef void (*allblue_watch_state_fn)(int32_t, void*);
 
 typedef struct allblue_watcher allblue_watcher_t;
+
+typedef struct allblue_wifi_radio_t {
+  const char *bssid;
+  int16_t rssi_dbm;
+  uint8_t has_rssi;
+  uint8_t band;
+  uint32_t frequency_mhz;
+  uint64_t seen_timestamp_ms;
+  uint8_t has_timestamp;
+} allblue_wifi_radio_t;
 
 typedef struct allblue_wifi_access_point_t {
   const char *ssid;
   int32_t security;
 } allblue_wifi_access_point_t;
-
-typedef void (*allblue_wifi_scan_fn)(const struct allblue_wifi_access_point_t*, void*);
 
 typedef struct allblue_wifi_info_t {
   const char *ssid;
@@ -353,22 +375,21 @@ typedef struct allblue_wifi_info_t {
   struct allblue_network_binding_t bind;
 } allblue_wifi_info_t;
 
+typedef void (*allblue_wifi_scan_fn)(const struct allblue_wifi_access_point_t*, void*);
+
 typedef void (*allblue_wifi_info_fn)(const struct allblue_wifi_info_t*, void*);
 
 typedef struct allblue_wifi_config_t {
   uint32_t struct_size;
   const char *ssid;
   uint8_t match_prefix;
-  /**
-   * A zero-initialized configuration requests a temporary association.
-   */
+  // A zero-initialized configuration requests a temporary association.
   uint8_t persistent;
-  /**
-   * 0 = open, 1 = WPA2 Personal, 2 = WPA3 Personal.
-   */
+  // 0 = open, 1 = WPA2 Personal, 2 = WPA3 Personal.
   int32_t security;
   const char *passphrase;
   uint32_t timeout_ms;
+  const struct allblue_wifi_cancellation_t *cancellation;
 } allblue_wifi_config_t;
 
 #ifdef __cplusplus
@@ -379,23 +400,17 @@ uint32_t allblue_abi_version(void);
 
 const char *allblue_version_string(void);
 
-/**
- * Borrowed diagnostic for the last failure on this thread. Copy before the next ABI call.
- */
+// Borrowed diagnostic for the last failure on this thread. Copy before the next ABI call.
 const char *allblue_last_error_message(void);
 
 allblue_status_t allblue_channel_set_custom_flow(allblue_channel_t *ch, const struct allblue_custom_flow_t *flow);
 
 allblue_status_t allblue_channel_write(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode);
 
-/**
- * Writes the confirmed prefix length to out_written on success and failure.
- */
+// Writes the confirmed prefix length to out_written on success and failure.
 allblue_status_t allblue_channel_write_report(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode, size_t *out_written);
 
-/**
- * Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
- */
+// Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
 allblue_status_t allblue_channel_read(allblue_channel_t *ch, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);
 
 allblue_status_t allblue_channel_read_exact(allblue_channel_t *ch, uint8_t *buf, size_t len, uint32_t timeout_ms);
@@ -410,31 +425,19 @@ size_t allblue_channel_max_packet_size(const allblue_channel_t *ch);
 
 allblue_status_t allblue_channel_close(allblue_channel_t *ch);
 
-/**
- * Free once, after concurrent channel operations return. Close may run concurrently with I/O.
- */
+// Free once, after concurrent channel operations return. Close may run concurrently with I/O.
 void allblue_channel_free(allblue_channel_t *ch);
 
-/**
- * Read one GATT value using UTF-8 UUID strings. On PACKET_TOO_BIG, out_read gives
- * the required capacity. A subsequent call performs a new read.
- */
-allblue_status_t allblue_ble_read_characteristic(allblue_channel_t *ch,
-                                                 const char *service_uuid,
-                                                 const char *characteristic_uuid,
-                                                 uint8_t *buf,
-                                                 size_t cap,
-                                                 uint32_t timeout_ms,
-                                                 size_t *out_read);
+// Read one GATT value using UTF-8 UUID strings. On PACKET_TOO_BIG, out_read gives
+// the required capacity. A subsequent call performs a new read.
+allblue_status_t allblue_ble_read_characteristic(allblue_channel_t *ch, const char *service_uuid, const char *characteristic_uuid, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);
 
-/**
- * On bind the driver receives ownership of a sink and must free it exactly once.
- * The vtable is copied. Its context must be thread-safe and live until destroy.
- */
-allblue_status_t allblue_open_custom(const struct allblue_custom_driver_vtable_t *vtable,
-                                     size_t ring_capacity,
-                                     int32_t write_mode,
-                                     allblue_channel_t **out_ch);
+// Inspect the terminal cause. Returns OK after a graceful close or while open.
+allblue_status_t allblue_channel_terminal_error(const allblue_channel_t *ch);
+
+// On bind the driver receives ownership of a sink and must free it exactly once.
+// The vtable is copied. Its context must be thread-safe and live until destroy.
+allblue_status_t allblue_open_custom(const struct allblue_custom_driver_vtable_t *vtable, size_t ring_capacity, int32_t write_mode, allblue_channel_t **out_ch);
 
 void allblue_custom_sink_push_data(const allblue_custom_sink_t *p, const uint8_t *data, size_t len);
 
@@ -446,57 +449,39 @@ void allblue_custom_sink_notify_state(const allblue_custom_sink_t *p, int32_t st
 
 void allblue_custom_sink_free(allblue_custom_sink_t *p);
 
-/**
- * Release the unmodified array with its original count. NULL is accepted.
- */
+// Release the unmodified array with its original count. NULL is accepted.
 void allblue_devices_free(struct allblue_device_t *p, size_t count);
 
-/**
- * Query an unmodified discovery record. All returned pointers borrow the device.
- */
+// Query an unmodified discovery record. All returned pointers borrow the device.
 allblue_status_t allblue_device_ble_metadata(const struct allblue_device_t *device, struct allblue_ble_metadata_t *out);
 
-/**
- * Read one service-data record. UUID is UTF-8 of uuid_len bytes. All pointers borrow device.
- */
+// Read one service-data record. UUID is UTF-8 of uuid_len bytes. All pointers borrow device.
 allblue_status_t allblue_device_ble_service_data(const struct allblue_device_t *device, size_t index, struct allblue_ble_service_data_t *out);
 
-allblue_status_t allblue_devices(int32_t transport,
-                                 allblue_device_filter_fn filter,
-                                 void *user_data,
-                                 struct allblue_device_t **out_devices,
-                                 size_t *out_count);
+allblue_status_t allblue_devices(int32_t transport, allblue_device_filter_fn filter, void *user_data, struct allblue_device_t **out_devices, size_t *out_count);
 
-allblue_status_t allblue_discover(int32_t transport,
-                                  allblue_device_filter_fn filter,
-                                  allblue_discover_fn on_device,
-                                  void *user_data,
-                                  allblue_discoverer_t **out_discoverer);
+allblue_status_t allblue_discover(int32_t transport, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
+
+allblue_status_t allblue_discover_classic(uint8_t include_cached, allblue_doorbell_fn complete, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
 
 void allblue_discover_stop(allblue_discoverer_t *p);
 
-allblue_status_t allblue_discover_watcher_open(int32_t transport,
-                                               size_t queue_capacity,
-                                               allblue_doorbell_fn on_readable,
-                                               void *user_data,
-                                               allblue_discover_watcher_t **out_watcher);
+allblue_status_t allblue_discover_watcher_open(int32_t transport, size_t queue_capacity, allblue_doorbell_fn on_readable, void *user_data, allblue_discover_watcher_t **out_watcher);
 
 allblue_status_t allblue_discover_watcher_try_next(allblue_discover_watcher_t *watcher, struct allblue_device_t **out_device);
 
 void allblue_discover_watcher_close(allblue_discover_watcher_t *p);
 
+// Borrow the DNS-SD instance name during an allblue_discover_net callback.
+const char *allblue_net_service_instance_name(const struct allblue_net_detail_t *detail);
+
 allblue_status_t allblue_open_tcp(const struct allblue_tcp_endpoint_t *opts, allblue_channel_t **out);
 
 allblue_status_t allblue_open_udp(const struct allblue_udp_endpoint_t *opts, allblue_channel_t **out);
 
-/**
- * The callback borrows one detail and its fields for the duration of the invocation.
- * Release the resulting scan with allblue_discover_stop.
- */
-allblue_status_t allblue_discover_net(const struct allblue_net_discovery_options_t *opts,
-                                      allblue_net_device_fn on_device,
-                                      void *user_data,
-                                      allblue_discoverer_t **out);
+// The callback borrows one detail and its fields for the duration of the invocation.
+// Release the resulting scan with allblue_discover_stop.
+allblue_status_t allblue_discover_net(const struct allblue_net_discovery_options_t *opts, allblue_net_device_fn on_device, void *user_data, allblue_discoverer_t **out);
 
 allblue_status_t allblue_open_ble(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
 
@@ -506,84 +491,84 @@ allblue_status_t allblue_open_usb(const struct allblue_usb_open_opts_t *opts, al
 
 allblue_status_t allblue_open_serial(const struct allblue_serial_open_opts_t *opts, allblue_channel_t **out_ch);
 
+// Write within the selected service. response is -1 for automatic, 0 for unacknowledged, 1 for acknowledged.
+allblue_status_t allblue_ble_write_characteristic(allblue_channel_t *ch, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len);
+
 #if defined(__APPLE__)
-/**
- * Run discovery on a caller-supplied serial dispatch queue. The callback borrows
- * its device, CBPeripheral and advertisement NSDictionary until it returns.
- * Retain native objects before storing them. Keep context live until
- * allblue_discover_stop returns. Start and stop off the callback queue.
- */
+// Run discovery on a caller-supplied serial dispatch queue. The callback borrows
+// its device, CBPeripheral and advertisement NSDictionary until it returns.
+// Retain native objects before storing them. Keep context live until
+// allblue_discover_stop returns. Start and stop off the callback queue.
 allblue_status_t allblue_corebluetooth_discover(void *queue, allblue_corebluetooth_discover_fn callback, void *context, allblue_discoverer_t **out);
 #endif
 
 #if defined(__APPLE__)
-/**
- * Open using a dedicated powered-on CBCentralManager, its CBPeripheral, and
- * its actual serial delegate queue. Both delegates must be nil. device_id is
- * ignored. ALLBlue retains both objects, sets both delegates, clears them and
- * disconnects on close or failed setup after adoption. Caller retains its own
- * references. Allow exclusive use of manager and peripheral through close.
- * Call open, channel operations and close/free from outside the delegate queue.
- */
-allblue_status_t allblue_corebluetooth_open(void *queue,
-                                            void *manager,
-                                            void *peripheral,
-                                            const struct allblue_ble_open_opts_t *opts,
-                                            allblue_channel_t **out);
+// services is an optional NSArray<CBUUID *> borrowed through this call.
+allblue_status_t allblue_corebluetooth_discover_filtered(void *queue, void *services, allblue_corebluetooth_discover_fn callback, void *context, allblue_discoverer_t **out);
 #endif
 
 #if defined(__APPLE__)
-/**
- * Borrow the channel's CBCentralManager and CBPeripheral. Keep the channel open
- * during use and synchronize against close. Call from outside the delegate queue.
- * Leave delegate and connection management to the channel.
- */
+// Share a manager on its actual delegate queue. An existing scan continues after stop.
+allblue_status_t allblue_corebluetooth_discover_with_manager(void *queue, void *manager, void *services, allblue_corebluetooth_discover_fn callback, void *context, allblue_discoverer_t **out);
+#endif
+
+#if defined(__APPLE__)
+// Adopt a powered-on manager and its peripheral on the manager's actual serial queue.
+// Existing delegates receive forwarded callbacks and an existing connection is preserved.
+// Call open, channel operations and close/free from outside the delegate queue.
+allblue_status_t allblue_corebluetooth_open(void *queue, void *manager, void *peripheral, const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out);
+#endif
+
+#if defined(__APPLE__)
+// Borrow the channel's CBCentralManager and CBPeripheral. Keep the channel open
+// during use and synchronize against close. Call from outside the delegate queue.
+// Leave delegate and connection management to the channel.
 allblue_status_t allblue_corebluetooth_handles(const allblue_channel_t *channel, void **manager, void **peripheral);
 #endif
 
 allblue_status_t allblue_channel_watch(allblue_channel_t *ch, allblue_watch_data_fn cb, void *user_data, uint64_t *out_watch_id);
 
-/**
- * Packet callbacks include BLE flow-control frames. Data and UUIDs are borrowed until return.
- * Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
- */
+// Legacy data-packet callback. Use allblue_channel_watch_packet_details for tagged flow-control frames.
+// Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
 allblue_status_t allblue_channel_watch_packets(allblue_channel_t *ch, allblue_packet_watcher_t cb, void *user_data, uint64_t *out_watch_id);
+
+// Packet callbacks include BLE flow-control frames. Data and UUIDs are borrowed until return.
+// Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
+allblue_status_t allblue_channel_watch_packet_details(allblue_channel_t *ch, allblue_packet_detail_fn cb, void *user_data, uint64_t *out_watch_id);
 
 allblue_status_t allblue_channel_watch_state(allblue_channel_t *ch, allblue_watch_state_fn cb, void *user_data, uint64_t *out_watch_id);
 
-/**
- * External unwatch drains callbacks. Self-unwatch permits the active callback stack to unwind.
- */
+// External unwatch drains callbacks. Self-unwatch permits the active callback stack to unwind.
 allblue_status_t allblue_channel_unwatch(allblue_channel_t *ch, uint64_t watch_id);
 
-allblue_status_t allblue_watcher_open(allblue_channel_t *ch,
-                                      size_t queue_capacity,
-                                      allblue_doorbell_fn on_readable,
-                                      void *user_data,
-                                      allblue_watcher_t **out_watcher);
+allblue_status_t allblue_watcher_open(allblue_channel_t *ch, size_t queue_capacity, allblue_doorbell_fn on_readable, void *user_data, allblue_watcher_t **out_watcher);
 
 allblue_status_t allblue_watcher_try_read(allblue_watcher_t *watcher, uint8_t *buf, size_t cap, size_t *out_read);
 
 void allblue_watcher_close(allblue_watcher_t *p);
 
-/**
- * Each access point is borrowed during its synchronous callback.
- */
+struct allblue_wifi_cancellation_t *allblue_wifi_cancellation_new(void);
+
+// Signal all joins using this token. Keep the token live through connect and cancel.
+void allblue_wifi_cancel(const struct allblue_wifi_cancellation_t *token);
+
+void allblue_wifi_cancellation_free(struct allblue_wifi_cancellation_t *token);
+
+// Borrow radio measurements from the original scan callback pointer until return.
+const struct allblue_wifi_radio_t *allblue_wifi_access_point_radio(const struct allblue_wifi_access_point_t *ap);
+
+// Borrow radio measurements from the original link callback pointer until return.
+const struct allblue_wifi_radio_t *allblue_wifi_info_radio(const struct allblue_wifi_info_t *info);
+
+// Each access point is borrowed during its synchronous callback.
 allblue_status_t allblue_wifi_scan(uint32_t timeout_ms, allblue_wifi_scan_fn callback, void *ctx);
 
-/**
- * A successful call with no current network produces no callback.
- */
+// A successful call with no current network produces no callback.
 allblue_status_t allblue_wifi_current(allblue_wifi_info_fn callback, void *ctx);
 
-allblue_status_t allblue_wifi_connect(const struct allblue_wifi_config_t *opts,
-                                      allblue_wifi_info_fn callback,
-                                      void *ctx,
-                                      struct allblue_wifi_session_t **out);
+allblue_status_t allblue_wifi_connect(const struct allblue_wifi_config_t *opts, allblue_wifi_info_fn callback, void *ctx, struct allblue_wifi_session_t **out);
 
-/**
- * Consume an owned session. A null handle is accepted.
- */
+// Consume an owned session. A null handle is accepted.
 allblue_status_t allblue_wifi_session_close(struct allblue_wifi_session_t *p);
 
 #ifdef __cplusplus

@@ -31,6 +31,34 @@ fn name(o: &AnyObject) -> Option<String> {
     let s: Option<Retained<NSString>> = unsafe { msg_send![o, ssid] };
     s.map(|v| v.to_string())
 }
+fn radio(o: &AnyObject) -> WifiRadioInfo {
+    // SAFETY: CWNetwork and CWInterface both expose bssid, rssiValue and wlanChannel.
+    unsafe {
+        let bssid: Option<Retained<NSString>> = msg_send![o, bssid];
+        let rssi: isize = msg_send![o, rssiValue];
+        let channel: Option<Retained<AnyObject>> = msg_send![o, wlanChannel];
+        let frequency_mhz = channel.and_then(|c| {
+            let number: usize = msg_send![&*c, channelNumber];
+            let band: isize = msg_send![&*c, channelBand];
+            match (band, u32::try_from(number).ok()?) {
+                (1, 14) => Some(2484),
+                (1, n @ 1..=13) => Some(2407 + n * 5),
+                (2, n @ 182..=196) => Some(4000 + n * 5),
+                (2, n @ 1..=181) => Some(5000 + n * 5),
+                (3, 2) => Some(5935),
+                (3, n @ 1..=233) => Some(5950 + n * 5),
+                _ => None,
+            }
+        });
+        WifiRadioInfo {
+            bssid: bssid.map(|s| s.to_string()),
+            rssi_dbm: i16::try_from(rssi).ok().filter(|v| *v < 0),
+            frequency_mhz,
+            seen_timestamp_ms: None,
+        }
+    }
+}
+
 fn security(o: &AnyObject) -> Option<WifiSecurity> {
     for (kind, s) in [
         (9isize, WifiSecurity::Wpa3Personal),
@@ -51,6 +79,7 @@ pub(crate) fn scan(_: Duration) -> Result<Vec<WifiAccessPoint>> {
         .filter_map(|n| {
             Some(WifiAccessPoint {
                 ssid: name(&n)?,
+                radio: radio(&n),
                 security: security(&n)?,
             })
         })
@@ -70,9 +99,41 @@ pub(crate) fn current() -> Result<Option<WifiHotspotInfo>> {
             ..Default::default()
         },
     )
-    .map(Some)
+    .map(|mut link| {
+        link.radio = radio(&iface);
+        Some(link)
+    })
 }
 pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
+    let Some(token) = cfg.cancellation.clone() else {
+        return associate(cfg);
+    };
+    // CoreWLAN can block inside its synchronous scan and association calls.
+    // Keep ownership on the worker so a late association is cleaned up there.
+    let (tx, rx) = std::sync::mpsc::sync_channel(0);
+    std::thread::Builder::new()
+        .spawn(move || {
+            let session = associate(cfg);
+            if let Err(std::sync::mpsc::SendError(Ok(session))) = tx.send(session) {
+                if let Ok(iface) = iface() {
+                    if name(&iface).as_deref() == Some(&session.info().ssid) {
+                        // SAFETY: this association completed after its caller cancelled.
+                        let (): () = unsafe { msg_send![&*iface, disassociate] };
+                    }
+                }
+            }
+        })
+        .map_err(crate::socket_sys::error)?;
+    loop {
+        token.check()?;
+        match rx.recv_timeout(Duration::from_millis(25)) {
+            Ok(result) => return result,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => (),
+            Err(_) => return Err(Error::disconnected()),
+        }
+    }
+}
+fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let iface = iface()?;
     let set = networks(&iface)?;
     let net = set
@@ -81,6 +142,9 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             name(n).is_some_and(|s| cfg.ssid.matches(&s)) && security(n) == Some(cfg.security)
         })
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "No matching access point"))?;
+    if let Some(c) = &cfg.cancellation {
+        c.check()?;
+    }
     let key = cfg.passphrase.as_deref().map(NSString::from_str);
     // SAFETY: CWInterface accepts a CWNetwork, nullable password and optional NSError output.
     let ok: bool = unsafe {
@@ -94,6 +158,13 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     }
     let start = std::time::Instant::now();
     while start.elapsed() < cfg.timeout {
+        if let Some(err) = cfg.cancellation.as_ref().and_then(|c| c.check().err()) {
+            if name(&iface).is_some_and(|name| cfg.ssid.matches(&name)) {
+                // SAFETY: the interface is associated with the cancelled target.
+                let (): () = unsafe { msg_send![&*iface, disassociate] };
+            }
+            return Err(err);
+        }
         if let Ok(Some(details)) = current() {
             if cfg.ssid.matches(&details.ssid) {
                 let joined = details.ssid.clone();

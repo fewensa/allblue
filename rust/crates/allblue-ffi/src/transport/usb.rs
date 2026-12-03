@@ -46,6 +46,13 @@ pub(super) unsafe fn open(opts: allblue_usb_open_opts_t) -> Result<ChannelHandle
         3 => UsbBackend::Libusb,
         _ => return Err(invalid("Unknown USB backend")),
     };
+    use allblue_usb::ZeroLengthInPolicy::*;
+    ep.zero_length_in_policy = match opts.zero_length_in_policy {
+        0 => Ignore,
+        1 => EmitEmptyPacket,
+        2 => CloseStream,
+        _ => return Err(invalid("Invalid ZLP policy")),
+    };
     ep.android_fd = (opts.android_fd >= 0).then_some(opts.android_fd);
     if opts.open_timeout_ms != 0 {
         ep.open_timeout = Duration::from_millis(opts.open_timeout_ms.into());

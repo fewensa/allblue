@@ -20,7 +20,7 @@ pub use device::{
     ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, NetDetail, NetProtocol, SerialDetail,
     Transport, UsbDetail,
 };
-pub use driver::{DiscoveryBackend, DiscoverySink, InboundSink, RawDriver};
+pub use driver::{spawn_worker, DiscoveryBackend, DiscoverySink, InboundSink, RawDriver};
 pub use error::{Error, ErrorCode, Result};
 pub use flow_control::{
     CustomFlowConfig, FlowController, FlowDecision, FlowGate, WriteMode, WritePermit,
@@ -28,6 +28,6 @@ pub use flow_control::{
 pub use ring_buffer::{OverflowPolicy, RingBuffer, DEFAULT_RING_CAPACITY};
 pub use state::{AtomicStateCell, ConnectionState};
 pub use watcher::{
-    DeviceWatcher, Packet, PacketCallback, PacketSource, PacketWatcher, StateWatcher, WatchHub,
-    Watcher,
+    DeviceWatcher, Packet, PacketCallback, PacketDetailCallback, PacketKind, PacketMetadata,
+    PacketSource, PacketWatcher, StateWatcher, WatchHub, Watcher,
 };

@@ -26,6 +26,8 @@ pub struct allblue_tcp_endpoint_t {
     pub recv_buffer_size: usize,
     pub send_buffer_size: usize,
     pub bind: *const allblue_network_binding_t,
+    pub read_buffer_capacity: usize,
+    pub overflow_policy: usize,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -70,6 +72,8 @@ pub struct allblue_net_discovery_options_t {
     pub tcp_candidate_count: usize,
     /// Optional numeric host:port overriding the standard multicast DNS destination.
     pub mdns_destination: *const c_char,
+    /// Zero deduplicates responses. Set to one to receive identical UDP beacons.
+    pub repeat_responses: u8,
 }
 #[repr(C)]
 pub struct allblue_txt_record_t {
@@ -116,6 +120,7 @@ pub struct allblue_wifi_config_t {
     pub security: i32,
     pub passphrase: *const c_char,
     pub timeout_ms: u32,
+    pub cancellation: *const crate::wifi::WifiCancellation,
 }
 pub type allblue_wifi_scan_fn =
     Option<extern "C" fn(*const allblue_wifi_access_point_t, *mut c_void)>;
@@ -129,7 +134,27 @@ macro_rules! versioned_option {
         }
     };
 }
-versioned_option!(allblue_tcp_endpoint_t);
+// SAFETY: v1 ended at the binding pointer.
+unsafe impl Versioned for allblue_tcp_endpoint_t {
+    const V1_SIZE: usize = std::mem::offset_of!(Self, read_buffer_capacity);
+}
 versioned_option!(allblue_udp_endpoint_t);
-versioned_option!(allblue_net_discovery_options_t);
-versioned_option!(allblue_wifi_config_t);
+// SAFETY: v1 ended immediately after the destination pointer. Missing fields are zero.
+unsafe impl Versioned for allblue_net_discovery_options_t {
+    const V1_SIZE: usize = std::mem::offset_of!(Self, repeat_responses);
+}
+// SAFETY: old configs ended before the optional aligned cancellation handle.
+unsafe impl Versioned for allblue_wifi_config_t {
+    const V1_SIZE: usize = std::mem::offset_of!(Self, cancellation);
+}
+
+#[repr(C)]
+pub struct allblue_wifi_radio_t {
+    pub bssid: *const c_char,
+    pub rssi_dbm: i16,
+    pub has_rssi: u8,
+    pub band: u8,
+    pub frequency_mhz: u32,
+    pub seen_timestamp_ms: u64,
+    pub has_timestamp: u8,
+}

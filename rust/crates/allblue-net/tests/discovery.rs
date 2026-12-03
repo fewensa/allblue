@@ -93,19 +93,19 @@ fn dns_sd_resolves_compressed_ptr_srv_txt_address() -> Result<(), Box<dyn std::e
     let peer = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     peer.set_read_timeout(Some(TIME))?;
     let mut cfg = config();
-    cfg.mdns_service_types.push("_example._tcp".into());
+    cfg.mdns_service_types.push("_pdl-datastream._tcp".into());
     cfg.mdns_destination = Some(peer.local_addr()?);
     let (tx, rx) = mpsc::channel();
     let session = NetDiscoveryProvider::start(cfg, Arc::new(Sink(tx)))?;
     let mut buf = [0; 512];
     let (n, from) = peer.recv_from(&mut buf)?;
-    assert_eq!(&buf[12..n - 4], name("_example._tcp.local"));
+    assert_eq!(&buf[12..n - 4], name("_pdl-datastream._tcp.local"));
     let mut reply = buf[..n].to_vec();
     reply[2] = 0x84;
     reply[7] = 3;
-    let mut instance = vec![4, b'd', b'e', b'm', b'o'];
+    let mut instance = b"\x0aFront Desk".to_vec();
     instance.extend([0xc0, 12]);
-    let owner = name("demo._example._tcp.local");
+    let owner = name("Front Desk._pdl-datastream._tcp.local");
     let host = name("device.local");
     record(&mut reply, &[0xc0, 12], 12, &instance);
     let mut srv = vec![0; 4];
@@ -135,10 +135,57 @@ fn dns_sd_resolves_compressed_ptr_srv_txt_address() -> Result<(), Box<dyn std::e
     let DeviceDetail::Net(n) = d.detail else {
         panic!("missing DNS-SD detail")
     };
+    assert_eq!(d.name.as_deref(), Some("Front Desk"));
+    assert_eq!(n.service_instance_name.as_deref(), Some("Front Desk"));
     assert_eq!(n.hostname.as_deref(), Some("device.local"));
-    assert_eq!(n.service_type.as_deref(), Some("_example._tcp"));
+    assert_eq!(n.service_type.as_deref(), Some("_pdl-datastream._tcp"));
     assert_eq!(n.port, peer.local_addr()?.port());
     assert_eq!(n.txt_records, vec![("id".into(), vec![0xff])]);
     session.stop();
+    Ok(())
+}
+
+#[test]
+fn shared_response_port_preserves_multi_datagram_responses(
+) -> Result<(), Box<dyn std::error::Error>> {
+    for deduplicate in [true, false] {
+        let local = (Ipv4Addr::LOCALHOST, 0);
+        let peer = UdpSocket::bind(local)?;
+        peer.set_read_timeout(Some(TIME))?;
+        let port = UdpSocket::bind(local)?.local_addr()?.port();
+        let mut cfg = config();
+        cfg.deduplicate_responses = deduplicate;
+        for payload in [1, 2] {
+            cfg.udp_probes.push(UdpProbeSpec {
+                port: peer.local_addr()?.port(),
+                payload: vec![payload],
+                target: UdpProbeTarget::Unicast("127.0.0.1".into()),
+                interval: TIME,
+                response_port: Some(port),
+            });
+        }
+        let (tx, rx) = mpsc::channel();
+        let session = NetDiscoveryProvider::start(cfg, Arc::new(Sink(tx)))?;
+        for request in [1u8, 2] {
+            let mut query = [0];
+            let (n, from) = peer.recv_from(&mut query)?;
+            assert_eq!((n, query[0], from.port()), (1, request, port));
+        }
+        for bytes in [&[0][..], &[0], &[1, 2]] {
+            peer.send_to(bytes, (Ipv4Addr::LOCALHOST, port))?;
+        }
+        let expected = if deduplicate {
+            vec![vec![0], vec![1, 2]]
+        } else {
+            vec![vec![0], vec![0], vec![1, 2]]
+        };
+        for data in expected {
+            let DeviceDetail::Net(detail) = rx.recv_timeout(TIME)??.detail else {
+                panic!("missing response")
+            };
+            assert_eq!(detail.raw_probe_response, data);
+        }
+        session.stop();
+    }
     Ok(())
 }

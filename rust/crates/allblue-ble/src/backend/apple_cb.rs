@@ -8,4 +8,4 @@ pub use adapter::{default_backend, AppleCbBackend};
 #[allow(unsafe_code)]
 mod native;
 
-pub use native::interop::{open_native, scan_native, NativeScan};
+pub use native::interop::{open_native, scan_native, scan_shared, NativeScan};

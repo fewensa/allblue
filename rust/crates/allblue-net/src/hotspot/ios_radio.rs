@@ -20,7 +20,35 @@ pub(crate) fn scan(_: Duration) -> Result<Vec<WifiAccessPoint>> {
         "iOS does not expose nearby access-point scans",
     ))
 }
-fn current_with(timeout: Duration) -> Result<Option<WifiHotspotInfo>> {
+fn wait<T>(
+    rx: &mpsc::Receiver<T>,
+    timeout: Duration,
+    cancel: Option<&WifiJoinCancellation>,
+) -> Result<T> {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(token) = cancel {
+            token.check()?;
+        }
+        let left = timeout
+            .checked_sub(start.elapsed())
+            .ok_or_else(Error::timeout)?;
+        let slice = if cancel.is_some() {
+            left.min(Duration::from_millis(25))
+        } else {
+            left
+        };
+        match rx.recv_timeout(slice) {
+            Ok(value) => return Ok(value),
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => return Err(Error::disconnected()),
+        }
+    }
+}
+fn current_with(
+    timeout: Duration,
+    cancel: Option<&WifiJoinCancellation>,
+) -> Result<Option<WifiHotspotInfo>> {
     if NSThread::isMainThread_class() {
         return Err(Error::new(
             ErrorCode::Busy,
@@ -45,34 +73,36 @@ fn current_with(timeout: Duration) -> Result<Option<WifiHotspotInfo>> {
         let ssid = unsafe {
             network.as_ref().and_then(|n| {
                 let s: Option<Retained<NSString>> = msg_send![n, SSID];
-                s.map(|s| s.to_string())
+                let bssid: Option<Retained<NSString>> = msg_send![n, BSSID];
+                s.map(|s| (s.to_string(), bssid.map(|b| b.to_string())))
             })
         };
         let _ = tx.send(ssid);
     });
     // SAFETY: the framework copies the escaping block with the declared callback signature.
     let (): () = unsafe { msg_send![class,fetchCurrentWithCompletionHandler:&*callback] };
-    let Some(ssid) = rx.recv_timeout(timeout).map_err(|_| Error::timeout())? else {
+    let Some((ssid, bssid)) = wait(&rx, timeout, cancel)? else {
         return Ok(None);
     };
     // SAFETY: Copy returns an owned CFArray of CFString, toll-free bridged to NSArray.
     let names = unsafe { Retained::from_raw(CNCopySupportedInterfaces()) }
         .ok_or_else(|| Error::new(ErrorCode::Permission, "Wi-Fi information unavailable"))?;
     for n in names.iter() {
-        if let Ok(link) = info(
+        if let Ok(mut link) = info(
             ssid.clone(),
             crate::NetworkBinding {
                 interface_name: Some(n.to_string()),
                 ..Default::default()
             },
         ) {
+            link.radio.bssid = bssid;
             return Ok(Some(link));
         }
     }
     Ok(None)
 }
 pub(crate) fn current() -> Result<Option<WifiHotspotInfo>> {
-    current_with(Duration::from_secs(5))
+    current_with(Duration::from_secs(5), None)
 }
 fn remove(ssid: &str) {
     let text = NSString::from_str(ssid);
@@ -128,7 +158,12 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         let (): () = msg_send![&*mgr,applyConfiguration:&*config,completionHandler:&*callback];
     }
     let start = std::time::Instant::now();
-    let code = rx.recv_timeout(cfg.timeout).map_err(|_| Error::timeout())?;
+    let cancel = cfg.cancellation.as_ref();
+    let code = wait(&rx, cfg.timeout, cancel).inspect_err(|_| {
+        if cancel.is_some_and(|c| c.is_cancelled()) {
+            remove(cfg.ssid.text());
+        }
+    })?;
     if code != 0 && code != 13 {
         return Err(
             Error::new(ErrorCode::Permission, "Hotspot association rejected")
@@ -136,7 +171,17 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         );
     }
     while let Some(left) = cfg.timeout.checked_sub(start.elapsed()) {
-        if let Some(details) = current_with(left)? {
+        if let Some(err) = cfg.cancellation.as_ref().and_then(|c| c.check().err()) {
+            if code == 0 {
+                remove(cfg.ssid.text());
+            }
+            return Err(err);
+        }
+        if let Some(details) = current_with(left, cancel).inspect_err(|_| {
+            if code == 0 {
+                remove(cfg.ssid.text());
+            }
+        })? {
             if cfg.ssid.matches(&details.ssid) {
                 let joined = cfg.ssid.text().to_owned();
                 return Ok(WifiHotspotSession::new(details, move || {

@@ -11,6 +11,12 @@ use std::{
     ptr,
     sync::Arc,
 };
+#[repr(C)]
+struct ResolvedDetail {
+    detail: allblue_net_detail_t,
+    instance: *const c_char,
+}
+
 struct Receiver {
     ctx: Context,
     notify: extern "C" fn(*const allblue_net_detail_t, *mut c_void),
@@ -35,6 +41,7 @@ impl NetDiscoverySink for Receiver {
         };
         let name = optional(n.interface_name.as_deref());
         let service = optional(n.service_type.as_deref());
+        let instance = optional(n.service_instance_name.as_deref());
         let hostname = optional(n.hostname.as_deref());
         let keys: Vec<_> = n
             .txt_records
@@ -69,9 +76,18 @@ impl NetDiscoverySink for Receiver {
             raw_probe_response: n.raw_probe_response.as_ptr(),
             raw_probe_length: n.raw_probe_response.len(),
         };
-        (self.notify)(&detail, self.ctx.ptr());
+        let resolved = ResolvedDetail {
+            detail,
+            instance: raw(&instance),
+        };
+        (self.notify)(std::ptr::from_ref(&resolved).cast(), self.ctx.ptr());
     }
 }
+pub(super) unsafe fn instance(detail: *const allblue_net_detail_t) -> *const c_char {
+    // SAFETY: the network callback receives the first field of a live ResolvedDetail.
+    unsafe { detail.cast::<ResolvedDetail>().as_ref() }.map_or(ptr::null(), |d| d.instance)
+}
+
 pub(super) fn start(
     cfg: NetDiscoveryConfig,
     cb: allblue_net_device_fn,

@@ -143,12 +143,18 @@ mod enabled {
                 claim_with_timeout(endpoint.open_timeout, move || claim(&options))?;
             let handle = Arc::new(handle);
             let reader = handle.clone();
+            let zlp = endpoint.zero_length_in_policy;
             let worker = Worker::start("libusb-in", move |stop| {
                 if let Some(ep) = selected.input {
                     let mut data = vec![0; 16 * 1024];
                     while !stop.is_closed() {
                         match reader.read_bulk(ep, &mut data, SLICE) {
-                            Ok(0) | Err(rusb::Error::Timeout | rusb::Error::Interrupted) => {}
+                            Ok(0) => {
+                                if !zero_length(zlp, sink.as_ref()) {
+                                    break;
+                                }
+                            }
+                            Err(rusb::Error::Timeout | rusb::Error::Interrupted) => {}
                             Ok(n) => sink.push_data(&data[..n]),
                             Err(e) => {
                                 sink.report_error(error(e));
@@ -179,6 +185,72 @@ mod enabled {
                 worker,
             }))
         }
+    }
+
+    fn zero_length(policy: crate::ZeroLengthInPolicy, sink: &dyn InboundSink) -> bool {
+        match policy {
+            crate::ZeroLengthInPolicy::Ignore => {}
+            crate::ZeroLengthInPolicy::EmitEmptyPacket => sink.push_data(&[]),
+            crate::ZeroLengthInPolicy::CloseStream => {
+                sink.notify_state_changed(allblue_core::ConnectionState::Disconnected);
+                return false;
+            }
+        }
+        true
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn zero_length_in_packet_or_eof() -> Result<()> {
+        use allblue_core::{Channel, RawDriver};
+        struct Driver;
+        impl RawDriver for Driver {
+            fn transport(&self) -> Option<allblue_core::Transport> {
+                Some(allblue_core::Transport::Usb)
+            }
+            fn max_packet_size(&self) -> usize {
+                64
+            }
+            fn is_write_ready(&self) -> bool {
+                true
+            }
+            fn write_packet(&self, b: &[u8]) -> Result<usize> {
+                Ok(b.len())
+            }
+            fn close(&self) -> Result<()> {
+                Ok(())
+            }
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+        }
+        let mut sink = None;
+        let ch = Channel::open_with(Default::default(), |s| {
+            sink = Some(s);
+            Ok(Box::new(Driver))
+        })?;
+        let sink = sink.ok_or_else(Error::disconnected)?;
+        let packets = ch.watch_packets();
+        assert!(zero_length(
+            crate::ZeroLengthInPolicy::Ignore,
+            sink.as_ref()
+        ));
+        assert!(packets.try_next()?.is_none());
+        assert!(zero_length(
+            crate::ZeroLengthInPolicy::EmitEmptyPacket,
+            sink.as_ref()
+        ));
+        assert!(packets.try_next()?.is_some_and(|p| p.data.is_empty()));
+        assert!(!zero_length(
+            crate::ZeroLengthInPolicy::CloseStream,
+            sink.as_ref()
+        ));
+        assert_eq!(
+            packets.try_next().err().map(|e| e.code()),
+            Some(ErrorCode::Disconnected)
+        );
+        assert!(ch.terminal_error().is_none());
+        Ok(())
     }
 
     type Claim = (
