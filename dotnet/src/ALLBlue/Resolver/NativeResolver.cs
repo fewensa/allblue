@@ -8,7 +8,7 @@ namespace ALLBlue.Resolver;
 
 internal static class NativeResolver
 {
-    internal const string Version = "0.2.3";
+    internal const string Version = "0.2.4";
     private const string DefaultMirror = "https://github.com/fewensa/allblue/releases/download";
     private static readonly HttpClient Client = new(new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(10) });
     private static string? Env(string name) => Environment.GetEnvironmentVariable(name);

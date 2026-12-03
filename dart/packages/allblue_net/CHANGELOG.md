@@ -1,6 +1,11 @@
-## Unreleased
+## 0.2.4
 
-- Release completed Dart TCP write callbacks immediately after flush settles, while still interrupting an active write on close, EOF or reset.
+- Release completed Dart TCP write callbacks when `Socket.flush()` settles.
+  Close, peer EOF, or reset still interrupts the active write, and a late
+  flush result cannot complete a later write. (#191)
+- The opt-in Socket API keeps the same socket, sole inbound reader, and
+  write ordering. The default `ALLBlueNet.open(TcpEndpoint(...))` path
+  continues to use the native transport.
 
 ## 0.2.3
 

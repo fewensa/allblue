@@ -24,15 +24,15 @@ void main() {
         () {
       final linux = HidNativeTargetSpec.forTarget(OS.linux, Architecture.x64)!;
       expect(
-        linux.assetName('0.2.3'),
-        'allblue-hid-v0.2.3-linux-x86_64-gnu.tar.gz',
+        linux.assetName('0.2.4'),
+        'allblue-hid-v0.2.4-linux-x86_64-gnu.tar.gz',
       );
       expect(linux.primaryRelativePath, 'lib/liballblue_hid.so');
 
       final ios = HidNativeTargetSpec.forTarget(OS.iOS, Architecture.arm64)!;
       expect(
-        ios.assetName('0.2.3'),
-        'allblue-hid-v0.2.3-apple-universal.xcframework.zip',
+        ios.assetName('0.2.4'),
+        'allblue-hid-v0.2.4-apple-universal.xcframework.zip',
       );
       expect(ios.primaryRelativePath,
           'ALLBlueHid.xcframework/ios-arm64/ALLBlueHid.framework/ALLBlueHid');
