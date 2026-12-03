@@ -8,7 +8,9 @@ use crate::{Advertisement, BleChannelDriver, BleEndpoint};
 use allblue_core::{Channel, DiscoveryBackend, Error, ErrorCode, Result};
 use dispatch2::{DispatchQueue, DispatchRetained};
 use objc2::{DefinedClass, Message};
-use objc2_core_bluetooth::{CBCentralManager, CBManagerState, CBPeripheral, CBPeripheralState};
+use objc2_core_bluetooth::{
+    CBCentralManager, CBCentralManagerDelegate, CBManagerState, CBPeripheral, CBPeripheralState,
+};
 use std::{
     ffi::c_void,
     ptr::NonNull,
@@ -87,9 +89,8 @@ pub unsafe fn scan_shared(
                 });
                 let delegate = Delegate::new(Arc::new(move |e| events.event(e)), Some(scan));
                 let proxy = super::proxy::Proxy::attach(manager, &delegate);
-                if manager.state() == CBManagerState::PoweredOn {
-                    delegate.emit(Event::Power(Ok(())));
-                }
+                // An existing manager need not emit a fresh state change for this delegate.
+                delegate.centralManagerDidUpdateState(manager);
                 objects = Some(Objects {
                     manager: manager.retain(),
                     delegate,

@@ -54,12 +54,13 @@ impl BleBackend for LinuxBluezBackend {
         let backend = self.clone();
         let id = device_id.to_owned();
         let (send, receive) = mpsc::sync_channel(1);
-        std::thread::Builder::new()
-            .name("bluez-connect".into())
-            .spawn(move || {
+        allblue_core::spawn_worker(
+            Some("bluez-connect"),
+            Box::new(move || {
                 let _ = send.send(GattConnection::open(&backend, &id, deadline));
-            })
-            .map_err(bus::io)?;
+            }),
+        )
+        .map_err(bus::io)?;
         receive
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .map_err(|e| match e {

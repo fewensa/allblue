@@ -137,7 +137,7 @@ pub(crate) mod bluez {
         channel::{BusType, Channel},
         Path,
     };
-    use std::{thread, time::Duration};
+    use std::time::Duration;
 
     const BLUEZ: &str = "org.bluez";
     const ADAPTER: &str = "org.bluez.Adapter1";
@@ -362,9 +362,9 @@ pub(crate) mod bluez {
         }
         let wake = Arc::new(WakePipe::new().map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?);
         let stop = wake.clone();
-        thread::Builder::new()
-            .name("classic-inquiry".into())
-            .spawn(move || {
+        allblue_core::spawn_worker(
+            Some("classic-inquiry"),
+            Box::new(move || {
                 if let Err(e) = crate::backend::linux_bluez::process_bus(&bus, &stop, |msg| {
                     if inquiry_ended(&msg, &owner) {
                         adapters.retain(|a| msg.path().as_deref() != Some(a.as_str()));
@@ -383,8 +383,9 @@ pub(crate) mod bluez {
                     let _: std::result::Result<(), _> =
                         proxy.method_call(ADAPTER, "StopDiscovery", ());
                 }
-            })
-            .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
+            }),
+        )
+        .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
         Ok(Box::new(Scan(wake)))
     }
 }

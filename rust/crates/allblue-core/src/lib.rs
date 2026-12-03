@@ -20,7 +20,7 @@ pub use device::{
     ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, NetDetail, NetProtocol, SerialDetail,
     Transport, UsbDetail,
 };
-pub use driver::{DiscoveryBackend, DiscoverySink, InboundSink, RawDriver};
+pub use driver::{spawn_worker, DiscoveryBackend, DiscoverySink, InboundSink, RawDriver};
 pub use error::{Error, ErrorCode, Result};
 pub use flow_control::{
     CustomFlowConfig, FlowController, FlowDecision, FlowGate, WriteMode, WritePermit,

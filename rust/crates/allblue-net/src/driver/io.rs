@@ -45,8 +45,9 @@ impl SocketIo {
             wait_write: AtomicBool::new(false),
         });
         let worker = state.clone();
-        std::thread::Builder::new()
-            .spawn(move || {
+        allblue_core::spawn_worker(
+            None,
+            Box::new(move || {
                 #[cfg(target_os = "android")]
                 let _locks = locks;
                 // Receive even datagrams above the preferred transmit MTU intact.
@@ -105,8 +106,9 @@ impl SocketIo {
                     }
                 }
                 sink.notify_state_changed(ConnectionState::Disconnected);
-            })
-            .map_err(error)?;
+            }),
+        )
+        .map_err(error)?;
         Ok(Self {
             socket: Mutex::new(Some(socket)),
             state,

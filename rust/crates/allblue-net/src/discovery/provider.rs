@@ -154,8 +154,9 @@ impl NetDiscoveryProvider {
         let mut dns = mdns::prepare(&cfg, &links).map_err(error)?;
         tcp_probe::start(cfg.tcp_candidates, links, scan.clone()).map_err(error)?;
         if !probes.is_empty() || !dns.is_empty() {
-            std::thread::Builder::new()
-                .spawn(move || {
+            allblue_core::spawn_worker(
+                None,
+                Box::new(move || {
                     #[cfg(target_os = "android")]
                     let _locks = locks;
                     while scan.running() {
@@ -169,8 +170,9 @@ impl NetDiscoveryProvider {
                         }
                         std::thread::sleep(Duration::from_millis(10));
                     }
-                })
-                .map_err(error)?;
+                }),
+            )
+            .map_err(error)?;
         }
         Ok(Box::new(session))
     }

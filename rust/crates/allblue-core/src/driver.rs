@@ -42,3 +42,15 @@ pub trait DiscoverySink: Send + Sync + 'static {
 pub trait DiscoveryBackend: Send + Sync + 'static {
     fn stop(&self);
 }
+
+/// Start a transport worker using a common thread entry point across backends.
+pub fn spawn_worker(
+    name: Option<&str>,
+    run: Box<dyn FnOnce() + Send>,
+) -> std::io::Result<std::thread::JoinHandle<()>> {
+    let mut builder = std::thread::Builder::new();
+    if let Some(name) = name {
+        builder = builder.name(name.to_owned());
+    }
+    builder.spawn(run)
+}

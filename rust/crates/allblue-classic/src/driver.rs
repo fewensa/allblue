@@ -8,7 +8,6 @@ use allblue_core::{
 use std::{
     any::Any,
     sync::{Arc, Mutex, PoisonError},
-    thread,
 };
 
 pub trait ClassicBackend: Send + Sync {
@@ -45,10 +44,10 @@ impl ClassicChannelDriver {
         let connection = backend.connect(&endpoint)?;
         Channel::open_stream_with(endpoint.channel, |sink| {
             let reader = connection.clone();
-            if let Err(e) = thread::Builder::new()
-                .name("classic-reader".into())
-                .spawn(move || read_stream(reader, sink))
-            {
+            if let Err(e) = allblue_core::spawn_worker(
+                Some("classic-reader"),
+                Box::new(move || read_stream(reader, sink)),
+            ) {
                 let _ = connection.close();
                 return Err(Error::new(ErrorCode::Io, e.to_string()));
             }

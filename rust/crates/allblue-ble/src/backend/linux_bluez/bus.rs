@@ -160,9 +160,9 @@ impl Listener {
     ) -> Result<Self> {
         let stopped = Arc::new(AtomicBool::new(false));
         let stopping = stopped.clone();
-        let worker = std::thread::Builder::new()
-            .name("bluez-signals".into())
-            .spawn(move || {
+        let worker = allblue_core::spawn_worker(
+            Some("bluez-signals"),
+            Box::new(move || {
                 while !stopping.load(Ordering::Acquire) {
                     match bus
                         .inner
@@ -177,8 +177,9 @@ impl Listener {
                         }
                     }
                 }
-            })
-            .map_err(io)?;
+            }),
+        )
+        .map_err(io)?;
         Ok(Self {
             stopped,
             worker: Some(worker),
