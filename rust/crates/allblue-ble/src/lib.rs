@@ -10,8 +10,9 @@ pub mod discovery;
 pub mod driver;
 pub mod mac_parser;
 pub mod profile_resolver;
+mod read_operation;
 
-pub use allblue_core::BleDetail;
+pub use allblue_core::{BleDetail, WriteControl};
 pub use config::{
     BleEndpoint, BleProfile, BleServiceSelectionOrder, BleWriteRequest, CustomProfile, Uuid,
     WritePropertyMode,
@@ -22,3 +23,4 @@ pub use mac_parser::{MacAddress, MacExtractor};
 pub use profile_resolver::{
     resolve_gatt_profile, Characteristic, DiscoveredService, ResolvedProfile,
 };
+pub use read_operation::{BleReadOperation, BleReadPolicy};

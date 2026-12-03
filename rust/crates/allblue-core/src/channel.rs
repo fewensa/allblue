@@ -1,7 +1,7 @@
 use crate::{
     next_chunk, AtomicStateCell, ConnectionState, CustomFlowConfig, Error, ErrorCode, FlowGate,
     InboundSink, OverflowPolicy, RawDriver, Result, RingBuffer, StateWatcher, WatchHub, Watcher,
-    WriteMode,
+    WriteControl, WriteMode,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
@@ -64,7 +64,11 @@ impl Drop for WriteTurn<'_> {
 }
 
 impl WriteGate {
-    fn enter(&self, state: &AtomicStateCell) -> Result<WriteTurn<'_>> {
+    fn enter(
+        &self,
+        state: &AtomicStateCell,
+        control: Option<&WriteControl>,
+    ) -> Result<WriteTurn<'_>> {
         let id = thread::current().id();
         let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
@@ -74,6 +78,9 @@ impl WriteGate {
             ) {
                 return Err(Error::disconnected());
             }
+            if let Some(control) = control {
+                control.check()?;
+            }
             match *owner {
                 Some(active) if active == id => return Ok(WriteTurn(None)),
                 None => {
@@ -81,10 +88,16 @@ impl WriteGate {
                     return Ok(WriteTurn(Some(self)));
                 }
                 _ => {
-                    owner = self
-                        .changed
-                        .wait(owner)
-                        .unwrap_or_else(PoisonError::into_inner)
+                    owner = if let Some(control) = control {
+                        self.changed
+                            .wait_timeout(owner, control.wait_slice())
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .0
+                    } else {
+                        self.changed
+                            .wait(owner)
+                            .unwrap_or_else(PoisonError::into_inner)
+                    };
                 }
             }
         }
@@ -169,23 +182,35 @@ impl ChannelShared {
     }
 
     pub(crate) fn write(&self, data: &[u8], mode: WriteMode) -> Result<()> {
-        self.write_using(data, mode, &|driver, chunk| driver.write_packet(chunk))
+        self.write_using(data, mode, None, &|driver, chunk| {
+            driver.write_packet(chunk)
+        })
     }
-    fn write_using(&self, mut data: &[u8], mode: WriteMode, send: &PacketWriter<'_>) -> Result<()> {
-        let _turn = self.write_gate.enter(&self.state)?;
+    fn write_using(
+        &self,
+        mut data: &[u8],
+        mode: WriteMode,
+        bounded: Option<(&WriteControl, usize)>,
+        send: &PacketWriter<'_>,
+    ) -> Result<()> {
+        let control = bounded.map(|(control, _)| control);
+        let _turn = self.write_gate.enter(&self.state, control)?;
         let driver = self.driver.get().ok_or_else(Error::disconnected)?;
+        let packet_size = || bounded.map_or_else(|| driver.max_packet_size(), |(_, max)| max);
         let mut written = 0;
         let mut mode = mode.resolve(self.config.write_mode);
         if mode == WriteMode::SinglePacket {
-            next_chunk(data, mode, driver.max_packet_size(), None, None)?;
+            next_chunk(data, mode, packet_size(), None, None)?;
         } else if data.is_empty() {
             return Ok(());
         }
         loop {
-            // Clear first so a ready notification racing the sample is retained.
-            self.flow.set_write_ready(false);
-            if driver.is_write_ready() {
-                self.flow.set_write_ready(true);
+            if control.is_none() {
+                // Clear first so a ready notification racing the sample is retained.
+                self.flow.set_write_ready(false);
+                if driver.is_write_ready() {
+                    self.flow.set_write_ready(true);
+                }
             }
             let permit = self
                 .flow
@@ -193,13 +218,14 @@ impl ChannelShared {
                     mode,
                     self.config.write_stall_timeout,
                     self.config.ivt_fallback_on_credit_timeout,
+                    control,
                 )
                 .map_err(|e| e.with_bytes_written(written))?;
             mode = permit.mode();
             let chunk = next_chunk(
                 data,
                 mode,
-                driver.max_packet_size(),
+                packet_size(),
                 self.config.override_chunk_size,
                 permit.peer_mtu(),
             )
@@ -406,7 +432,22 @@ impl Channel {
 
     /// Serialize and pace a message using a transport-specific packet operation.
     pub fn write_using(&self, data: &[u8], mode: WriteMode, send: &PacketWriter<'_>) -> Result<()> {
-        self.shared().write_using(data, mode, send)
+        self.shared().write_using(data, mode, None, send)
+    }
+
+    /// Serialize and pace a message with an operation deadline and cancellation.
+    /// The packet writer handles native readiness and enforces the same control
+    /// up to completion. Supply the packet limit without blocking on a native queue.
+    pub fn write_using_with_control(
+        &self,
+        data: &[u8],
+        mode: WriteMode,
+        control: &WriteControl,
+        packet_size: usize,
+        send: &PacketWriter<'_>,
+    ) -> Result<()> {
+        self.shared()
+            .write_using(data, mode, Some((control, packet_size)), send)
     }
 
     pub fn write_report(&self, data: &[u8], mode: WriteMode) -> Result<usize> {

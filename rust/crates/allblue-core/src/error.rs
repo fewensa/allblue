@@ -28,6 +28,7 @@ struct ErrorDetail {
     message: Box<str>,
     os_error: Option<i32>,
     bytes_written: usize,
+    delivery_unknown: bool,
 }
 
 impl Error {
@@ -41,6 +42,7 @@ impl Error {
                 message: message.into(),
                 os_error: None,
                 bytes_written: 0,
+                delivery_unknown: false,
             }),
         }
     }
@@ -57,6 +59,17 @@ impl Error {
 
     pub fn with_bytes_written(mut self, count: usize) -> Self {
         Arc::make_mut(&mut self.detail).bytes_written = count;
+        self
+    }
+
+    /// Whether a submitted write packet may have reached the device even though
+    /// it is outside the confirmed prefix returned by `bytes_written`.
+    pub fn delivery_unknown(&self) -> bool {
+        self.detail.delivery_unknown
+    }
+
+    pub fn with_delivery_unknown(mut self) -> Self {
+        Arc::make_mut(&mut self.detail).delivery_unknown = true;
         self
     }
 
@@ -86,6 +99,9 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.message())?;
+        if self.delivery_unknown() {
+            f.write_str(" (delivery unknown)")?;
+        }
         if let Some(code) = self.detail.os_error {
             write!(f, " (OS error {code})")?;
         }

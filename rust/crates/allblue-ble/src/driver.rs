@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
 use crate::{
-    resolve_gatt_profile, Advertisement, BleEndpoint, DiscoveredService, ResolvedProfile, ScanSink,
-    Uuid, WritePropertyMode,
+    resolve_gatt_profile, Advertisement, BleEndpoint, BleReadOperation, BleReadPolicy,
+    DiscoveredService, ResolvedProfile, ScanSink, Uuid, WriteControl, WritePropertyMode,
 };
 use allblue_core::{
     Channel, DiscoveryBackend, Error, ErrorCode, InboundSink, RawDriver, Result, Transport,
@@ -56,6 +56,19 @@ pub trait BleConnection: Send + Sync {
     ) -> Result<Vec<u8>> {
         Err(Error::new(ErrorCode::Unsupported, "GATT reads unavailable"))
     }
+    /// Start a read without pausing notifications. Unsupported by default.
+    fn begin_read(
+        &self,
+        _service: Uuid,
+        _characteristic: Uuid,
+        _policy: BleReadPolicy,
+    ) -> Result<BleReadOperation> {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "Notification-preserving GATT reads unavailable",
+        ))
+    }
+
     fn read_rssi(&self) -> Result<i16>;
     fn is_write_ready(&self) -> bool;
     /// Return after OS acceptance (or acknowledgement for WithResponse).
@@ -66,6 +79,26 @@ pub trait BleConnection: Send + Sync {
         property: WritePropertyMode,
         packet: &[u8],
     ) -> Result<usize>;
+    /// Current MTU for a controlled write, or `None` if unsupported.
+    /// Must be callable without waiting on the native operation queue.
+    fn controlled_write_mtu(&self) -> Option<usize> {
+        None
+    }
+    /// Write one packet with an operation deadline and cancellation, including
+    /// any native readiness wait. A failed submission with uncertain delivery sets `Error::delivery_unknown`.
+    fn write_with_control(
+        &self,
+        _service: Uuid,
+        _characteristic: Uuid,
+        _property: WritePropertyMode,
+        _packet: &[u8],
+        _control: &WriteControl,
+    ) -> Result<usize> {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "Controlled GATT writes unavailable",
+        ))
+    }
     /// Idempotent. Release all callbacks and handles, including after a partial open.
     fn close(&self) -> Result<()>;
 }
@@ -156,16 +189,57 @@ impl BleChannelDriver {
         let driver = channel
             .driver_as::<Self>()
             .ok_or_else(|| Error::new(ErrorCode::InvalidArg, "Expected BLE channel"))?;
+        let (uuid, property) = driver.write_target(request)?;
+        channel.write_using(data, request.mode, &|_, packet| {
+            driver
+                .connection
+                .write(driver.profile.service_uuid, uuid, property, packet)
+        })
+    }
+
+    /// Write through the channel's existing packet sizing and flow control.
+    /// The deadline covers the entire message, and cancellation leaves the link open.
+    pub fn write_characteristic_with_control(
+        channel: &Channel,
+        data: &[u8],
+        request: crate::BleWriteRequest,
+        control: &WriteControl,
+    ) -> Result<()> {
+        let driver = channel
+            .driver_as::<Self>()
+            .ok_or_else(|| Error::new(ErrorCode::InvalidArg, "Expected BLE channel"))?;
+        let (uuid, property) = driver.write_target(request)?;
+        let mtu = driver.connection.controlled_write_mtu().ok_or_else(|| {
+            Error::new(ErrorCode::Unsupported, "Controlled GATT writes unavailable")
+        })?;
+        channel.write_using_with_control(
+            data,
+            request.mode,
+            control,
+            mtu.saturating_sub(3).clamp(20, 512),
+            &|_, packet| {
+                driver.connection.write_with_control(
+                    driver.profile.service_uuid,
+                    uuid,
+                    property,
+                    packet,
+                    control,
+                )
+            },
+        )
+    }
+
+    fn write_target(&self, request: crate::BleWriteRequest) -> Result<(Uuid, WritePropertyMode)> {
         let uuid = request
             .characteristic_uuid
-            .unwrap_or(driver.profile.write_uuid);
+            .unwrap_or(self.profile.write_uuid);
         let property = match request.with_response {
             Some(true) => WritePropertyMode::WithResponse,
             Some(false) => WritePropertyMode::WithoutResponse,
-            None if uuid == driver.profile.write_uuid => driver.profile.write_property,
+            None if uuid == self.profile.write_uuid => self.profile.write_property,
             None => WritePropertyMode::Auto,
         };
-        let characteristic = driver
+        let characteristic = self
             .characteristics
             .iter()
             .find(|c| c.uuid == uuid)
@@ -173,11 +247,7 @@ impl BleChannelDriver {
         let property = characteristic
             .write_property(property)
             .ok_or_else(|| Error::new(ErrorCode::Unsupported, "Unsupported write property"))?;
-        channel.write_using(data, request.mode, &|_, packet| {
-            driver
-                .connection
-                .write(driver.profile.service_uuid, uuid, property, packet)
-        })
+        Ok((uuid, property))
     }
 
     pub fn profile(&self) -> &ResolvedProfile {
@@ -196,6 +266,16 @@ impl BleChannelDriver {
     ) -> Result<Vec<u8>> {
         self.connection
             .read_characteristic(service, characteristic, timeout)
+    }
+
+    /// Start a read that leaves application notifications enabled.
+    pub fn begin_read(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        policy: BleReadPolicy,
+    ) -> Result<BleReadOperation> {
+        self.connection.begin_read(service, characteristic, policy)
     }
 
     pub fn read_rssi(&self) -> Result<i16> {

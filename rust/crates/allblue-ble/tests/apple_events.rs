@@ -1,4 +1,6 @@
-use allblue_ble::{Advertisement, BleDetail, NotificationHandler, ScanSink, Uuid};
+use allblue_ble::{
+    Advertisement, BleDetail, BleReadOperation, BleReadPolicy, NotificationHandler, ScanSink, Uuid,
+};
 use allblue_core::{Error, ErrorCode};
 use std::sync::{atomic::Ordering, mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -38,35 +40,12 @@ fn completions_are_retained_until_consumed_and_scoped_to_the_link(
     assert_eq!(services[0].characteristics[0].0, 0);
     a.event(Event::Rssi(Ok(-52)));
     assert_eq!(a.wait(None, |p| p.rssi.take())?, -52);
-    a.event(Event::Write(Err(Error::new(
-        ErrorCode::Io,
-        "Write rejected",
-    ))));
-    assert!(matches!(a.wait(None,|p|p.write.take()),Err(e) if e.code()==ErrorCode::Io));
     assert!(
-        matches!(b.wait(Some(Instant::now()),|p|p.write.take()),Err(e) if e.code()==ErrorCode::Timeout)
+        matches!(b.wait(Some(Instant::now()), |p| p.rssi.take()), Err(e) if e.code() == ErrorCode::Timeout)
     );
-    Ok(())
-}
-
-#[test]
-fn disconnect_releases_an_unacknowledged_write(
-) -> std::result::Result<(), Box<dyn std::error::Error>> {
-    let state = State::new(None)?;
-    let (started, waiting) = mpsc::channel();
-    let (done, result) = mpsc::channel();
-    let link = state.clone();
-    std::thread::spawn(move || {
-        let r = link.wait(None, |p| {
-            let _ = started.send(());
-            p.write.take()
-        });
-        let _ = done.send(r);
-    });
-    waiting.recv_timeout(Duration::from_secs(2))?;
-    state.event(Event::Disconnected);
+    a.event(Event::Disconnected);
     assert!(
-        matches!(result.recv_timeout(Duration::from_secs(2)),Ok(Err(e)) if e.code()==ErrorCode::Disconnected)
+        matches!(a.wait(None, |p| p.rssi.take()), Err(e) if e.code() == ErrorCode::Disconnected)
     );
     Ok(())
 }
@@ -129,20 +108,8 @@ fn scan_callback_preserves_peripheral_identity_and_expands_service_ids(
 #[path = "../src/backend/apple_cb/native/read.rs"]
 mod read;
 
-#[test]
-fn subscribed_read_waits_for_pause_and_restores_before_completion() {
-    use read::Action::*;
-    let mut reads = read::Reads::default();
-    assert!(matches!(reads.begin(1, true), Notify(false)));
-    assert!(matches!(reads.value(1, Ok(vec![7])), Notification(Ok(v)) if v == [7]));
-    assert!(matches!(reads.subscription(1, false, Ok(())), Read));
-    assert!(matches!(reads.value(1, Ok(vec![8])), Notify(true)));
-    assert!(matches!(reads.value(1, Ok(vec![9])), Notification(Ok(v)) if v == [9]));
-    assert!(matches!(reads.subscription(1, true, Ok(())), Complete(Ok(v)) if v == [8]));
-    assert!(matches!(
-        reads.subscription(2, true, Ok(())),
-        Subscription(Ok(()))
-    ));
-    let state = State::new(None).unwrap_or_else(|e| panic!("{e}"));
-    state.event(Event::Read(1, Ok(vec![])));
-}
+#[path = "../src/backend/apple_cb/native/write.rs"]
+mod write;
+
+#[path = "apple/operations.rs"]
+mod apple_operations;

@@ -11,6 +11,7 @@ mod flow_control;
 mod ring_buffer;
 mod state;
 mod watcher;
+mod write_control;
 
 #[cfg(feature = "async")]
 pub use async_adapter::AsyncChannel;
@@ -31,3 +32,4 @@ pub use watcher::{
     CallbackBatch, DeviceWatcher, Packet, PacketCallback, PacketDetailCallback, PacketKind,
     PacketMetadata, PacketSource, PacketWatcher, StateWatcher, WatchHub, Watcher, WatcherOptions,
 };
+pub use write_control::WriteControl;

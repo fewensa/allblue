@@ -94,6 +94,8 @@ pub fn discover(
 
 #[derive(Clone, Copy, Debug)]
 pub struct ClassicDiscoveryOptions {
+    /// Include the pre-scan device snapshot. Windows returns `Unsupported`
+    /// when false because inquiry results lack verified live-only provenance.
     pub include_cached: bool,
 }
 impl Default for ClassicDiscoveryOptions {
@@ -116,7 +118,7 @@ pub fn discover_with_options(
                 sink.found(device);
             }
         }
-        backend.start_scan(sink)
+        backend.start_scan_with_options(sink, options)
     })
 }
 

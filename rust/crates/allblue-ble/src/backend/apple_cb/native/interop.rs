@@ -103,7 +103,7 @@ pub unsafe fn scan_shared(
         });
         Central {
             queue,
-            objects: Mutex::new(objects),
+            objects: Arc::new(Mutex::new(objects)),
         }
     };
     let session = Session { state, central };
@@ -177,7 +177,7 @@ pub unsafe fn open_native(
         state,
         central: Central {
             queue,
-            objects: Mutex::new(Some(objects)),
+            objects: Arc::new(Mutex::new(Some(objects))),
         },
     };
     session.state.wait(Some(deadline), |p| p.connected.take())?;

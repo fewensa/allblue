@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use crate::{discovery::ScanSink, ClassicDevice, ClassicEndpoint};
+use crate::{discovery::ScanSink, ClassicDevice, ClassicDiscoveryOptions, ClassicEndpoint};
 use allblue_core::{
     Channel, ConnectionState, DiscoveryBackend, Error, ErrorCode, InboundSink, RawDriver, Result,
     Transport,
@@ -13,6 +13,15 @@ use std::{
 pub trait ClassicBackend: Send + Sync {
     fn devices(&self) -> Result<Vec<ClassicDevice>>;
     fn start_scan(&self, sink: Arc<dyn ScanSink>) -> Result<Box<dyn DiscoveryBackend>>;
+    /// Start a scan with caller-selected discovery options. The default keeps
+    /// the backend's existing scan behavior for downstream implementations.
+    fn start_scan_with_options(
+        &self,
+        sink: Arc<dyn ScanSink>,
+        _options: ClassicDiscoveryOptions,
+    ) -> Result<Box<dyn DiscoveryBackend>> {
+        self.start_scan(sink)
+    }
     fn connect(&self, endpoint: &ClassicEndpoint) -> Result<Arc<dyn ClassicConnection>>;
 }
 

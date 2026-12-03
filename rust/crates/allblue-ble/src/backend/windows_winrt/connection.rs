@@ -4,7 +4,8 @@ use super::{
     wait::{disconnected, io, lock, Link},
 };
 use crate::{
-    BleConnection, Characteristic, DiscoveredService, NotificationHandler, Uuid, WritePropertyMode,
+    BleConnection, Characteristic, DiscoveredService, NotificationHandler, Uuid, WriteControl,
+    WritePropertyMode,
 };
 use allblue_core::{Error, ErrorCode, InboundSink, Result};
 use std::{
@@ -74,6 +75,56 @@ fn success(status: GattCommunicationStatus) -> Result<()> {
 }
 
 impl Connection {
+    fn write_packet(
+        &self,
+        s: Uuid,
+        c: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+        control: Option<&WriteControl>,
+    ) -> Result<usize> {
+        if let Some(control) = control {
+            control.check()?;
+        }
+        let chr = self.characteristic(s, c)?;
+        let mode = if property == WritePropertyMode::WithResponse {
+            GattWriteOption::WriteWithResponse
+        } else {
+            GattWriteOption::WriteWithoutResponse
+        };
+        let writer = DataWriter::new().map_err(io)?;
+        writer.WriteBytes(packet).map_err(io)?;
+        let buffer = writer.DetachBuffer().map_err(io)?;
+        if let Some(control) = control {
+            if !self.link.open() {
+                return Err(disconnected());
+            }
+            control.check()?;
+        }
+        let op = chr.WriteValueWithResultAndOptionAsync(&buffer, mode);
+        let result = match control {
+            Some(control) => self.link.wait_write(op, control)?,
+            None => self.link.wait(op, None)?,
+        };
+        let status = result.Status().map_err(|e| {
+            let e = io(e);
+            if control.is_some() {
+                e.with_delivery_unknown()
+            } else {
+                e
+            }
+        })?;
+        if control.is_some() && status == GattCommunicationStatus::Unreachable {
+            let error = if self.link.open() {
+                Error::new(ErrorCode::Io, "GATT peer is unreachable")
+            } else {
+                disconnected()
+            };
+            return Err(error.with_delivery_unknown());
+        }
+        success(status)?;
+        Ok(packet.len())
+    }
     pub fn open(id: &str, timeout: Duration) -> Result<Self> {
         let deadline =
             Some(Instant::now().checked_add(timeout).ok_or_else(|| {
@@ -275,21 +326,21 @@ impl BleConnection for Connection {
         i16::try_from(value.GetInt32().map_err(io)?)
             .map_err(|_| Error::new(ErrorCode::Io, "Invalid signal strength"))
     }
+    fn controlled_write_mtu(&self) -> Option<usize> {
+        Some(self.negotiated_mtu())
+    }
+    fn write_with_control(
+        &self,
+        s: Uuid,
+        c: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+        control: &WriteControl,
+    ) -> Result<usize> {
+        self.write_packet(s, c, property, packet, Some(control))
+    }
     fn write(&self, s: Uuid, c: Uuid, property: WritePropertyMode, packet: &[u8]) -> Result<usize> {
-        let chr = self.characteristic(s, c)?;
-        let mode = if property == WritePropertyMode::WithResponse {
-            GattWriteOption::WriteWithResponse
-        } else {
-            GattWriteOption::WriteWithoutResponse
-        };
-        let writer = DataWriter::new().map_err(io)?;
-        writer.WriteBytes(packet).map_err(io)?;
-        let result = self.link.wait(
-            chr.WriteValueWithResultAndOptionAsync(&writer.DetachBuffer().map_err(io)?, mode),
-            None,
-        )?;
-        success(result.Status().map_err(io)?)?;
-        Ok(packet.len())
+        self.write_packet(s, c, property, packet, None)
     }
     fn close(&self) -> Result<()> {
         self.link.disconnect();
