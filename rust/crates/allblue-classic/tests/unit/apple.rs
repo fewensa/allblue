@@ -17,17 +17,28 @@ fn accessory_protocols_match_exactly_and_skip_empty_advertisements() -> Result<(
         "com.example.first".into(),
         "com.example.second".into(),
     ];
-    assert_eq!(select_protocol(None, &offered)?, "com.example.first");
     assert_eq!(
-        select_protocol(Some("com.example.second"), &offered)?,
+        select_protocol(None, &offered, &offered)?,
+        "com.example.first"
+    );
+    assert_eq!(
+        select_protocol(Some("com.example.second"), &offered, &offered)?,
         "com.example.second"
     );
-    for requested in [Some(""), Some("com.example.Second"), Some("other")] {
-        assert!(matches!(select_protocol(requested,&offered),
-            Err(e) if e.code() == ErrorCode::NotFound && e.message().contains("UISupportedExternalAccessoryProtocols")));
+    for (request, declared, code) in [
+        (Some(""), &offered[..], ErrorCode::InvalidArg),
+        (Some("other"), &offered[..], ErrorCode::Permission),
+        (Some("other"), &["other".into()][..], ErrorCode::NotFound),
+        (None, &[][..], ErrorCode::Permission),
+    ] {
+        let result = super::apple_ea::validate_protocol(request, declared)
+            .and_then(|()| select_protocol(request, &offered, declared));
+        assert!(matches!(result, Err(e) if e.code() == code));
     }
-    assert!(select_protocol(None, &[]).is_err());
-    assert!(select_protocol(None, &[String::new()]).is_err());
+    assert_eq!(
+        select_protocol(None, &offered, &offered[2..])?,
+        "com.example.second"
+    );
     Ok(())
 }
 

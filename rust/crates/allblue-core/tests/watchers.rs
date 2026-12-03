@@ -34,7 +34,7 @@ fn independent_queues_partial_reads_overflow_and_terminal_doorbell() -> Result<(
     assert_eq!(&buf, b"234");
     assert_eq!(bounded.next(), Some(b"5".to_vec()));
     assert_eq!(bounded.try_read(&mut buf)?, 0);
-    assert_eq!(bells.load(Ordering::SeqCst), 1);
+    // The independently scheduled doorbell may still be pending here.
     hub.push_data(b"tail");
     hub.push_state(ConnectionState::Connected);
     hub.push_state(ConnectionState::Disconnected);
@@ -70,9 +70,10 @@ fn doorbell_can_close_its_hub_and_failed_registration_is_silent() -> Result<()> 
         tx.send(())
     });
     assert_eq!(rx.recv_timeout(LIMIT), Ok(()));
-    assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(watcher.next(), Some(b"x".to_vec()));
     assert_eq!(watcher.next(), None);
+    hub.close(); // Drain the pending terminal doorbell.
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
     let failed = hub.open_doorbell_watcher(1, Some(Box::new(|| panic!("Unexpected doorbell"))));
     assert!(matches!(failed, Err(e) if e.code() == ErrorCode::Disconnected));
     Ok(())
@@ -99,6 +100,7 @@ fn nested_callback_can_remove_outer_id_and_close_its_hub() -> Result<()> {
     let outer = Arc::new(AtomicU64::default());
     let id = outer.clone();
     let nested = hub.clone();
+    let states = hub.watch_state();
     outer.store(
         hub.watch_with_callback(Box::new(move |bytes| {
             if bytes == b"outer" {
@@ -117,6 +119,10 @@ fn nested_callback_can_remove_outer_id_and_close_its_hub() -> Result<()> {
         tx.send(())
     });
     assert_eq!(rx.recv_timeout(LIMIT), Ok(()));
+    assert_eq!(
+        states.into_iter().next(),
+        Some(ConnectionState::Disconnected)
+    );
     assert_eq!(hub.active_watchers(), 0);
     Ok(())
 }

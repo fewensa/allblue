@@ -16,6 +16,9 @@ use windows_sys::{
     },
 };
 
+#[path = "windows_scan.rs"]
+mod scan_notification;
+
 fn check(code: u32) -> Result<()> {
     if code == 0 {
         Ok(())
@@ -84,11 +87,17 @@ impl Client {
             .to_vec())
         }
     }
-    fn points(&self, g: &GUID) -> Result<Vec<WifiAccessPoint>> {
+    fn points(
+        &self,
+        g: &GUID,
+        start: Instant,
+        timeout: Duration,
+        cancel: Option<&WifiJoinCancellation>,
+    ) -> Result<Vec<WifiAccessPoint>> {
+        scan_notification::wait(g, start, timeout, cancel)?;
         let mut list = ptr::null_mut();
         // SAFETY: g belongs to this client and returned entries stay live while list is owned.
         unsafe {
-            check(WlanScan(self.0, g, ptr::null(), ptr::null(), ptr::null()))?;
             check(WlanGetAvailableNetworkList(
                 self.0,
                 g,
@@ -98,16 +107,18 @@ impl Client {
             ))?;
             let list = Buffer(list);
             let p = list.0;
-            let entries = self.bss(g).unwrap_or_default();
+            let entries = self.bss(g)?;
             let mut points = Vec::new();
             for n in
                 std::slice::from_raw_parts((*p).Network.as_ptr(), (*p).dwNumberOfItems as usize)
             {
                 let security = match n.dot11DefaultAuthAlgorithm {
                     DOT11_AUTH_ALGO_80211_OPEN if n.bSecurityEnabled == 0 => WifiSecurity::Open,
-                    DOT11_AUTH_ALGO_RSNA_PSK => WifiSecurity::Wpa2Personal,
+                    DOT11_AUTH_ALGO_WPA_PSK | DOT11_AUTH_ALGO_RSNA_PSK => {
+                        WifiSecurity::Wpa2Personal
+                    }
                     DOT11_AUTH_ALGO_WPA3_SAE => WifiSecurity::Wpa3Personal,
-                    _ => continue,
+                    _ => WifiSecurity::Unsupported,
                 };
                 let Some(name) = ssid(&n.dot11Ssid) else {
                     continue;
@@ -201,11 +212,12 @@ fn link(g: &GUID, ssid: String) -> Result<WifiHotspotInfo> {
         },
     )
 }
-pub(super) fn scan(_: Duration) -> Result<Vec<WifiAccessPoint>> {
+pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
     let c = client()?;
+    let start = Instant::now();
     let mut list = Vec::new();
     for iface in c.interfaces()? {
-        list.extend(c.points(&iface.InterfaceGuid)?)
+        list.extend(c.points(&iface.InterfaceGuid, start, timeout, None)?)
     }
     Ok(list)
 }
@@ -228,10 +240,16 @@ fn xml(text: &str) -> String {
 }
 pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let c = client()?;
+    let start = Instant::now();
     let mut target = None;
     for iface in c.interfaces()? {
         if let Some(ap) = c
-            .points(&iface.InterfaceGuid)?
+            .points(
+                &iface.InterfaceGuid,
+                start,
+                cfg.timeout,
+                cfg.cancellation.as_ref(),
+            )?
             .into_iter()
             .find(|ap| cfg.ssid.matches(&ap.ssid) && ap.security == cfg.security)
         {
@@ -242,6 +260,12 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let (g, ssid) =
         target.ok_or_else(|| Error::new(ErrorCode::NotFound, "No matching access point"))?;
     let (auth, cipher) = match cfg.security {
+        WifiSecurity::Unsupported => {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "Unsupported Wi-Fi security",
+            ))
+        }
         WifiSecurity::Open => ("open", "none"),
         WifiSecurity::Wpa2Personal => ("WPA2PSK", "AES"),
         WifiSecurity::Wpa3Personal => ("WPA3SAE", "AES"),
@@ -277,12 +301,11 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         params.dot11BssType = dot11_BSS_type_infrastructure;
         check(WlanConnect(c.0, &g, &params, ptr::null()))?;
     }
-    let start = Instant::now();
     while start.elapsed() < cfg.timeout {
         if cfg.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
             // SAFETY: cancel our pending association on this interface.
-            check(unsafe { WlanDisconnect(c.0, &g, ptr::null()) })?;
-            return Err(Error::new(ErrorCode::Disconnected, "Wi-Fi join cancelled"));
+            let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
+            return Err(Error::cancelled("Wi-Fi join cancelled"));
         }
         if let Some((_, radio)) = c.associated(&g)?.filter(|(s, _)| s == &ssid) {
             if let Ok(mut details) = link(&g, ssid.clone()) {
@@ -291,7 +314,7 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
                     let c = client()?;
                     if cfg.join_once && c.associated(&g)?.is_some_and(|(s, _)| s == ssid) {
                         // SAFETY: this GUID identifies the temporary association we created.
-                        check(unsafe { WlanDisconnect(c.0, &g, ptr::null()) })?;
+                        let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
                     }
                     Ok(())
                 }));

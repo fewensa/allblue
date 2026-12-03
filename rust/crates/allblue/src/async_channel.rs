@@ -70,6 +70,18 @@ impl AsyncChannel {
     pub fn try_read(&self, buf: &mut [u8]) -> Result<usize> {
         self.core.try_read(buf)
     }
+    pub fn watch_bytes(&self) -> crate::Watcher {
+        self.watch()
+    }
+    pub fn watch_bytes_with_options(&self, options: crate::WatcherOptions) -> crate::Watcher {
+        self.core.watch_bytes_with_options(options)
+    }
+    pub fn watch_packets_with_options(
+        &self,
+        options: crate::WatcherOptions,
+    ) -> crate::PacketWatcher {
+        self.core.watch_packets_with_options(options)
+    }
     pub fn watch_packets(&self) -> crate::PacketWatcher {
         self.core.watch_packets()
     }

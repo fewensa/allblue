@@ -93,6 +93,7 @@ fn status(n: i32) -> Result<()> {
         -3 => ErrorCode::Permission,
         -4 => ErrorCode::Timeout,
         -5 => ErrorCode::Disconnected,
+        -11 => ErrorCode::Cancelled,
         -7 => ErrorCode::Unsupported,
         _ => ErrorCode::Io,
     };
@@ -179,7 +180,8 @@ pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
             security: match p[1].as_str() {
                 "1" => WifiSecurity::Wpa2Personal,
                 "2" => WifiSecurity::Wpa3Personal,
-                _ => WifiSecurity::Open,
+                "0" => WifiSecurity::Open,
+                _ => WifiSecurity::Unsupported,
             },
         })
         .collect())

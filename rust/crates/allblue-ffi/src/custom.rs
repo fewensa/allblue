@@ -15,7 +15,7 @@ struct Sink {
     inner: Arc<dyn InboundSink>,
 }
 
-struct Driver {
+pub(crate) struct Driver {
     ctx: Context,
     mtu: extern "C" fn(*mut c_void) -> usize,
     ready: extern "C" fn(*mut c_void) -> u8,
@@ -36,6 +36,7 @@ fn driver_result(code: i32) -> Result<()> {
         -7 => ErrorCode::Unsupported,
         -8 => ErrorCode::Busy,
         -9 => ErrorCode::Io,
+        -11 => ErrorCode::Cancelled,
         _ => ErrorCode::Internal,
     };
     Err(Error::new(code, "Custom driver returned an error"))
@@ -141,6 +142,7 @@ pub unsafe extern "C" fn allblue_custom_sink_push_data(
     len: usize,
 ) {
     guard((), || {
+        let _batch = allblue_core::CallbackBatch::begin();
         // SAFETY: caller owns the live sink and the input is borrowed for this call.
         unsafe { sink(p)?.push_data(input(data, len)?) };
         Ok(())
@@ -153,6 +155,7 @@ pub unsafe extern "C" fn allblue_custom_sink_push_flow_control(
     len: usize,
 ) {
     guard((), || {
+        let _batch = allblue_core::CallbackBatch::begin();
         // SAFETY: caller owns the live sink and the input is borrowed for this call.
         unsafe { sink(p)?.push_flow_control(input(data, len)?) };
         Ok(())

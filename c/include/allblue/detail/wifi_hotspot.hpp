@@ -3,7 +3,7 @@
 #include "net_endpoint.hpp"
 
 namespace allblue {
-enum class WifiSecurity { Open, Wpa2Personal, Wpa3Personal };
+enum class WifiSecurity { Open, Wpa2Personal, Wpa3Personal, Unsupported = ALLBLUE_WIFI_SECURITY_UNSUPPORTED };
 enum class WifiBand { Unknown, Band2Ghz, Band5Ghz, Band6Ghz };
 struct WifiRadioInfo {
     std::optional<std::string> bssid;

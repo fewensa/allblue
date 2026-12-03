@@ -94,12 +94,17 @@ static void loopback() {
         ch = std::move(original);
         assert(ch.state() == ConnectionState::Connected && ch.max_packet_size() == 64);
         std::vector<uint8_t> watched;
-        auto initial = ch.watch([&](auto p, auto n) { watched.insert(watched.end(), p, p + n); });
+        std::promise<void> bytes_done, packets_done;
+        auto initial = ch.watch([&](auto p, auto n) {
+            watched.insert(watched.end(), p, p + n);
+            if (watched.size() == 8) bytes_done.set_value();
+        });
         auto watch = std::move(initial);
         std::vector<std::vector<uint8_t>> packets;
         auto packet_watch = ch.watch_packets([&](auto p, auto n, auto service, auto characteristic) {
             assert(!service && !characteristic);
             packets.emplace_back(p, p + n);
+            if (packets.size() == 2) packets_done.set_value();
         });
         auto states = ch.watch_state([](ConnectionState) { throw 1; });
         std::vector<uint8_t> packet{0, 1, 2, 0xff};
@@ -107,20 +112,23 @@ static void loopback() {
         ch.clear_read_buffer();
         ch.write(packet.data(), packet.size());
         assert(ch.read_exact(4, 500ms) == packet);
+        assert(bytes_done.get_future().wait_for(2s) == std::future_status::ready);
+        assert(packets_done.get_future().wait_for(2s) == std::future_status::ready);
         assert(watched == (std::vector<uint8_t>{0, 1, 2, 255, 0, 1, 2, 255}));
         assert((packets == std::vector<std::vector<uint8_t>>{packet, packet}));
         packet_watch.cancel();
         watch.cancel();
 
         WatchSubscription self;
-        bool returned = false;
+        std::promise<bool> returned;
         self = ch.watch([&, token = std::make_shared<int>(42)](auto, auto) {
             self.cancel();
-            returned = *token == 42;
+            returned.set_value(*token == 42);
             throw 1;
         });
         ch.write(packet);
-        assert(returned && watched.size() == 8);
+        auto result = returned.get_future();
+        assert(result.wait_for(2s) == std::future_status::ready && result.get() && watched.size() == 8);
         watch_drain(ch);
         flow_drain(ch, driver.sink);
         survivor = ch.watch([](auto, auto) {});

@@ -19,7 +19,7 @@ fn scan_join(
     let rows = command::nm_join(
         &[
             "--fields",
-            "BSSID,FREQ,SECURITY,SSID",
+            "BSSID,FREQ,SIGNAL,SECURITY,SSID",
             "device",
             "wifi",
             "list",
@@ -30,38 +30,52 @@ fn scan_join(
         None,
         cancel,
     )?;
-    Ok(rows
-        .lines()
-        .filter_map(|r| {
-            let (radio, rest) = radio_row(r)?;
-            let (security, ssid) = rest.split_once(':')?;
-            if ssid.is_empty() {
-                return None;
-            }
-            let security = if security.contains("WPA3") {
-                WifiSecurity::Wpa3Personal
-            } else if security.contains("WPA") {
-                WifiSecurity::Wpa2Personal
-            } else {
-                WifiSecurity::Open
-            };
-            Some(WifiAccessPoint {
-                radio,
-                ssid: ssid.into(),
-                security,
-            })
-        })
-        .collect())
+    Ok(rows.lines().filter_map(access_point).collect())
 }
+
+fn security(field: &str) -> WifiSecurity {
+    let field = field.trim();
+    if field.is_empty() || field == "--" {
+        return WifiSecurity::Open;
+    }
+    let mut result = WifiSecurity::Wpa2Personal;
+    for token in field.split_ascii_whitespace() {
+        match token {
+            "WPA3" | "SAE" => result = WifiSecurity::Wpa3Personal,
+            "WPA" | "WPA1" | "WPA2" | "RSN" => (),
+            _ => return WifiSecurity::Unsupported,
+        }
+    }
+    result
+}
+
+fn access_point(row: &str) -> Option<WifiAccessPoint> {
+    let (radio, tail) = radio_row(row)?;
+    let (flags, ssid) = tail.split_once(':')?;
+    (!ssid.is_empty()).then(|| WifiAccessPoint {
+        radio,
+        security: security(flags),
+        ssid: ssid.into(),
+    })
+}
+
 // nmcli runs with --escape no. BSSID has a fixed width and SSID is always last.
 fn radio_row(row: &str) -> Option<(WifiRadioInfo, &str)> {
     let (bssid, tail) = row.split_at_checked(17)?;
     let (frequency, rest) = tail.strip_prefix(':')?.split_once(':')?;
     let frequency_mhz = frequency.split_ascii_whitespace().next()?.parse().ok();
+    let (signal, rest) = rest.split_once(':')?;
+    // NetworkManager reports signal quality in percent, not measured dBm.
+    let rssi_dbm = signal
+        .parse::<u8>()
+        .ok()
+        .filter(|v| *v <= 100)
+        .map(|quality| i16::from(quality) / 2 - 100);
     Some((
         WifiRadioInfo {
             bssid: Some(bssid.into()),
             frequency_mhz,
+            rssi_dbm,
             ..Default::default()
         },
         rest,
@@ -97,7 +111,7 @@ pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
     let rows = nm(
         &[
             "--fields",
-            "IN-USE,BSSID,FREQ,DEVICE,SSID",
+            "IN-USE,BSSID,FREQ,SIGNAL,DEVICE,SSID",
             "device",
             "wifi",
             "list",
@@ -217,5 +231,35 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             let _ = nm(&["connection", "delete", "id", &profile], cfg.timeout, None);
             Err(e)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_security_and_radio() -> Result<()> {
+        use WifiSecurity::*;
+        for (flags, expected) in [
+            ("", Open),
+            ("--", Open),
+            ("WPA2", Wpa2Personal),
+            ("WPA2 WPA3", Wpa3Personal),
+            ("WEP", Unsupported),
+            ("WPA2 802.1X", Unsupported),
+            ("WPA3 802.1X", Unsupported),
+            ("RSN EAP", Unsupported),
+            ("OWE", Unsupported),
+            ("WPA2 unknown", Unsupported),
+        ] {
+            let ap = access_point(&format!("11:22:33:44:55:66:2412 MHz:70:{flags}:Lab:AP"))
+                .ok_or_else(|| Error::new(ErrorCode::Internal, "Invalid scan row"))?;
+            assert_eq!(ap.security, expected);
+            assert_eq!(ap.ssid, "Lab:AP");
+            assert_eq!(ap.radio.frequency_mhz, Some(2412));
+            assert_eq!(ap.radio.rssi_dbm, Some(-65));
+        }
+        Ok(())
     }
 }

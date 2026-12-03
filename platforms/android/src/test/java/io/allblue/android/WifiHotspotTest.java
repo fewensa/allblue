@@ -26,11 +26,19 @@ public class WifiHotspotTest {
             int initial = cm.getNetworkCallbacks().size();
             String[] status = ALLBlueWifiHotspotBridge.connect("Front Desk", false, "", 0, 10000, true,
                     () -> cm.getNetworkCallbacks().size() > initial);
-            assertArrayEquals(new String[]{"-5"}, status);
+            assertArrayEquals(new String[]{"-11"}, status);
             org.junit.Assert.assertEquals(initial, cm.getNetworkCallbacks().size());
         } finally {
             ALLBlueAndroidHost.resetForTesting();
         }
+    }
+
+    @Test
+    public void unsupportedSecurityRemainsVisible() {
+        for (String flags : new String[]{"[WEP]", "[RSN-EAP]", "[OWE]", "[WAPI-PSK]", "[UNKNOWN]"}) {
+            org.junit.Assert.assertEquals("3", ALLBlueWifiHotspotBridge.security(flags));
+        }
+        org.junit.Assert.assertEquals("0", ALLBlueWifiHotspotBridge.security("[OPEN][ESS]"));
     }
 
     @Test

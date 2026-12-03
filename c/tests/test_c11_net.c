@@ -28,6 +28,20 @@ static void exchange(int type) {
 }
 
 int main(void) {
+    allblue_wifi_config_t cfg = {0};
+    cfg.struct_size = sizeof(cfg);
+    cfg.ssid = "local";
+    allblue_wifi_session_t *session = NULL;
+    allblue_wifi_cancellation_t *token = allblue_wifi_cancellation_new();
+    assert(token != NULL);
+    allblue_wifi_cancel(token);
+    cfg.cancellation = token;
+    assert(allblue_wifi_connect(&cfg, NULL, NULL, &session) == ALLBLUE_ERR_CANCELLED);
+    assert(session == NULL);
+    allblue_wifi_cancellation_free(token);
+    cfg.cancellation = NULL;
+    cfg.security = ALLBLUE_WIFI_SECURITY_UNSUPPORTED;
+    assert(allblue_wifi_connect(&cfg, NULL, NULL, &session) == ALLBLUE_ERR_UNSUPPORTED);
     peer_init();
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);

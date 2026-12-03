@@ -13,6 +13,7 @@ pub(crate) fn io_error(err: Error) -> io::Error {
         ErrorCode::NotFound => io::ErrorKind::NotFound,
         ErrorCode::Unsupported => io::ErrorKind::Unsupported,
         ErrorCode::Busy => io::ErrorKind::ResourceBusy,
+        ErrorCode::Cancelled => io::ErrorKind::Interrupted,
         ErrorCode::Io | ErrorCode::Internal => io::ErrorKind::Other,
     };
     io::Error::new(kind, err)

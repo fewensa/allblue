@@ -37,7 +37,7 @@ objc2-external-accessory = { version = "0.3", default-features = false, features
     "std", "EAAccessory", "EAAccessoryManager", "EASession",
 ] }
 objc2-foundation = { version = "0.3", default-features = false, features = [
-    "std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSNotification",
+    "std", "NSBundle", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSNotification",
     "NSObjCRuntime", "NSObject", "NSRunLoop", "NSStream", "NSString", "bitflags",
 ] }
 

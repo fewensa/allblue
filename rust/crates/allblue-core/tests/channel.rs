@@ -306,6 +306,7 @@ fn reentrant_watch_callback_calls_write_unwatch_close() {
             })?;
             let id = Arc::new(AtomicU64::default());
             let (target, own_id) = (ch.clone(), id.clone());
+            let states = ch.watch_state();
             id.store(
                 ch.watch_with_callback(Box::new(move |_| {
                     assert!(target.write(b"ACK", WriteMode::Default).is_ok());
@@ -315,7 +316,10 @@ fn reentrant_watch_callback_calls_write_unwatch_close() {
                 Ordering::Release,
             );
             ch.write(b"ask", WriteMode::SinglePacket)?;
-            assert_eq!(ch.state(), ConnectionState::Disconnected);
+            assert_eq!(
+                states.into_iter().next(),
+                Some(ConnectionState::Disconnected)
+            );
             assert_eq!(
                 *driver(&ch)
                     .packets
@@ -349,5 +353,50 @@ fn disconnect_during_factory_closes_late_driver_and_sink_is_weak() -> Result<()>
     assert_eq!(closed.load(Ordering::Relaxed), 1);
     sink.push_data(b"late");
     assert_eq!(states.next(), Some(ConnectionState::Disconnected));
+    Ok(())
+}
+
+#[test]
+fn lossless_channel_broadcasts_ten_thousand_frames_with_a_stalled_watcher() -> Result<()> {
+    let ch = Channel::open_stream_with(
+        ChannelConfig {
+            overflow_policy: OverflowPolicy::Block,
+            ..Default::default()
+        },
+        |sink| Ok(Box::new(Driver::new(sink))),
+    )?;
+    let stalled = ch.watch_bytes_with_options(WatcherOptions::broadcast(1));
+    let state = ch.watch_state();
+    let (progress, received) = mpsc::channel();
+    for _ in 0..2 {
+        let stream = ch.watch_packets();
+        let ack = progress.clone();
+        thread::spawn(move || {
+            for (expected, packet) in (0..10_000u32).zip(stream) {
+                assert_eq!(packet.data, expected.to_le_bytes());
+                if (expected + 1) % 100 == 0 {
+                    assert!(ack.send(expected).is_ok());
+                }
+            }
+        });
+    }
+    let sink = driver(&ch).sink.clone();
+    let (done, finished) = mpsc::channel();
+    thread::spawn(move || {
+        for n in 0..10_000u32 {
+            sink.push_data(&n.to_le_bytes());
+            if (n + 1) % 100 == 0 {
+                for _ in 0..2 {
+                    assert_eq!(received.recv_timeout(LIMIT), Ok(n));
+                }
+            }
+        }
+        let _ = done.send(());
+    });
+    let outcome = finished.recv_timeout(Duration::from_secs(5));
+    ch.close()?; // Wake the producer even if an overflow regression parked it.
+    assert_eq!(outcome, Ok(()));
+    assert_eq!(stalled.dropped(), 9999);
+    assert_eq!(state.try_next()?, Some(ConnectionState::Disconnected));
     Ok(())
 }

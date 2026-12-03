@@ -49,8 +49,17 @@ pub unsafe extern "C" fn allblue_channel_write(
 ) -> allblue_status_t {
     status(|| {
         // SAFETY: caller borrows the live channel and len input bytes through the write.
-        unsafe { handle(ch)?.core.write(input(data, len)?, mode(write_mode)?) }
+        unsafe {
+            let channel = &handle(ch)?.core;
+            let _batch = custom_batch(channel);
+            channel.write(input(data, len)?, mode(write_mode)?)
+        }
     })
+}
+fn custom_batch(channel: &allblue_core::Channel) -> Option<allblue_core::CallbackBatch> {
+    channel
+        .driver_as::<crate::custom::Driver>()
+        .map(|_| allblue_core::CallbackBatch::begin())
 }
 /// Writes the confirmed prefix length to out_written on success and failure.
 #[no_mangle]
@@ -65,10 +74,9 @@ pub unsafe extern "C" fn allblue_channel_write_report(
         // SAFETY: the caller holds the channel and supplies disjoint input and output storage.
         unsafe {
             output(out_written, 0)?;
-            match handle(ch)?
-                .core
-                .write_report(input(data, len)?, mode(write_mode)?)
-            {
+            let channel = &handle(ch)?.core;
+            let _batch = custom_batch(channel);
+            match channel.write_report(input(data, len)?, mode(write_mode)?) {
                 Ok(n) => output(out_written, n),
                 Err(e) => {
                     output(out_written, e.bytes_written())?;

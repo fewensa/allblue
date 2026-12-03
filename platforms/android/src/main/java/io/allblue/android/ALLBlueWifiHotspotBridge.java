@@ -48,8 +48,7 @@ public final class ALLBlueWifiHotspotBridge {
             for (ScanResult ap : radio.getScanResults()) {
                 if (ap.SSID == null || ap.SSID.isEmpty()) continue;
                 rows.add(ap.SSID);
-                rows.add(ap.capabilities.contains("SAE") ? "2" :
-                    ap.capabilities.contains("PSK") ? "1" : "0");
+                rows.add(security(ap.capabilities));
                 if (detailed) {
                     rows.add(bssid(ap.BSSID));
                     rows.add(Integer.toString(ap.level));
@@ -60,6 +59,14 @@ public final class ALLBlueWifiHotspotBridge {
             return rows.toArray(new String[0]);
         } catch (SecurityException e) { return new String[]{"-3"}; }
         catch (RuntimeException e) { return new String[]{"-9"}; }
+    }
+    static String security(String flags) {
+        if (flags == null || flags.contains("EAP") || flags.contains("WEP") ||
+                flags.contains("OWE") || flags.contains("WAPI") || flags.contains("802.1X")) return "3";
+        if (flags.contains("SAE")) return "2";
+        if (flags.contains("PSK")) return "1";
+        return flags.replace("[ESS]", "").replace("[WPS]", "").replace("[OPEN]", "").isEmpty()
+            ? "0" : "3";
     }
     private static String bssid(String address) {
         return address == null || "02:00:00:00:00:00".equals(address) ? "" : address;
@@ -109,7 +116,7 @@ public final class ALLBlueWifiHotspotBridge {
     }
     interface Cancellation { boolean cancelled(); }
     static String[] connect(String ssid, boolean prefix, String key, int security, long timeoutMs, boolean detailed, Cancellation cancellation) {
-        if (Build.VERSION.SDK_INT < 29) return new String[]{"-7"};
+        if (security < 0 || security > 2 || Build.VERSION.SDK_INT < 29) return new String[]{"-7"};
         ConnectivityManager cm = ALLBlueNetBridge.connectivity();
         ArrayBlockingQueue<Network> available = new ArrayBlockingQueue<>(1);
         CountDownLatch done = new CountDownLatch(1);
@@ -128,13 +135,13 @@ public final class ALLBlueWifiHotspotBridge {
             NetworkRequest req = new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 .setNetworkSpecifier(spec.build()).build();
-            if (cancellation != null && cancellation.cancelled()) return new String[]{"-5"};
+            if (cancellation != null && cancellation.cancelled()) return new String[]{"-11"};
             cm.requestNetwork(req, callback);
             release = true;
             long start = SystemClock.elapsedRealtime();
             long remaining = timeoutMs;
             while (!done.await(cancellation == null ? remaining : Math.min(remaining, 25), TimeUnit.MILLISECONDS)) {
-                if (cancellation != null && cancellation.cancelled()) return new String[]{"-5"};
+                if (cancellation != null && cancellation.cancelled()) return new String[]{"-11"};
                 remaining = timeoutMs - (SystemClock.elapsedRealtime() - start);
                 if (remaining <= 0) return new String[]{"-4"};
             }
@@ -142,7 +149,7 @@ public final class ALLBlueWifiHotspotBridge {
             if (network == null) return new String[]{"-2"};
             String[] info;
             do {
-                if (cancellation != null && cancellation.cancelled()) return new String[]{"-5"};
+                if (cancellation != null && cancellation.cancelled()) return new String[]{"-11"};
                 String actual = ssid(network);
                 info = link(network, actual.isEmpty() && !prefix ? ssid : actual, detailed);
                 if (info.length > 1) break;
@@ -156,7 +163,7 @@ public final class ALLBlueWifiHotspotBridge {
             result[info.length] = Integer.toString(id);
             return result;
         } catch (SecurityException e) { return new String[]{"-3"}; }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); return new String[]{"-4"}; }
+        catch (InterruptedException e) { Thread.currentThread().interrupt(); return new String[]{"-11"}; }
         catch (IOException | RuntimeException e) { return new String[]{"-9"}; }
         finally { if (release) cm.unregisterNetworkCallback(callback); }
     }

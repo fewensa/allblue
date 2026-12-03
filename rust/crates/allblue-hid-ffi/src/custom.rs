@@ -83,6 +83,7 @@ fn returned(code: i32) -> HidResult<()> {
         -7 => HidErrorCode::Unsupported,
         -8 => HidErrorCode::Busy,
         -9 => HidErrorCode::Io,
+        -11 => HidErrorCode::Cancelled,
         _ => HidErrorCode::Internal,
     };
     Err(error(code, "Custom HID driver returned an error"))

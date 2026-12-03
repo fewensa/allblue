@@ -25,6 +25,7 @@ pub enum WifiSecurity {
     Open,
     Wpa2Personal,
     Wpa3Personal,
+    Unsupported = 3,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -72,7 +73,7 @@ impl WifiJoinCancellation {
     }
     pub(crate) fn check(&self) -> Result<()> {
         if self.is_cancelled() {
-            Err(Error::new(ErrorCode::Disconnected, "Wi-Fi join cancelled"))
+            Err(Error::cancelled("Wi-Fi join cancelled"))
         } else {
             Ok(())
         }
@@ -158,6 +159,12 @@ impl WifiHotspot {
             ));
         }
         match (cfg.security, cfg.passphrase.as_deref()) {
+            (WifiSecurity::Unsupported, _) => {
+                return Err(Error::new(
+                    ErrorCode::Unsupported,
+                    "Unsupported Wi-Fi security",
+                ))
+            }
             (WifiSecurity::Open, None) => (),
             (WifiSecurity::Wpa2Personal | WifiSecurity::Wpa3Personal, Some(s))
                 if (8..=63).contains(&s.len()) && !s.contains(['\n', '\r', '\0']) => {}
