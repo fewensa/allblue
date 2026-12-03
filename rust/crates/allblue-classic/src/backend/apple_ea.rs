@@ -1,22 +1,12 @@
 //! Apple Classic transport and ownership of its native run loops.
-use allblue_core::{Error, ErrorCode, Result};
+use allblue_core::{Error, ErrorCode};
 pub(crate) fn missing(message: &str) -> Error {
     Error::new(ErrorCode::NotFound, message)
 }
 
-const PROTOCOL_HINT: &str =
-    "No matching protocol; declare UISupportedExternalAccessoryProtocols in Info.plist";
-
-pub(crate) fn select_protocol<'a>(
-    requested: Option<&str>,
-    advertised: &'a [String],
-) -> Result<&'a str> {
-    advertised
-        .iter()
-        .map(String::as_str)
-        .find(|s| !s.is_empty() && requested.is_none_or(|r| r == *s))
-        .ok_or_else(|| missing(PROTOCOL_HINT))
-}
+#[path = "apple_protocol.rs"]
+mod protocol;
+pub(crate) use protocol::{select_protocol, validate as validate_protocol};
 
 #[cfg(target_vendor = "apple")]
 pub use platform::AppleClassic;
@@ -544,6 +534,8 @@ mod platform {
         control: Arc<Control>,
         events: Arc<Events>,
     ) -> Result<Box<dyn Service>> {
+        let declared = super::protocol::declared();
+        super::validate_protocol(ep.mfi_protocol.as_deref(), &declared)?;
         let a = accessories()
             .iter()
             .find(|a| {
@@ -555,7 +547,7 @@ mod platform {
             })
             .ok_or_else(|| missing("No connected accessory with the requested ID"))?;
         let protocols = accessory(&a).detail.mfi_protocols;
-        let protocol = select_protocol(ep.mfi_protocol.as_deref(), &protocols)?;
+        let protocol = select_protocol(ep.mfi_protocol.as_deref(), &protocols, &declared)?;
         // SAFETY: the selected protocol belongs to this accessory. The session, streams and delegate
         // are retained together and are opened, used and unscheduled exclusively on this run loop.
         unsafe {

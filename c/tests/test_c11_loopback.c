@@ -1,10 +1,12 @@
 #include "../examples/loopback_driver.h"
 #include <assert.h>
 #include <string.h>
+#include <stdatomic.h>
+#include <time.h>
 
 static void watch(const uint8_t *bytes, size_t n, void *ctx) {
     assert(bytes != NULL);
-    *(size_t *)ctx += n;
+    atomic_fetch_add((atomic_size_t *)ctx, n);
 }
 static void flow(const uint8_t *p, size_t n, int32_t *credits, int32_t *mtu, void *ctx) {
     assert(n == 1);
@@ -35,13 +37,15 @@ int main(void) {
     assert(allblue_open_custom(&table, 2048, ALLBLUE_WRITE_CHUNKED, &ch) == ALLBLUE_OK);
     uint8_t data[1024], buf[1024];
     for (size_t i = 0; i < sizeof(data); ++i) data[i] = (uint8_t)i;
-    size_t watched = 0;
+    atomic_size_t watched = 0;
     uint64_t id;
     assert(allblue_channel_watch(ch, watch, &watched, &id) == ALLBLUE_OK);
     assert(allblue_channel_write(ch, data, 3, ALLBLUE_WRITE_SINGLE_PACKET) == ALLBLUE_OK);
     assert(allblue_channel_clear_read_buffer(ch) == ALLBLUE_OK);
     assert(allblue_channel_write(ch, data, sizeof(data), ALLBLUE_WRITE_CHUNKED) == ALLBLUE_OK);
-    assert(d.writes == 17 && watched == 1027);
+    time_t start = time(NULL);
+    while (atomic_load(&watched) < 1027 && time(NULL) - start < 3) { }
+    assert(d.writes == 17 && atomic_load(&watched) == 1027);
     assert(allblue_channel_read_exact(ch, buf, sizeof(buf), 500) == ALLBLUE_OK);
     assert(memcmp(data, buf, sizeof(buf)) == 0);
     assert(allblue_channel_read_exact(ch, buf, 1, 50) == ALLBLUE_ERR_TIMEOUT);

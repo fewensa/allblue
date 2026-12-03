@@ -2,15 +2,42 @@ use crate::{
     ALLBlueDevice, ConnectionState, DiscoveryBackend, DiscoverySink, Error, ErrorCode, Result,
 };
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
+mod batch;
+pub use batch::CallbackBatch;
+mod callbacks;
 mod packets;
 pub use packets::{
     Packet, PacketCallback, PacketDetailCallback, PacketKind, PacketMetadata, PacketSource,
     PacketWatcher,
 };
+
+/// Queue capacity counts complete events. Zero selects the default of 256.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WatcherOptions {
+    pub capacity: usize,
+    pub overflow: crate::OverflowPolicy,
+}
+
+impl WatcherOptions {
+    pub const fn broadcast(capacity: usize) -> Self {
+        Self {
+            capacity,
+            overflow: crate::OverflowPolicy::DropOldest,
+        }
+    }
+
+    /// The publisher delivers to broadcast queues first, then waits for space
+    /// in each reliable queue in registration order before reading more input.
+    pub const fn reliable(capacity: usize) -> Self {
+        Self {
+            capacity,
+            overflow: crate::OverflowPolicy::Block,
+        }
+    }
+}
 
 const DEFAULT_CAPACITY: usize = 256;
 type Doorbell = Box<dyn Fn() + Send + Sync>;
@@ -34,11 +61,15 @@ enum Event<'a> {
     },
 }
 
+type Dispatch = Box<dyn Fn(Event<'_>) + Send + Sync>;
+
 struct Entry {
+    block: bool,
     id: u64,
     active: AtomicBool,
+    cancelled: AtomicBool,
     in_flight: AtomicUsize,
-    dispatch: Box<dyn Fn(Event<'_>) + Send + Sync>,
+    dispatch: Dispatch,
 }
 
 #[derive(Default)]
@@ -50,7 +81,6 @@ struct Registry {
 
 #[derive(Default)]
 struct Shared {
-    reliable: bool,
     active_watchers: AtomicUsize,
     registry: Mutex<Registry>,
     drain_cv: Condvar,
@@ -58,7 +88,7 @@ struct Shared {
 
 thread_local! {
     // Include outer invocations when a callback synchronously publishes again.
-    static CURRENT_WATCH_ID: RefCell<Vec<(usize, u64)>> = const { RefCell::new(Vec::new()) };
+    static CURRENT_HUBS: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
 struct Invocation<'a> {
@@ -68,19 +98,23 @@ struct Invocation<'a> {
 
 impl Drop for Invocation<'_> {
     fn drop(&mut self) {
-        CURRENT_WATCH_ID.with_borrow_mut(|stack| stack.pop());
-        let mut reg = lock(&self.hub.registry);
-        if self.entry.in_flight.fetch_sub(1, Ordering::Relaxed) == 1
-            && !self.entry.active.load(Ordering::Relaxed)
-        {
-            Arc::make_mut(&mut reg.entries).retain(|e| e.id != self.entry.id);
-            self.hub.drain_cv.notify_all();
-        }
+        CURRENT_HUBS.with_borrow_mut(|stack| stack.pop());
+        self.hub.release(self.entry);
     }
 }
 
 impl Shared {
-    fn add(&self, dispatch: impl Fn(Event<'_>) + Send + Sync + 'static) -> Result<u64> {
+    fn release(&self, entry: &Entry) {
+        let mut reg = lock(&self.registry);
+        if entry.in_flight.fetch_sub(1, Ordering::Relaxed) == 1
+            && !entry.active.load(Ordering::Relaxed)
+        {
+            Arc::make_mut(&mut reg.entries).retain(|e| e.id != entry.id);
+            self.drain_cv.notify_all();
+        }
+    }
+
+    fn add(&self, block: bool, worker: bool, dispatch: Dispatch) -> Result<Arc<Entry>> {
         let mut reg = lock(&self.registry);
         if let Some(error) = &reg.closed {
             return Err(error.clone());
@@ -90,29 +124,45 @@ impl Shared {
             .checked_add(1)
             .ok_or_else(|| Error::new(ErrorCode::Internal, "Watcher IDs exhausted"))?;
         reg.last_id = id;
-        Arc::make_mut(&mut reg.entries).push(Arc::new(Entry {
+        let entries = Arc::make_mut(&mut reg.entries);
+        let index = if block {
+            entries.len()
+        } else {
+            entries.partition_point(|entry| !entry.block)
+        };
+        let entry = Arc::new(Entry {
+            block,
             id,
-            dispatch: Box::new(dispatch),
+            dispatch,
             active: AtomicBool::new(true),
-            in_flight: AtomicUsize::new(0),
-        }));
+            cancelled: AtomicBool::new(false),
+            in_flight: AtomicUsize::new(usize::from(worker)),
+        });
+        entries.insert(index, entry.clone());
         self.active_watchers.fetch_add(1, Ordering::Release);
-        Ok(id)
+        Ok(entry)
     }
 
-    fn current(&self, id: Option<u64>) -> bool {
-        let hub = self as *const Self as usize;
-        CURRENT_WATCH_ID.with_borrow(|stack| {
-            stack
-                .iter()
-                .any(|&(h, i)| h == hub && id.is_none_or(|id| id == i))
-        })
+    fn current(&self) -> bool {
+        CURRENT_HUBS.with_borrow(|stack| stack.contains(&(self as *const Self as usize)))
+    }
+
+    fn enter<'a>(&'a self, entry: &'a Entry) -> Invocation<'a> {
+        CURRENT_HUBS.with_borrow_mut(|stack| stack.push(self as *const Self as usize));
+        Invocation { hub: self, entry }
+    }
+
+    fn reserve(&self, entry: &Entry) -> bool {
+        let reg = lock(&self.registry);
+        if reg.closed.is_some() || !entry.active.load(Ordering::Relaxed) {
+            return false;
+        }
+        entry.in_flight.fetch_add(1, Ordering::Relaxed);
+        true
     }
 
     fn invoke(&self, entry: &Entry, event: Event<'_>) {
-        CURRENT_WATCH_ID
-            .with_borrow_mut(|stack| stack.push((self as *const Self as usize, entry.id)));
-        let _invocation = Invocation { hub: self, entry };
+        let _invocation = self.enter(entry);
         (entry.dispatch)(event);
     }
 
@@ -124,13 +174,9 @@ impl Shared {
         for entry in entries.iter() {
             // Reserve only the callback about to run. An earlier callback can
             // synchronously cancel another entry in this same snapshot.
-            let reg = lock(&self.registry);
-            if reg.closed.is_some() || !entry.active.load(Ordering::Relaxed) {
-                continue;
+            if self.reserve(entry) {
+                self.invoke(entry, event);
             }
-            entry.in_flight.fetch_add(1, Ordering::Relaxed);
-            drop(reg);
-            self.invoke(entry, event);
         }
     }
 
@@ -168,8 +214,9 @@ impl Shared {
             .find(|e| e.id == id)
             .cloned()
             .ok_or_else(|| Error::new(ErrorCode::NotFound, "Unknown watcher"))?;
+        entry.cancelled.store(true, Ordering::Release);
         self.finish(&entry, &Error::disconnected(), false);
-        if !self.current(Some(id)) {
+        if !self.current() {
             self.drain(&entry);
         }
         Ok(())
@@ -186,7 +233,7 @@ impl Shared {
         }
         // Two callbacks can both close this hub. Only external callers can
         // wait for the entire snapshot without forming a cycle.
-        if !self.current(None) {
+        if !self.current() {
             for entry in entries.iter() {
                 self.drain(entry);
             }
@@ -199,12 +246,6 @@ impl Shared {
 pub struct WatchHub(Arc<Shared>);
 
 impl WatchHub {
-    pub(crate) fn new(reliable: bool) -> Self {
-        Self(Arc::new(Shared {
-            reliable,
-            ..Default::default()
-        }))
-    }
     pub fn active_watchers(&self) -> usize {
         self.0.active_watchers.load(Ordering::Acquire)
     }
@@ -232,37 +273,42 @@ impl WatchHub {
     }
 
     pub fn watch_with_callback(&self, cb: DataCallback) -> Result<u64> {
-        self.0.add(move |event| {
-            if let Event::Data(
-                bytes,
-                PacketMetadata {
-                    kind: PacketKind::Data,
-                    ..
-                },
-            ) = event
-            {
-                if !bytes.is_empty() {
-                    cb(bytes);
-                }
+        self.watch_packet_details(Box::new(move |bytes, meta| {
+            if meta.kind == PacketKind::Data && !bytes.is_empty() {
+                cb(bytes);
             }
-        })
+        }))
     }
 
     pub fn watch_state_with_callback(
         &self,
         cb: Box<dyn Fn(ConnectionState) + Send + Sync>,
     ) -> Result<u64> {
-        self.0.add(move |event| match event {
-            Event::State(state) => cb(state),
-            Event::End {
-                disconnected: true, ..
-            } => cb(ConnectionState::Disconnected),
-            _ => {}
-        })
+        self.0
+            .add(
+                false,
+                false,
+                Box::new(move |event| match event {
+                    Event::State(state) => cb(state),
+                    Event::End {
+                        disconnected: true, ..
+                    } => cb(ConnectionState::Disconnected),
+                    _ => {}
+                }),
+            )
+            .map(|entry| entry.id)
     }
 
     pub fn watch(&self) -> Watcher {
-        Watcher(self.data_queue(0, None))
+        self.watch_bytes_with_options(WatcherOptions::default())
+    }
+
+    pub fn watch_bytes(&self) -> Watcher {
+        self.watch()
+    }
+
+    pub fn watch_bytes_with_options(&self, options: WatcherOptions) -> Watcher {
+        Watcher(self.data_queue(options, None))
     }
 
     /// Capacity is measured in chunks. Zero selects 256 chunks. A full
@@ -272,20 +318,20 @@ impl WatchHub {
         capacity: usize,
         on_readable: Option<Doorbell>,
     ) -> Result<Watcher> {
-        let sub = self.data_queue(capacity, on_readable);
+        let sub = self.data_queue(WatcherOptions::broadcast(capacity), on_readable);
         sub.id.as_ref().map_err(Clone::clone)?;
         Ok(Watcher(sub))
     }
 
-    fn data_queue(&self, capacity: usize, bell: Option<Doorbell>) -> Subscription<VecDeque<u8>> {
-        Subscription::new(self, capacity, bell, self.0.reliable, |event| match event {
-            Event::Data(
-                bytes,
-                PacketMetadata {
-                    kind: PacketKind::Data,
-                    ..
-                },
-            ) if !bytes.is_empty() => Some(VecDeque::from(bytes.to_vec())),
+    fn data_queue(
+        &self,
+        options: WatcherOptions,
+        bell: Option<Doorbell>,
+    ) -> Subscription<packets::Frame> {
+        Subscription::new(self, options, bell, |event| match event {
+            Event::Data(bytes, meta) if meta.kind == PacketKind::Data && !bytes.is_empty() => {
+                Some(packets::Frame::new(bytes, meta))
+            }
             _ => None,
         })
     }
@@ -301,9 +347,8 @@ impl WatchHub {
     ) -> StateWatcher {
         StateWatcher(Subscription::new(
             self,
-            capacity,
+            WatcherOptions::broadcast(capacity),
             on_readable,
-            false,
             |event| match event {
                 Event::State(s) => Some(s),
                 Event::End {
@@ -324,21 +369,39 @@ struct Subscription<T> {
 impl<T: Send + 'static> Subscription<T> {
     fn new(
         hub: &WatchHub,
-        capacity: usize,
+        options: WatcherOptions,
         bell: Option<Doorbell>,
-        block: bool,
         convert: fn(Event<'_>) -> Option<T>,
     ) -> Self {
-        let queue = Queue::new(capacity, bell, block);
+        let queue = Queue::new(options);
         let target = queue.clone();
-        let id = hub.0.add(move |event| {
+        let update = move |event: Event<'_>| {
             let item = convert(event);
-            if let Event::End { error, .. } = event {
-                target.update(item, Some(error.clone()));
-            } else if item.is_some() {
-                target.update(item, None);
+            match event {
+                Event::End { error, .. } => target.update(item, Some(error.clone())),
+                _ if item.is_some() => target.update(item, None),
+                _ => false,
             }
-        });
+        };
+        let id = if let Some(bell) = bell {
+            hub.worker(
+                queue.block,
+                Box::new(move |event| {
+                    update(event).then(|| packets::Frame::new(&[], PacketMetadata::default()))
+                }),
+                Box::new(move |_, _| bell()),
+            )
+        } else {
+            hub.0
+                .add(
+                    queue.block,
+                    false,
+                    Box::new(move |event| {
+                        update(event);
+                    }),
+                )
+                .map(|entry| entry.id)
+        };
         if let Err(error) = &id {
             // Registration failed before the caller received a handle.
             // Initialize the terminal result without invoking its doorbell.
@@ -371,10 +434,15 @@ impl<T> Drop for Subscription<T> {
     }
 }
 
-pub struct Watcher(Subscription<VecDeque<u8>>);
+pub struct Watcher(Subscription<packets::Frame>);
 pub struct StateWatcher(Subscription<ConnectionState>);
 
 impl Watcher {
+    /// Number of chunks evicted or rejected because this queue was full.
+    pub fn dropped(&self) -> u64 {
+        lock(&self.0.queue.items).dropped
+    }
+
     pub fn close(&self) {
         self.0.close();
     }
@@ -386,12 +454,12 @@ impl Watcher {
             let Some(front) = items.fifo.front_mut() else {
                 break;
             };
-            let n = front.len().min(buf.len() - written);
-            for (dst, byte) in buf[written..].iter_mut().zip(front.drain(..n)) {
-                *dst = byte;
-            }
+            let remaining = &front.bytes[front.offset..];
+            let n = remaining.len().min(buf.len() - written);
+            buf[written..written + n].copy_from_slice(&remaining[..n]);
             written += n;
-            if front.is_empty() {
+            front.offset += n;
+            if front.offset == front.bytes.len() {
                 items.fifo.pop_front();
             }
         }
@@ -440,11 +508,15 @@ impl DeviceWatcher {
         start: impl FnOnce(Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>>,
     ) -> Result<Self> {
         let hub = WatchHub::default();
-        let subscription =
-            Subscription::new(&hub, capacity, on_readable, false, |event| match event {
+        let subscription = Subscription::new(
+            &hub,
+            WatcherOptions::broadcast(capacity),
+            on_readable,
+            |event| match event {
                 Event::Device(device) => Some(device.clone()),
                 _ => None,
-            });
+            },
+        );
         let backend = start(hub.0)?;
         Ok(Self {
             subscription,
@@ -490,8 +562,8 @@ macro_rules! impl_consumers {
     };
 }
 
-impl_consumers!(PacketWatcher, 0, Packet, std::convert::identity);
-impl_consumers!(Watcher, 0, Vec<u8>, Vec::from);
+impl_consumers!(PacketWatcher, 0, Packet, packets::Frame::into_packet);
+impl_consumers!(Watcher, 0, Vec<u8>, packets::Frame::into_bytes);
 impl_consumers!(StateWatcher, 0, ConnectionState, std::convert::identity);
 impl_consumers!(
     DeviceWatcher,

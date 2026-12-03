@@ -124,6 +124,7 @@ fn run(
     })?;
     drop(source);
     let mut bytes = Vec::new();
+    let mut buffer = [0; 4096];
     let exchange = loop {
         if cancel.is_some_and(|c| c.is_cancelled()) {
             // SAFETY: the child is still unreaped so this PID cannot have been reused.
@@ -132,16 +133,20 @@ fn run(
             }
             break Err(io::Error::from(io::ErrorKind::Interrupted));
         }
-        match client.read_to_end(&mut bytes) {
+        match client.read(&mut buffer) {
+            Ok(0) => break Ok(()),
+            Ok(n) => bytes.extend_from_slice(&buffer[..n]),
             Err(e)
                 if matches!(
                     e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    io::ErrorKind::WouldBlock
+                        | io::ErrorKind::TimedOut
+                        | io::ErrorKind::Interrupted
                 ) =>
             {
                 continue
             }
-            result => break result,
+            Err(e) => break Err(e),
         }
     };
     drop(client);

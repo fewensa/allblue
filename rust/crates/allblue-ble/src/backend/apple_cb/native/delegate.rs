@@ -44,6 +44,20 @@ define_class!(
         fn power(&self, c: &CBCentralManager) {
             // SAFETY: Called by the manager on its queue.
             let state = unsafe { c.state() };
+            if objc2::available!(macos = 10.15, ios = 13.1, tvos = 13.1, watchos = 6.1) {
+                // SAFETY: this class property is available on the checked OS versions.
+                let authorization = unsafe { CBManager::authorization_class() };
+                if matches!(
+                    authorization,
+                    CBManagerAuthorization::Denied | CBManagerAuthorization::Restricted
+                ) {
+                    self.emit(Event::Power(Err(Error::new(
+                        ErrorCode::Permission,
+                        "Bluetooth access denied",
+                    ))));
+                    return;
+                }
+            }
             let result = match state {
                 CBManagerState::Unknown | CBManagerState::Resetting => {
                     self.emit(Event::Resetting);

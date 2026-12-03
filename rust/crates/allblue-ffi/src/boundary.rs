@@ -32,20 +32,30 @@ pub(crate) fn guard<T>(fallback: T, f: impl FnOnce() -> Result<T>) -> T {
 
 fn record(err: &Error) {
     LAST_ERROR.with_borrow_mut(|text| {
-        *text = CString::new(err.to_string().replace('\0', " ")).unwrap_or_default();
+        let mut bytes = err.to_string().into_bytes();
+        for byte in &mut bytes {
+            if *byte == 0 {
+                *byte = b' ';
+            }
+        }
+        *text = CString::new(bytes).unwrap_or_default();
     });
 }
 
 pub(crate) fn status(f: impl FnOnce() -> Result<()>) -> allblue_status_t {
-    guard(ErrorCode::Internal as i32, || {
-        Ok(match f() {
-            Ok(()) => 0,
-            Err(err) => {
-                record(&err);
-                err.code() as i32
-            }
-        })
-    })
+    guard(ErrorCode::Internal as i32, || Ok(status_code(f())))
+}
+
+// All status-returning exports share the same success path and diagnostic recording.
+#[inline(never)]
+fn status_code(result: Result<()>) -> allblue_status_t {
+    match result {
+        Ok(()) => 0,
+        Err(err) => {
+            record(&err);
+            err.code() as i32
+        }
+    }
 }
 
 #[no_mangle]

@@ -59,18 +59,21 @@ fn radio(o: &AnyObject) -> WifiRadioInfo {
     }
 }
 
-fn security(o: &AnyObject) -> Option<WifiSecurity> {
+fn security(o: &AnyObject) -> WifiSecurity {
     for (kind, s) in [
-        (9isize, WifiSecurity::Wpa3Personal),
+        (13isize, WifiSecurity::Wpa3Personal), // WPA3 transition
+        (11, WifiSecurity::Wpa3Personal),
+        (2, WifiSecurity::Wpa2Personal),
+        (3, WifiSecurity::Wpa2Personal),
         (4, WifiSecurity::Wpa2Personal),
         (0, WifiSecurity::Open),
     ] {
         // SAFETY: CWNetwork supportsSecurity: accepts a CWSecurity NSInteger.
         if unsafe { msg_send![o,supportsSecurity:kind] } {
-            return Some(s);
+            return s;
         }
     }
-    None
+    WifiSecurity::Unsupported
 }
 pub(crate) fn scan(_: Duration) -> Result<Vec<WifiAccessPoint>> {
     let iface = iface()?;
@@ -80,7 +83,7 @@ pub(crate) fn scan(_: Duration) -> Result<Vec<WifiAccessPoint>> {
             Some(WifiAccessPoint {
                 ssid: name(&n)?,
                 radio: radio(&n),
-                security: security(&n)?,
+                security: security(&n),
             })
         })
         .collect())
@@ -138,9 +141,7 @@ fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let set = networks(&iface)?;
     let net = set
         .iter()
-        .find(|n| {
-            name(n).is_some_and(|s| cfg.ssid.matches(&s)) && security(n) == Some(cfg.security)
-        })
+        .find(|n| name(n).is_some_and(|s| cfg.ssid.matches(&s)) && security(n) == cfg.security)
         .ok_or_else(|| Error::new(ErrorCode::NotFound, "No matching access point"))?;
     if let Some(c) = &cfg.cancellation {
         c.check()?;

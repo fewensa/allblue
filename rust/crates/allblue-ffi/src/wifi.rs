@@ -184,6 +184,7 @@ pub unsafe extern "C" fn allblue_wifi_connect(
                     0 => WifiSecurity::Open,
                     1 => WifiSecurity::Wpa2Personal,
                     2 => WifiSecurity::Wpa3Personal,
+                    3 => WifiSecurity::Unsupported,
                     _ => return Err(invalid("Invalid Wi-Fi security")),
                 };
                 cfg.join_once = o.persistent == 0;

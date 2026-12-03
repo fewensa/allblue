@@ -116,7 +116,7 @@ pub struct allblue_wifi_config_t {
     pub match_prefix: u8,
     /// A zero-initialized configuration requests a temporary association.
     pub persistent: u8,
-    /// 0 = open, 1 = WPA2 Personal, 2 = WPA3 Personal.
+    /// An allblue_wifi_security_t value. Unsupported networks cannot be joined.
     pub security: i32,
     pub passphrase: *const c_char,
     pub timeout_ms: u32,

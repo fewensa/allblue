@@ -28,6 +28,6 @@ pub use flow_control::{
 pub use ring_buffer::{OverflowPolicy, RingBuffer, DEFAULT_RING_CAPACITY};
 pub use state::{AtomicStateCell, ConnectionState};
 pub use watcher::{
-    DeviceWatcher, Packet, PacketCallback, PacketDetailCallback, PacketKind, PacketMetadata,
-    PacketSource, PacketWatcher, StateWatcher, WatchHub, Watcher,
+    CallbackBatch, DeviceWatcher, Packet, PacketCallback, PacketDetailCallback, PacketKind,
+    PacketMetadata, PacketSource, PacketWatcher, StateWatcher, WatchHub, Watcher, WatcherOptions,
 };

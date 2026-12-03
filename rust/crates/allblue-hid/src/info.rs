@@ -48,6 +48,7 @@ pub enum HidErrorCode {
     Busy = -8,
     Io = -9,
     Internal = -10,
+    Cancelled = -11,
 }
 
 #[derive(Clone, Debug)]

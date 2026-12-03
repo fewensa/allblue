@@ -241,7 +241,7 @@ fn late_subscriber_reads_entire_burst_after_fin() -> Result<(), Box<dyn std::err
     let payload = data.clone();
     let writer = std::thread::spawn(move || peer.write_all(&payload));
     std::thread::sleep(Duration::from_millis(500));
-    let watch = ch.open_doorbell_watcher(1, None)?;
+    let watch = ch.watch_bytes_with_options(allblue_core::WatcherOptions::reliable(1));
     let mut got = vec![0; data.len()];
     let mut count = 0;
     let start = Instant::now();

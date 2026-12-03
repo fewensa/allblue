@@ -8,8 +8,8 @@
 /* ABI v1 ownership and threading:
  * Initialize option structs, including struct_size = sizeof(options).
  * Keep handles live until concurrent operations return. Release each owned handle once.
- * Callback data and device fields are borrowed only during synchronous callbacks.
- * Callbacks can run concurrently on driver threads; synchronize shared user_data.
+ * Callback data and device fields are borrowed only until the callback returns.
+ * Callbacks can run concurrently on library threads; synchronize shared user_data.
  * External unregister/close drains callbacks. When cancelling inside a callback,
  * keep its context alive until active callback invocations have returned.
  * Doorbells carry no borrowed buffers. Drain their own queue until empty.
@@ -30,6 +30,7 @@ typedef enum allblue_status_t {
     ALLBLUE_ERR_BUSY           = -8,
     ALLBLUE_ERR_IO             = -9,
     ALLBLUE_ERR_INTERNAL       = -10,
+    ALLBLUE_ERR_CANCELLED      = -11,
 } allblue_status_t;
 
 /* Unified Transport Selector (1-to-1 with allblue_core::Transport) */
@@ -76,6 +77,12 @@ typedef enum allblue_usb_backend_t {
 } allblue_usb_backend_t;
 
 typedef enum allblue_packet_kind_t { ALLBLUE_PACKET_DATA, ALLBLUE_PACKET_FLOW_CONTROL } allblue_packet_kind_t;
+typedef enum allblue_wifi_security_t {
+    ALLBLUE_WIFI_SECURITY_OPEN = 0,
+    ALLBLUE_WIFI_SECURITY_WPA2_PERSONAL = 1,
+    ALLBLUE_WIFI_SECURITY_WPA3_PERSONAL = 2,
+    ALLBLUE_WIFI_SECURITY_UNSUPPORTED = 3,
+} allblue_wifi_security_t;
 typedef enum allblue_wifi_band_t { ALLBLUE_WIFI_BAND_UNKNOWN, ALLBLUE_WIFI_BAND_2GHZ, ALLBLUE_WIFI_BAND_5GHZ, ALLBLUE_WIFI_BAND_6GHZ } allblue_wifi_band_t;
 typedef enum allblue_overflow_policy_t { ALLBLUE_OVERFLOW_DEFAULT, ALLBLUE_OVERFLOW_BLOCK, ALLBLUE_OVERFLOW_DROP_OLDEST, ALLBLUE_OVERFLOW_DROP_NEWEST } allblue_overflow_policy_t;
 typedef enum allblue_ble_service_order_t { ALLBLUE_BLE_AUTO_ORDER, ALLBLUE_BLE_DECLARATION_ORDER } allblue_ble_service_order_t;
@@ -385,7 +392,7 @@ typedef struct allblue_wifi_config_t {
   uint8_t match_prefix;
   // A zero-initialized configuration requests a temporary association.
   uint8_t persistent;
-  // 0 = open, 1 = WPA2 Personal, 2 = WPA3 Personal.
+  // An allblue_wifi_security_t value. Unsupported networks cannot be joined.
   int32_t security;
   const char *passphrase;
   uint32_t timeout_ms;

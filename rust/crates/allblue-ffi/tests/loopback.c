@@ -2,6 +2,7 @@
 #include "allblue/allblue.h"
 
 #include <assert.h>
+#include <stdatomic.h>
 #include <pthread.h>
 #include <string.h>
 #include <time.h>
@@ -17,12 +18,20 @@ struct driver {
     allblue_channel_t *ch;
     allblue_watcher_t *queue;
     uint64_t self_id;
-    size_t bells, states, self_calls, parsed, closes, destroys;
+    atomic_size_t self_calls, bells;
+    size_t states, parsed, closes, destroys;
     size_t lengths[16], writes;
     uint8_t seen[32];
-    size_t seen_len;
+    atomic_size_t seen_len;
     int fail_write;
 };
+
+static void await_count(atomic_size_t *count, size_t expected) {
+    const struct timespec pause = {0, 1000000};
+    for (unsigned i = 0; i < 2000 && atomic_load(count) < expected; ++i)
+        nanosleep(&pause, NULL);
+    assert(atomic_load(count) == expected);
+}
 
 static void bind_sink(void *ctx, allblue_custom_sink_t *sink) {
     assert(sink->struct_size >= sizeof(*sink));
@@ -75,7 +84,7 @@ static void parse(const uint8_t *bytes, size_t n, int32_t *credits, int32_t *new
 
 static void packet(const uint8_t *bytes, size_t n, const char *service,
                    const char *characteristic, void *ctx) {
-    size_t *calls = ctx;
+    atomic_size_t *calls = ctx;
     assert(!service && !characteristic);
     if (*calls == 0) assert(n == 2 && memcmp(bytes, "ab", n) == 0);
     else assert(*calls == 1 && n == 3 && memcmp(bytes, "cde", n) == 0);
@@ -83,7 +92,7 @@ static void packet(const uint8_t *bytes, size_t n, const char *service,
 }
 
 static void flow_detail(const allblue_packet_detail_t *p, void *ctx) {
-    unsigned *count = ctx;
+    atomic_size_t *count = ctx;
     assert(p->kind == (*count == 0 ? ALLBLUE_PACKET_FLOW_CONTROL : ALLBLUE_PACKET_DATA));
     assert(p->length == (*count == 0 ? 2u : 3u));
     assert(!p->remote_ip && !p->characteristic_uuid);
@@ -92,19 +101,21 @@ static void flow_detail(const allblue_packet_detail_t *p, void *ctx) {
 
 static void packets(struct driver *d) {
     uint64_t id;
-    size_t calls = 0;
+    atomic_size_t calls = 0;
     OK(allblue_channel_watch_packets(d->ch, packet, &calls, &id));
     allblue_custom_sink_push_flow_control(d->sink, (const uint8_t *)"credit", 6);
     allblue_custom_sink_push_data(d->sink, (const uint8_t *)"ab", 2);
     allblue_custom_sink_push_data(d->sink, (const uint8_t *)"cde", 3);
+    await_count(&calls, 2);
     OK(allblue_channel_unwatch(d->ch, id));
     allblue_custom_sink_push_data(d->sink, (const uint8_t *)"f", 1);
     assert(calls == 2);
     OK(allblue_channel_clear_read_buffer(d->ch));
-    unsigned details = 0;
+    atomic_size_t details = 0;
     OK(allblue_channel_watch_packet_details(d->ch, flow_detail, &details, &id));
     allblue_custom_sink_push_flow_control(d->sink, (const uint8_t *)"ab", 2);
     allblue_custom_sink_push_data(d->sink, (const uint8_t *)"cde", 3);
+    await_count(&details, 2);
     OK(allblue_channel_unwatch(d->ch, id));
     assert(details == 2);
     uint8_t data[5];
@@ -129,6 +140,9 @@ static void tee(struct driver *d) {
     assert(memcmp(buf, "reply", 5) == 0);
     OK(allblue_watcher_try_read(d->queue, buf, sizeof(buf), &n));
     assert(n == 8 && memcmp(buf, "oldreply", 8) == 0);
+    await_count(&d->seen_len, 8);
+    await_count(&d->self_calls, 1);
+    await_count(&d->bells, 1);
     assert(d->seen_len == 8 && memcmp(d->seen, buf, 8) == 0);
     assert(d->self_calls == 1 && d->bells == 1);
     OK(allblue_channel_unwatch(d->ch, id));

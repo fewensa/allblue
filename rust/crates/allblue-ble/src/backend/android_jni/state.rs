@@ -33,6 +33,7 @@ pub(crate) fn decode_error_code(code: i32) -> ErrorCode {
         -7 => ErrorCode::Unsupported,
         -8 => ErrorCode::Busy,
         -9 => ErrorCode::Io,
+        -11 => ErrorCode::Cancelled,
         _ => ErrorCode::Internal,
     }
 }

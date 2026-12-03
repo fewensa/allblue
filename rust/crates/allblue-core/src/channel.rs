@@ -360,7 +360,7 @@ impl Channel {
             write_gate: WriteGate::default(),
             flow,
             ring: RingBuffer::new(config.ring_capacity, config.overflow_policy),
-            hub: WatchHub::new(reliable_stream),
+            hub: WatchHub::default(),
             config,
             #[cfg(feature = "async")]
             readers: Default::default(),
@@ -451,6 +451,18 @@ impl Channel {
 
     pub fn watch(&self) -> Watcher {
         self.subscribed(self.shared().hub.watch())
+    }
+    pub fn watch_bytes(&self) -> crate::Watcher {
+        self.watch()
+    }
+    pub fn watch_bytes_with_options(&self, options: crate::WatcherOptions) -> crate::Watcher {
+        self.subscribed(self.shared().hub.watch_bytes_with_options(options))
+    }
+    pub fn watch_packets_with_options(
+        &self,
+        options: crate::WatcherOptions,
+    ) -> crate::PacketWatcher {
+        self.subscribed(self.shared().hub.watch_packets_with_options(options))
     }
     /// Includes source-tagged BLE flow-control notifications (such as FF03).
     /// The byte stream and byte watchers receive only application data.

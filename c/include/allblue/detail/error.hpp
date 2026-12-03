@@ -25,7 +25,7 @@ enum class Status : int32_t {
     Permission = ALLBLUE_ERR_PERMISSION, Timeout = ALLBLUE_ERR_TIMEOUT,
     Disconnected = ALLBLUE_ERR_DISCONNECTED, PacketTooBig = ALLBLUE_ERR_PACKET_TOO_BIG,
     Unsupported = ALLBLUE_ERR_UNSUPPORTED, Busy = ALLBLUE_ERR_BUSY, Io = ALLBLUE_ERR_IO,
-    Internal = ALLBLUE_ERR_INTERNAL
+    Internal = ALLBLUE_ERR_INTERNAL, Cancelled = ALLBLUE_ERR_CANCELLED
 };
 
 struct Error {

@@ -1,4 +1,4 @@
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -13,12 +13,13 @@ pub enum ErrorCode {
     Busy = -8,
     Io = -9,
     Internal = -10,
+    Cancelled = -11,
 }
 
 #[derive(Debug, Clone)]
 pub struct Error {
     // Keep Result small across driver and ABI calls on the success path.
-    detail: Box<ErrorDetail>,
+    detail: Arc<ErrorDetail>,
 }
 
 #[derive(Debug, Clone)]
@@ -30,9 +31,12 @@ struct ErrorDetail {
 }
 
 impl Error {
+    // Keep diagnostic allocation out of each transport's success path.
+    #[cold]
+    #[inline(never)]
     pub fn new(code: ErrorCode, message: impl Into<Box<str>>) -> Self {
         Self {
-            detail: Box::new(ErrorDetail {
+            detail: Arc::new(ErrorDetail {
                 code,
                 message: message.into(),
                 os_error: None,
@@ -42,7 +46,7 @@ impl Error {
     }
 
     pub fn with_os_error(mut self, os_error: i32) -> Self {
-        self.detail.os_error = Some(os_error);
+        Arc::make_mut(&mut self.detail).os_error = Some(os_error);
         self
     }
 
@@ -52,7 +56,7 @@ impl Error {
     }
 
     pub fn with_bytes_written(mut self, count: usize) -> Self {
-        self.detail.bytes_written = count;
+        Arc::make_mut(&mut self.detail).bytes_written = count;
         self
     }
 
@@ -68,6 +72,10 @@ impl Error {
 
     pub fn disconnected() -> Self {
         Self::new(ErrorCode::Disconnected, "Device disconnected")
+    }
+
+    pub fn cancelled(message: impl Into<Box<str>>) -> Self {
+        Self::new(ErrorCode::Cancelled, message)
     }
 
     pub fn timeout() -> Self {

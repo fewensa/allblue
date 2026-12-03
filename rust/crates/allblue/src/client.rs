@@ -91,6 +91,18 @@ impl Channel {
     pub fn try_read(&self, buf: &mut [u8]) -> Result<usize> {
         self.0.try_read(buf)
     }
+    pub fn watch_bytes(&self) -> crate::Watcher {
+        self.watch()
+    }
+    pub fn watch_bytes_with_options(&self, options: crate::WatcherOptions) -> crate::Watcher {
+        self.0.watch_bytes_with_options(options)
+    }
+    pub fn watch_packets_with_options(
+        &self,
+        options: crate::WatcherOptions,
+    ) -> crate::PacketWatcher {
+        self.0.watch_packets_with_options(options)
+    }
     pub fn watch_packets(&self) -> crate::PacketWatcher {
         self.0.watch_packets()
     }
