@@ -1,7 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
 use super::{
+    native::Event,
     read::{Action, Reads},
+    state::{lock, State},
     write::{Completion, Write, Writes},
 };
 use crate::{BleReadOperation, BleReadPolicy};
@@ -31,29 +33,48 @@ fn deliver_read(action: Action) {
 }
 
 #[test]
-fn matching_read_keeps_notifications_and_survives_multiple_wait_slices() {
+fn matching_read_delivers_n0_n1_n2_in_order_and_returns_only_r() -> allblue_core::Result<()> {
+    let limit = Duration::from_secs(2);
+    let state = State::new(None)?;
+    let (send, notifications) = mpsc::channel();
+    lock(&state.pending).handlers.insert(
+        1,
+        Arc::new(move |bytes| {
+            let _ = send.send(bytes.to_vec());
+        }),
+    );
     let mut reads = Reads::default();
+    let notify = |action| match action {
+        Action::Notification(data) => state.event(Event::Data(1, data)),
+        action => panic!("expected application notification, got {action:?}"),
+    };
+    notify(reads.value(1, Ok(vec![0])));
+    assert_eq!(notifications.recv_timeout(limit).unwrap(), [0]);
+
     let (reply, handle) = read_handle();
     assert!(matches!(
         reads.begin(1, true, matching(), reply),
         Ok(Action::Read)
     ));
-    assert_eq!(handle.wait(Duration::ZERO).unwrap(), None);
-    assert!(matches!(
-        reads.value(1, Ok(vec![7])),
-        Action::Notification(Ok(bytes)) if bytes == [7]
-    ));
+    assert_eq!(handle.wait(Duration::ZERO)?, None);
+    notify(reads.value(1, Ok(vec![1])));
+    assert_eq!(notifications.recv_timeout(limit).unwrap(), [1]);
     assert!(matches!(
         reads.value(1, Err(Error::new(ErrorCode::Io, "ambiguous callback"))),
         Action::Notification(Err(_))
     ));
-    assert_eq!(handle.wait(Duration::ZERO).unwrap(), None);
-    deliver_read(reads.value(1, Ok(vec![42, 17])));
-    assert_eq!(handle.wait(Duration::ZERO).unwrap(), Some(vec![42, 17]));
+    assert_eq!(handle.wait(Duration::ZERO)?, None);
+
+    let response = vec![42, 17];
+    deliver_read(reads.value(1, Ok(response.clone())));
+    assert_eq!(handle.wait(Duration::ZERO)?, Some(response));
+    notify(reads.value(1, Ok(vec![2])));
+    assert_eq!(notifications.recv_timeout(limit).unwrap(), [2]);
     assert!(matches!(
-        reads.value(1, Ok(vec![8])),
-        Action::Notification(Ok(bytes)) if bytes == [8]
+        notifications.try_recv(),
+        Err(mpsc::TryRecvError::Empty)
     ));
+    Ok(())
 }
 
 #[test]
@@ -233,4 +254,28 @@ fn acknowledgement_observed_at_deadline_reports_unknown_delivery() {
     let error = completion.wait().unwrap_err();
     assert_eq!(error.code(), ErrorCode::Timeout);
     assert!(error.delivery_unknown());
+}
+
+#[test]
+fn no_response_write_waits_for_capacity_then_reuses_characteristic() {
+    let mut writes = Writes::default();
+    let control = || WriteControl::new(Instant::now() + Duration::from_secs(60));
+    let cancelled = control();
+    let (first, original) = write(1, false, Some(cancelled.clone()));
+    writes.push(first);
+    assert!(writes.next(false).is_none());
+    cancelled.cancel();
+
+    let (second, replacement) = write(1, false, Some(control()));
+    writes.push(second);
+    assert!(writes.next(false).is_none());
+    let next = writes.next(true).unwrap();
+    assert!(Arc::ptr_eq(&next.completion, &replacement));
+    assert!(next.completion.submit());
+    next.completion.finish(Ok(next.data.len()));
+    let error = original.wait().unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Cancelled);
+    assert!(!error.delivery_unknown());
+    assert_eq!(replacement.wait().unwrap(), 2);
+    assert!(writes.next(true).is_none());
 }

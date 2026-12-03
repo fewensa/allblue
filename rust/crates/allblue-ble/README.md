@@ -85,7 +85,12 @@ can skip a queued write before submission, but it exposes no per-write cancellat
 after submission. On CoreBluetooth, another write on the same characteristic waits
 for the original acknowledgement to drain. If it never arrives, reconnecting
 releases that slot. An acknowledgement on one characteristic cannot complete a
-write on another.
+write on another. An independent acknowledgement slot does not guarantee that
+the operating system or ATT bearer can complete another request while an
+earlier one is outstanding. A write without response has no peer acknowledgement,
+so use a peripheral trace when the test needs evidence of peer receipt.
+The Linux BlueZ backend currently uses its existing write path and returns
+`Unsupported` for controlled writes.
 
 Use `BleChannelDriver::begin_read` on CoreBluetooth to start a single read and call
 `BleReadOperation::wait(slice)` as often as needed. `Ok(None)` means the slice
@@ -103,6 +108,8 @@ An error during a matched read goes through the notification error path because
 its origin is ambiguous. If no identifiable reply follows, the same characteristic
 remains busy until the link closes. Opt-in operations require a delegate owned
 by ALLBlue because a shared peripheral can produce callbacks from external operations.
+Keep reads, subscription changes, and writes on the affected characteristics
+inside ALLBlue while using these operations.
 
 With the IVT profile, `watch_packets` reports both the FF03 credit frame and the FF01 application packet with their characteristic UUIDs. Ordinary byte reads and byte watchers receive the FF01 payload.
 

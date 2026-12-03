@@ -83,15 +83,7 @@ impl Link {
     ) -> Result<T> {
         let op = op.map_err(io)?;
         let done = Arc::new(OnceLock::new());
-        let completed = done.clone();
-        let link = self.clone();
-        let handler = AsyncOperationCompletedHandler::new(move |_, _| {
-            let at = Instant::now();
-            let _guard = lock(&link.state);
-            let _ = completed.set(at);
-            link.changed.notify_all();
-            Ok(())
-        });
+        let handler = self.completion_handler(done.clone());
         if let Err(e) = op.SetCompleted(&handler).map_err(io) {
             if control.is_some() {
                 let _ = op.Cancel();
@@ -100,8 +92,46 @@ impl Link {
             return Err(e);
         }
 
+        let outcome = self.wait_completion(&done, deadline, control);
+        if let Err(e) = outcome {
+            let _ = op.Cancel();
+            return Err(if control.is_some() {
+                e.with_delivery_unknown()
+            } else {
+                e
+            });
+        }
+        op.GetResults().map_err(|e| {
+            let e = io(e);
+            if control.is_some() {
+                e.with_delivery_unknown()
+            } else {
+                e
+            }
+        })
+    }
+
+    fn completion_handler<T: RuntimeType + 'static>(
+        self: &Arc<Self>,
+        done: Arc<OnceLock<Instant>>,
+    ) -> AsyncOperationCompletedHandler<T> {
+        let link = self.clone();
+        AsyncOperationCompletedHandler::new(move |_, _| {
+            let _guard = lock(&link.state);
+            let _ = done.set(Instant::now());
+            link.changed.notify_all();
+            Ok(())
+        })
+    }
+
+    fn wait_completion(
+        &self,
+        done: &OnceLock<Instant>,
+        deadline: Option<Instant>,
+        control: Option<&WriteControl>,
+    ) -> Result<()> {
         let mut state = lock(&self.state);
-        let outcome = loop {
+        loop {
             if state.closed {
                 break Err(disconnected());
             }
@@ -130,23 +160,10 @@ impl Link {
                 }
                 None => self.changed.wait(state).unwrap_or_else(|e| e.into_inner()),
             };
-        };
-        drop(state);
-        if let Err(e) = outcome {
-            let _ = op.Cancel();
-            return Err(if control.is_some() {
-                e.with_delivery_unknown()
-            } else {
-                e
-            });
         }
-        op.GetResults().map_err(|e| {
-            let e = io(e);
-            if control.is_some() {
-                e.with_delivery_unknown()
-            } else {
-                e
-            }
-        })
     }
 }
+
+#[cfg(test)]
+#[path = "wait_tests.rs"]
+mod tests;
