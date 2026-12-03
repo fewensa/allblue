@@ -1,6 +1,6 @@
 {
   "name": "@allbluex/hid",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "HID device discovery and report I/O for Node.js and browsers",
   "repository": {
     "type": "git",

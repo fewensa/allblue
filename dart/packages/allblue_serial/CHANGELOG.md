@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Use the 0.2.1 core and its isolated watcher queues for serial data subscriptions.
+
 ## 0.2.0
 
 - Update the serial transport to use `allblue_core` 0.2.0.

@@ -1,3 +1,7 @@
+## 0.2.1
+
+- Report unsupported Wi-Fi scan results as `WifiSecurity.unsupported` and reject joins using that security mode. Cancelled joins return `-11`.
+
 ## 0.2.0
 
 - Update the network transport to use `allblue_core` 0.2.0.

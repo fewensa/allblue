@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Report caller cancellation as `-11` across SDKs. Native WatchHub subscribers now receive data through independent queues.
+
 ## 0.2.0
 
 - Resolve native ALLBlue libraries from the v0.2.0 release.

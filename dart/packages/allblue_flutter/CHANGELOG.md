@@ -1,3 +1,7 @@
+## 0.2.1
+
+- Use the 0.2.1 Android host bridge. Android artifacts are published to a Maven repository that supports anonymous reads.
+
 ## 0.2.0
 
 - Update the Android host plugin and its core SDK dependency to 0.2.0.
