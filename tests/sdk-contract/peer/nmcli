@@ -1,0 +1,24 @@
+#!/bin/sh
+# A private NetworkManager command fixture. No command reaches a real radio.
+case " $* " in
+    *" IN-USE,BSSID,FREQ,SIGNAL,DEVICE,SSID "*)
+        echo '*:02:00:00:00:00:02:5955 MHz:--:lo:Office-2' ;;
+    *" BSSID,FREQ,SIGNAL,SECURITY,SSID "*)
+        echo '02:00:00:00:00:00:2412 MHz:--:--:Office-0'
+        echo '02:00:00:00:00:01:5180 MHz:--:WPA2:Office-1'
+        echo '02:00:00:00:00:02:5955 MHz:--:WPA3:Office-2'
+        echo '02:00:00:00:00:03:5180 MHz:80:WEP:Office-3' ;;
+    *" IN-USE,BSSID,FREQ,DEVICE,SSID "*)
+        echo '*:02:00:00:00:00:02:5955 MHz:lo:Office-2' ;;
+    *" BSSID,FREQ,SECURITY,SSID "*)
+        echo '02:00:00:00:00:00:2412 MHz:--:Office-0'
+        echo '02:00:00:00:00:01:5180 MHz:WPA2:Office-1'
+        echo '02:00:00:00:00:02:5955 MHz:WPA3:Office-2'
+        echo '02:00:00:00:00:03:5180 MHz:WEP:Office-3' ;;
+    *" DHCP4.OPTION "*) exit 0 ;;
+    *" connection add "*)
+        : > "$(dirname "$0")/pending"
+        exec sleep 15 ;;
+    *" connection delete "*) exit 0 ;;
+    *) exit 1 ;;
+esac

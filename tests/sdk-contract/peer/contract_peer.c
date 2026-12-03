@@ -246,6 +246,7 @@ void allblue_contract_hid_peer_schedule_input(Peer *p, int ms, uint8_t id, const
     schedule(p, ms, INPUT, id, b, n);
 }
 void contract_join(Peer *p) {
+    if (!p) return;
     mtx_lock(&p->lock);
     Task *task = p->tasks;
     p->tasks = NULL;
@@ -259,6 +260,7 @@ void contract_join(Peer *p) {
     }
 }
 void contract_free(Peer *p) {
+    if (!p) return;
     contract_join(p);
     if (p->sink) allblue_custom_sink_free(p->sink);
     if (p->hid) allblue_hid_input_sink_free(p->hid);

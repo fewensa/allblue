@@ -72,11 +72,38 @@ typedef struct {
     Sdk *sdk;
     Peer *peer;
     Inbox inbox[8];
+    uint16_t port;
+    atomic_int net_count;
+    int net_read;
+    uint8_t payload[3][LIMIT];
+    size_t sizes[3];
+    char instance[128], hostname[128], service[128];
     atomic_int disconnected;
     int delay, closing;
     thrd_t closer;
     double elapsed;
 } Case;
+/* Each subscription has one ordered producer. Publish copied callback data before incrementing count. */
+void net_payload(void *ctx, const char *host, uint16_t port, const uint8_t *b, size_t n) {
+    Case *c = ctx;
+    int index = atomic_load(&c->net_count);
+    CHECK(index < 3 && n <= LIMIT && host && !strcmp(host, "127.0.0.1") && port == c->port);
+    memcpy(c->payload[index], b, n);
+    c->sizes[index] = n;
+    atomic_fetch_add(&c->net_count, 1);
+}
+static void datagram(const allblue_packet_detail_t *p, void *ctx) {
+    net_payload(ctx, p->remote_ip, p->remote_port, p->data, p->length);
+}
+void net_service(void *ctx, const char *host, uint16_t port, const char *instance,
+                 const char *hostname, const char *service, int txt_ok) {
+    Case *c = ctx;
+    CHECK(txt_ok && host && !strcmp(host, "127.0.0.1") && port == c->port && instance && hostname && service);
+    snprintf(c->instance, sizeof(c->instance), "%s", instance);
+    snprintf(c->hostname, sizeof(c->hostname), "%s", hostname);
+    snprintf(c->service, sizeof(c->service), "%s", service);
+    atomic_fetch_add(&c->net_count, 1);
+}
 static int close_later(void *ctx) {
     Case *c = ctx;
     struct timespec delay = {c->delay / 1000, (c->delay % 1000) * 1000000L};
@@ -90,6 +117,19 @@ static double now(void) {
     struct timespec ts;
     CHECK(clock_gettime(CLOCK_MONOTONIC, &ts) == 0);
     return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
+}
+static int cancel_join(void *token) {
+    const char *path = getenv("CONTRACT_WIFI_PENDING");
+    CHECK(path);
+    double deadline = now() + 3000;
+    for (;;) {
+        FILE *marker = fopen(path, "r");
+        if (marker) { fclose(marker); break; }
+        CHECK(now() < deadline);
+        thrd_sleep(&(struct timespec){0, 5000000L}, NULL);
+    }
+    allblue_wifi_cancel(token);
+    return 0;
 }
 static int variant(const char *name) {
     static const struct {
@@ -132,6 +172,38 @@ static void execute(Case *c, char **args) {
         }
         c->peer = contract_new(k);
         CHECK(!sdk_open(s, c->peer, i, j));
+    } else if (IS("OPEN_TCP")) {
+        CHECK(!sdk_open_tcp(s, (uint16_t)i));
+    } else if (IS("OPEN_UDP") || IS("OPEN_MDNS") || IS("OPEN_PROBE")) {
+        c->port = (uint16_t)i;
+        if (IS("OPEN_UDP")) CHECK(!sdk_open_udp(s, c->port, datagram, c));
+        else CHECK(!sdk_discover(s, c->port, (uint16_t)j, c));
+    } else if (IS("ASSERT_DATAGRAM") || IS("ASSERT_PROBE_RESPONSE") || IS("ASSERT_DNS_SD")) {
+        const double deadline = now() + 3000;
+        while (atomic_load(&c->net_count) <= c->net_read && now() < deadline) thrd_yield();
+        CHECK(atomic_load(&c->net_count) > c->net_read);
+        if (IS("ASSERT_DNS_SD")) {
+            compare((uint8_t *)c->instance, strlen(c->instance), a);
+            CHECK(!strcmp(c->hostname, v) && !strcmp(c->service, z));
+        } else compare(c->payload[c->net_read], c->sizes[c->net_read], a);
+        c->net_read++;
+    } else if (IS("OPEN_RADIO")) {
+        return;
+    } else if (IS("ASSERT_WIFI_AP")) {
+        CHECK(sdk_wifi_ap(i, j, k));
+    } else if (IS("ASSERT_WIFI_CURRENT")) {
+        CHECK(sdk_wifi_current());
+    } else if (IS("ASSERT_WIFI_CANCEL")) {
+        allblue_wifi_cancellation_t *token = allblue_wifi_cancellation_new();
+        thrd_t signal;
+        CHECK(token && thrd_create(&signal, cancel_join, token) == thrd_success);
+        int status = sdk_wifi_connect(token);
+        thrd_join(signal, NULL);
+        allblue_wifi_cancellation_free(token);
+        CHECK(status == i);
+    } else if (IS("DELAY_READ")) {
+        struct timespec delay = {i / 1000, (i % 1000) * 1000000L};
+        while (thrd_sleep(&delay, &delay) == -1) {}
     } else if (IS("OPEN_HID")) {
         c->peer = contract_new(0);
         CHECK(!sdk_hid_open(s, c->peer, i));
@@ -274,12 +346,13 @@ int main(int argc, char **argv) {
             current_case = name;
             assertions = 0;
             memset(&c, 0, sizeof(c));
+            atomic_init(&c.net_count, 0);
             atomic_init(&c.disconnected, 0);
             c.sdk = sdk_new();
             for (size_t i = 0; i < 8; i++)
                 CHECK(mtx_init(&c.inbox[i].lock, mtx_plain) == thrd_success);
         } else if (IS("END_CASE")) {
-            CHECK(name && c.peer);
+            CHECK(name);
             if (c.closing)
                 thrd_join(c.closer, NULL);
             contract_join(c.peer);

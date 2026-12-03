@@ -19,6 +19,11 @@
             "enum": [
               "hid",
               "operation_cancel",
+              "desktop_radio",
+              "extended_security",
+              "miniapp_radio",
+              "web_scan",
+              "native_net",
               "wifi_band",
               "write_stall_timeout"
             ]
@@ -28,6 +33,23 @@
             "minItems": 1,
             "items": {
               "oneOf": [
+                  {"type": "object", "properties": {"op": {"const": "open_radio"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_wifi_ap"}, "index": {"type": "integer", "minimum": 0, "maximum": 3}, "frequency_mhz": {"type": "integer", "minimum": 1, "maximum": 7125}, "security": {"type": "integer", "minimum": 0, "maximum": 3}}, "required": ["op", "index", "frequency_mhz", "security"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_wifi_current"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_wifi_cancel"}, "code": {"const": -11}}, "required": ["op", "code"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_miniapp_radio"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_scan_unsupported"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "open_udp"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "open_probe"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "open_mdns"}}, "required": ["op"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "write_counting_datagram"}, "length": {"type": "integer", "minimum": 1, "maximum": 1472}}, "required": ["op", "length"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_counting_datagram"}, "length": {"type": "integer", "minimum": 1, "maximum": 1472}}, "required": ["op", "length"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_datagram"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_probe_response"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "hex"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_dns_sd"}, "instance_hex": {"$ref": "#/$defs/hex"}, "hostname": {"type": "string", "pattern": "[a-z.]+"}, "service_type": {"type": "string", "pattern": "[_a-z.-]+"}}, "required": ["op", "instance_hex", "hostname", "service_type"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "open_tcp"}, "peer": {"enum": ["echo", "burst", "fin", "reset"]}}, "required": ["op", "peer"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "delay_read"}, "delay_ms": {"$ref": "#/$defs/uint"}}, "required": ["op", "delay_ms"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_burst"}, "length": {"type": "integer", "minimum": 262144, "maximum": 1048576}}, "required": ["op", "length"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "open_channel"}, "ring_capacity": {"$ref": "#/$defs/uint"}, "write_mode": {"$ref": "#/$defs/write_mode"}, "max_packet_size": {"$ref": "#/$defs/uint"}}, "required": ["op", "ring_capacity", "write_mode", "max_packet_size"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "open_channel_without_ff03"}, "ring_capacity": {"$ref": "#/$defs/uint"}, "write_mode": {"$ref": "#/$defs/write_mode"}, "max_packet_size": {"$ref": "#/$defs/uint"}}, "required": ["op", "ring_capacity", "write_mode", "max_packet_size"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "watch_open"}, "id": {"$ref": "#/$defs/id"}}, "required": ["op", "id"], "additionalProperties": false},

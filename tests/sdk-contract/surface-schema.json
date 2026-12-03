@@ -91,109 +91,199 @@
       "operation_cancel": false,
       "write_stall_timeout": true,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "rust-async": {
       "operation_cancel": true,
       "write_stall_timeout": true,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "c11": {
       "operation_cancel": false,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "cpp17-raii": {
       "operation_cancel": false,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "cpp17-nothrow": {
       "operation_cancel": false,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "go": {
       "operation_cancel": true,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "python-sync": {
       "operation_cancel": false,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "python-async": {
       "operation_cancel": true,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "zig": {
       "operation_cancel": false,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "dart-vm": {
       "operation_cancel": false,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "dart-web": {
       "operation_cancel": false,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": false,
+      "desktop_radio": false,
+      "extended_security": false,
+      "miniapp_radio": false,
+      "web_scan": true
     },
     "ts-node": {
       "operation_cancel": true,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "ts-web": {
       "operation_cancel": true,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": false,
+      "desktop_radio": false,
+      "extended_security": false,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "ts-miniapp": {
       "operation_cancel": true,
       "write_stall_timeout": false,
       "hid": false,
-      "wifi_band": true
+      "wifi_band": true,
+      "native_net": false,
+      "desktop_radio": false,
+      "extended_security": false,
+      "miniapp_radio": true,
+      "web_scan": false
     },
     "jvm-java": {
       "operation_cancel": false,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "jvm-kotlin": {
       "operation_cancel": true,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "dotnet": {
       "operation_cancel": true,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     },
     "swift": {
       "operation_cancel": true,
       "write_stall_timeout": false,
       "hid": true,
-      "wifi_band": false
+      "wifi_band": false,
+      "native_net": true,
+      "desktop_radio": true,
+      "extended_security": true,
+      "miniapp_radio": false,
+      "web_scan": false
     }
   }
 }

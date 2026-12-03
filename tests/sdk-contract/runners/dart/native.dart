@@ -86,6 +86,16 @@ class NativePeer implements Peer {
   }
 
   @override
+  Future<void> waitForWifiJoin() async {
+    final marker = File(Platform.environment['CONTRACT_WIFI_PENDING']!);
+    final timer = Stopwatch()..start();
+    while (!await marker.exists()) {
+      if (timer.elapsed.inSeconds >= 3) throw StateError('Wi-Fi join never started');
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  @override
   void join() =>
       lib.lookupFunction<Void Function(Handle), void Function(Handle)>(
         'contract_join',

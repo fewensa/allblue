@@ -13,6 +13,6 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 allblue-ble = { path = "../../../../rust/crates/allblue-ble" }
-allblue = { path = "../../../../rust/crates/allblue", default-features = false, features = ["async"] }
+allblue = { path = "../../../../rust/crates/allblue", default-features = false, features = ["async", "net"] }
 allblue-hid = { path = "../../../../rust/crates/allblue-hid" }
 futures-lite = "2"

@@ -46,6 +46,51 @@ class GateTests(unittest.TestCase):
                 self.assertIn("driver_timeout_partial", expected)
                 self.assertEqual(expected["net_transport_wire_code"], 1)
 
+    def test_network_receipts_by_runtime(self):
+        caps = json.loads((CONTRACT / "surface-schema.json").read_text())["capabilities"]
+        native = {
+            "tcp_bound_binary_echo": 2, "tcp_delayed_reader_lossless": 129,
+            "tcp_fin_terminal": 2, "tcp_reset_terminal": 2,
+            "udp_packet_boundaries_and_sender": 6, "udp_shared_local_port_responses": 2,
+            "mdns_office_unit": 1, "wifi_scan_and_current": 4,
+            "wifi_inflight_cancel": 1, "wifi_unsupported_security": 1,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = compiler["compile_vectors"](CONTRACT / "vectors", Path(tmp))
+            for mode, flags in caps.items():
+                with self.subTest(mode=mode):
+                    expected = runner["required"](manifest, flags)
+                    selected = {name: expected[name] for name in native if name in expected}
+                    self.assertEqual(selected, {} if mode in runner["WEB_MODES"] else native)
+                    self.assertEqual("wifi_web_scan_unsupported" in expected, mode == "dart-web")
+                    self.assertEqual("wifi_miniapp_scan_current_cancel" in expected, mode == "ts-miniapp")
+            caps = dict(caps["c11"], extended_security=False)
+            expected = runner["required"](manifest, caps)
+            self.assertNotIn("wifi_unsupported_security", expected)
+            self.assertEqual(expected["wifi_inflight_cancel"], 1)
+
+    def test_invalid_network_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            vectors = root / "vectors"
+            shutil.copytree(CONTRACT / "vectors", vectors)
+            path = vectors / "06_net_transport.json"
+            original = path.read_text()
+            for name, changes, step in (
+                ("tcp_fin_terminal", {"requires_capability": "hid"}, None),
+                ("tcp_delayed_reader_lossless", {"length": 262143}, -1),
+                ("udp_packet_boundaries_and_sender", {"length": 1473}, -1),
+                ("mdns_office_unit", {"op": "open_probe"}, 0),
+                ("wifi_inflight_cancel", {"requires_capability": "web_scan"}, None),
+            ):
+                with self.subTest(case=name):
+                    suite = json.loads(original)
+                    case = next(c for c in suite["cases"] if c["id"] == name)
+                    (case if step is None else case["steps"][step]).update(changes)
+                    path.write_text(json.dumps(suite))
+                    with self.assertRaises(ValueError):
+                        compiler["compile_vectors"](vectors, root / "out")
+
     def test_invalid_operation_argument_and_duplicate_id(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
