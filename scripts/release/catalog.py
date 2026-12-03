@@ -65,7 +65,8 @@ def member(dist, pkg, version, target):
 
 
 def fetch(url):
-    request = Request(url, headers={"User-Agent": "allblue-release-verifier/1.0"})
+    request = Request(url, headers={"User-Agent": "allblue-release-verifier/1.0",
+                                    "Cache-Control": "no-cache", "Pragma": "no-cache"})
     if url.startswith("https://api.github.com/"):
         request.add_header("Accept", "application/vnd.github+json")
     if url.startswith(("https://api.github.com/", "https://maven.pkg.github.com/")):
