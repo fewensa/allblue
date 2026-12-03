@@ -23,8 +23,8 @@ pub mod usb;
 pub use allblue_core::{
     ALLBlueDevice, BleDetail, ChannelConfig, ClassicDetail, ConnectionState, CustomFlowConfig,
     DeviceDetail, Error, ErrorCode, FlowController, FlowDecision, InboundSink, NetDetail,
-    NetProtocol, OverflowPolicy, Packet, PacketSource, PacketWatcher, RawDriver, Result,
-    SerialDetail, StateWatcher, Transport, UsbDetail, Watcher, WriteMode,
+    NetProtocol, OverflowPolicy, Packet, PacketKind, PacketSource, PacketWatcher, RawDriver,
+    Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher, WriteMode,
 };
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};

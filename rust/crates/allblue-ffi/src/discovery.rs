@@ -40,6 +40,7 @@ pub unsafe extern "C" fn allblue_devices(
 struct Receiver {
     ctx: Context,
     filter: allblue_device_filter_fn,
+    complete: allblue_doorbell_fn,
     notify: extern "C" fn(*const allblue_device_t, *mut c_void),
     calls: Arc<Callbacks>,
 }
@@ -52,6 +53,14 @@ impl Receiver {
     }
 }
 impl DiscoverySink for Receiver {
+    fn complete(&self) {
+        if let Some(_call) = self.calls.enter() {
+            if let Some(callback) = self.complete {
+                callback(self.ctx.ptr());
+            }
+        }
+        self.stop();
+    }
     fn push_device(&self, device: ALLBlueDevice) {
         let Ok(device) = allblue_device_t::from_core(device) else {
             return;
@@ -85,6 +94,51 @@ pub unsafe extern "C" fn allblue_discover(
     user_data: *mut c_void,
     out_discoverer: *mut *mut allblue_discoverer_t,
 ) -> allblue_status_t {
+    // SAFETY: forward the same borrowed callback context and output storage.
+    unsafe {
+        discover(
+            transport,
+            None,
+            None,
+            filter,
+            on_device,
+            user_data,
+            out_discoverer,
+        )
+    }
+}
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover_classic(
+    include_cached: u8,
+    complete: allblue_doorbell_fn,
+    filter: allblue_device_filter_fn,
+    on_device: allblue_discover_fn,
+    user_data: *mut c_void,
+    out_discoverer: *mut *mut allblue_discoverer_t,
+) -> allblue_status_t {
+    // SAFETY: forward the same borrowed callback context and output storage.
+    unsafe {
+        discover(
+            2,
+            Some(include_cached != 0),
+            complete,
+            filter,
+            on_device,
+            user_data,
+            out_discoverer,
+        )
+    }
+}
+
+unsafe fn discover(
+    transport: i32,
+    cached: Option<bool>,
+    complete: allblue_doorbell_fn,
+    filter: allblue_device_filter_fn,
+    on_device: allblue_discover_fn,
+    user_data: *mut c_void,
+    out_discoverer: *mut *mut allblue_discoverer_t,
+) -> allblue_status_t {
     status(|| {
         // SAFETY: caller provides writable handle storage.
         unsafe {
@@ -93,11 +147,15 @@ pub unsafe extern "C" fn allblue_discover(
         let receiver = Arc::new(Receiver {
             ctx: Context(user_data),
             filter,
+            complete,
             notify: on_device.ok_or_else(|| invalid("Missing device callback"))?,
             calls: Arc::default(),
         });
-        let backend = transport::start(transport::selector(transport)?, receiver.clone())
-            .inspect_err(|_| receiver.stop())?;
+        let backend = match cached {
+            Some(cached) => transport::start_classic(receiver.clone(), cached),
+            None => transport::start(transport::selector(transport)?, receiver.clone()),
+        }
+        .inspect_err(|_| receiver.stop())?;
         // SAFETY: validated storage receives ownership of this session.
         unsafe {
             output(

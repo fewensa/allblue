@@ -17,6 +17,42 @@ pub unsafe extern "C" fn allblue_corebluetooth_discover(
     context: *mut c_void,
     out: *mut *mut allblue_discoverer_t,
 ) -> allblue_status_t {
+    // SAFETY: start a private scan on the supplied queue.
+    unsafe {
+        allblue_corebluetooth_discover_filtered(queue, ptr::null_mut(), callback, context, out)
+    }
+}
+/// services is an optional NSArray<CBUUID *> borrowed through this call.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_corebluetooth_discover_filtered(
+    queue: *mut c_void,
+    services: *mut c_void,
+    callback: allblue_corebluetooth_discover_fn,
+    context: *mut c_void,
+    out: *mut *mut allblue_discoverer_t,
+) -> allblue_status_t {
+    // SAFETY: the caller keeps the service filter and optional queue live for startup.
+    unsafe {
+        allblue_corebluetooth_discover_with_manager(
+            queue,
+            ptr::null_mut(),
+            services,
+            callback,
+            context,
+            out,
+        )
+    }
+}
+/// Share a manager on its actual delegate queue. An existing scan continues after stop.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_corebluetooth_discover_with_manager(
+    queue: *mut c_void,
+    manager: *mut c_void,
+    services: *mut c_void,
+    callback: allblue_corebluetooth_discover_fn,
+    context: *mut c_void,
+    out: *mut *mut allblue_discoverer_t,
+) -> allblue_status_t {
     status(|| {
         // SAFETY: caller provides distinct writable output and a live serial queue.
         unsafe {
@@ -28,8 +64,10 @@ pub unsafe extern "C" fn allblue_corebluetooth_discover(
                 let context = Context(context);
                 let calls = Arc::new(Callbacks::default());
                 let active = calls.clone();
-                let backend = allblue_ble::backend::apple_cb::scan_native(
+                let backend = allblue_ble::backend::apple_cb::scan_shared(
                     queue,
+                    manager,
+                    services,
                     Arc::new(move |ad, peripheral, dict| {
                         if let Some(_call) = active.enter() {
                             if let Ok(device) = allblue_device_t::from_core(ad.into()) {
@@ -42,18 +80,15 @@ pub unsafe extern "C" fn allblue_corebluetooth_discover(
             }
             #[cfg(not(feature = "ble"))]
             {
-                let _ = (queue, callback, context);
+                let _ = (queue, manager, services, callback, context);
                 Err(unsupported())
             }
         }
     })
 }
 
-/// Open using a dedicated powered-on CBCentralManager, its CBPeripheral, and
-/// its actual serial delegate queue. Both delegates must be nil. device_id is
-/// ignored. ALLBlue retains both objects, sets both delegates, clears them and
-/// disconnects on close or failed setup after adoption. Caller retains its own
-/// references. Allow exclusive use of manager and peripheral through close.
+/// Adopt a powered-on manager and its peripheral on the manager's actual serial queue.
+/// Existing delegates receive forwarded callbacks and an existing connection is preserved.
 /// Call open, channel operations and close/free from outside the delegate queue.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_corebluetooth_open(

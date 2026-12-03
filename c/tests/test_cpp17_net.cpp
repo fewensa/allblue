@@ -9,10 +9,23 @@ static void exchange(int type) {
     auto channel = type == SOCK_STREAM ? ALLBlue::open_tcp_nothrow(TcpEndpoint("127.0.0.1", port))
                                        : ALLBlue::open_udp_nothrow(UdpEndpoint("127.0.0.1", port));
     assert(channel.ok());
+    std::promise<uint16_t> sender;
+    auto observed = sender.get_future();
+    auto subscription = channel.value().watch_packet_details_nothrow([&](const allblue_packet_detail_t& packet) {
+        assert(packet.kind == ALLBLUE_PACKET_DATA && packet.length == 1 && packet.data[0] == 'R');
+        if (type == SOCK_DGRAM) {
+            assert(packet.remote_ip && std::string(packet.remote_ip) == "127.0.0.1");
+            assert(packet.source && std::string(packet.source) == "127.0.0.1:" + std::to_string(port));
+        }
+        sender.set_value(packet.remote_port);
+    });
+    assert(subscription.ok());
     assert(channel.value().write_nothrow({'Q'}).ok());
     peer_reply(peer, type);
     auto reply = channel.value().read_exact_nothrow(1, std::chrono::seconds(3));
     assert(reply.ok() && reply.value() == std::vector<uint8_t>{'R'});
+    assert(observed.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
+    assert(observed.get() == (type == SOCK_DGRAM ? port : 0));
     peer_close(peer);
 }
 

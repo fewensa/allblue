@@ -63,6 +63,27 @@ impl Client {
             .to_vec())
         }
     }
+    fn bss(&self, g: &GUID) -> Result<Vec<WLAN_BSS_ENTRY>> {
+        let mut p = ptr::null_mut();
+        // SAFETY: a null SSID requests all BSS entries. Copy before releasing the WLAN buffer.
+        unsafe {
+            check(WlanGetNetworkBssList(
+                self.0,
+                g,
+                ptr::null(),
+                dot11_BSS_type_any,
+                0,
+                ptr::null(),
+                &mut p,
+            ))?;
+            let list = Buffer(p);
+            Ok(std::slice::from_raw_parts(
+                (*list.0).wlanBssEntries.as_ptr(),
+                (*list.0).dwNumberOfItems as usize,
+            )
+            .to_vec())
+        }
+    }
     fn points(&self, g: &GUID) -> Result<Vec<WifiAccessPoint>> {
         let mut list = ptr::null_mut();
         // SAFETY: g belongs to this client and returned entries stay live while list is owned.
@@ -77,28 +98,43 @@ impl Client {
             ))?;
             let list = Buffer(list);
             let p = list.0;
-            Ok(
+            let entries = self.bss(g).unwrap_or_default();
+            let mut points = Vec::new();
+            for n in
                 std::slice::from_raw_parts((*p).Network.as_ptr(), (*p).dwNumberOfItems as usize)
-                    .iter()
-                    .filter_map(|n| {
-                        let security = match n.dot11DefaultAuthAlgorithm {
-                            DOT11_AUTH_ALGO_80211_OPEN if n.bSecurityEnabled == 0 => {
-                                WifiSecurity::Open
-                            }
-                            DOT11_AUTH_ALGO_RSNA_PSK => WifiSecurity::Wpa2Personal,
-                            DOT11_AUTH_ALGO_WPA3_SAE => WifiSecurity::Wpa3Personal,
-                            _ => return None,
-                        };
-                        Some(WifiAccessPoint {
-                            ssid: ssid(&n.dot11Ssid)?,
-                            security,
-                        })
-                    })
-                    .collect(),
-            )
+            {
+                let security = match n.dot11DefaultAuthAlgorithm {
+                    DOT11_AUTH_ALGO_80211_OPEN if n.bSecurityEnabled == 0 => WifiSecurity::Open,
+                    DOT11_AUTH_ALGO_RSNA_PSK => WifiSecurity::Wpa2Personal,
+                    DOT11_AUTH_ALGO_WPA3_SAE => WifiSecurity::Wpa3Personal,
+                    _ => continue,
+                };
+                let Some(name) = ssid(&n.dot11Ssid) else {
+                    continue;
+                };
+                let start = points.len();
+                for b in entries.iter().filter(|b| {
+                    ssid(&b.dot11Ssid).as_ref() == Some(&name)
+                        && (b.usCapabilityInformation & 0x10 != 0) == (n.bSecurityEnabled != 0)
+                }) {
+                    points.push(WifiAccessPoint {
+                        ssid: name.clone(),
+                        security,
+                        radio: radio(b),
+                    });
+                }
+                if points.len() == start {
+                    points.push(WifiAccessPoint {
+                        ssid: name,
+                        security,
+                        radio: Default::default(),
+                    });
+                }
+            }
+            Ok(points)
         }
     }
-    fn associated(&self, g: &GUID) -> Result<Option<String>> {
+    fn associated(&self, g: &GUID) -> Result<Option<(String, WifiRadioInfo)>> {
         let mut len = 0;
         let mut raw = ptr::null_mut();
         // SAFETY: outputs are live and the selected opcode returns connection attributes.
@@ -117,8 +153,33 @@ impl Client {
             }
             check(rc)?;
             let data = Buffer(raw.cast::<WLAN_CONNECTION_ATTRIBUTES>());
-            Ok(ssid(&(*data.0).wlanAssociationAttributes.dot11Ssid))
+            let assoc = &(*data.0).wlanAssociationAttributes;
+            let radio = self
+                .bss(g)
+                .unwrap_or_default()
+                .iter()
+                .find(|b| b.dot11Bssid == assoc.dot11Bssid)
+                .map(radio)
+                .unwrap_or_else(|| WifiRadioInfo {
+                    bssid: Some(mac(assoc.dot11Bssid)),
+                    ..Default::default()
+                });
+            Ok(ssid(&assoc.dot11Ssid).map(|name| (name, radio)))
         }
+    }
+}
+fn mac(a: [u8; 6]) -> String {
+    format!(
+        "{:02x}:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+        a[0], a[1], a[2], a[3], a[4], a[5]
+    )
+}
+fn radio(b: &WLAN_BSS_ENTRY) -> WifiRadioInfo {
+    WifiRadioInfo {
+        bssid: Some(mac(b.dot11Bssid)),
+        rssi_dbm: i16::try_from(b.lRssi).ok(),
+        frequency_mhz: Some(b.ulChCenterFrequency / 1000),
+        seen_timestamp_ms: Some(b.ullHostTimestamp / 10_000),
     }
 }
 fn ssid(s: &DOT11_SSID) -> Option<String> {
@@ -151,8 +212,11 @@ pub(super) fn scan(_: Duration) -> Result<Vec<WifiAccessPoint>> {
 pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
     let c = client()?;
     for iface in c.interfaces()? {
-        if let Some(s) = c.associated(&iface.InterfaceGuid)? {
-            return link(&iface.InterfaceGuid, s).map(Some);
+        if let Some((s, radio)) = c.associated(&iface.InterfaceGuid)? {
+            return link(&iface.InterfaceGuid, s).map(|mut link| {
+                link.radio = radio;
+                Some(link)
+            });
         }
     }
     Ok(None)
@@ -215,11 +279,17 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     }
     let start = Instant::now();
     while start.elapsed() < cfg.timeout {
-        if c.associated(&g)?.as_ref() == Some(&ssid) {
-            if let Ok(details) = link(&g, ssid.clone()) {
+        if cfg.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
+            // SAFETY: cancel our pending association on this interface.
+            check(unsafe { WlanDisconnect(c.0, &g, ptr::null()) })?;
+            return Err(Error::new(ErrorCode::Disconnected, "Wi-Fi join cancelled"));
+        }
+        if let Some((_, radio)) = c.associated(&g)?.filter(|(s, _)| s == &ssid) {
+            if let Ok(mut details) = link(&g, ssid.clone()) {
+                details.radio = radio;
                 return Ok(WifiHotspotSession::new(details, move || {
                     let c = client()?;
-                    if cfg.join_once && c.associated(&g)?.as_ref() == Some(&ssid) {
+                    if cfg.join_once && c.associated(&g)?.is_some_and(|(s, _)| s == ssid) {
                         // SAFETY: this GUID identifies the temporary association we created.
                         check(unsafe { WlanDisconnect(c.0, &g, ptr::null()) })?;
                     }

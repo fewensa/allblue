@@ -347,6 +347,7 @@ fn combined_characteristic_reads_are_independent_of_notifications() -> Result<()
                     service_uuid: SERVICE.0,
                     characteristic_uuid: WRITE.0
                 }),
+                ..Default::default()
             })
         );
     }
@@ -366,5 +367,49 @@ fn combined_characteristic_reads_are_independent_of_notifications() -> Result<()
     );
     link.set_read_value(SERVICE, WRITE, b"response".to_vec());
     assert_eq!(drv.read_characteristic(SERVICE, WRITE, LIMIT)?, b"response");
+    Ok(())
+}
+
+#[test]
+fn select_service_in_declaration_order_and_override_individual_writes() -> Result<()> {
+    let mut p = peripheral(false);
+    let primary = Uuid::assigned(0xabcd);
+    let secondary = Uuid::assigned(0xab02);
+    p.services.insert(
+        0,
+        DiscoveredService {
+            uuid: primary,
+            characteristics: vec![
+                Characteristic {
+                    uuid: DATA,
+                    properties: 0x18,
+                },
+                Characteristic {
+                    uuid: secondary,
+                    properties: 0x04,
+                },
+            ],
+        },
+    );
+    let backend = MockBleBackend::new(p);
+    let default = BleChannelDriver::open(&backend, endpoint())?;
+    assert_eq!(profile(&default).service_uuid, SERVICE);
+    default.close()?;
+    let mut ep = endpoint();
+    ep.service_selection_order = BleServiceSelectionOrder::DeclarationOrder;
+    let ch = BleChannelDriver::open(&backend, ep)?;
+    assert_eq!(profile(&ch).service_uuid, primary);
+    for (uuid, response, byte) in [(DATA, true, 1), (secondary, false, 2)] {
+        BleChannelDriver::write_characteristic(
+            &ch,
+            &[byte],
+            BleWriteRequest {
+                characteristic_uuid: Some(uuid),
+                with_response: Some(response),
+                mode: WriteMode::SinglePacket,
+            },
+        )?;
+    }
+    assert_eq!(link(&backend).writes(), [vec![1], vec![2]]);
     Ok(())
 }

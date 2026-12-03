@@ -43,7 +43,12 @@ impl Drop for Actions {
     }
 }
 
-fn run(args: &[&str], timeout: Duration, secret: Option<&str>) -> io::Result<(i32, Vec<u8>)> {
+fn run(
+    args: &[&str],
+    timeout: Duration,
+    secret: Option<&str>,
+    cancel: Option<&super::WifiJoinCancellation>,
+) -> io::Result<(i32, Vec<u8>)> {
     let seconds = timeout.as_secs().max(1).to_string();
     let mut strings = Vec::new();
     for arg in ["nmcli", "--wait", &seconds, "--terse", "--escape", "no"]
@@ -102,6 +107,9 @@ fn run(args: &[&str], timeout: Duration, secret: Option<&str>) -> io::Result<(i3
     for dest in 1..=2 {
         actions.redirect(source.as_raw_fd(), dest)?;
     }
+    if cancel.is_some() {
+        client.set_read_timeout(Some(Duration::from_millis(25)))?;
+    }
     let mut pid = 0;
     // SAFETY: all strings, null-terminated pointer arrays and actions live through spawn.
     check(unsafe {
@@ -116,7 +124,26 @@ fn run(args: &[&str], timeout: Duration, secret: Option<&str>) -> io::Result<(i3
     })?;
     drop(source);
     let mut bytes = Vec::new();
-    let exchange = client.read_to_end(&mut bytes);
+    let exchange = loop {
+        if cancel.is_some_and(|c| c.is_cancelled()) {
+            // SAFETY: the child is still unreaped so this PID cannot have been reused.
+            unsafe {
+                libc::kill(pid, libc::SIGKILL);
+            }
+            break Err(io::Error::from(io::ErrorKind::Interrupted));
+        }
+        match client.read_to_end(&mut bytes) {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) =>
+            {
+                continue
+            }
+            result => break result,
+        }
+    };
     drop(client);
     let mut status = 0;
     loop {
@@ -140,13 +167,27 @@ fn run(args: &[&str], timeout: Duration, secret: Option<&str>) -> io::Result<(i3
     ))
 }
 pub(super) fn nm(args: &[&str], timeout: Duration, secret: Option<&str>) -> Result<String> {
+    nm_join(args, timeout, secret, None)
+}
+pub(super) fn nm_join(
+    args: &[&str],
+    timeout: Duration,
+    secret: Option<&str>,
+    cancel: Option<&super::WifiJoinCancellation>,
+) -> Result<String> {
+    if let Some(cancel) = cancel {
+        cancel.check()?;
+    }
     if secret.is_some_and(|s| s.len() > 64 || s.contains(['\n', '\r', '\0'])) {
         return Err(Error::new(
             ErrorCode::InvalidArg,
             "Invalid hotspot passphrase",
         ));
     }
-    let (status, bytes) = run(args, timeout, secret).map_err(|e| {
+    let (status, bytes) = run(args, timeout, secret, cancel).map_err(|e| {
+        if let Some(err) = cancel.and_then(|c| c.check().err()) {
+            return err;
+        }
         if e.kind() == io::ErrorKind::NotFound {
             Error::new(ErrorCode::Unsupported, "NetworkManager client unavailable")
         } else {

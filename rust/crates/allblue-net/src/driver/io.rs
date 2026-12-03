@@ -33,6 +33,13 @@ impl SocketIo {
         )?;
         let socket = Arc::new(s);
         let reader = socket.clone();
+        let udp = if datagram {
+            Some(std::net::UdpSocket::from(
+                socket.try_clone().map_err(error)?,
+            ))
+        } else {
+            None
+        };
         let state = Arc::new(State {
             closed: AtomicBool::new(false),
             wait_write: AtomicBool::new(false),
@@ -44,7 +51,10 @@ impl SocketIo {
                 let _locks = locks;
                 // Receive even datagrams above the preferred transmit MTU intact.
                 let mut buf = vec![0; if datagram { 65535 } else { 16384 }];
-                while !worker.closed.load(Ordering::Acquire) {
+                let failure = loop {
+                    if worker.closed.load(Ordering::Acquire) {
+                        break None;
+                    }
                     let events = match poll(
                         &reader,
                         true,
@@ -53,19 +63,28 @@ impl SocketIo {
                     ) {
                         Ok(e) => e,
                         Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(_) => break,
+                        Err(e) => break Some(e),
                     };
                     if worker.closed.load(Ordering::Acquire) {
-                        break;
+                        break None;
                     }
                     if events.write && worker.wait_write.swap(false, Ordering::AcqRel) {
                         sink.notify_write_ready()
                     }
-                    if events.read {
-                        match (&*reader).read(&mut buf) {
-                            Ok(0) if !datagram => break,
-                            Ok(n) => {
-                                sink.push_data(&buf[..n]);
+                    if events.read || events.failed {
+                        let read = if let Some(udp) = &udp {
+                            udp.recv_from(&mut buf).map(|(n, addr)| (n, Some(addr)))
+                        } else {
+                            (&*reader).read(&mut buf).map(|n| (n, None))
+                        };
+                        match read {
+                            Ok((0, None)) => break None,
+                            Ok((n, remote)) => {
+                                if let Some(addr) = remote {
+                                    sink.push_datagram(&buf[..n], addr);
+                                } else {
+                                    sink.push_data(&buf[..n]);
+                                }
                                 continue;
                             }
                             Err(e)
@@ -76,11 +95,13 @@ impl SocketIo {
                             {
                                 continue
                             }
-                            Err(_) => break,
+                            Err(e) => break Some(e),
                         }
                     }
-                    if events.failed {
-                        break;
+                };
+                if let Some(e) = failure {
+                    if !worker.closed.load(Ordering::Acquire) {
+                        sink.report_terminal_error(error(e));
                     }
                 }
                 sink.notify_state_changed(ConnectionState::Disconnected);

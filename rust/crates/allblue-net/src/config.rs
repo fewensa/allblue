@@ -46,6 +46,8 @@ pub struct TcpEndpoint {
     pub keepalive: Option<TcpKeepalive>,
     pub recv_buffer_size: Option<usize>,
     pub send_buffer_size: Option<usize>,
+    pub read_buffer_capacity: Option<usize>,
+    pub overflow_policy: allblue_core::OverflowPolicy,
 }
 impl TcpEndpoint {
     pub fn new(host: impl Into<String>, port: u16) -> Self {
@@ -58,6 +60,8 @@ impl TcpEndpoint {
             keepalive: Some(TcpKeepalive::default()),
             recv_buffer_size: None,
             send_buffer_size: None,
+            read_buffer_capacity: None,
+            overflow_policy: allblue_core::OverflowPolicy::Block,
         }
     }
 }
@@ -73,6 +77,11 @@ pub struct UdpEndpoint {
     pub max_datagram_size: u16,
 }
 impl UdpEndpoint {
+    pub fn listen(port: u16) -> Self {
+        let mut ep = Self::new("", 0);
+        ep.local_port = Some(port);
+        ep
+    }
     pub fn new(host: impl Into<String>, port: u16) -> Self {
         Self {
             remote_host: host.into(),
@@ -99,14 +108,29 @@ pub struct UdpProbeSpec {
     pub payload: Vec<u8>,
     pub target: UdpProbeTarget,
     pub interval: Duration,
+    /// Local UDP reply port. Probes on the same interface share a nonzero port.
     pub response_port: Option<u16>,
 }
-#[derive(Default, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct NetDiscoveryConfig {
     pub bind: Option<NetworkBinding>,
+    pub deduplicate_responses: bool,
     pub udp_probes: Vec<UdpProbeSpec>,
     pub mdns_service_types: Vec<String>,
     /// Override the standard link-local DNS-SD destination for a private responder.
     pub mdns_destination: Option<SocketAddr>,
     pub tcp_candidates: Vec<(String, u16)>,
+}
+
+impl Default for NetDiscoveryConfig {
+    fn default() -> Self {
+        Self {
+            bind: None,
+            deduplicate_responses: true,
+            udp_probes: Vec::new(),
+            mdns_service_types: Vec::new(),
+            mdns_destination: None,
+            tcp_candidates: Vec::new(),
+        }
+    }
 }

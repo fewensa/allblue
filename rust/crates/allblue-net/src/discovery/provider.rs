@@ -26,7 +26,11 @@ impl NetDiscoverySink for DeviceSink {
         };
         self.0.push_device(ALLBlueDevice {
             id: format!("{protocol}://{}:{}", n.host, n.port),
-            name: n.hostname.clone(),
+            name: n
+                .service_instance_name
+                .clone()
+                .filter(|s| !s.is_empty())
+                .or_else(|| n.hostname.clone()),
             transport: Transport::Net,
             detail: DeviceDetail::Net(n),
         });
@@ -36,11 +40,20 @@ impl NetDiscoverySink for DeviceSink {
     }
 }
 
-type Sighting = (i32, String, u16, Option<u32>, Option<String>);
+type Sighting = (
+    i32,
+    String,
+    u16,
+    Option<u32>,
+    Option<String>,
+    Option<String>,
+    Vec<u8>,
+);
 
 pub(super) struct Scan {
     stopped: AtomicBool,
     sink: Arc<dyn NetDiscoverySink>,
+    deduplicate_responses: bool,
     seen: Mutex<Vec<Sighting>>,
 }
 impl Scan {
@@ -48,18 +61,23 @@ impl Scan {
         !self.stopped.load(Ordering::Acquire)
     }
     pub(super) fn emit(&self, n: NetDetail) {
-        let key = (
-            n.protocol as i32,
-            n.host.clone(),
-            n.port,
-            n.interface_index,
-            n.service_type.clone(),
-        );
+        if n.protocol != NetProtocol::Udp || n.service_type.is_some() || self.deduplicate_responses
         {
-            let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
-            match seen.binary_search(&key) {
-                Ok(_) => return,
-                Err(i) => seen.insert(i, key),
+            let key = (
+                n.protocol as i32,
+                n.host.clone(),
+                n.port,
+                n.interface_index,
+                n.service_type.clone(),
+                n.service_instance_name.clone(),
+                n.raw_probe_response.clone(),
+            );
+            {
+                let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
+                match seen.binary_search(&key) {
+                    Ok(_) => return,
+                    Err(i) => seen.insert(i, key),
+                }
             }
         }
         if self.running() {
@@ -77,6 +95,7 @@ pub(super) fn detail(peer: SocketAddr, protocol: NetProtocol, b: &NetworkBinding
         network_handle: b.android_network_handle,
         hostname: None,
         service_type: None,
+        service_instance_name: None,
         txt_records: Vec::new(),
         raw_probe_response: Vec::new(),
     }
@@ -97,6 +116,7 @@ impl NetDiscoveryProvider {
             sink,
             stopped: AtomicBool::new(false),
             seen: Mutex::default(),
+            deduplicate_responses: cfg.deduplicate_responses,
         });
         let session = Self(scan.clone());
         if cfg.udp_probes.is_empty()

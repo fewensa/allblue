@@ -62,6 +62,7 @@ pub struct NetDetail {
     pub interface_index: Option<u32>,
     pub network_handle: Option<u64>,
     pub hostname: Option<String>,
+    pub service_instance_name: Option<String>,
     pub service_type: Option<String>,
     pub txt_records: Vec<(String, Vec<u8>)>,
     pub raw_probe_response: Vec<u8>,

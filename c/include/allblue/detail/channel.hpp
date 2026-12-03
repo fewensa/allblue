@@ -54,6 +54,14 @@ public:
     Result<std::vector<uint8_t>> read_nothrow(size_t cap, detail::Milliseconds timeout = detail::Milliseconds{2000}) noexcept {
         return detail::read_bytes(cap, [&](auto buf, auto n) { return read_nothrow(buf, n, timeout); });
     }
+    Result<void> write_characteristic_nothrow(const char* characteristic, std::optional<bool> response,
+                                             const uint8_t* data, size_t len, WriteMode mode = WriteMode::Default) noexcept {
+        auto keep = handle_;
+        return detail::checked(allblue_ble_write_characteristic(raw(), characteristic, response ? static_cast<int>(*response) : -1,
+                                                                static_cast<int>(mode), data, len));
+    }
+    Result<void> terminal_error_nothrow() const noexcept { return detail::checked(allblue_channel_terminal_error(raw())); }
+
     Result<size_t> read_characteristic_nothrow(const char* service, const char* characteristic,
                                               uint8_t* buf, size_t cap, detail::Milliseconds timeout) noexcept {
         if (!detail::valid_timeout(timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid timeout");
@@ -98,6 +106,13 @@ public:
             return allblue_channel_watch_packets(ch, [](const uint8_t* p, size_t n, const char* service,
                                                        const char* characteristic, void* context) noexcept {
                 detail::callback<PacketCallback>(context, [&](auto& fn) { fn(p, n, service, characteristic); });
+            }, ctx, id);
+        });
+    }
+    Result<WatchSubscription> watch_packet_details_nothrow(PacketDetailCallback cb) noexcept {
+        return detail::watch_channel(handle_, std::move(cb), [](auto ch, void* ctx, auto id) {
+            return allblue_channel_watch_packet_details(ch, [](const allblue_packet_detail_t* packet, void* context) noexcept {
+                detail::callback<PacketDetailCallback>(context, [&](auto& fn) { fn(*packet); });
             }, ctx, id);
         });
     }
@@ -164,6 +179,10 @@ public:
     WatchSubscription watch(DataCallback cb) {
         return watch_nothrow(std::move(cb)).unwrap();
     }
+    void write_characteristic(const char* characteristic, std::optional<bool> response, const uint8_t* data, size_t len, WriteMode mode = WriteMode::Default) {
+        write_characteristic_nothrow(characteristic, response, data, len, mode).unwrap();
+    }
+    WatchSubscription watch_packet_details(PacketDetailCallback cb) { return watch_packet_details_nothrow(std::move(cb)).unwrap(); }
     WatchSubscription watch_packets(PacketCallback cb) { return watch_packets_nothrow(std::move(cb)).unwrap(); }
     WatchSubscription watch_state(StateCallback cb) {
         return watch_state_nothrow(std::move(cb)).unwrap();

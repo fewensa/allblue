@@ -168,3 +168,14 @@ pub(crate) fn doorbell(
     });
     (enabled, bell)
 }
+
+#[cfg(any(feature = "net", feature = "classic"))]
+pub(crate) fn overflow(value: usize) -> Result<allblue_core::OverflowPolicy> {
+    use allblue_core::OverflowPolicy::*;
+    match value {
+        0 | 1 => Ok(Block),
+        2 => Ok(DropOldest),
+        3 => Ok(DropNewest),
+        _ => Err(invalid("Invalid overflow policy")),
+    }
+}

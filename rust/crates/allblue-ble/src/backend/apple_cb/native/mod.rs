@@ -2,6 +2,7 @@ mod central;
 mod delegate;
 mod event;
 mod peripheral;
+mod proxy;
 mod read;
 
 pub(super) use central::Central;

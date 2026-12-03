@@ -45,6 +45,8 @@ pub trait BleConnection: Send + Sync {
         characteristic: Uuid,
         handler: NotificationHandler,
     ) -> Result<()>;
+    /// Select a single ordered event source before enabling multiple CCCDs.
+    fn order_notifications(&self, _flow: Uuid, _data: Uuid) {}
     fn negotiated_mtu(&self) -> usize;
     fn read_characteristic(
         &self,
@@ -71,6 +73,7 @@ pub trait BleConnection: Send + Sync {
 pub struct BleChannelDriver {
     connection: Arc<dyn BleConnection>,
     profile: ResolvedProfile,
+    characteristics: Vec<crate::Characteristic>,
 }
 
 impl BleChannelDriver {
@@ -91,11 +94,20 @@ impl BleChannelDriver {
         endpoint: BleEndpoint,
     ) -> Result<Channel> {
         let result = (|| {
-            let profile = resolve_gatt_profile(&connection.services()?, &endpoint)?;
+            let services = connection.services()?;
+            let profile = resolve_gatt_profile(&services, &endpoint)?;
+            let characteristics = services
+                .into_iter()
+                .find(|s| s.uuid == profile.service_uuid)
+                .map(|s| s.characteristics)
+                .unwrap_or_default();
             let mut config = endpoint.channel;
             config.write_mode = profile.write_mode;
             Channel::open_with(config, |sink| {
                 connection.attach(sink.clone())?;
+                if let (Some(flow), Some(data)) = (profile.flow_uuid, profile.notify_uuid) {
+                    connection.order_notifications(flow, data);
+                }
                 if let Some(flow) = profile.flow_uuid {
                     let sink = sink.clone();
                     let source = allblue_core::PacketSource {
@@ -122,6 +134,7 @@ impl BleChannelDriver {
                 Ok(Box::new(Self {
                     connection: connection.clone(),
                     profile,
+                    characteristics,
                 }))
             })
         })();
@@ -135,6 +148,38 @@ impl BleChannelDriver {
     pub fn corebluetooth_handles(&self) -> Result<(*mut std::ffi::c_void, *mut std::ffi::c_void)> {
         self.connection.corebluetooth_handles()
     }
+    pub fn write_characteristic(
+        channel: &Channel,
+        data: &[u8],
+        request: crate::BleWriteRequest,
+    ) -> Result<()> {
+        let driver = channel
+            .driver_as::<Self>()
+            .ok_or_else(|| Error::new(ErrorCode::InvalidArg, "Expected BLE channel"))?;
+        let uuid = request
+            .characteristic_uuid
+            .unwrap_or(driver.profile.write_uuid);
+        let property = match request.with_response {
+            Some(true) => WritePropertyMode::WithResponse,
+            Some(false) => WritePropertyMode::WithoutResponse,
+            None if uuid == driver.profile.write_uuid => driver.profile.write_property,
+            None => WritePropertyMode::Auto,
+        };
+        let characteristic = driver
+            .characteristics
+            .iter()
+            .find(|c| c.uuid == uuid)
+            .ok_or_else(|| Error::new(ErrorCode::NotFound, "Unknown characteristic"))?;
+        let property = characteristic
+            .write_property(property)
+            .ok_or_else(|| Error::new(ErrorCode::Unsupported, "Unsupported write property"))?;
+        channel.write_using(data, request.mode, &|_, packet| {
+            driver
+                .connection
+                .write(driver.profile.service_uuid, uuid, property, packet)
+        })
+    }
+
     pub fn profile(&self) -> &ResolvedProfile {
         &self.profile
     }

@@ -3,21 +3,70 @@ use allblue_core::{Error, ErrorCode, Result};
 use allblue_pal::jni_ext::{sys::jvalue, Env, JavaVmSlot, Reply, Return};
 use std::{net::IpAddr, time::Duration};
 static RADIO: JavaVmSlot = JavaVmSlot::new();
+static JOINS: std::sync::Mutex<Vec<(i64, WifiJoinCancellation)>> =
+    std::sync::Mutex::new(Vec::new());
+struct Pending(i64);
+impl Pending {
+    fn new(token: Option<WifiJoinCancellation>) -> Self {
+        static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
+        let Some(token) = token else { return Self(0) };
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        JOINS
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .push((id, token));
+        Self(id)
+    }
+}
+impl Drop for Pending {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            JOINS
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .retain(|(id, _)| *id != self.0);
+        }
+    }
+}
+extern "system" fn cancelled(
+    _: *mut allblue_pal::jni_ext::sys::JNIEnv,
+    _: allblue_pal::jni_ext::sys::jclass,
+    id: i64,
+) -> bool {
+    JOINS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|(key, _)| *key == id)
+        .is_none_or(|(_, token)| token.is_cancelled())
+}
 static NET: JavaVmSlot = JavaVmSlot::new();
 fn err(e: impl ToString) -> Error {
     Error::new(ErrorCode::Io, e.to_string())
 }
 pub fn register(env: &Env) -> Result<()> {
+    // SAFETY: the Java static native method accepts one long and returns a JNI boolean.
+    unsafe {
+        env.register(
+            c"io/allblue/android/ALLBlueWifiHotspotBridge",
+            &[allblue_pal::jni_ext::sys::JNINativeMethod {
+                name: c"joinCancelled".as_ptr().cast_mut(),
+                signature: c"(J)Z".as_ptr().cast_mut(),
+                fnPtr: cancelled as *mut std::ffi::c_void,
+            }],
+        )
+    }
+    .map_err(err)?;
     RADIO
         .install(
             env,
             c"io/allblue/android/ALLBlueWifiHotspotBridge",
             &[
-                (c"scan", c"(J)[Ljava/lang/String;"),
-                (c"current", c"()[Ljava/lang/String;"),
+                (c"scanDetailed", c"(J)[Ljava/lang/String;"),
+                (c"currentDetailed", c"()[Ljava/lang/String;"),
                 (
-                    c"connect",
-                    c"(Ljava/lang/String;ZLjava/lang/String;IJ)[Ljava/lang/String;",
+                    c"connectDetailed",
+                    c"(Ljava/lang/String;ZLjava/lang/String;IJJ)[Ljava/lang/String;",
                 ),
                 (c"close", c"(I)I"),
             ],
@@ -43,6 +92,7 @@ fn status(n: i32) -> Result<()> {
         -2 => ErrorCode::NotFound,
         -3 => ErrorCode::Permission,
         -4 => ErrorCode::Timeout,
+        -5 => ErrorCode::Disconnected,
         -7 => ErrorCode::Unsupported,
         _ => ErrorCode::Io,
     };
@@ -117,9 +167,15 @@ pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
         unsafe { env.invoke(0, &[jvalue { j: millis(timeout) }], Return::Strings) }.map_err(err)?,
     )?;
     Ok(v[1..]
-        .chunks_exact(2)
+        .chunks_exact(6)
         .map(|p| WifiAccessPoint {
             ssid: p[0].clone(),
+            radio: WifiRadioInfo {
+                bssid: (!p[2].is_empty()).then(|| p[2].clone()),
+                rssi_dbm: p[3].parse().ok(),
+                frequency_mhz: p[4].parse().ok(),
+                seen_timestamp_ms: p[5].parse().ok(),
+            },
             security: match p[1].as_str() {
                 "1" => WifiSecurity::Wpa2Personal,
                 "2" => WifiSecurity::Wpa3Personal,
@@ -135,12 +191,18 @@ fn link(v: &[String]) -> Result<Option<WifiHotspotInfo>> {
     if v.len() == 1 {
         return Ok(None);
     }
-    if v.len() < 8 {
+    if v.len() < 11 {
         return Err(err("Incomplete Android link"));
     }
     let local_ip: IpAddr = v[4].parse().map_err(err)?;
     Ok(Some(WifiHotspotInfo {
         ssid: v[1].clone(),
+        radio: WifiRadioInfo {
+            bssid: (!v[8].is_empty()).then(|| v[8].clone()),
+            rssi_dbm: v[9].parse().ok(),
+            frequency_mhz: v[10].parse().ok(),
+            seen_timestamp_ms: None,
+        },
         local_ip,
         prefix_len: v[5].parse().map_err(err)?,
         gateway_ip: if v[6].is_empty() {
@@ -171,6 +233,7 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         ));
     }
     let env = RADIO.attach().map_err(err)?;
+    let pending = Pending::new(cfg.cancellation.clone());
     let args = [
         env.string_arg(cfg.ssid.text()).map_err(err)?,
         jvalue {
@@ -184,11 +247,12 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         jvalue {
             j: millis(cfg.timeout),
         },
+        jvalue { j: pending.0 },
     ];
     // SAFETY: args follow the registered connect descriptor, with live local string references.
     let v = rows(unsafe { env.invoke(2, &args, Return::Strings) }.map_err(err)?)?;
     let id = v
-        .get(8)
+        .get(11)
         .ok_or_else(|| err("Missing network session"))?
         .parse()
         .map_err(err)?;

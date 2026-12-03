@@ -70,6 +70,60 @@ pub unsafe extern "C" fn allblue_channel_watch_packets(
     })
 }
 
+/// Packet callbacks include BLE flow-control frames. Data and UUIDs are borrowed until return.
+/// Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_watch_packet_details(
+    ch: *mut allblue_channel_t,
+    cb: allblue_packet_detail_fn,
+    user_data: *mut c_void,
+    out_watch_id: *mut u64,
+) -> allblue_status_t {
+    status(|| {
+        let cb = cb.ok_or_else(|| invalid("Missing packet callback"))?;
+        let ctx = Context(user_data);
+        // SAFETY: caller provides a live handle and a writable ID slot.
+        unsafe {
+            output(out_watch_id, 0)?;
+            let id = handle(ch)?
+                .core
+                .watch_packet_details(Box::new(move |bytes, meta| {
+                    let ids = meta.source.map(|s| {
+                        (
+                            uuid_string(s.service_uuid),
+                            uuid_string(s.characteristic_uuid),
+                        )
+                    });
+                    let (service, characteristic) = ids
+                        .as_ref()
+                        .map_or((std::ptr::null(), std::ptr::null()), |(s, c)| {
+                            (s.as_ptr().cast(), c.as_ptr().cast())
+                        });
+                    let remote_ip = meta
+                        .remote
+                        .and_then(|a| std::ffi::CString::new(a.ip().to_string()).ok());
+                    let source = meta
+                        .remote
+                        .and_then(|a| std::ffi::CString::new(a.to_string()).ok());
+                    cb(
+                        &allblue_packet_detail_t {
+                            data: bytes.as_ptr(),
+                            length: bytes.len(),
+                            service_uuid: service,
+                            characteristic_uuid: characteristic,
+                            kind: meta.kind as u8,
+                            remote_ip: remote_ip.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                            source: source.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+                            remote_port: meta.remote.map_or(0, |a| a.port()),
+                        },
+                        ctx.ptr(),
+                    );
+                }))?;
+            output(out_watch_id, id)
+        }
+    })
+}
+
 fn uuid_string(uuid: u128) -> [u8; 37] {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut text = [0; 37];

@@ -11,7 +11,6 @@ pub(crate) fn error(e: io::Error) -> Error {
         io::ErrorKind::PermissionDenied => ErrorCode::Permission,
         io::ErrorKind::TimedOut => ErrorCode::Timeout,
         io::ErrorKind::Unsupported => ErrorCode::Unsupported,
-        io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset => ErrorCode::Disconnected,
         _ => ErrorCode::Io,
     };
     let raw = e.raw_os_error();
@@ -44,7 +43,27 @@ pub(crate) fn socket(
     bind: Option<&NetworkBinding>,
     port: Option<u16>,
 ) -> io::Result<Socket> {
+    bound_socket(addr, kind, bind, port, false)
+}
+
+pub(crate) fn bound_socket(
+    addr: SocketAddr,
+    kind: Type,
+    bind: Option<&NetworkBinding>,
+    port: Option<u16>,
+    reuse: bool,
+) -> io::Result<Socket> {
     let s = Socket::new(Domain::for_address(addr), kind, None)?;
+    if reuse {
+        s.set_reuse_address(true)?;
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "android",
+            target_vendor = "apple",
+            target_os = "freebsd"
+        ))]
+        s.set_reuse_port(true)?;
+    }
     let mut local = bind.and_then(|b| b.local_ip);
     if let Some(b) = bind {
         #[cfg(not(target_os = "android"))]
@@ -175,6 +194,25 @@ pub(crate) fn group(s: &Socket, ip: IpAddr, bind: Option<&NetworkBinding>) -> io
 pub(crate) fn udp(ep: &UdpEndpoint) -> io::Result<(Socket, Option<SocketAddr>)> {
     if !(1..=65507).contains(&ep.max_datagram_size) {
         return Err(invalid("Invalid UDP datagram size"));
+    }
+    if ep.remote_host.is_empty() {
+        let local = ep
+            .bind
+            .as_ref()
+            .and_then(|b| b.local_ip)
+            .unwrap_or(Ipv4Addr::UNSPECIFIED.into());
+        let addr = SocketAddr::new(local, ep.local_port.unwrap_or(0));
+        let s = socket(addr, Type::DGRAM, ep.bind.as_ref(), Some(addr.port()))?;
+        if let Some(group_ip) = &ep.multicast_group {
+            group(
+                &s,
+                group_ip
+                    .parse()
+                    .map_err(|_| invalid("Invalid multicast group"))?,
+                ep.bind.as_ref(),
+            )?;
+        }
+        return Ok((s, None));
     }
     let mut last = invalid("No matching UDP address");
     for addr in (ep.remote_host.as_str(), ep.remote_port).to_socket_addrs()? {

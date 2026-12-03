@@ -75,6 +75,29 @@ fn driver(ch: &Channel) -> &Driver {
 }
 
 #[test]
+fn flow_packets_reach_only_packet_subscribers() -> Result<()> {
+    let ch = open(Default::default())?;
+    let packets = ch.watch_packets();
+    let bytes = ch.watch();
+    driver(&ch).sink.push_flow_control(&[1, 2]);
+    driver(&ch).sink.push_data(&[3, 4, 5]);
+    for (kind, data) in [
+        (PacketKind::FlowControl, &[1, 2][..]),
+        (PacketKind::Data, &[3, 4, 5][..]),
+    ] {
+        let packet = packets.try_next()?.ok_or_else(Error::timeout)?;
+        assert_eq!(packet.kind, kind);
+        assert_eq!(packet.data, data);
+    }
+    let mut buf = [0; 5];
+    assert_eq!(ch.try_read(&mut buf)?, 3);
+    assert_eq!(&buf[..3], &[3, 4, 5]);
+    assert_eq!(bytes.try_read(&mut buf)?, 3);
+    assert_eq!(&buf[..3], &[3, 4, 5]);
+    Ok(())
+}
+
+#[test]
 fn packet_boundaries_and_byte_streams_are_independent() -> Result<()> {
     let ch = open(Default::default())?;
     let packets = ch.watch_packets();
@@ -83,7 +106,13 @@ fn packet_boundaries_and_byte_streams_are_independent() -> Result<()> {
     sink.push_data(&[1, 2]);
     sink.push_data(&[3, 4, 5]);
     for data in [vec![1, 2], vec![3, 4, 5]] {
-        assert_eq!(packets.try_next()?, Some(Packet { data, source: None }));
+        assert_eq!(
+            packets.try_next()?,
+            Some(Packet {
+                data,
+                ..Default::default()
+            })
+        );
     }
     let mut buf = [0; 5];
     assert_eq!(bytes.try_read(&mut buf)?, 5);

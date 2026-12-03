@@ -15,6 +15,10 @@ use objc2_foundation::{NSArray, NSData, NSDictionary, NSNumber, NSString, NSUUID
 use std::sync::{Arc, Mutex};
 
 pub(super) struct Objects {
+    pub(super) manager_proxy: Option<Retained<super::proxy::Proxy>>,
+    pub(super) peripheral_proxy: Option<Retained<super::proxy::Proxy>>,
+    pub(super) scan_session: bool,
+    pub(super) owns_connection: bool,
     pub(super) manager: Retained<CBCentralManager>,
     pub(super) delegate: Retained<Delegate>,
 }
@@ -55,7 +59,14 @@ impl Central {
                     Some(&option(CBCentralManagerOptionShowPowerAlertKey, false)),
                 )
             };
-            objects = Some(Objects { manager, delegate });
+            objects = Some(Objects {
+                manager,
+                delegate,
+                manager_proxy: None,
+                peripheral_proxy: None,
+                scan_session: false,
+                owns_connection: true,
+            });
         });
         Self {
             queue,
@@ -95,11 +106,20 @@ impl Central {
         })
     }
     pub fn scan(&self) -> Result<()> {
+        self.scan_filtered(0)
+    }
+    pub(super) fn scan_filtered(&self, services: usize) -> Result<()> {
         self.call(|o| {
             // SAFETY: The manager runs on its private queue; the duplicate option expects NSNumber.
             unsafe {
+                if o.manager_proxy
+                    .as_ref()
+                    .is_some_and(|proxy| !proxy.begin_scan(o.manager.isScanning()))
+                {
+                    return Ok(());
+                }
                 o.manager.scanForPeripheralsWithServices_options(
-                    None,
+                    (services as *const NSArray<CBUUID>).as_ref(),
                     Some(&option(CBCentralManagerScanOptionAllowDuplicatesKey, true)),
                 );
             }
@@ -242,6 +262,21 @@ impl Central {
                 // SAFETY: Unregister weak delegates and cancel on the manager queue, before
                 // dropping the last owned references to the manager, peripheral, and delegate.
                 unsafe {
+                    if let Some(proxy) = &o.manager_proxy {
+                        if o.scan_session && proxy.end_scan() && o.manager.isScanning() {
+                            o.manager.stopScan();
+                        }
+                        proxy.detach(&o.manager, &o.delegate);
+                        if let Some(p) = o.delegate.ivars().peripheral.take() {
+                            if let Some(proxy) = &o.peripheral_proxy {
+                                proxy.detach(&p, &o.delegate);
+                            }
+                            if o.owns_connection {
+                                o.manager.cancelPeripheralConnection(&p);
+                            }
+                        }
+                        return;
+                    }
                     if o.manager.isScanning() {
                         o.manager.stopScan();
                     }

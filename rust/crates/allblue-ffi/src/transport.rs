@@ -274,3 +274,75 @@ pub unsafe extern "C" fn allblue_open_serial(
 #[cfg(all(test, feature = "ble", feature = "serial", target_os = "linux"))]
 #[path = "../tests/unit/partial_discovery.rs"]
 mod partial_discovery;
+
+/// Write within the selected service. response is -1 for automatic, 0 for unacknowledged, 1 for acknowledged.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_ble_write_characteristic(
+    ch: *mut allblue_channel_t,
+    characteristic: *const std::ffi::c_char,
+    response: i32,
+    write_mode: i32,
+    data: *const u8,
+    len: usize,
+) -> allblue_status_t {
+    status(|| {
+        #[cfg(feature = "ble")]
+        // SAFETY: all pointers are borrowed for this synchronous write.
+        unsafe {
+            use crate::boundary::{handle, input, mode};
+            let req = allblue_ble::BleWriteRequest {
+                characteristic_uuid: options::string(characteristic)?
+                    .map(|s| s.parse())
+                    .transpose()?,
+                with_response: match response {
+                    -1 => None,
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => return Err(invalid("Invalid response mode")),
+                },
+                mode: mode(write_mode)?,
+            };
+            allblue_ble::BleChannelDriver::write_characteristic(
+                &handle(ch)?.core,
+                input(data, len)?,
+                req,
+            )
+        }
+        #[cfg(not(feature = "ble"))]
+        {
+            let _ = (ch, characteristic, response, write_mode, data, len);
+            Err(unsupported())
+        }
+    })
+}
+
+#[cfg(all(
+    feature = "classic",
+    any(
+        windows,
+        target_vendor = "apple",
+        target_os = "linux",
+        target_os = "android"
+    )
+))]
+pub(crate) fn start_classic(
+    sink: Arc<dyn DiscoverySink>,
+    include_cached: bool,
+) -> Result<Box<dyn DiscoveryBackend>> {
+    classic::start(sink, include_cached)
+}
+#[cfg(not(all(
+    feature = "classic",
+    any(
+        windows,
+        target_vendor = "apple",
+        target_os = "linux",
+        target_os = "android"
+    )
+)))]
+pub(crate) fn start_classic(
+    _: Arc<dyn DiscoverySink>,
+    _: bool,
+) -> Result<Box<dyn DiscoveryBackend>> {
+    Err(unsupported())
+}

@@ -6,8 +6,14 @@ pub struct TcpChannelDriver {
     mtu: usize,
 }
 impl TcpChannelDriver {
-    pub fn open(ep: TcpEndpoint, config: ChannelConfig) -> Result<Channel> {
-        Channel::open_with(config, move |sink| {
+    pub fn open(ep: TcpEndpoint, mut config: ChannelConfig) -> Result<Channel> {
+        if config.overflow_policy == allblue_core::OverflowPolicy::TransportDefault {
+            config.overflow_policy = ep.overflow_policy;
+        }
+        if let Some(cap) = ep.read_buffer_capacity {
+            config.ring_capacity = cap;
+        }
+        Channel::open_stream_with(config, move |sink| {
             let socket = socket_sys::tcp(&ep).map_err(socket_sys::error)?;
             let mtu = 16384;
             let io = SocketIo::start(socket, sink, false, None)?;

@@ -22,6 +22,7 @@ struct TcpKeepalive {
     uint32_t idle_seconds = 10, interval_seconds = 3, retries = 3;
 };
 
+enum class OverflowPolicy { Default, Block, DropOldest, DropNewest };
 class TcpEndpoint {
     friend class ALLBlue;
     Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
@@ -39,6 +40,8 @@ class TcpEndpoint {
             opts.keepalive_interval_secs = keepalive->interval_seconds;
             opts.keepalive_retries = keepalive->retries;
         }
+        opts.read_buffer_capacity = read_buffer_capacity;
+        opts.overflow_policy = static_cast<size_t>(overflow_policy);
         opts.recv_buffer_size = recv_buffer_size;
         opts.send_buffer_size = send_buffer_size;
         auto binding = bind.native();
@@ -53,6 +56,8 @@ public:
     detail::Milliseconds connect_timeout{5000};
     bool nodelay = true;
     std::optional<TcpKeepalive> keepalive{TcpKeepalive{}};
+    OverflowPolicy overflow_policy = OverflowPolicy::Default;
+    size_t read_buffer_capacity = 0;
     size_t recv_buffer_size = 0, send_buffer_size = 0;
 };
 
@@ -88,10 +93,11 @@ struct NetDetail {
     std::optional<std::string> hostname, service_type;
     std::vector<std::pair<std::string, std::vector<uint8_t>>> txt_records;
     std::vector<uint8_t> raw_probe_response;
+    std::optional<std::string> service_instance_name;
 
     static NetDetail copy(const allblue_net_detail_t& n) {
         NetDetail result{n.host, n.port, static_cast<NetProtocol>(n.protocol), NetworkBinding::copy(n.bind),
-                         detail::optional_string(n.hostname), detail::optional_string(n.service_type), {}, {}};
+                         detail::optional_string(n.hostname), detail::optional_string(n.service_type), {}, {}, {}};
         for (size_t i = 0; i < n.txt_count; ++i) {
             const auto& t = n.txt_records[i];
             auto& record = result.txt_records.emplace_back(t.key, std::vector<uint8_t>{});

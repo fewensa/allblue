@@ -107,6 +107,27 @@ pub(super) fn prepare(cfg: &NetDiscoveryConfig, links: &[Interface]) -> io::Resu
     }
     Ok(out)
 }
+fn instance_label<'a>(instance: &'a str, service: &str) -> Option<&'a str> {
+    let (label, suffix) = instance.split_at_checked(instance.len().checked_sub(service.len())?)?;
+    suffix
+        .eq_ignore_ascii_case(service)
+        .then(|| label.strip_suffix('.'))
+        .flatten()
+        .filter(|s| !s.is_empty())
+}
+
+#[cfg(test)]
+#[test]
+fn ptr_instance_label() {
+    assert_eq!(
+        instance_label(
+            "Front Desk._pdl-datastream._tcp.local",
+            "_pdl-datastream._tcp.local"
+        ),
+        Some("Front Desk")
+    );
+}
+
 impl Browser {
     fn ask(&self, name: &str, kind: u16) -> io::Result<()> {
         self.socket.send_to(&wire::query(name, kind)?, self.dest)?;
@@ -155,6 +176,7 @@ impl Browser {
                         let Some(txt) = txt else { continue };
                         let mut n = detail(SocketAddr::new(ip, port), *protocol, &self.bind);
                         n.hostname = Some(host.clone());
+                        n.service_instance_name = instance_label(instance, full).map(str::to_owned);
                         n.service_type = Some(service.clone());
                         n.txt_records = txt.clone();
                         scan.emit(n)

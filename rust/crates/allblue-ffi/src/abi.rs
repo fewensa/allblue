@@ -50,6 +50,7 @@ pub struct allblue_ble_open_opts_t {
     pub preferred_mtu: u16,
     pub ivt_fallback_on_credit_timeout: u8,
     pub write_stall_timeout_ms: u32,
+    pub service_selection_order: usize,
 }
 
 #[repr(C)]
@@ -63,6 +64,7 @@ pub struct allblue_classic_open_opts_t {
     pub connect_timeout_ms: u32,
     pub ring_capacity: usize,
     pub rfcomm_channel: u8,
+    pub overflow_policy: usize,
 }
 
 #[repr(C)]
@@ -86,6 +88,7 @@ pub struct allblue_usb_open_opts_t {
     pub alternate_setting: u8,
     /// Zero uses the backend default, positive enables detach, negative disables it.
     pub detach_kernel_driver: i8,
+    pub zero_length_in_policy: usize,
 }
 
 #[repr(C)]
@@ -192,3 +195,17 @@ pub struct allblue_ble_service_data_t {
     pub data: *const u8,
     pub data_len: usize,
 }
+
+#[repr(C)]
+pub struct allblue_packet_detail_t {
+    pub data: *const u8,
+    pub length: usize,
+    pub kind: u8,
+    pub service_uuid: *const c_char,
+    pub characteristic_uuid: *const c_char,
+    pub remote_ip: *const c_char,
+    pub remote_port: u16,
+    pub source: *const c_char,
+}
+pub type allblue_packet_detail_fn =
+    Option<extern "C" fn(*const allblue_packet_detail_t, *mut c_void)>;

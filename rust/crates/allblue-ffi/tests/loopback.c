@@ -82,6 +82,14 @@ static void packet(const uint8_t *bytes, size_t n, const char *service,
     ++*calls;
 }
 
+static void flow_detail(const allblue_packet_detail_t *p, void *ctx) {
+    unsigned *count = ctx;
+    assert(p->kind == (*count == 0 ? ALLBLUE_PACKET_FLOW_CONTROL : ALLBLUE_PACKET_DATA));
+    assert(p->length == (*count == 0 ? 2u : 3u));
+    assert(!p->remote_ip && !p->characteristic_uuid);
+    ++*count;
+}
+
 static void packets(struct driver *d) {
     uint64_t id;
     size_t calls = 0;
@@ -92,6 +100,16 @@ static void packets(struct driver *d) {
     allblue_custom_sink_push_data(d->sink, (const uint8_t *)"f", 1);
     assert(calls == 2);
     OK(allblue_channel_clear_read_buffer(d->ch));
+    unsigned details = 0;
+    OK(allblue_channel_watch_packet_details(d->ch, flow_detail, &details, &id));
+    allblue_custom_sink_push_flow_control(d->sink, (const uint8_t *)"ab", 2);
+    allblue_custom_sink_push_data(d->sink, (const uint8_t *)"cde", 3);
+    OK(allblue_channel_unwatch(d->ch, id));
+    assert(details == 2);
+    uint8_t data[5];
+    size_t read = 0;
+    OK(allblue_channel_try_read(d->ch, data, sizeof(data), &read));
+    assert(read == 3 && memcmp(data, "cde", read) == 0);
 }
 
 static void tee(struct driver *d) {

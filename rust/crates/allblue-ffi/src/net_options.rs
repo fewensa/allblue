@@ -45,6 +45,8 @@ pub(super) unsafe fn tcp(o: allblue_tcp_endpoint_t) -> Result<Channel> {
             k.retries = o.keepalive_retries
         }
     }
+    ep.overflow_policy = crate::boundary::overflow(o.overflow_policy)?;
+    ep.read_buffer_capacity = (o.read_buffer_capacity != 0).then_some(o.read_buffer_capacity);
     ep.recv_buffer_size = (o.recv_buffer_size > 0).then_some(o.recv_buffer_size);
     ep.send_buffer_size = (o.send_buffer_size > 0).then_some(o.send_buffer_size);
     TcpChannelDriver::open(ep, Default::default())
@@ -53,7 +55,7 @@ pub(super) unsafe fn udp(o: allblue_udp_endpoint_t) -> Result<Channel> {
     // SAFETY: caller retains all referenced bindings and strings until open returns.
     let (mut ep, bind, group) = unsafe {
         (
-            UdpEndpoint::new(required(o.remote_host)?, o.remote_port),
+            UdpEndpoint::new(text(o.remote_host)?.unwrap_or_default(), o.remote_port),
             binding(o.bind)?,
             text(o.multicast_group)?,
         )
@@ -81,6 +83,7 @@ pub(super) unsafe fn discovery(o: allblue_net_discovery_options_t) -> Result<Net
     // SAFETY: caller supplies immutable arrays and strings for this invocation; copy before returning.
     unsafe {
         let mut cfg = NetDiscoveryConfig {
+            deduplicate_responses: o.repeat_responses == 0,
             bind: binding(o.bind)?,
             mdns_destination: text(o.mdns_destination)?
                 .map(|s| s.parse().map_err(|_| invalid("Invalid DNS destination")))

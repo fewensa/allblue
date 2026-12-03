@@ -35,6 +35,11 @@ pub(super) unsafe fn endpoint(opts: allblue_ble_open_opts_t) -> Result<(BleEndpo
     unsafe {
         let id = string(opts.device_id)?.ok_or_else(|| invalid("Missing BLE device ID"))?;
         let mut ep = BleEndpoint::new(id);
+        ep.service_selection_order = match opts.service_selection_order {
+            0 => allblue_ble::BleServiceSelectionOrder::Auto,
+            1 => allblue_ble::BleServiceSelectionOrder::DeclarationOrder,
+            _ => return Err(invalid("Invalid service order")),
+        };
         ep.preferred_mtu = (opts.preferred_mtu != 0).then_some(opts.preferred_mtu);
         ep.channel.ivt_fallback_on_credit_timeout = opts.ivt_fallback_on_credit_timeout != 0;
         ep.channel.write_stall_timeout = (opts.write_stall_timeout_ms != 0)

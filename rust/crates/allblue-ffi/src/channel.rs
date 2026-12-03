@@ -226,3 +226,17 @@ pub unsafe extern "C" fn allblue_ble_read_characteristic(
         }
     })
 }
+
+/// Inspect the terminal cause. Returns OK after a graceful close or while open.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_terminal_error(
+    ch: *const allblue_channel_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller borrows a live channel.
+        unsafe { handle(ch)? }
+            .core
+            .terminal_error()
+            .map_or(Ok(()), Err)
+    })
+}

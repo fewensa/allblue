@@ -23,6 +23,7 @@ pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Default)]
 pub struct Record {
+    pub classic: AtomicBool,
     pub powered: AtomicBool,
     pub resolved: AtomicBool,
     pub connected: AtomicBool,
@@ -45,6 +46,14 @@ impl Adapter {
         self.0.powered.load(Ordering::Acquire)
     }
     fn set_discovery_filter(&self, options: HashMap<String, OwnedValue>) -> fdo::Result<()> {
+        if self.0.classic.load(Ordering::Acquire)
+            && options
+                .get("Transport")
+                .and_then(|v| <&str>::try_from(v).ok())
+                == Some("bredr")
+        {
+            return Ok(());
+        }
         if options
             .get("Transport")
             .and_then(|v| <&str>::try_from(v).ok())
@@ -91,7 +100,12 @@ impl Device {
     }
     #[zbus(property, name = "UUIDs")]
     fn uuids(&self) -> Vec<String> {
-        vec!["ff00".into()]
+        vec![if self.0.classic.load(Ordering::Acquire) {
+            "1101"
+        } else {
+            "ff00"
+        }
+        .into()]
     }
     #[zbus(property)]
     fn manufacturer_data(&self) -> HashMap<u16, Value<'_>> {
@@ -126,6 +140,7 @@ enum BluezError {
 
 struct Characteristic {
     state: Arc<Record>,
+    uuid: &'static str,
     acquired: bool,
 }
 impl Characteristic {
@@ -152,7 +167,7 @@ impl Characteristic {
 impl Characteristic {
     #[zbus(property, name = "UUID")]
     fn uuid(&self) -> &str {
-        "ff02"
+        self.uuid
     }
     #[zbus(property)]
     fn flags(&self) -> Vec<&str> {
@@ -233,6 +248,7 @@ impl Drop for Daemon {
 
 pub struct Fixture {
     pub bus: Connection,
+    pub address: String,
     pub backend: LinuxBluezBackend,
     pub state: Arc<Record>,
     _daemon: Daemon,
@@ -262,6 +278,7 @@ impl Fixture {
                 CHARACTERISTIC,
                 Characteristic {
                     state: state.clone(),
+                    uuid: "ff02",
                     acquired,
                 },
             )?
@@ -269,10 +286,23 @@ impl Fixture {
             .build()?;
         Ok(Self {
             bus,
+            address: address.to_owned(),
             backend: LinuxBluezBackend::with_bus_address(address),
             state,
             _daemon: daemon,
         })
+    }
+
+    pub fn add_characteristic(&self, path: &str, uuid: &'static str) -> TestResult {
+        self.bus.object_server().at(
+            path,
+            Characteristic {
+                state: self.state.clone(),
+                acquired: false,
+                uuid,
+            },
+        )?;
+        Ok(())
     }
 
     pub fn remove_adapter(&self) -> TestResult {

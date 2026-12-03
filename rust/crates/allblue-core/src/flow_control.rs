@@ -242,8 +242,11 @@ impl WritePermit<'_> {
         self.peer_mtu
     }
 
-    pub fn write_packet(mut self, driver: &dyn RawDriver, packet: &[u8]) -> Result<usize> {
-        let written = driver.write_packet(packet)?;
+    pub fn write_packet(self, driver: &dyn RawDriver, packet: &[u8]) -> Result<usize> {
+        self.finish(driver.write_packet(packet))
+    }
+    pub(crate) fn finish(mut self, result: Result<usize>) -> Result<usize> {
+        let written = result?;
         self.committed = true;
         Ok(written)
     }

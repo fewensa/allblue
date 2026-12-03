@@ -7,7 +7,7 @@ use super::{
 use crate::{Advertisement, BleChannelDriver, BleEndpoint};
 use allblue_core::{Channel, DiscoveryBackend, Error, ErrorCode, Result};
 use dispatch2::{DispatchQueue, DispatchRetained};
-use objc2::{runtime::ProtocolObject, DefinedClass, Message};
+use objc2::{DefinedClass, Message};
 use objc2_core_bluetooth::{CBCentralManager, CBManagerState, CBPeripheral, CBPeripheralState};
 use std::{
     ffi::c_void,
@@ -35,19 +35,84 @@ pub unsafe fn scan_native(
     q: *mut c_void,
     callback: NativeScan,
 ) -> Result<Box<dyn DiscoveryBackend>> {
-    // SAFETY: queue lifetime and serial execution are part of the caller contract.
-    let queue = unsafe { queue(q)? };
+    // SAFETY: forwarded private manager and empty filter meet scan_shared's contract.
+    unsafe { scan_shared(q, std::ptr::null_mut(), std::ptr::null_mut(), callback) }
+}
+
+/// # Safety
+/// Supply a live manager and its serial queue together, or a null manager for
+/// a private scan. The optional NSArray<CBUUID *> stays live until return.
+pub unsafe fn scan_shared(
+    q: *mut c_void,
+    manager: *mut c_void,
+    services: *mut c_void,
+    callback: NativeScan,
+) -> Result<Box<dyn DiscoveryBackend>> {
+    let queue = if q.is_null() && manager.is_null() {
+        DispatchQueue::new("io.allblue.ble", None)
+    } else {
+        // SAFETY: a shared manager requires its real delegate queue.
+        unsafe { queue(q)? }
+    };
     let state = State::new(None)?;
     let events = state.clone();
-    let central = Central::on_queue(queue, Arc::new(move |e| events.event(e)), Some(callback));
+    let manager = manager as usize;
+    let services = services as usize;
+    let central = if manager == 0 {
+        Central::on_queue(queue, Arc::new(move |e| events.event(e)), Some(callback))
+    } else {
+        let mut objects = None;
+        queue.exec_sync(|| {
+            // SAFETY: caller keeps both typed objects live until synchronous dispatch returns.
+            unsafe {
+                use objc2_core_bluetooth::CBUUID;
+                use objc2_foundation::NSArray;
+                let manager = &*(manager as *const CBCentralManager);
+                let filter: Vec<crate::Uuid> = (services as *const NSArray<CBUUID>)
+                    .as_ref()
+                    .into_iter()
+                    .flat_map(|ids| ids.iter())
+                    .filter_map(|u| u.UUIDString().to_string().parse().ok())
+                    .collect();
+                let scan: NativeScan = Arc::new(move |ad, p, dict| {
+                    if filter.is_empty()
+                        || ad
+                            .detail
+                            .service_uuids
+                            .iter()
+                            .any(|s| s.parse().is_ok_and(|id| filter.contains(&id)))
+                    {
+                        callback(ad, p, dict);
+                    }
+                });
+                let delegate = Delegate::new(Arc::new(move |e| events.event(e)), Some(scan));
+                let proxy = super::proxy::Proxy::attach(manager, &delegate);
+                if manager.state() == CBManagerState::PoweredOn {
+                    delegate.emit(Event::Power(Ok(())));
+                }
+                objects = Some(Objects {
+                    manager: manager.retain(),
+                    delegate,
+                    manager_proxy: Some(proxy),
+                    peripheral_proxy: None,
+                    scan_session: true,
+                    owns_connection: false,
+                });
+            }
+        });
+        Central {
+            queue,
+            objects: Mutex::new(objects),
+        }
+    };
     let session = Session { state, central };
     session.state.wait(None, |p| p.powered.then_some(Ok(())))?;
-    session.central.scan()?;
+    session.central.scan_filtered(services)?;
     Ok(Box::new(session))
 }
 
 /// # Safety
-/// Supply a dedicated idle manager and its peripheral, with nil delegates.
+/// Supply a powered-on manager and its peripheral. Existing delegates are forwarded.
 /// The supplied queue must be the manager's actual serial delegate queue.
 /// Keep both objects live through open and invoke blocking operations off the queue.
 pub unsafe fn open_native(
@@ -75,12 +140,6 @@ pub unsafe fn open_native(
             unsafe {
                 let manager = &*(manager as *const CBCentralManager);
                 let p = &*(peripheral as *const CBPeripheral);
-                if manager.delegate().is_some() || p.delegate().is_some() || manager.isScanning() {
-                    return Err(Error::new(
-                        ErrorCode::Busy,
-                        "CoreBluetooth delegates in use",
-                    ));
-                }
                 if manager.state() != CBManagerState::PoweredOn {
                     return Err(Error::new(
                         ErrorCode::Io,
@@ -93,15 +152,19 @@ pub unsafe fn open_native(
                     _ => return Err(Error::new(ErrorCode::Busy, "Peripheral is transitioning")),
                 };
                 let delegate = Delegate::new(Arc::new(move |e| events.event(e)), None);
-                manager.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+                delegate.ivars().peripheral.replace(Some(p.retain()));
+                let manager_proxy = Some(super::proxy::Proxy::attach(manager, &delegate));
+                let peripheral_proxy = Some(super::proxy::Proxy::attach(p, &delegate));
                 if connected {
-                    delegate.ivars().peripheral.replace(Some(p.retain()));
-                    p.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
                     delegate.emit(Event::Connected(Ok(())));
                 } else {
-                    delegate.connect(manager, p);
+                    manager.connectPeripheral_options(p, None);
                 }
                 Ok(Objects {
+                    manager_proxy,
+                    peripheral_proxy,
+                    scan_session: false,
+                    owns_connection: !connected,
                     manager: manager.retain(),
                     delegate,
                 })

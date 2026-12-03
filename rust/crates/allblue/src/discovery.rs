@@ -78,11 +78,17 @@ fn snapshots(
 
 struct FilteredSink {
     inner: Arc<dyn DiscoverySink>,
-    filter: DeviceFilter,
+    filter: Option<DeviceFilter>,
+    single_transport: bool,
 }
 impl DiscoverySink for FilteredSink {
+    fn complete(&self) {
+        if self.single_transport {
+            self.inner.complete();
+        }
+    }
     fn push_device(&self, device: ALLBlueDevice) {
-        if (self.filter.0)(&device) {
+        if self.filter.as_ref().is_none_or(|f| (f.0)(&device)) {
             self.inner.push_device(device);
         }
     }
@@ -183,13 +189,11 @@ fn watch(
 ) -> Result<DeviceWatcher> {
     let mut empty = false;
     let watcher = allblue_core::DeviceWatcher::open(256, None, |sink| {
-        let sink: Arc<dyn DiscoverySink> = match filter {
-            Some(filter) => Arc::new(FilteredSink {
-                inner: sink,
-                filter,
-            }),
-            None => sink,
-        };
+        let sink: Arc<dyn DiscoverySink> = Arc::new(FilteredSink {
+            inner: sink,
+            filter,
+            single_transport: kind != Transport::All,
+        });
         let mut scans = Scans::default();
         visit(
             kind,
