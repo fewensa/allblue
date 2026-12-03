@@ -46,12 +46,14 @@ final class UdpProbeSpec {
       required this.port,
       required this.payload,
       this.interval = const Duration(seconds: 1),
-      this.responsePort});
+      this.responsePort,
+      this.localPort});
   final UdpProbeTarget target;
   final int port;
   final Uint8List payload;
   final Duration interval;
   final int? responsePort;
+  final int? localPort;
 }
 
 final class NetDiscoveryOptions {
@@ -60,12 +62,14 @@ final class NetDiscoveryOptions {
       this.udpProbes = const [],
       this.tcpCandidates = const [],
       this.mdnsServiceTypes = const [],
-      this.mdnsDestination});
+      this.mdnsDestination,
+      this.deduplicateResponses = true});
   final NetworkBinding? bind;
   final List<UdpProbeSpec> udpProbes;
   final List<(String host, int port)> tcpCandidates;
   final List<String> mdnsServiceTypes;
   final String? mdnsDestination;
+  final bool deduplicateResponses;
 }
 
 enum WifiSecurity { open, wpa2Personal, wpa3Personal }
@@ -77,8 +81,26 @@ final class SsidMatch {
   final bool isPrefix;
 }
 
-final class WifiAccessPoint {
-  const WifiAccessPoint(this.ssid, this.security);
+enum WifiBand { band2Ghz, band5Ghz, band6Ghz, unknown }
+
+abstract base class WifiRadioInfo {
+  const WifiRadioInfo(
+      {this.bssid, this.rssiDbm, this.frequencyMhz, this.seenTimestampMs});
+  final String? bssid;
+  final int? rssiDbm;
+  final int? frequencyMhz;
+  final int? seenTimestampMs;
+  WifiBand get band => switch (frequencyMhz ?? 0) {
+        >= 2400 && <= 2500 => WifiBand.band2Ghz,
+        >= 4900 && <= 5900 => WifiBand.band5Ghz,
+        >= 5925 && <= 7125 => WifiBand.band6Ghz,
+        _ => WifiBand.unknown,
+      };
+}
+
+final class WifiAccessPoint extends WifiRadioInfo {
+  const WifiAccessPoint(this.ssid, this.security,
+      {super.bssid, super.rssiDbm, super.frequencyMhz, super.seenTimestampMs});
   final String ssid;
   final WifiSecurity security;
 }
@@ -97,12 +119,16 @@ final class WifiHotspotConfig {
   final Duration timeout;
 }
 
-final class WifiHotspotInfo {
+final class WifiHotspotInfo extends WifiRadioInfo {
   const WifiHotspotInfo(
       {required this.ssid,
       required this.prefixLen,
       required this.binding,
-      this.gatewayIp});
+      this.gatewayIp,
+      super.bssid,
+      super.rssiDbm,
+      super.frequencyMhz,
+      super.seenTimestampMs});
   final String ssid;
   final int prefixLen;
   final NetworkBinding binding;
@@ -113,4 +139,26 @@ final class WifiHotspotInfo {
 abstract interface class WifiHotspotSession {
   WifiHotspotInfo get info;
   Future<void> close();
+}
+
+final class WifiConnectToken {
+  bool _cancelled = false;
+  final _listeners = <void Function()>{};
+  bool get isCancelled => _cancelled;
+  void addListener(void Function() listener) {
+    if (_cancelled) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
+
+  void removeListener(void Function() listener) => _listeners.remove(listener);
+  void cancel() {
+    _cancelled = true;
+    for (final listener in _listeners.toList()) {
+      listener();
+    }
+    _listeners.clear();
+  }
 }

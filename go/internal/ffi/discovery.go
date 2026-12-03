@@ -74,3 +74,26 @@ func Discover(t model.Transport, fn func(Device)) (func(), error) {
 	}
 	return func() { C.allblue_discover_stop(p); h.Delete() }, nil
 }
+
+type classicCallbacks struct {
+	emit     func(Device)
+	complete func()
+}
+
+//export goClassicComplete
+func goClassicComplete(h C.uintptr_t) { cgo.Handle(h).Value().(classicCallbacks).complete() }
+
+//export goClassicDevice
+func goClassicDevice(p *C.allblue_device_t, h C.uintptr_t) {
+	cgo.Handle(h).Value().(classicCallbacks).emit(device(p))
+}
+
+func DiscoverClassic(cached bool, emit func(Device), complete func()) (func(), error) {
+	var p *C.allblue_discoverer_t
+	h := cgo.NewHandle(classicCallbacks{emit, complete})
+	if err := call(func() C.allblue_status_t { return C.classic_scan(flag(cached), C.uintptr_t(h), &p) }); err != nil {
+		h.Delete()
+		return nil, err
+	}
+	return func() { C.allblue_discover_stop(p); h.Delete() }, nil
+}

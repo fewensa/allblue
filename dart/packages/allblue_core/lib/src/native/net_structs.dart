@@ -34,6 +34,10 @@ final class NativeTcp extends Struct {
   @Size()
   external int sendBufferSize;
   external Pointer<NativeBinding> bind;
+  @Size()
+  external int readBufferCapacity;
+  @Size()
+  external int overflowPolicy;
 }
 
 final class NativeUdp extends Struct {
@@ -87,6 +91,8 @@ final class NativeNetOptions extends Struct {
   @Size()
   external int candidateCount;
   external Pointer<Utf8> mdnsDestination;
+  @Uint8()
+  external int repeatResponses;
 }
 
 final class NativeWifiPoint extends Struct {
@@ -103,6 +109,22 @@ final class NativeWifiInfo extends Struct {
   external NativeBinding bind;
 }
 
+final class NativeWifiRadio extends Struct {
+  external Pointer<Utf8> bssid;
+  @Int16()
+  external int rssiDbm;
+  @Uint8()
+  external int hasRssi;
+  @Uint8()
+  external int band;
+  @Uint32()
+  external int frequencyMhz;
+  @Uint64()
+  external int seenTimestampMs;
+  @Uint8()
+  external int hasTimestamp;
+}
+
 final class NativeWifiConfig extends Struct {
   @Uint32()
   external int structSize;
@@ -116,4 +138,5 @@ final class NativeWifiConfig extends Struct {
   external Pointer<Utf8> passphrase;
   @Uint32()
   external int timeoutMs;
+  external Pointer<Void> cancellation;
 }

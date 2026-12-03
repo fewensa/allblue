@@ -32,6 +32,7 @@ int parse_endpoint(napi_env env, Job *j, napi_value obj) {
         FIELD(ble.write_stall_timeout_ms, "writeStallTimeoutMs", 0, UINT32_MAX, 0);
         FIELD(ble.profile, "profile", 0, 1000, 0);
         FIELD(ble.write_with_response, "writeWithResponse", -1, INT32_MAX, -1);
+        FIELD(ble.service_selection_order, "serviceSelectionOrder", 0, 1, 0);
         FIELD(ble.write_mode, "writeMode", 0, 1000, 0);
         FIELD(ble.override_chunk_size, "overrideChunkSize", 0, UINT32_MAX, 0);
         FIELD(ble.ring_capacity, "ringCapacity", 0, UINT32_MAX, 0);
@@ -44,6 +45,7 @@ int parse_endpoint(napi_env env, Job *j, napi_value obj) {
     case ALLBLUE_TRANSPORT_CLASSIC:
         j->endpoint.classic.struct_size = sizeof(j->endpoint.classic);
         STRING(classic.device_id, "deviceId");
+        FIELD(classic.overflow_policy, "overflowPolicy", 0, 3, 0);
         FIELD(classic.rfcomm_channel, "rfcommChannel", 0, 30, 0);
         STRING(classic.spp_uuid, "sppUuid");
         STRING(classic.mfi_protocol, "mfiProtocol");
@@ -60,6 +62,7 @@ int parse_endpoint(napi_env env, Job *j, napi_value obj) {
         j->endpoint.usb.has_alternate_setting = property(env, obj, "alternateSetting") != NULL;
         FIELD(usb.configuration_value, "configurationValue", 0, UINT8_MAX, 0);
         FIELD(usb.alternate_setting, "alternateSetting", 0, UINT8_MAX, 0);
+        FIELD(usb.zero_length_in_policy, "zeroLengthInPolicy", 0, 2, 0);
         FIELD(usb.detach_kernel_driver, "detachKernelDriver", -1, 1, 0);
         STRING(usb.serial_number, "serialNumber");
         FIELD(usb.interface_number, "interfaceNumber", -1, INT32_MAX, -1);

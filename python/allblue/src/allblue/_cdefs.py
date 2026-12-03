@@ -138,6 +138,10 @@ typedef struct allblue_ble_open_opts_t {
   const struct allblue_custom_flow_t *custom_flow;
   uint32_t connect_timeout_ms;
   size_t ring_capacity;
+  uint16_t preferred_mtu;
+  uint8_t ivt_fallback_on_credit_timeout;
+  uint32_t write_stall_timeout_ms;
+  size_t service_selection_order;
 } allblue_ble_open_opts_t;
 
 typedef struct allblue_classic_open_opts_t {
@@ -148,6 +152,8 @@ typedef struct allblue_classic_open_opts_t {
   uint8_t secure;
   uint32_t connect_timeout_ms;
   size_t ring_capacity;
+  uint8_t rfcomm_channel;
+  size_t overflow_policy;
 } allblue_classic_open_opts_t;
 
 typedef struct allblue_usb_open_opts_t {
@@ -167,7 +173,9 @@ typedef struct allblue_usb_open_opts_t {
   uint8_t configuration_value;
   uint8_t has_alternate_setting;
   uint8_t alternate_setting;
+  // Zero uses the backend default, positive enables detach, negative disables it.
   int8_t detach_kernel_driver;
+  size_t zero_length_in_policy;
 } allblue_usb_open_opts_t;
 
 typedef struct allblue_serial_open_opts_t {
@@ -188,10 +196,26 @@ typedef void (*allblue_watch_data_fn)(const uint8_t*, size_t, void*);
 
 typedef void (*allblue_packet_watcher_t)(const uint8_t*, size_t, const char*, const char*, void*);
 
+typedef struct allblue_packet_detail_t {
+  const uint8_t *data;
+  size_t length;
+  uint8_t kind;
+  const char *service_uuid;
+  const char *characteristic_uuid;
+  const char *remote_ip;
+  uint16_t remote_port;
+  const char *source;
+} allblue_packet_detail_t;
+
+typedef void (*allblue_packet_detail_fn)(const struct allblue_packet_detail_t*, void*);
+
 typedef void (*allblue_watch_state_fn)(int32_t, void*);
 
 typedef struct allblue_watcher allblue_watcher_t;
 
+allblue_status_t allblue_channel_watch_packet_details(allblue_channel_t *ch, allblue_packet_detail_fn cb, void *user_data, uint64_t *out_watch_id);
+allblue_status_t allblue_discover_classic(uint8_t include_cached, allblue_doorbell_fn complete, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
+allblue_status_t allblue_ble_write_characteristic(allblue_channel_t *ch, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len);
 uint32_t allblue_abi_version(void);
 
 const char *allblue_version_string(void);

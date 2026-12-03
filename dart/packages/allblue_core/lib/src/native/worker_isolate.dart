@@ -93,7 +93,8 @@ final class ChannelIoWorker {
     }
   }
 
-  Future<void> write(int chAddress, Uint8List data, int writeMode) async {
+  Future<void> write(int chAddress, Uint8List data, int writeMode,
+      {List<Object?>? bleOptions}) async {
     await _ensureStarted();
     final transferable = TransferableTypedData.fromList(<TypedData>[data]);
     final raw = await _dispatch(<Object>[
@@ -101,6 +102,7 @@ final class ChannelIoWorker {
       chAddress,
       transferable,
       writeMode,
+      if (bleOptions != null) bleOptions,
     ]);
     _unwrapStatus(raw);
   }
@@ -243,7 +245,29 @@ List<Object?> _executeIoCommand(List<Object> cmd) {
       if (bytes.isNotEmpty) {
         buf.asTypedList(bytes.length).setAll(0, bytes);
       }
-      final status = bindings.channelWrite(ch, buf, bytes.length, mode);
+      final status = cmd.length == 4
+          ? bindings.channelWrite(ch, buf, bytes.length, mode)
+          : using((arena) {
+              final options = cmd[4] as List<Object?>;
+              final uuid = options[0] as String?;
+              final response = options[1] as bool?;
+              final write = lib.library.lookupFunction<
+                  Int32 Function(Pointer<AllblueChannel>, Pointer<Utf8>, Int32,
+                      Int32, Pointer<Uint8>, Size),
+                  int Function(Pointer<AllblueChannel>, Pointer<Utf8>, int, int,
+                      Pointer<Uint8>, int)>('allblue_ble_write_characteristic');
+              return write(
+                  ch,
+                  uuid?.toNativeUtf8(allocator: arena) ?? nullptr,
+                  response == null
+                      ? -1
+                      : response
+                          ? 1
+                          : 0,
+                  mode,
+                  buf,
+                  bytes.length);
+            });
       if (status != 0) {
         return <Object?>[status, lib.lastErrorMessage()];
       }

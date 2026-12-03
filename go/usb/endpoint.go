@@ -12,10 +12,19 @@ const (
 	BackendLibusb
 )
 
+type ZeroLengthInPolicy uint
+
+const (
+	Ignore ZeroLengthInPolicy = iota
+	EmitEmptyPacket
+	CloseStream
+)
+
 type Endpoint struct {
-	VID, PID     uint16
-	SerialNumber string
-	Backend      Backend
+	ZeroLengthInPolicy ZeroLengthInPolicy
+	VID, PID           uint16
+	SerialNumber       string
+	Backend            Backend
 	// A negative interface selects automatic discovery. Zero endpoints select automatic discovery.
 	InterfaceNumber, InEndpoint, OutEndpoint int32
 	AndroidFD                                *int32

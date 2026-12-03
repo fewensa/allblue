@@ -1,10 +1,14 @@
 import type { BleProfile, CustomFlowConfig, WriteMode } from "./flow.js";
 
+export type BleServiceSelectionOrder = "auto" | "declarationOrder";
+export type ZeroLengthInPolicy = "ignore" | "emitEmptyPacket" | "closeStream";
+export type OverflowPolicy = "default" | "block" | "dropOldest" | "dropNewest";
 interface BufferOptions { ringCapacity?: number }
 export interface BleEndpoint extends BufferOptions {
   transport: "ble";
   device?: unknown;
   deviceId?: string;
+  serviceSelectionOrder?: BleServiceSelectionOrder;
   preferredMtu?: number;
   ivtFallbackOnCreditTimeout?: boolean;
   writeStallTimeoutMs?: number;
@@ -23,6 +27,8 @@ export interface BleEndpoint extends BufferOptions {
 export interface ClassicEndpoint extends BufferOptions {
   transport: "classic";
   deviceId: string;
+  overflowPolicy?: OverflowPolicy;
+  readBufferCapacity?: number;
   rfcommChannel?: number;
   sppUuid?: string;
   mfiProtocol?: string;
@@ -37,6 +43,7 @@ export interface UsbEndpoint extends BufferOptions {
   filters?: Array<{ vendorId?: number; productId?: number; serialNumber?: string;
     classCode?: number; subclassCode?: number; protocolCode?: number }>;
   /** Start USB input transfers only when a reader requests data. */
+  zeroLengthInPolicy?: ZeroLengthInPolicy;
   pullMode?: boolean;
   device?: unknown;
   deviceId?: string;

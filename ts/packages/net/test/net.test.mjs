@@ -37,7 +37,12 @@ test("UDP loopback preserves datagram boundaries", async t => {
   try {
     for (const payload of [Uint8Array.of(0, 255), Uint8Array.of(5)]) {
       await channel.write(payload);
-      assert.deepEqual((await reader.read()).value.data, payload);
+      const packet = (await reader.read()).value;
+      assert.deepEqual(packet.data, payload);
+      assert.equal(packet.kind, "data");
+      assert.equal(packet.remoteIp, host);
+      assert.equal(packet.remotePort, peer.address().port);
+      assert.equal(packet.source, host + ":" + peer.address().port);
     }
   } finally { await reader.cancel(); }
 });
@@ -69,3 +74,42 @@ for (const protocol of ["tcp", "udp"]) {
     } finally { await reader.cancel(); }
   });
 }
+
+
+for (const deduplicateResponses of [true, false]) {
+  test("fixed-port UDP discovery, deduplication " + deduplicateResponses, async t => {
+    const peer = await udpPeer(t);
+    const reserved = createSocket("udp4");
+    reserved.bind(0, host);
+    await once(reserved, "listening");
+    const localPort = reserved.address().port;
+    await new Promise(resolve => reserved.close(resolve));
+    peer.on("message", (_, from) => {
+      assert.equal(from.port, localPort);
+      for (const data of [[0], [0], [1, 2]]) peer.send(Buffer.from(data), from.port, from.address);
+    });
+    const reader = ALLBlue.discover({transport: "net", signal: AbortSignal.timeout(5000), net: {
+      bind: {localIp: host}, deduplicateResponses, udpProbes: [
+        {port: peer.address().port, localPort, target: host, payload: Uint8Array.of(7), intervalMs: 6000},
+      ],
+    }}).getReader();
+    try {
+      for (const expected of deduplicateResponses ? [[0], [1, 2]] : [[0], [0], [1, 2]]) {
+        assert.deepEqual((await reader.read()).value.detail.rawProbeResponse, Uint8Array.from(expected));
+      }
+    } finally { await reader.cancel(); }
+  });
+}
+
+test("reset errors reach packet subscribers", async t => {
+  const server = createServer();
+  server.listen(0, host);
+  await once(server, "listening");
+  t.after(() => server.close());
+  const accepted = once(server, "connection");
+  await using channel = await ALLBlue.open({transport: "net", protocol: "tcp", host, port: server.address().port});
+  const reader = channel.watchPackets({signal: AbortSignal.timeout(5000)}).getReader();
+  const [socket] = await accepted;
+  socket.resetAndDestroy();
+  await assert.rejects(reader.read(), /reset/i);
+});

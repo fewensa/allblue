@@ -6,6 +6,25 @@ import 'package:test/test.dart';
 
 void main() {
   group('CustomLoopbackChannel (allblue_open_custom FFI)', () {
+    test(
+        'tagged packets preserve flow ordering while both byte paths exclude control frames',
+        () async {
+      final channel = await CustomLoopbackChannel.open();
+      addTearDown(channel.close);
+      final packets = channel.watchPackets().take(2).toList();
+      final bytes = channel.watch().first;
+      channel.pushFlowControl(Uint8List.fromList([1, 2]));
+      channel.pushData(Uint8List.fromList([3, 4, 5]));
+      final frames = await packets.timeout(const Duration(seconds: 3));
+      expect(
+          frames.map((p) => p.kind), [PacketKind.flowControl, PacketKind.data]);
+      expect(frames.map((p) => p.data), [
+        [1, 2],
+        [3, 4, 5]
+      ]);
+      expect(await bytes, [3, 4, 5]);
+      expect(await channel.read(), [3, 4, 5]);
+    });
     test('packet watcher preserves writes echoed from the driver isolate',
         () async {
       final ALLBlueChannel channel =

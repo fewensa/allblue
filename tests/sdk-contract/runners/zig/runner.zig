@@ -64,6 +64,7 @@ const Op = enum {
     SET_CUSTOM_FLOW,
     UNSET_CUSTOM_FLOW,
     ASSERT_CLOSE,
+    ASSERT_WIFI_BAND,
     ASSERT_NET_TRANSPORT,
     ASSERT_ELAPSED,
     HID_OUTPUT,
@@ -253,6 +254,11 @@ const Fixture = struct {
             .UNSET_CUSTOM_FLOW => try self.channel.?.setCustomFlow(null),
             .ASSERT_CLOSE => {
                 self.channel.?.close();
+            },
+            .ASSERT_WIFI_BAND => {
+                const band = ab.WifiBand.fromFrequencyMhz(try number(u32, args[0]));
+                const names = [_][]const u8{ "unknown", "2.4ghz", "5ghz", "6ghz" };
+                try check(std.mem.eql(u8, names[@intFromEnum(band)], args[1]));
             },
             .ASSERT_NET_TRANSPORT => try check(@intFromEnum(ab.Transport.net) == try number(i32, args[0])),
             .ASSERT_ELAPSED => try check(self.elapsed >= try number(u64, args[0]) * std.time.ns_per_ms and

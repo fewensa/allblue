@@ -58,18 +58,19 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 		return openNet(ep, timeout)
 	case ble.Endpoint:
 		o := C.allblue_ble_open_opts_t{
-			struct_size:         C.sizeof_allblue_ble_open_opts_t,
-			device_id:           s.get(e.DeviceID),
-			profile:             C.int32_t(e.Profile),
-			service_uuid:        s.get(e.ServiceUUID),
-			write_uuid:          s.get(e.WriteUUID),
-			notify_uuid:         s.get(e.NotifyUUID),
-			flow_uuid:           s.get(e.FlowUUID),
-			write_with_response: C.int32_t(e.WriteWithResponse) - 1,
-			write_mode:          C.int32_t(e.WriteMode),
-			override_chunk_size: C.size_t(e.OverrideChunkSize),
-			ring_capacity:       C.size_t(e.RingCapacity),
-			connect_timeout_ms:  C.uint32_t(timeout),
+			struct_size:             C.sizeof_allblue_ble_open_opts_t,
+			device_id:               s.get(e.DeviceID),
+			profile:                 C.int32_t(e.Profile),
+			service_uuid:            s.get(e.ServiceUUID),
+			write_uuid:              s.get(e.WriteUUID),
+			notify_uuid:             s.get(e.NotifyUUID),
+			flow_uuid:               s.get(e.FlowUUID),
+			write_with_response:     C.int32_t(e.WriteWithResponse) - 1,
+			service_selection_order: C.size_t(e.ServiceSelectionOrder),
+			write_mode:              C.int32_t(e.WriteMode),
+			override_chunk_size:     C.size_t(e.OverrideChunkSize),
+			ring_capacity:           C.size_t(e.RingCapacity),
+			connect_timeout_ms:      C.uint32_t(timeout),
 		}
 		if f := e.CustomFlow; f != nil {
 			if f.ParsePacket == nil {
@@ -83,13 +84,18 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 		}
 		run = func() C.allblue_status_t { return C.allblue_open_ble(&o, &raw) }
 	case classic.Endpoint:
+		capacity := e.ReadBufferCapacity
+		if capacity == 0 {
+			capacity = e.RingCapacity
+		}
 		o := C.allblue_classic_open_opts_t{
 			struct_size:        C.sizeof_allblue_classic_open_opts_t,
 			device_id:          s.get(e.DeviceID),
 			spp_uuid:           s.get(e.SPPUUID),
+			overflow_policy:    C.size_t(e.OverflowPolicy),
 			mfi_protocol:       s.get(e.MFiProtocol),
 			connect_timeout_ms: C.uint32_t(timeout),
-			ring_capacity:      C.size_t(e.RingCapacity),
+			ring_capacity:      C.size_t(capacity),
 		}
 		if e.Secure {
 			o.secure = 1
@@ -97,18 +103,19 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 		run = func() C.allblue_status_t { return C.allblue_open_classic(&o, &raw) }
 	case usb.Endpoint:
 		o := C.allblue_usb_open_opts_t{
-			struct_size:      C.sizeof_allblue_usb_open_opts_t,
-			device_id:        s.get(e.DeviceID),
-			vid:              C.uint16_t(e.VID),
-			pid:              C.uint16_t(e.PID),
-			serial_number:    s.get(e.SerialNumber),
-			interface_number: C.int32_t(e.InterfaceNumber),
-			in_endpoint:      C.int32_t(e.InEndpoint),
-			out_endpoint:     C.int32_t(e.OutEndpoint),
-			backend:          C.int32_t(e.Backend),
-			android_fd:       fd(e.AndroidFD),
-			open_timeout_ms:  C.uint32_t(timeout),
-			ring_capacity:    C.size_t(e.RingCapacity),
+			struct_size:           C.sizeof_allblue_usb_open_opts_t,
+			device_id:             s.get(e.DeviceID),
+			vid:                   C.uint16_t(e.VID),
+			pid:                   C.uint16_t(e.PID),
+			serial_number:         s.get(e.SerialNumber),
+			interface_number:      C.int32_t(e.InterfaceNumber),
+			in_endpoint:           C.int32_t(e.InEndpoint),
+			out_endpoint:          C.int32_t(e.OutEndpoint),
+			backend:               C.int32_t(e.Backend),
+			android_fd:            fd(e.AndroidFD),
+			zero_length_in_policy: C.size_t(e.ZeroLengthInPolicy),
+			open_timeout_ms:       C.uint32_t(timeout),
+			ring_capacity:         C.size_t(e.RingCapacity),
 		}
 		if e.ConfigurationValue != nil {
 			o.has_configuration_value = 1

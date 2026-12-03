@@ -7,6 +7,34 @@ from typing import Callable, Union
 Buffer = Union[bytes, bytearray, memoryview]
 
 
+class PacketKind(IntEnum):
+    DATA = 0
+    FLOW_CONTROL = 1
+
+
+class BleServiceSelectionOrder(IntEnum):
+    AUTO = 0
+    DECLARATION_ORDER = 1
+
+
+class ZeroLengthInPolicy(IntEnum):
+    IGNORE = 0
+    EMIT_EMPTY_PACKET = 1
+    CLOSE_STREAM = 2
+
+
+class OverflowPolicy(IntEnum):
+    DEFAULT = 0
+    BLOCK = 1
+    DROP_OLDEST = 2
+    DROP_NEWEST = 3
+
+
+@dataclass(frozen=True)
+class ClassicDiscoveryOptions:
+    include_cached: bool = True
+
+
 @dataclass(frozen=True)
 class Packet:
     """One incoming payload with its BLE source when available."""
@@ -14,6 +42,10 @@ class Packet:
     data: bytes
     service_uuid: str | None = None
     characteristic_uuid: str | None = None
+    kind: PacketKind = PacketKind.DATA
+    remote_ip: str | None = None
+    remote_port: int | None = None
+    source: str | None = None
 
 
 class Transport(IntEnum):

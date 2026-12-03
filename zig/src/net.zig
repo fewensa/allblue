@@ -55,6 +55,8 @@ pub const TcpEndpoint = struct {
     connect_timeout_ms: u32 = 0,
     nodelay: bool = true,
     keepalive: ?TcpKeepalive = .{},
+    read_buffer_capacity: usize = 0,
+    overflow_policy: @import("types.zig").OverflowPolicy = .default,
     recv_buffer_size: usize = 0,
     send_buffer_size: usize = 0,
 
@@ -72,6 +74,8 @@ pub const TcpEndpoint = struct {
             .keepalive_idle_secs = k.idle_seconds,
             .keepalive_interval_secs = k.interval_seconds,
             .keepalive_retries = k.retries,
+            .read_buffer_capacity = self.read_buffer_capacity,
+            .overflow_policy = @intFromEnum(self.overflow_policy),
             .recv_buffer_size = self.recv_buffer_size,
             .send_buffer_size = self.send_buffer_size,
         };
@@ -79,8 +83,8 @@ pub const TcpEndpoint = struct {
     }
 };
 pub const UdpEndpoint = struct {
-    remote_host: [:0]const u8,
-    remote_port: u16,
+    remote_host: [:0]const u8 = "",
+    remote_port: u16 = 0,
     bind: ?NetworkBinding = null,
     local_port: u16 = 0,
     max_datagram_size: u16 = 0,
@@ -117,6 +121,7 @@ pub const NetDetail = struct {
     port: u16,
     protocol: NetProtocol,
     bind: NetworkBinding = .{},
+    service_instance_name: ?[:0]const u8 = null,
     hostname: ?[:0]const u8 = null,
     service_type: ?[:0]const u8 = null,
     txt_records: []const TxtRecord = &.{},
@@ -131,6 +136,8 @@ pub const NetDetail = struct {
         errdefer a.free(n.host);
         n.bind = try self.bind.clone(a);
         errdefer n.bind.deinit(a);
+        n.service_instance_name = try copyString(a, self.service_instance_name);
+        errdefer if (n.service_instance_name) |s| a.free(s);
         n.hostname = try copyString(a, self.hostname);
         errdefer if (n.hostname) |s| a.free(s);
         n.service_type = try copyString(a, self.service_type);
@@ -158,6 +165,7 @@ pub const NetDetail = struct {
     pub fn deinit(self: NetDetail, a: Allocator) void {
         a.free(self.host);
         self.bind.deinit(a);
+        if (self.service_instance_name) |s| a.free(s);
         if (self.hostname) |s| a.free(s);
         if (self.service_type) |s| a.free(s);
         a.free(self.raw_probe_response);

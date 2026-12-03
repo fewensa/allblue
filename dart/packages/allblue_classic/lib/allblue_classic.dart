@@ -8,6 +8,8 @@ export 'package:allblue_core/allblue_core.dart'
         ALLBlueEndpoint,
         ALLBlueException,
         ClassicDetail,
+        OverflowPolicy,
+        ClassicDiscoveryOptions,
         ClassicEndpoint,
         ConnectionState,
         DeviceFilter,

@@ -33,6 +33,11 @@ class _Inbox(Generic[T]):
                 self.items.append(value)
                 self._wake()
 
+    def complete(self) -> None:
+        with self.condition:
+            self.closed = True
+            self._wake()
+
     def finish(self) -> None:
         with self.condition:
             self.closed = True
@@ -78,7 +83,7 @@ class _Subscription(Generic[T]):
         while True:
             with box.condition:
                 box.condition.wait_for(lambda: box.closed or bool(box.items))
-                if box.closed:
+                if box.closed and not box.items:
                     raise StopIteration
                 value = box.items.popleft()
             if self._predicate is None or self._predicate(value):
@@ -92,7 +97,7 @@ class _Subscription(Generic[T]):
         loop = asyncio.get_running_loop()
         while True:
             with box.condition:
-                if box.closed:
+                if box.closed and not box.items:
                     raise StopAsyncIteration
                 if box.items:
                     value = box.items.popleft()

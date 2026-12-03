@@ -82,3 +82,12 @@ func Discover(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool)
 		return ffi.Discover(t, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
 	})
 }
+
+// ClassicDiscoveryOptions selects the initial cache for an explicit inquiry.
+type ClassicDiscoveryOptions struct{ IncludeCached bool }
+
+func DiscoverClassic(ctx context.Context, options ClassicDiscoveryOptions, filter func(ALLBlueDevice) bool) (<-chan ALLBlueDevice, error) {
+	return lifetime.DiscoverUntil(ctx, filter, func(emit func(ALLBlueDevice), complete func()) (func(), error) {
+		return ffi.DiscoverClassic(options.IncludeCached, func(d ffi.Device) { emit(ALLBlueDevice(d)) }, complete)
+	})
+}

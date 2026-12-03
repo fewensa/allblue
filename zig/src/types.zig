@@ -6,3 +6,11 @@ pub const UsbBackend = enum(i32) { auto, usb_print, win_usb, libusb };
 pub const WriteWithResponse = enum(i32) { auto = -1, without_response = 0, with_response = 1 };
 pub const SerialParity = enum(u8) { none, odd, even };
 pub const SerialFlowControl = enum(u8) { none, rts_cts, xon_xoff };
+
+pub const BleServiceSelectionOrder = enum { auto, declaration_order };
+
+pub const ZeroLengthInPolicy = enum { ignore, emit_empty_packet, close_stream };
+
+pub const OverflowPolicy = enum { default, block, drop_oldest, drop_newest };
+
+pub const PacketKind = enum { data, flow_control };

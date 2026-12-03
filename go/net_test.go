@@ -61,6 +61,15 @@ func TestNetTCP(t *testing.T) {
 		t.Fatal(b, err)
 	}
 }
+func TestCancelledHotspotConnect(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := (ab.WifiHotspot{}).ConnectContext(ctx, ab.WifiHotspotConfig{SSID: "test"})
+	if err != context.Canceled {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+}
+
 func TestNetUDP(t *testing.T) {
 	peer, port := udpPeer(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -85,7 +94,7 @@ func TestNetUDP(t *testing.T) {
 		}
 		select {
 		case packet := <-packets:
-			if string(packet.Data) != s {
+			if string(packet.Data) != s || packet.Kind != ab.PacketData || packet.RemoteIP != host || packet.RemotePort != port || packet.Source != peer.LocalAddr().String() {
 				t.Fatal(packet)
 			}
 		case <-ctx.Done():

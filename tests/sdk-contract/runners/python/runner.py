@@ -7,7 +7,7 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack
 
-from allblue import errors
+from allblue import WifiAccessPoint, WifiBand, WifiSecurity, errors
 from allblue.channel import AsyncChannel
 from allblue.types import ConnectionState, CustomFlowConfig, FlowDecision, Transport, WriteMode
 from peer import hid_peer, open_channel, open_hid, output, packet, peer, profile
@@ -151,6 +151,10 @@ class Case:
             except asyncio.CancelledError:
                 return
             raise AssertionError("read completed after cancellation")
+        elif op == "ASSERT_WIFI_BAND":
+            bands = {"unknown": WifiBand.UNKNOWN, "2.4ghz": WifiBand.BAND_2_GHZ,
+                     "5ghz": WifiBand.BAND_5_GHZ, "6ghz": WifiBand.BAND_6_GHZ}
+            equal(WifiAccessPoint("test", WifiSecurity.OPEN, frequency_mhz=int(args[0])).band, bands[args[1]])
         elif op == "ASSERT_NET_TRANSPORT":
             equal(Transport.NET.value, int(args[0]))
         elif op == "ASSERT_ELAPSED":

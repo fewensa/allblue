@@ -12,7 +12,7 @@ from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, Cl
 from .errors import check
 from .net import open_tcp, open_udp
 from .net_types import TcpEndpoint, UdpEndpoint
-from .types import Transport
+from .types import ClassicDiscoveryOptions, Transport
 from .watcher import DeviceWatcher, _Inbox
 
 
@@ -68,6 +68,8 @@ class ALLBlue:
                     raise ValueError(f"NUL in {key}")
                 value = ffi.new("char[]", value.encode("utf-8"))
                 strings.append(value)
+            elif key == "read_buffer_capacity":
+                key = "ring_capacity"
             elif key.endswith("_timeout"):
                 key += "_ms"
                 value = _milliseconds(value)
@@ -99,12 +101,17 @@ class ALLBlue:
 
     @staticmethod
     def discover(transport: Transport = Transport.ALL,
-                 filter: Callable[[ALLBlueDevice], bool] | None = None) -> DeviceWatcher:
+                 filter: Callable[[ALLBlueDevice], bool] | None = None, *,
+                 classic: ClassicDiscoveryOptions | None = None) -> DeviceWatcher:
         box: _Inbox[ALLBlueDevice] = _Inbox()
         ctx = ffi.new_handle(box)
         callback = ffi.callback("allblue_discover_fn", _discovered)
         out = ffi.new("allblue_discoverer_t **")
         lib = native()
+        if classic is not None:
+            complete = ffi.callback("allblue_doorbell_fn", lambda _: box.complete())
+            check(lib.allblue_discover_classic(classic.include_cached, complete, ffi.NULL, callback, ctx, out))
+            return DeviceWatcher(box, lambda: lib.allblue_discover_stop(out[0]), (callback, complete, ctx), filter)
         check(lib.allblue_discover(transport, ffi.NULL, callback, ctx, out))
         return DeviceWatcher(box, lambda: lib.allblue_discover_stop(out[0]), (callback, ctx), filter)
 

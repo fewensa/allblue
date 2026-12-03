@@ -23,6 +23,7 @@ typedef struct {
 typedef struct {
     Dart_Port port;
     bool (*post)(Dart_Port, Dart_CObject *);
+    const char *(*instance_name)(const net_detail *);
 } net_port;
 
 static Dart_CObject text(const char *s) {
@@ -53,7 +54,7 @@ __attribute__((visibility("default"), used))
 void allblue_dart_post_net(const net_detail *d, void *ctx) {
     net_port *target = ctx;
     // PostCObject snapshots every borrowed string and byte buffer before returning.
-    const size_t fixed = 10;
+    const size_t fixed = 11;
     if (d->txt_count > (SIZE_MAX - fixed) / 2) return;
     size_t n = fixed + d->txt_count * 2;
     Dart_CObject *values = calloc(n, sizeof(*values));
@@ -69,6 +70,7 @@ void allblue_dart_post_net(const net_detail *d, void *ctx) {
         values[7] = text(d->hostname);
         values[8] = text(d->service_type);
         values[9] = bytes(d->response, d->response_len);
+        values[10] = text(target->instance_name(d));
         for (size_t i = 0; i < d->txt_count; i++) {
             values[fixed+2*i] = text(d->txt[i].key);
             values[fixed+2*i+1] = bytes(d->txt[i].value, d->txt[i].length);
@@ -82,4 +84,61 @@ void allblue_dart_post_net(const net_detail *d, void *ctx) {
     }
     free(fields);
     free(values);
+}
+
+typedef struct allblue_device_t {
+  uint32_t struct_size;
+  const char *id;
+  const char *name;
+  int32_t transport;
+  int16_t rssi;
+  uint8_t connectable;
+  uint8_t paired;
+  uint16_t vid;
+  uint16_t pid;
+  int32_t interface_number;
+  const char *serial_number;
+  const char *path;
+  const uint8_t *manufacturer_data;
+  size_t manufacturer_data_len;
+  uint16_t manufacturer_company_id;
+  const char *const *service_uuids;
+  size_t service_uuids_len;
+} allblue_device_t;
+
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default"), used))
+#endif
+void allblue_dart_post_classic(const allblue_device_t *d, void *ctx) {
+    net_port *target = ctx;
+    if (d->service_uuids_len > SIZE_MAX - 4) return;
+    size_t n = d->service_uuids_len + 4;
+    Dart_CObject *values = calloc(n, sizeof(*values));
+    Dart_CObject **fields = calloc(n, sizeof(*fields));
+    if (values && fields) {
+        values[0] = text(d->id);
+        values[1] = text(d->name);
+        values[2] = integer(d->paired);
+        values[3] = integer(d->rssi);
+        for (size_t i = 4; i < n; i++) values[i] = text(d->service_uuids[i - 4]);
+        for (size_t i = 0; i < n; i++) fields[i] = &values[i];
+        Dart_CObject msg = {.type = Dart_CObject_kArray};
+        msg.value.as_array.length = (intptr_t)n;
+        msg.value.as_array.values = fields;
+        target->post(target->port, &msg);
+    }
+    free(fields);
+    free(values);
+}
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default"), used))
+#endif
+void allblue_dart_complete_classic(void *ctx) {
+    net_port *target = ctx;
+    Dart_CObject msg = {.type = Dart_CObject_kNull};
+    target->post(target->port, &msg);
 }

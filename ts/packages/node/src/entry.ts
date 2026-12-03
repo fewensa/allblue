@@ -1,7 +1,7 @@
 import { netDevice, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
 import { NodeALLBlueChannel } from "./channel.js";
-import { nativeEndpoint } from "./endpoint.js";
+import { nativeEndpoint, type NativeEndpoint } from "./endpoint.js";
 import { abortable } from "./abort.js";
 import { stream } from "./stream.js";
 import { toDevice, type RawDevice } from "./device.js";
@@ -18,7 +18,7 @@ export async function openCustomLoopback() {
   await load();
   return new NodeALLBlueChannel(await nativeCall(() => addon().run(Op.Loopback, null, null, 0)));
 }
-export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel> = {
+export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint> = {
   open(endpoint, { signal } = {}) {
     return abortable(signal, async () => {
       await load();
@@ -35,17 +35,17 @@ export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel> = {
       return devices.map(toDevice).filter(device => filter?.(device) ?? true);
     });
   },
-  discover({ net, transport = net ? "net" : "all", filter, signal } = {}) {
+  discover({ net, classic, transport = net ? "net" : "all", filter, signal } = {}) {
     return stream<ALLBlueDevice>(signal, async sink => {
       await load();
       if (sink.done) return () => {};
       if (transport === "net") {
         const udpProbes = net?.udpProbes?.map(probe => {
           const target = typeof probe.target === "string" ? { kind: "unicast", host: probe.target } : probe.target;
-          return { ...probe, intervalMs: probe.intervalMs ?? 1000, target: ["subnetBroadcast", "globalBroadcast", "multicast", "unicast"].indexOf(target.kind),
+          return { ...probe, responsePort: probe.localPort ?? probe.responsePort, intervalMs: probe.intervalMs ?? 1000, target: ["subnetBroadcast", "globalBroadcast", "multicast", "unicast"].indexOf(target.kind),
             host: "host" in target ? target.host : undefined };
         });
-        const token = addon().observe<NetDetail>(StreamKind.Net, null, { ...net, udpProbes }, detail => {
+        const token = addon().observe<NetDetail>(StreamKind.Net, null, { ...net, udpProbes, repeatResponses: +(net?.deduplicateResponses === false) }, detail => {
           if (sink.done) return;
           try {
             const device = netDevice(detail);
@@ -54,7 +54,9 @@ export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel> = {
         });
         return () => addon().stop(token);
       }
-      const token = addon().observe<RawDevice>(StreamKind.Discover, null, transports[transport], raw => {
+      const token = addon().observe<RawDevice | null>(classic ? StreamKind.Classic : StreamKind.Discover, null,
+        classic ? +(classic.includeCached !== false) : transports[transport], raw => {
+        if (raw === null) { sink.finish(); return; }
         if (sink.done) return;
         try {
           const device = toDevice(raw);

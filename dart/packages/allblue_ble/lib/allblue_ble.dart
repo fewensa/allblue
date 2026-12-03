@@ -9,6 +9,8 @@ export 'package:allblue_core/allblue_core.dart'
         ALLBlueException,
         BleDetail,
         BleEndpoint,
+        BleCharacteristicWriting,
+        BleServiceSelectionOrder,
         BleProfile,
         ConnectionState,
         CustomFlowConfig,

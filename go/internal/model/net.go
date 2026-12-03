@@ -22,6 +22,8 @@ type TcpEndpoint struct {
 	ConnectTimeoutMS               uint32
 	EnableNagle, DisableKeepalive  bool
 	Keepalive                      TcpKeepalive
+	ReadBufferCapacity             uint
+	OverflowPolicy                 OverflowPolicy
 	RecvBufferSize, SendBufferSize uint
 }
 
@@ -42,13 +44,13 @@ type TxtRecord struct {
 	Value []byte
 }
 type NetDetail struct {
-	Host                  string
-	Port                  uint16
-	Protocol              NetProtocol
-	Bind                  NetworkBinding
-	Hostname, ServiceType string
-	TxtRecords            []TxtRecord
-	RawProbeResponse      []byte
+	Host                                       string
+	Port                                       uint16
+	Protocol                                   NetProtocol
+	Bind                                       NetworkBinding
+	Hostname, ServiceType, ServiceInstanceName string
+	TxtRecords                                 []TxtRecord
+	RawProbeResponse                           []byte
 }
 type UdpProbeTarget int32
 
@@ -60,22 +62,23 @@ const (
 )
 
 type UdpProbeSpec struct {
-	Target             UdpProbeTarget
-	Host               string
-	Port, ResponsePort uint16
-	IntervalMS         uint32
-	Payload            []byte
+	Target                        UdpProbeTarget
+	Host                          string
+	Port, ResponsePort, LocalPort uint16
+	IntervalMS                    uint32
+	Payload                       []byte
 }
 type TcpCandidate struct {
 	Host string
 	Port uint16
 }
 type NetDiscoveryOptions struct {
-	Bind             NetworkBinding
-	UdpProbes        []UdpProbeSpec
-	MdnsServiceTypes []string
-	MdnsDestination  string
-	TcpCandidates    []TcpCandidate
+	DeduplicateResponses *bool
+	Bind                 NetworkBinding
+	UdpProbes            []UdpProbeSpec
+	MdnsServiceTypes     []string
+	MdnsDestination      string
+	TcpCandidates        []TcpCandidate
 }
 
 type WifiSecurity int32
@@ -93,7 +96,34 @@ const (
 	Prefix
 )
 
+type OverflowPolicy uint
+
+const (
+	OverflowDefault OverflowPolicy = iota
+	OverflowBlock
+	OverflowDropOldest
+	OverflowDropNewest
+)
+
+type WifiBand uint8
+
+const (
+	BandUnknown WifiBand = iota
+	Band2GHz
+	Band5GHz
+	Band6GHz
+)
+
+type WifiRadio struct {
+	BSSID           string
+	RSSIDBm         *int16
+	FrequencyMHz    *uint32
+	SeenTimestampMS *uint64
+	Band            WifiBand
+}
+
 type WifiAccessPoint struct {
+	WifiRadio
 	SSID     string
 	Security WifiSecurity
 }
@@ -105,7 +135,21 @@ type WifiHotspotConfig struct {
 	TimeoutMS        uint32
 }
 type WifiHotspotInfo struct {
+	WifiRadio
 	SSID, GatewayIP string
 	PrefixLen       uint8
 	Bind            NetworkBinding
+}
+
+func WifiBandFromFrequencyMHz(mhz uint32) WifiBand {
+	switch {
+	case mhz >= 2400 && mhz <= 2500:
+		return Band2GHz
+	case mhz >= 4900 && mhz <= 5900:
+		return Band5GHz
+	case mhz >= 5925 && mhz <= 7125:
+		return Band6GHz
+	default:
+		return BandUnknown
+	}
 }

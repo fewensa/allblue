@@ -3,6 +3,7 @@
 typedef struct AccessPoint {
     const char *ssid;
     int32_t security;
+    allblue_wifi_radio_t radio;
     struct AccessPoint *next;
 } AccessPoint;
 
@@ -11,6 +12,62 @@ typedef struct {
     Api api;
 } RadioSession;
 static const napi_type_tag session_tag = { UINT64_C(0x355d87b4575a4ce2), UINT64_C(0xacd013e180493c80) };
+
+typedef struct {
+    allblue_wifi_cancellation_t *raw;
+    Api api;
+} RadioToken;
+
+static const napi_type_tag token_tag = { UINT64_C(0xe4ee05865baade26), UINT64_C(0x24b787650eea8224) };
+
+static void free_token(napi_env env, void *data, void *hint) {
+    (void)env; (void)hint;
+    RadioToken *t = data;
+    t->api.allblue_wifi_cancellation_free(t->raw);
+    free(t);
+}
+
+napi_value wifi_token(napi_env env, napi_callback_info info) {
+    void *ctx;
+    napi_value value;
+    if (!get_args(env, info, 0, NULL, &ctx)) return NULL;
+    Binding *b = ctx;
+    if (!b->api.allblue_wifi_cancellation_new || !b->api.allblue_wifi_cancel || !b->api.allblue_wifi_cancellation_free) {
+        napi_get_undefined(env, &value);
+        return value;
+    }
+    RadioToken *t = calloc(1, sizeof(*t));
+    if (!t) return fail(env, "Out of memory");
+    t->api = b->api;
+    t->raw = t->api.allblue_wifi_cancellation_new();
+    if (!t->raw || napi_create_external(env, t, free_token, NULL, &value) != napi_ok) {
+        free_token(env, t, NULL);
+        return fail(env, "Cannot create cancellation token");
+    }
+    napi_type_tag_object(env, value, &token_tag);
+    return value;
+}
+
+static RadioToken *get_token(napi_env env, napi_value value) {
+    bool match = false;
+    void *ptr = NULL;
+    if (!value || napi_check_object_type_tag(env, value, &token_tag, &match) != napi_ok ||
+        !match || napi_get_value_external(env, value, &ptr) != napi_ok) {
+        fail(env, "Invalid Wi-Fi cancellation token");
+        return NULL;
+    }
+    return ptr;
+}
+
+napi_value wifi_cancel(napi_env env, napi_callback_info info) {
+    napi_value arg, undef;
+    if (!get_args(env, info, 1, &arg, NULL)) return NULL;
+    RadioToken *t = get_token(env, arg);
+    if (!t) return NULL;
+    t->api.allblue_wifi_cancel(t->raw);
+    napi_get_undefined(env, &undef);
+    return undef;
+}
 
 static void finalize(napi_env env, void *data, void *hint) {
     (void)env; (void)hint;
@@ -31,6 +88,12 @@ int prepare_radio(napi_env env, Job *j, napi_value arg) {
         j->timeout = (uint32_t)n;
     } else if (j->op == WIFI_CONNECT) {
         allblue_wifi_config_t *c = &j->radio.config;
+        napi_value token = property(env, arg, "token");
+        if (token) {
+            RadioToken *t = get_token(env, token);
+            if (!t || napi_create_reference(env, token, 1, &j->radio.token) != napi_ok) return 0;
+            c->cancellation = t->raw;
+        }
         c->struct_size = sizeof(*c);
         c->ssid = net_string(env, &j->arena, property(env, arg, "ssid"));
         c->passphrase = net_string(env, &j->arena, property(env, arg, "passphrase"));
@@ -56,12 +119,31 @@ int prepare_radio(napi_env env, Job *j, napi_value arg) {
     return !pending;
 }
 
+static void copy_radio(Arena *arena, allblue_wifi_radio_t *dst, const allblue_wifi_radio_t *src) {
+    if (!src) return;
+    *dst = *src;
+    dst->bssid = arena_text(arena, src->bssid);
+}
+static void radio_fields(napi_env env, napi_value obj, const allblue_wifi_radio_t *r) {
+    static const char *bands[] = {"unknown", "2.4ghz", "5ghz", "6ghz"};
+    set_text(env, obj, "band", bands[r->band < 4 ? r->band : 0]);
+    set_text(env, obj, "bssid", r->bssid);
+    if (r->has_rssi) napi_set_named_property(env, obj, "rssiDbm", integer(env, r->rssi_dbm));
+    if (r->frequency_mhz) napi_set_named_property(env, obj, "frequencyMhz", integer(env, r->frequency_mhz));
+    if (r->has_timestamp) {
+        napi_value ms;
+        napi_create_double(env, (double)r->seen_timestamp_ms, &ms);
+        napi_set_named_property(env, obj, "seenTimestampMs", ms);
+    }
+}
 static void on_point(const allblue_wifi_access_point_t *point, void *ctx) {
     Job *j = ctx;
     AccessPoint *copy = arena_alloc(&j->arena, 1, sizeof(*copy));
     if (!copy) return;
     copy->ssid = arena_text(&j->arena, point->ssid);
     copy->security = point->security;
+    if (j->api.allblue_wifi_access_point_radio)
+        copy_radio(&j->arena, &copy->radio, j->api.allblue_wifi_access_point_radio(point));
     copy->next = j->radio.points;
     j->radio.points = copy;
     ++j->count;
@@ -74,6 +156,8 @@ static void on_info(const allblue_wifi_info_t *info, void *ctx) {
     copy->gateway_ip = arena_text(&j->arena, info->gateway_ip);
     copy->bind.local_ip = arena_text(&j->arena, info->bind.local_ip);
     copy->bind.interface_name = arena_text(&j->arena, info->bind.interface_name);
+    if (j->api.allblue_wifi_info_radio)
+        copy_radio(&j->arena, &j->radio.radio, j->api.allblue_wifi_info_radio(info));
     j->radio.info = copy;
 }
 void execute_radio(Job *j) {
@@ -101,6 +185,7 @@ napi_value radio_value(napi_env env, Job *j) {
         for (AccessPoint *p = j->radio.points; p; p = p->next) {
             napi_value obj;
             napi_create_object(env, &obj);
+            radio_fields(env, obj, &p->radio);
             set_text(env, obj, "ssid", p->ssid);
             set_text(env, obj, "security", p->security == 2 ? "wpa3Personal" : p->security == 1 ? "wpa2Personal" : "open");
             napi_set_element(env, value, --i, obj);
@@ -108,6 +193,7 @@ napi_value radio_value(napi_env env, Job *j) {
     } else if (j->radio.info) {
         allblue_wifi_info_t *i = j->radio.info;
         napi_create_object(env, &value);
+        radio_fields(env, value, &j->radio.radio);
         set_text(env, value, "ssid", i->ssid);
         set_text(env, value, "gatewayIp", i->gateway_ip);
         set_text(env, value, "localIp", i->bind.local_ip);

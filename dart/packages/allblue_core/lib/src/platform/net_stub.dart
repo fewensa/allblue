@@ -1,9 +1,14 @@
 import '../device.dart';
 import '../exception.dart';
 import '../net.dart';
+import '../options.dart';
 
 Never _unsupported() =>
     throw const ALLBlueUnsupportedException('Native networking is unavailable');
+
+Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) =>
+    Stream.error(const ALLBlueUnsupportedException(
+        'Native Classic discovery is unavailable'));
 
 Stream<ALLBlueDevice> discoverNet(NetDiscoveryOptions options) =>
     Stream.error(const ALLBlueUnsupportedException(
@@ -14,6 +19,8 @@ abstract final class WifiHotspot {
           {Duration timeout = const Duration(seconds: 30)}) async =>
       _unsupported();
   static Future<WifiHotspotInfo?> currentNetwork() async => _unsupported();
-  static Future<WifiHotspotSession> connect(WifiHotspotConfig config) async =>
+  static void cancelConnect() {}
+  static Future<WifiHotspotSession> connect(WifiHotspotConfig config,
+          {WifiConnectToken? cancelToken}) async =>
       _unsupported();
 }

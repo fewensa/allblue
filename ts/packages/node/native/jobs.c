@@ -21,7 +21,10 @@ static void execute(napi_env env, void *data) {
     case DEVICES:
         j->status = j->api.allblue_devices(j->mode, NULL, NULL, &j->devices, &j->count);
         break;
-    case WRITE: j->status = j->api.allblue_channel_write(ch, j->bytes, j->length, j->mode); break;
+    case WRITE:
+        j->status = j->ble_write ? j->api.allblue_ble_write_characteristic(ch, j->characteristic,
+            j->response, j->mode, j->bytes, j->length) : j->api.allblue_channel_write(ch, j->bytes, j->length, j->mode);
+        break;
     case READ:
         j->status = j->api.allblue_channel_read(ch, j->bytes, j->length, j->timeout, &j->count);
         break;
@@ -62,6 +65,7 @@ static void discard(napi_env env, Job *j) {
     if (j->devices) j->api.allblue_devices_free(j->devices, j->count);
     for (size_t i = 0; i < sizeof(j->strings)/sizeof(*j->strings); ++i) free(j->strings[i]);
     arena_free(&j->arena);
+    if (j->radio.token) napi_delete_reference(env, j->radio.token);
     if (j->radio.session) j->api.allblue_wifi_session_close(j->radio.session);
     free(j->bytes);
     if (j->work) napi_delete_async_work(env, j->work);
@@ -130,7 +134,18 @@ static int prepare(napi_env env, Job *j, napi_value *args) {
     if (j->op == WRITE) {
         napi_typedarray_type type;
         void *ptr;
-        if (napi_get_typedarray_info(env, args[2], &type, &j->length, &ptr, NULL, NULL) != napi_ok ||
+        napi_value payload = args[2];
+        bool typed = false;
+        napi_is_typedarray(env, payload, &typed);
+        if (!typed) {
+            if (!j->api.allblue_ble_write_characteristic) { fail(env, "BLE write overrides unavailable"); return 0; }
+            j->ble_write = true;
+            j->characteristic = net_string(env, &j->arena, property(env, payload, "characteristicUuid"));
+            if (!number(env, property(env, payload, "response"), -1, 1, &n)) return 0;
+            j->response = (int32_t)n;
+            payload = property(env, payload, "data");
+        }
+        if (napi_get_typedarray_info(env, payload, &type, &j->length, &ptr, NULL, NULL) != napi_ok ||
             type != napi_uint8_array) { fail(env, "Expected Uint8Array"); return 0; }
         if (!number(env, args[3], 0, 1000, &n)) return 0;
         j->mode = (int32_t)n;

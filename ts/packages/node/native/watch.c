@@ -1,6 +1,6 @@
 #include "common.h"
 
-enum { DATA, STATE, DISCOVER, PACKET, NET };
+enum { DATA, STATE, DISCOVER, PACKET, NET, CLASSIC, COMPLETE };
 typedef struct {
     int kind;
     int32_t state;
@@ -8,7 +8,9 @@ typedef struct {
     allblue_device_t *device;
     Arena arena;
     allblue_net_detail_t *net;
-    const char *service, *characteristic;
+    const char *service, *characteristic, *remote_ip, *source, *instance_name;
+    uint16_t remote_port;
+    uint8_t packet_kind;
     uint8_t data[];
 } Event;
 typedef struct {
@@ -33,16 +35,18 @@ static void deliver(napi_env env, napi_value fn, void *ctx, void *data) {
         else if (e->kind == PACKET) {
             napi_create_object(env, &arg);
             napi_set_named_property(env, arg, "data", bytes(env, e->data, e->length));
-            if (e->service && e->characteristic) {
-                napi_value service, characteristic;
-                napi_create_string_utf8(env, e->service, NAPI_AUTO_LENGTH, &service);
-                napi_create_string_utf8(env, e->characteristic, NAPI_AUTO_LENGTH, &characteristic);
-                napi_set_named_property(env, arg, "serviceUuid", service);
-                napi_set_named_property(env, arg, "characteristicUuid", characteristic);
-            }
+            set_text(env, arg, "serviceUuid", e->service);
+            set_text(env, arg, "characteristicUuid", e->characteristic);
+            set_text(env, arg, "kind", e->packet_kind ? "flowControl" : "data");
+            set_text(env, arg, "remoteIp", e->remote_ip);
+            set_text(env, arg, "source", e->source);
+            if (e->remote_ip) napi_set_named_property(env, arg, "remotePort", integer(env, e->remote_port));
         }
         else if (e->kind == STATE) arg = integer(env, e->state);
-        else if (e->kind == NET) arg = net_value(env, e->net);
+        else if (e->kind == NET) {
+            arg = net_value(env, e->net);
+            set_text(env, arg, "serviceInstanceName", e->instance_name);
+        } else if (e->kind == COMPLETE) napi_get_null(env, &arg);
         else arg = device_value(env, e->device);
         napi_get_undefined(env, &receiver);
         if (arg) napi_call_function(env, receiver, fn, 1, &arg, NULL);
@@ -63,22 +67,30 @@ static void on_data(const uint8_t *p, size_t n, void *ctx) {
     e->length = n;
     post(ctx, e);
 }
-static void on_packet(const uint8_t *p, size_t n, const char *service, const char *characteristic, void *ctx) {
-    const size_t uuid_pair_size = service && characteristic ? 74 : 0;
-    if (n > SIZE_MAX - sizeof(Event) - uuid_pair_size) return;
-    Event *e = calloc(1, sizeof(Event) + n + uuid_pair_size);
+static void on_packet(const allblue_packet_detail_t *p, void *ctx) {
+    if (p->length > SIZE_MAX - sizeof(Event)) return;
+    Event *e = calloc(1, sizeof(Event) + p->length);
     if (!e) return;
     e->kind = PACKET;
-    e->length = n;
-    if (n) memcpy(e->data, p, n);
-    if (uuid_pair_size) {
-        char *ids = (char *)(e->data + n);
-        memcpy(ids, service, 37);
-        memcpy(ids + 37, characteristic, 37);
-        e->service = ids;
-        e->characteristic = ids + 37;
-    }
-    post(ctx, e);
+    e->length = p->length;
+    if (p->length) memcpy(e->data, p->data, p->length);
+    e->service = arena_text(&e->arena, p->service_uuid);
+    e->characteristic = arena_text(&e->arena, p->characteristic_uuid);
+    e->packet_kind = p->kind;
+    e->remote_ip = arena_text(&e->arena, p->remote_ip);
+    e->source = arena_text(&e->arena, p->source);
+    e->remote_port = p->remote_port;
+    if (!e->arena.failed) post(ctx, e);
+    else deliver(NULL, NULL, NULL, e);
+}
+
+static void on_legacy_packet(const uint8_t *data, size_t length, const char *service, const char *characteristic, void *ctx) {
+    allblue_packet_detail_t p = {.data=data, .length=length, .service_uuid=service, .characteristic_uuid=characteristic};
+    on_packet(&p, ctx);
+}
+static void on_complete(void *ctx) {
+    Event *e = calloc(1, sizeof(Event));
+    if (e) { e->kind = COMPLETE; post(ctx, e); }
 }
 static void on_state(int32_t state, void *ctx) {
     Event *e = calloc(1, sizeof(Event));
@@ -99,6 +111,9 @@ static void on_net(const allblue_net_detail_t *detail, void *ctx) {
     Event *e = calloc(1, sizeof(*e));
     if (!e) return;
     e->kind = NET;
+    Watch *w = ctx;
+    if (w->api.allblue_net_service_instance_name)
+        e->instance_name = arena_text(&e->arena, w->api.allblue_net_service_instance_name(detail));
     e->net = copy_net(&e->arena, detail);
     if (e->net) post(ctx, e);
     else deliver(NULL, NULL, NULL, e);
@@ -139,7 +154,7 @@ napi_value observe(napi_env env, napi_callback_info info) {
     napi_value args[4], label, token;
     void *ctx;
     int64_t kind, option = 0;
-    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], DATA, NET, &kind) ||
+    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], DATA, CLASSIC, &kind) ||
         (kind != NET && !number(env, args[2], 0, UINT32_MAX, &option))) return NULL;
     Binding *b = ctx;
     if (!b->loaded) return fail(env, "Library not loaded");
@@ -147,9 +162,10 @@ napi_value observe(napi_env env, napi_callback_info info) {
         napi_throw(env, js_error(env, ALLBLUE_ERR_UNSUPPORTED, "Native library lacks network discovery"));
         return NULL;
     }
-    if (kind == PACKET && !b->api.allblue_channel_watch_packets) return fail(env,"Native library does not support packet watchers");
+    if (kind == CLASSIC && !b->api.allblue_discover_classic) return fail(env, "Native library lacks Classic discovery options");
+    if (kind == PACKET && !b->api.allblue_channel_watch_packet_details && !b->api.allblue_channel_watch_packets) return fail(env,"Native library does not support packet watchers");
     Channel *c = NULL;
-    if (kind != DISCOVER && kind != NET) {
+    if (kind != DISCOVER && kind != NET && kind != CLASSIC) {
         c = channel_arg(env, args[1]);
         if (!c) return NULL;
         if (c->closing) { napi_throw(env, js_error(env, -5, "Channel closed")); return NULL; }
@@ -175,7 +191,9 @@ napi_value observe(napi_env env, napi_callback_info info) {
         ++c->users;
     }
     if (kind == DATA) status = w->api.allblue_channel_watch(c->raw, on_data, w, &w->id);
-    else if (kind == PACKET) status = w->api.allblue_channel_watch_packets(c->raw, on_packet, w, &w->id);
+    else if (kind == CLASSIC) status = w->api.allblue_discover_classic((uint8_t)option, on_complete, NULL, on_device, w, &w->discovery);
+    else if (kind == PACKET && w->api.allblue_channel_watch_packet_details) status = w->api.allblue_channel_watch_packet_details(c->raw, on_packet, w, &w->id);
+    else if (kind == PACKET) status = w->api.allblue_channel_watch_packets(c->raw, on_legacy_packet, w, &w->id);
     else if (kind == STATE) status = w->api.allblue_channel_watch_state(c->raw, on_state, w, &w->id);
     else if (kind == NET) status = start_net(env, &w->api, args[2], on_net, w, &w->discovery);
     else status = w->api.allblue_discover((int32_t)option, NULL, on_device, w, &w->discovery);

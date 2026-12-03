@@ -37,6 +37,7 @@ export async function sdk(mode) {
     const { ALLBlueHidDevice } = requirePackage("hid")("@allbluex/hid");
     return {
       transports: api.transports,
+      wifiBandFromFrequencyMhz: api.wifiBandFromFrequencyMhz,
       async channel(capacity, mode, mtu, fallback) {
         const peer = new NativePeer();
         peer.call("configure", capacity, mode); peer.call("transport", mtu, Number(fallback));
@@ -56,6 +57,7 @@ export async function sdk(mode) {
   const { errorFromStatus } = requirePackage(name)("@allbluex/core");
   return {
     transports: api.transports,
+    wifiBandFromFrequencyMhz: api.wifiBandFromFrequencyMhz,
     async channel(ringCapacity, code, maxPacketSize, fallback) {
       const writeMode = modes[code];
       const peer = new WebPeer({ maxPacketSize, writeMode, errorFromStatus });

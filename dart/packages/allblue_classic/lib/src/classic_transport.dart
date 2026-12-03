@@ -19,11 +19,13 @@ abstract final class ALLBlueClassic {
   static Stream<ALLBlueDevice> discover({
     DeviceFilter? filter,
     int queueCapacity = 256,
+    ClassicDiscoveryOptions? options,
   }) {
     return ALLBlue.discover(
       transport: Transport.classic,
       filter: filter,
       queueCapacity: queueCapacity,
+      classic: options,
     );
   }
 }

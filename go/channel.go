@@ -30,6 +30,12 @@ type ConnectionState = model.ConnectionState
 
 // Packet owns one incoming payload. UUIDs are empty when the source is unknown.
 type Packet = model.Packet
+type PacketKind = model.PacketKind
+
+const (
+	PacketData        = model.PacketData
+	PacketFlowControl = model.PacketFlowControl
+)
 
 const (
 	StateConnecting ConnectionState = iota
@@ -149,6 +155,14 @@ func (c *Channel) SetDeadline(t time.Time) error {
 		return err
 	}
 	return c.SetWriteDeadline(t)
+}
+
+func (c *Channel) WriteCharacteristic(p []byte, characteristicUUID string, withResponse *bool, mode WriteMode) error {
+	if !c.owner.Start() {
+		return io.ErrClosedPipe
+	}
+	defer c.owner.End()
+	return c.raw.WriteCharacteristic(p, characteristicUUID, withResponse, mode)
 }
 
 func (c *Channel) Write(p []byte) (int, error) {

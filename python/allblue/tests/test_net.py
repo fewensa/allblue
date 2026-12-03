@@ -118,3 +118,17 @@ def test_async_discovery(udp):
             verify(dev, udp, port)
 
     asyncio.run(run())
+
+
+def test_udp_packet_includes_reply_endpoint():
+    with peer(True) as (sock, port), ab.open_udp(endpoint(True, port)) as ch, ch.watch_packets() as packets:
+        ch.write(QUERY)
+        reply(sock, True)
+        timer = Timer(4, packets.close)
+        timer.start()
+        try:
+            packet = next(packets)
+        finally:
+            timer.cancel()
+        assert (packet.data, packet.kind) == (REPLY, ab.PacketKind.DATA)
+        assert (packet.remote_ip, packet.remote_port, packet.source) == (HOST, port, f"{HOST}:{port}")

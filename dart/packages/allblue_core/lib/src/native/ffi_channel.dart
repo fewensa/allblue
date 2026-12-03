@@ -32,9 +32,11 @@ final class CustomChannelHooks {
 }
 
 /// Native `dart:ffi` implementation of the 11-member [ALLBlueChannel] contract.
-final class FfiALLBlueChannel implements ALLBluePacketChannel, Finalizable {
+final class FfiALLBlueChannel
+    implements ALLBluePacketChannel, BleCharacteristicChannel, Finalizable {
   FfiALLBlueChannel._({
     required Pointer<AllblueChannel> channel,
+    required this.tcp,
     CustomFlowBridge? initialCustomFlow,
     CustomChannelHooks? customHooks,
   })  : _channel = channel,
@@ -48,6 +50,7 @@ final class FfiALLBlueChannel implements ALLBluePacketChannel, Finalizable {
   /// Wraps a newly opened native `allblue_channel_t*` handle.
   factory FfiALLBlueChannel.fromAddress(
     int address, {
+    bool tcp = false,
     CustomFlowBridge? initialCustomFlow,
     CustomChannelHooks? customHooks,
   }) {
@@ -57,6 +60,7 @@ final class FfiALLBlueChannel implements ALLBluePacketChannel, Finalizable {
     }
     return FfiALLBlueChannel._(
       channel: ptr,
+      tcp: tcp,
       initialCustomFlow: initialCustomFlow,
       customHooks: customHooks,
     );
@@ -67,6 +71,7 @@ final class FfiALLBlueChannel implements ALLBluePacketChannel, Finalizable {
   );
 
   Pointer<AllblueChannel> _channel;
+  final bool tcp;
   final CustomChannelHooks? _customHooks;
   CustomFlowBridge? _customFlow;
   ChannelIoWorker? _readWorker;
@@ -145,6 +150,19 @@ final class FfiALLBlueChannel implements ALLBluePacketChannel, Finalizable {
   }
 
   @override
+  Future<void> writeCharacteristic(Uint8List data,
+      {String? characteristicUuid,
+      bool? withResponse,
+      WriteMode mode = WriteMode.defaultMode}) {
+    if (characteristicUuid?.contains('\u0000') ?? false) {
+      throw ArgumentError('Embedded null in characteristic UUID');
+    }
+    return _trackOp((ch) => (_writeWorker ??= ChannelIoWorker()).write(
+        ch.address, data, mode.code,
+        bleOptions: [characteristicUuid, withResponse]));
+  }
+
+  @override
   Future<Uint8List> read({
     int maxBytes = 4096,
     Duration timeout = const Duration(seconds: 2),
@@ -164,7 +182,18 @@ final class FfiALLBlueChannel implements ALLBluePacketChannel, Finalizable {
         return Uint8List(0);
       }
       final worker = _readWorker ??= ChannelIoWorker();
-      return worker.read(ch.address, maxBytes, timeout.inMilliseconds);
+      try {
+        return await worker.read(ch.address, maxBytes, timeout.inMilliseconds);
+      } on ALLBlueDisconnectedException {
+        if (!tcp || _closing) rethrow;
+        final lib = AllblueNativeLibrary.instance;
+        final status = lib.library.lookupFunction<
+            Int32 Function(Pointer<AllblueChannel>),
+            int Function(
+                Pointer<AllblueChannel>)>('allblue_channel_terminal_error')(ch);
+        lib.checkStatus(status);
+        return Uint8List(0);
+      }
     });
   }
 

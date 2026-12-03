@@ -12,9 +12,31 @@ from .net import _binding, _decode, _encode, _uint
 from .net_types import WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiSecurity
 
 
+class WifiConnectToken:
+    def __init__(self) -> None:
+        lib = abi.library()
+        self.handle = lib.allblue_wifi_cancellation_new()
+        if not self.handle:
+            raise MemoryError("Cannot allocate cancellation token")
+        finalize(self, lib.allblue_wifi_cancellation_free, self.handle)
+
+    def cancel(self) -> None:
+        abi.library().allblue_wifi_cancel(self.handle)
+
+
+def _radio(p: Any) -> dict[str, Any]:
+    if not p:
+        return {}
+    r = p.contents
+    return dict(bssid=_decode(r.bssid), rssi_dbm=r.rssi_dbm if r.has_rssi else None,
+                frequency_mhz=r.frequency_mhz or None,
+                seen_timestamp_ms=r.seen_timestamp_ms if r.has_timestamp else None)
+
+
 def _info(p: Any) -> WifiHotspotInfo:
     i = p.contents
-    return WifiHotspotInfo(i.ssid.decode(), i.prefix_len, _decode(i.gateway_ip), _binding(i.bind))
+    return WifiHotspotInfo(i.ssid.decode(), i.prefix_len, _decode(i.gateway_ip), _binding(i.bind),
+                           **_radio(abi.library().allblue_wifi_info_radio(p)))
 
 
 class WifiHotspotSession:
@@ -43,7 +65,8 @@ class WifiHotspot:
     def scan_access_points(timeout: float = 0) -> list[WifiAccessPoint]:
         points: list[WifiAccessPoint] = []
         cb = abi.Scanned(lambda p, _: points.append(WifiAccessPoint(
-            p.contents.ssid.decode(), WifiSecurity(p.contents.security))))
+            p.contents.ssid.decode(), WifiSecurity(p.contents.security),
+            **_radio(abi.library().allblue_wifi_access_point_radio(p)))))
         check(abi.library().allblue_wifi_scan(_uint(_milliseconds(timeout), 32), cb, None))
         return points
 
@@ -55,12 +78,12 @@ class WifiHotspot:
         return infos[0] if infos else None
 
     @staticmethod
-    def connect(config: WifiHotspotConfig) -> WifiHotspotSession:
+    def connect(config: WifiHotspotConfig, cancel_token: WifiConnectToken | None = None) -> WifiHotspotSession:
         infos: list[WifiHotspotInfo] = []
         cb = abi.Associated(lambda p, _: infos.append(_info(p)))
         opts = abi.Config(C.sizeof(abi.Config), _encode(config.ssid), config.match,
                           not config.join_once, config.security, _encode(config.passphrase),
-                          _uint(_milliseconds(config.timeout), 32))
+                          _uint(_milliseconds(config.timeout), 32), cancel_token.handle if cancel_token else None)
         out = C.c_void_p()
         lib = abi.library()
         check(lib.allblue_wifi_connect(C.byref(opts), cb, None, C.byref(out)))
@@ -81,5 +104,17 @@ class AsyncWifiHotspot:
         return await asyncio.to_thread(WifiHotspot.current_network)
 
     @staticmethod
-    async def connect(config: WifiHotspotConfig) -> WifiHotspotSession:
-        return await asyncio.to_thread(WifiHotspot.connect, config)
+    async def connect(config: WifiHotspotConfig, cancel_token: WifiConnectToken | None = None) -> WifiHotspotSession:
+        token = cancel_token or WifiConnectToken()
+        task = asyncio.create_task(asyncio.to_thread(WifiHotspot.connect, config, token))
+        try:
+            return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            token.cancel()
+            try:
+                session = await task
+            except Exception:
+                pass
+            else:
+                await asyncio.to_thread(session.close)
+            raise

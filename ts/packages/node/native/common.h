@@ -19,6 +19,8 @@ typedef struct Allocation Allocation;
 typedef struct { Allocation *head; bool failed; } Arena;
 typedef struct {
     allblue_wifi_config_t config;
+    napi_ref token;
+    allblue_wifi_radio_t radio;
     allblue_wifi_info_t *info;
     struct AccessPoint *points;
     allblue_wifi_session_t *session;
@@ -53,7 +55,9 @@ typedef struct {
     uint8_t *bytes;
     size_t length, count;
     uint32_t timeout;
-    int32_t mode;
+    int32_t mode, response;
+    bool ble_write;
+    const char *characteristic;
     allblue_device_t *devices;
     allblue_custom_flow_t flow;
     Parser *parser;
@@ -90,6 +94,8 @@ bool track_channel(napi_env env, Channel *c);
 void abandon_channel(Channel *c);
 int open_channel(Job *job);
 napi_value run_job(napi_env env, napi_callback_info info);
+napi_value wifi_token(napi_env env, napi_callback_info info);
+napi_value wifi_cancel(napi_env env, napi_callback_info info);
 napi_value observe(napi_env env, napi_callback_info info);
 napi_value stop_observing(napi_env env, napi_callback_info info);
 napi_value lock_file(napi_env env, napi_callback_info info);

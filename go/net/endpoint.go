@@ -18,6 +18,9 @@ type UdpProbeTarget = allblue.UdpProbeTarget
 type UdpProbeSpec = allblue.UdpProbeSpec
 type TcpCandidate = allblue.TcpCandidate
 type NetDiscoveryOptions = allblue.NetDiscoveryOptions
+type WifiBand = allblue.WifiBand
+type WifiRadio = allblue.WifiRadio
+type OverflowPolicy = allblue.OverflowPolicy
 type WifiSecurity = allblue.WifiSecurity
 type SsidMatch = allblue.SsidMatch
 type WifiAccessPoint = allblue.WifiAccessPoint
@@ -27,17 +30,24 @@ type WifiHotspot = allblue.WifiHotspot
 type WifiHotspotSession = allblue.WifiHotspotSession
 
 const (
-	TCP             = allblue.TCP
-	UDP             = allblue.UDP
-	SubnetBroadcast = allblue.SubnetBroadcast
-	GlobalBroadcast = allblue.GlobalBroadcast
-	Multicast       = allblue.Multicast
-	Unicast         = allblue.Unicast
-	WifiOpen        = allblue.WifiOpen
-	Wpa2Personal    = allblue.Wpa2Personal
-	Wpa3Personal    = allblue.Wpa3Personal
-	Exact           = allblue.Exact
-	Prefix          = allblue.Prefix
+	BandUnknown        = allblue.BandUnknown
+	Band2GHz           = allblue.Band2GHz
+	Band5GHz           = allblue.Band5GHz
+	Band6GHz           = allblue.Band6GHz
+	OverflowBlock      = allblue.OverflowBlock
+	OverflowDropOldest = allblue.OverflowDropOldest
+	OverflowDropNewest = allblue.OverflowDropNewest
+	TCP                = allblue.TCP
+	UDP                = allblue.UDP
+	SubnetBroadcast    = allblue.SubnetBroadcast
+	GlobalBroadcast    = allblue.GlobalBroadcast
+	Multicast          = allblue.Multicast
+	Unicast            = allblue.Unicast
+	WifiOpen           = allblue.WifiOpen
+	Wpa2Personal       = allblue.Wpa2Personal
+	Wpa3Personal       = allblue.Wpa3Personal
+	Exact              = allblue.Exact
+	Prefix             = allblue.Prefix
 )
 
 func OpenTCP(ctx context.Context, endpoint TcpEndpoint) (*allblue.Channel, error) {
@@ -49,3 +59,5 @@ func OpenUDP(ctx context.Context, endpoint UdpEndpoint) (*allblue.Channel, error
 func Discover(ctx context.Context, options NetDiscoveryOptions) (<-chan allblue.ALLBlueDevice, error) {
 	return allblue.DiscoverNet(ctx, options)
 }
+
+func WifiBandFromFrequencyMHz(mhz uint32) WifiBand { return allblue.WifiBandFromFrequencyMHz(mhz) }

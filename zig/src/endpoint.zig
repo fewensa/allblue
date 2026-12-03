@@ -5,6 +5,7 @@ const Channel = @import("channel.zig").Channel;
 const CustomFlowConfig = @import("flow.zig").CustomFlowConfig;
 
 pub const BleEndpoint = struct {
+    service_selection_order: types.BleServiceSelectionOrder = .auto,
     device_id: [:0]const u8,
     profile: types.BleProfile = .auto,
     service_uuid: ?[:0]const u8 = null,
@@ -21,6 +22,7 @@ pub const BleEndpoint = struct {
     pub fn toNative(self: BleEndpoint) c.allblue_ble_open_opts_t {
         return .{
             .struct_size = @sizeOf(c.allblue_ble_open_opts_t),
+            .service_selection_order = @intFromEnum(self.service_selection_order),
             .device_id = self.device_id.ptr,
             .profile = @intFromEnum(self.profile),
             .service_uuid = if (self.service_uuid) |s| s.ptr else null,
@@ -38,6 +40,8 @@ pub const BleEndpoint = struct {
 };
 
 pub const ClassicEndpoint = struct {
+    overflow_policy: types.OverflowPolicy = .default,
+    read_buffer_capacity: ?usize = null,
     device_id: [:0]const u8,
     spp_uuid: ?[:0]const u8 = null,
     mfi_protocol: ?[:0]const u8 = null,
@@ -48,17 +52,19 @@ pub const ClassicEndpoint = struct {
     pub fn toNative(self: ClassicEndpoint) c.allblue_classic_open_opts_t {
         return .{
             .struct_size = @sizeOf(c.allblue_classic_open_opts_t),
+            .overflow_policy = @intFromEnum(self.overflow_policy),
             .device_id = self.device_id.ptr,
             .spp_uuid = if (self.spp_uuid) |s| s.ptr else null,
             .mfi_protocol = if (self.mfi_protocol) |s| s.ptr else null,
             .secure = @intFromBool(self.secure),
             .connect_timeout_ms = self.connect_timeout_ms,
-            .ring_capacity = self.ring_capacity,
+            .ring_capacity = self.read_buffer_capacity orelse self.ring_capacity,
         };
     }
 };
 
 pub const UsbEndpoint = struct {
+    zero_length_in_policy: types.ZeroLengthInPolicy = .ignore,
     vid: u16,
     pid: u16,
     serial_number: ?[:0]const u8 = null,
@@ -77,6 +83,7 @@ pub const UsbEndpoint = struct {
     pub fn toNative(self: UsbEndpoint) c.allblue_usb_open_opts_t {
         return .{
             .struct_size = @sizeOf(c.allblue_usb_open_opts_t),
+            .zero_length_in_policy = @intFromEnum(self.zero_length_in_policy),
             .device_id = if (self.device_id) |s| s.ptr else null,
             .has_configuration_value = @intFromBool(self.configuration_value != null),
             .configuration_value = self.configuration_value orelse 0,

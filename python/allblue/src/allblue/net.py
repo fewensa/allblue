@@ -52,7 +52,8 @@ def open_tcp(ep: TcpEndpoint) -> Channel:
                    k is None, _uint(_milliseconds(ep.connect_timeout), 32),
                    _uint(k.idle_seconds, 32) if k else 0, _uint(k.interval_seconds, 32) if k else 0,
                    _uint(k.retries, 32) if k else 0, _uint(ep.recv_buffer_size, size_bits),
-                   _uint(ep.send_buffer_size, size_bits), _bind(ep.bind))
+                   _uint(ep.send_buffer_size, size_bits), _bind(ep.bind),
+                   _uint(ep.read_buffer_capacity, size_bits), ep.overflow_policy)
     out = C.c_void_p()
     check(abi.library().allblue_open_tcp(C.byref(opts), C.byref(out)))
     return Channel(ffi.cast("allblue_channel_t *", out.value))
@@ -69,7 +70,7 @@ def open_udp(ep: UdpEndpoint) -> Channel:
 
 def discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:
     probes = (abi.Probe * len(options.udp_probes))(*(
-        abi.Probe(p.target, _encode(p.host), _uint(p.port, 16), _uint(p.response_port, 16),
+        abi.Probe(p.target, _encode(p.host), _uint(p.port, 16), _uint(p.response_port if p.local_port is None else p.local_port, 16),
                   _uint(_milliseconds(p.interval), 32), C.cast(C.c_char_p(p.payload), C.c_void_p),
                   len(p.payload)) for p in options.udp_probes))
     services = (C.c_char_p * len(options.mdns_service_types))(*map(_encode, options.mdns_service_types))
@@ -77,7 +78,7 @@ def discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:
         abi.Candidate(_encode(host), _uint(port, 16)) for host, port in options.tcp_candidates))
     opts = abi.Options(C.sizeof(abi.Options), _bind(options.bind), probes, len(probes),
                        services, len(services), candidates, len(candidates),
-                       _encode(options.mdns_destination))
+                       _encode(options.mdns_destination), not options.deduplicate_responses)
     box: _Inbox[ALLBlueDevice] = _Inbox()
 
     def found(pointer: Any, ctx: Any) -> None:
@@ -86,9 +87,10 @@ def discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:
                         for r in d.txt_records[:d.txt_count]) if d.txt_count else ()
         detail = NetDetail(d.host.decode(), d.port, NetProtocol(d.protocol), _binding(d.bind),
                            _decode(d.hostname), _decode(d.service_type), records,
-                           C.string_at(d.raw_probe_response, d.raw_probe_length))
+                           C.string_at(d.raw_probe_response, d.raw_probe_length),
+                           _decode(lib.allblue_net_service_instance_name(pointer)))
         identifier = f"{detail.protocol.name.lower()}://{detail.host}:{detail.port}"
-        box.push(ALLBlueDevice(identifier, detail.hostname, Transport.NET, detail))
+        box.push(ALLBlueDevice(identifier, detail.service_instance_name or detail.hostname, Transport.NET, detail))
 
     callback = abi.Found(found)
     out = C.c_void_p()

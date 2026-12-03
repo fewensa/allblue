@@ -84,6 +84,7 @@ final class NetDetail extends DeviceDetail {
       this.bind,
       this.hostname,
       this.serviceType,
+      this.serviceInstanceName,
       this.txtRecords = const [],
       required this.rawProbeResponse});
   final NetProtocol protocol;
@@ -92,6 +93,7 @@ final class NetDetail extends DeviceDetail {
   final NetworkBinding? bind;
   final String? hostname;
   final String? serviceType;
+  final String? serviceInstanceName;
   final List<(String key, Uint8List value)> txtRecords;
   final Uint8List rawProbeResponse;
 }

@@ -38,6 +38,12 @@ pub const Channel = struct {
         try errors.check(c.allblue_channel_write(raw, bytes.ptr, bytes.len, @intFromEnum(mode)));
     }
 
+    pub fn writeCharacteristic(self: *Channel, bytes: []const u8, uuid: ?[:0]const u8, with_response: ?bool, mode: types.WriteMode) Error!void {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try errors.check(c.allblue_ble_write_characteristic(raw, if (uuid) |id| id.ptr else null, if (with_response) |response| @intFromBool(response) else -1, @intFromEnum(mode), bytes.ptr, bytes.len));
+    }
+
     pub fn read(self: *Channel, buf: []u8, timeout_ms: u32) Error!usize {
         const raw = try self.borrow();
         defer self.lock.unlockShared();

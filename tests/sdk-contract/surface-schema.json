@@ -90,92 +90,110 @@
     "rust-sync": {
       "operation_cancel": false,
       "write_stall_timeout": true,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     },
     "rust-async": {
       "operation_cancel": true,
       "write_stall_timeout": true,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     },
     "c11": {
       "operation_cancel": false,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     },
     "cpp17-raii": {
       "operation_cancel": false,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     },
     "cpp17-nothrow": {
       "operation_cancel": false,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     },
     "go": {
       "operation_cancel": true,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": true
     },
     "python-sync": {
       "operation_cancel": false,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": true
     },
     "python-async": {
       "operation_cancel": true,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": true
     },
     "zig": {
       "operation_cancel": false,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": true
     },
     "dart-vm": {
       "operation_cancel": false,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": true
     },
     "dart-web": {
       "operation_cancel": false,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": true
     },
     "ts-node": {
       "operation_cancel": true,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": true
     },
     "ts-web": {
       "operation_cancel": true,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": true
     },
     "ts-miniapp": {
       "operation_cancel": true,
       "write_stall_timeout": false,
-      "hid": false
+      "hid": false,
+      "wifi_band": true
     },
     "jvm-java": {
       "operation_cancel": false,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     },
     "jvm-kotlin": {
       "operation_cancel": true,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     },
     "dotnet": {
       "operation_cancel": true,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     },
     "swift": {
       "operation_cancel": true,
       "write_stall_timeout": false,
-      "hid": true
+      "hid": true,
+      "wifi_band": false
     }
   }
 }
