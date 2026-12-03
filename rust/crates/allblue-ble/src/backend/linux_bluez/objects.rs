@@ -2,7 +2,7 @@ use super::bus::{Interfaces, Objects, Props, ADAPTER, CHARACTERISTIC, DEVICE, SE
 use crate::{Advertisement, BleDetail, Characteristic, DiscoveredService, Uuid};
 use allblue_core::{Error, ErrorCode, Result};
 use allblue_pal::bluez::Property;
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 pub(super) fn string<'a>(props: &'a Props, key: &str) -> Option<&'a str> {
     props.get(key)?.text()
@@ -87,13 +87,13 @@ fn uuid(ifaces: &Interfaces, iface: &str) -> Option<Uuid> {
 #[derive(Default)]
 pub(super) struct Table {
     pub services: Vec<DiscoveredService>,
-    paths: BTreeMap<(Uuid, Uuid), String>,
+    paths: HashMap<(Uuid, Uuid), String>,
 }
 
 impl Table {
     pub fn from_objects(objects: &Objects, device: &str) -> Self {
         let mut services = Vec::new();
-        let mut paths = BTreeMap::new();
+        let mut paths = HashMap::new();
         for (path, ifaces) in objects.iter().filter(|(p, _)| child(p, device)) {
             let Some(service) = uuid(ifaces, SERVICE) else {
                 continue;

@@ -124,7 +124,7 @@ impl RawDriver for UsbChannelDriver {
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(crate) mod desktop {
-    use allblue_core::{DiscoveryBackend, Error, ErrorCode, Result};
+    use allblue_core::{spawn_worker, DiscoveryBackend, Error, ErrorCode, Result};
     use async_channel::Receiver;
     use futures_lite::future;
     use std::{
@@ -144,12 +144,13 @@ pub(crate) mod desktop {
             return Err(Error::new(ErrorCode::Timeout, "USB open timed out"));
         }
         let (tx, rx) = mpsc::sync_channel(1);
-        thread::Builder::new()
-            .name("usb-open".into())
-            .spawn(move || {
+        spawn_worker(
+            Some("usb-open"),
+            Box::new(move || {
                 let _ = tx.send(claim());
-            })
-            .map_err(io_error)?;
+            }),
+        )
+        .map_err(io_error)?;
         rx.recv_timeout(timeout).map_err(|e| match e {
             mpsc::RecvTimeoutError::Timeout => Error::new(ErrorCode::Timeout, "USB open timed out"),
             mpsc::RecvTimeoutError::Disconnected => {
@@ -192,10 +193,7 @@ pub(crate) mod desktop {
         pub fn start(name: &str, work: impl FnOnce(Receiver<()>) + Send + 'static) -> Result<Self> {
             let (stop, rx) = async_channel::bounded(1);
             let cancelled = rx.clone();
-            let thread = thread::Builder::new()
-                .name(name.into())
-                .spawn(move || work(rx))
-                .map_err(io_error)?;
+            let thread = spawn_worker(Some(name), Box::new(move || work(rx))).map_err(io_error)?;
             Ok(Self {
                 stop,
                 cancelled,

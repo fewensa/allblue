@@ -7,7 +7,7 @@ use crate::ScanSink;
 use allblue_core::{DiscoveryBackend, Result};
 use dbus::Message;
 use dbus::Path;
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -39,7 +39,7 @@ impl Drop for Scan {
     }
 }
 
-type Devices = BTreeMap<String, Props>;
+type Devices = HashMap<String, Props>;
 
 fn update(message: Message, adapter: &str, devices: &mut Devices, sink: &dyn ScanSink) {
     let path = match (message.interface().as_deref(), message.member().as_deref()) {
