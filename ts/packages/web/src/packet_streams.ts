@@ -21,8 +21,8 @@ export class PacketStreams {
     let cleanup = () => {};
     return new ReadableStream<Packet>({
       start: controller => {
-        if (signal?.aborted) { controller.error(signal.reason); return; }
-        const abort = () => { cleanup(); controller.error(signal?.reason); };
+        if (signal?.aborted) { controller.close(); return; }
+        const abort = () => { cleanup(); controller.close(); };
         const sub: Subscription = {
           push(bytes, source) {
             if ((controller.desiredSize ?? 0) > 0) controller.enqueue({ data: bytes.slice(), ...source });

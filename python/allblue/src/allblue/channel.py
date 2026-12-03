@@ -3,12 +3,12 @@ from __future__ import annotations
 import asyncio
 import math
 from threading import RLock
-from typing import Any, TypeVar
+from typing import Any, Callable, TypeVar
 from weakref import WeakSet
 
 from ._cdefs import ffi
 from ._loader import native
-from .errors import DisconnectedError, TimeoutError, check
+from .errors import DisconnectedError, TimeoutError, cancellable, check
 from .types import Buffer, ConnectionState, CustomFlowConfig, Packet, PacketKind, WriteMode
 from .watcher import PacketWatcher, StateWatcher, Watcher, _Inbox, _Subscription
 
@@ -183,6 +183,18 @@ class Channel:
         self.close()
 
 
+async def open_cancellable(operation: Callable[[], Channel]) -> AsyncChannel:
+    task = asyncio.create_task(asyncio.to_thread(operation))
+    try:
+        return AsyncChannel(await cancellable(asyncio.shield(task)))
+    except asyncio.CancelledError:
+        def discard(done: asyncio.Task[Channel]) -> None:
+            if not done.cancelled() and done.exception() is None:
+                done.result().close()
+        task.add_done_callback(discard)
+        raise
+
+
 class AsyncChannel:
     def __init__(self, channel: Channel) -> None:
         self._channel = channel
@@ -197,8 +209,8 @@ class AsyncChannel:
 
     async def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
                     characteristic_uuid: str | None = None, with_response: bool | None = None) -> None:
-        await asyncio.to_thread(self._channel.write, data, mode,
-                                characteristic_uuid=characteristic_uuid, with_response=with_response)
+        await cancellable(asyncio.to_thread(self._channel.write, data, mode,
+                                characteristic_uuid=characteristic_uuid, with_response=with_response))
 
     async def read(self, max_bytes: int, timeout: float | None = 2.0) -> bytes:
         return await self._read(max_bytes, timeout, exact=False)
@@ -225,7 +237,7 @@ class AsyncChannel:
                 if remaining <= 0:
                     raise TimeoutError("Read timed out")
                 wait = min(wait, remaining)
-            await asyncio.sleep(wait)
+            await cancellable(asyncio.sleep(wait))
 
     def try_read(self, max_bytes: int = 4096) -> bytes:
         return self._channel.try_read(max_bytes)

@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 from ._cdefs import ffi
 from ._loader import native
-from .channel import AsyncChannel, Channel, _flow, _milliseconds
+from .channel import AsyncChannel, Channel, open_cancellable, _flow, _milliseconds
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
                         DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
 from .errors import check
@@ -84,7 +84,7 @@ class ALLBlue:
 
     @staticmethod
     async def open_async(endpoint: Endpoint) -> AsyncChannel:
-        return AsyncChannel(await asyncio.to_thread(ALLBlue.open, endpoint))
+        return await open_cancellable(lambda: ALLBlue.open(endpoint))
 
     @staticmethod
     def devices(transport: Transport = Transport.ALL,

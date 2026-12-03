@@ -13,14 +13,14 @@ const host = '127.0.0.1';
 const timeout = Duration(seconds: 6);
 
 void main() {
-  test('a cancelled join token reaches the native association call', () async {
+  test('a cancelled join reports the cancellation status', () async {
     final token = WifiConnectToken()..cancel();
     await expectLater(
         WifiHotspot.connect(
             const WifiHotspotConfig(ssid: SsidMatch.exact('test')),
             cancelToken: token),
-        throwsA(
-            predicate((e) => e.toString().toLowerCase().contains('cancel'))));
+        throwsA(isA<ALLBlueCancelledException>().having(
+            (e) => e.code, 'code', ALLBlueErrorCode.cancelled)));
   });
 
   for (final halfClose in [false, true]) {

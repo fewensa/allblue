@@ -15,7 +15,7 @@ export function stream<T>(signal: AbortSignal | undefined, register: Register<T>
   let stopped = false;
   let stop: (() => void) | undefined;
   let ready: Promise<void> | undefined;
-  const abort = () => sink.fail(signal?.reason);
+  const abort = () => sink.finish();
   function cleanup() {
     stopped = true;
     signal?.removeEventListener("abort", abort);
@@ -36,7 +36,7 @@ export function stream<T>(signal: AbortSignal | undefined, register: Register<T>
   const output = new ReadableStream<T>({
     start(c) {
       controller = new WeakRef(c);
-      if (signal?.aborted) { sink.fail(signal.reason); return; }
+      if (signal?.aborted) { sink.finish(); return; }
       signal?.addEventListener("abort", abort, { once: true });
       try {
         const registered = register(sink);

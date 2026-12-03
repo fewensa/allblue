@@ -1,6 +1,8 @@
 import asyncio
 import ctypes as C
 
+import pytest
+
 import allblue as ab
 from allblue import _net_abi as abi
 
@@ -18,7 +20,7 @@ def test_hotspot_ownership_and_async_facade(monkeypatch):
 
         def allblue_wifi_scan(self, timeout, callback, ctx):
             assert timeout == 250
-            callback(C.pointer(abi.Point(b"test", 1)), ctx)
+            callback(C.pointer(abi.Point(b"test", 3)), ctx)
             return 0
 
         def allblue_wifi_current(self, callback, ctx):
@@ -42,7 +44,7 @@ def test_hotspot_ownership_and_async_facade(monkeypatch):
     async def run():
         assert await ab.AsyncWifiHotspot.current_network() is None
         assert await ab.AsyncWifiHotspot.scan_access_points(0.25) == [
-            ab.WifiAccessPoint("test", ab.WifiSecurity.WPA2_PERSONAL, bssid="01:23:45:67:89:ab",
+            ab.WifiAccessPoint("test", ab.WifiSecurity.UNSUPPORTED, bssid="01:23:45:67:89:ab",
                                rssi_dbm=-42, frequency_mhz=2412, seen_timestamp_ms=0)]
         async with await ab.AsyncWifiHotspot.connect(config) as session:
             assert session.info.bind == ab.NetworkBinding("test-if", 3, "127.0.0.1", 4)
@@ -77,10 +79,19 @@ def test_async_task_cancellation_signals_native_join(monkeypatch):
         task = asyncio.create_task(ab.AsyncWifiHotspot.connect(ab.WifiHotspotConfig("test")))
         assert await asyncio.to_thread(started.wait, 2)
         task.cancel()
-        try:
+        with pytest.raises(ab.ALLBlueCancelledError) as error:
             await asyncio.wait_for(task, 2)
-        except asyncio.CancelledError:
-            pass
+        assert error.value.code == ab.ErrorCode.CANCELLED == -11
         assert cancelled.is_set()
 
     asyncio.run(run())
+
+
+def test_wire_cancellation_and_unsupported_join():
+    from allblue.errors import check
+
+    with pytest.raises(ab.ALLBlueCancelledError):
+        check(-11)
+    assert ab.WifiSecurity.UNSUPPORTED == 3
+    with pytest.raises(ab.UnsupportedError):
+        ab.WifiHotspot.connect(ab.WifiHotspotConfig("test", security=ab.WifiSecurity.UNSUPPORTED))

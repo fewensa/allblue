@@ -119,6 +119,7 @@ class WifiSecurity(IntEnum):
     OPEN = 0
     WPA2_PERSONAL = 1
     WPA3_PERSONAL = 2
+    UNSUPPORTED = 3
 
 
 class SsidMatch(IntEnum):

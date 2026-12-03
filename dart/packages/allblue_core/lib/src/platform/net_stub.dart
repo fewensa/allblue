@@ -21,6 +21,10 @@ abstract final class WifiHotspot {
   static Future<WifiHotspotInfo?> currentNetwork() async => _unsupported();
   static void cancelConnect() {}
   static Future<WifiHotspotSession> connect(WifiHotspotConfig config,
-          {WifiConnectToken? cancelToken}) async =>
-      _unsupported();
+          {WifiConnectToken? cancelToken}) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw const ALLBlueCancelledException('Wi-Fi join cancelled');
+    }
+    return _unsupported();
+  }
 }

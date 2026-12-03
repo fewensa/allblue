@@ -4,6 +4,7 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:allblue_core/allblue_core.dart';
+import 'package:allblue_core/allblue_web.dart';
 
 import '../ble_transport.dart';
 import '../wasm/ble_wasm_abi.dart';
@@ -347,7 +348,7 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
     if (promise == null) {
       return const <ALLBlueDevice>[];
     }
-    final jsDevices = (await promise.toDart).toDart;
+    final jsDevices = (await promise.toALLBlueFuture).toDart;
     final out = <ALLBlueDevice>[];
     for (final dev in jsDevices) {
       out.add(
@@ -371,19 +372,19 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
         'Selected Web Bluetooth device does not expose a GATT server.',
       );
     }
-    final server = await gatt.connect().toDart;
+    final server = await gatt.connect().toALLBlueFuture;
     final (serviceUuid, writeUuid, notifyUuid, flowUuid) =
         _resolveProfileUuids(endpoint);
-    final service = await server.getPrimaryService(serviceUuid).toDart;
-    final writeChar = await service.getCharacteristic(writeUuid).toDart;
+    final service = await server.getPrimaryService(serviceUuid).toALLBlueFuture;
+    final writeChar = await service.getCharacteristic(writeUuid).toALLBlueFuture;
     _JsBluetoothRemoteGattCharacteristic? notifyChar;
     if (notifyUuid != null) {
-      notifyChar = await service.getCharacteristic(notifyUuid).toDart;
+      notifyChar = await service.getCharacteristic(notifyUuid).toALLBlueFuture;
     }
     _JsBluetoothRemoteGattCharacteristic? flowChar;
     if (flowUuid != null) {
       try {
-        flowChar = await service.getCharacteristic(flowUuid).toDart;
+        flowChar = await service.getCharacteristic(flowUuid).toALLBlueFuture;
       } on Object {
         flowChar = null;
       }
@@ -488,7 +489,7 @@ final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
 
       _notifyListener = onNotify.toJS;
       notify.addEventListener('characteristicvaluechanged', _notifyListener!);
-      await notify.startNotifications().toDart;
+      await notify.startNotifications().toALLBlueFuture;
     }
 
     final flow = _flowChar;
@@ -503,7 +504,7 @@ final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
 
       _flowListener = onFlow.toJS;
       flow.addEventListener('characteristicvaluechanged', _flowListener!);
-      await flow.startNotifications().toDart;
+      await flow.startNotifications().toALLBlueFuture;
     }
   }
 
@@ -513,9 +514,9 @@ final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
   @override
   Future<void> sendFrame(Uint8List frame) async {
     if (_writeWithResponse) {
-      await _writeChar.writeValueWithResponse(frame.toJS).toDart;
+      await _writeChar.writeValueWithResponse(frame.toJS).toALLBlueFuture;
     } else {
-      await _writeChar.writeValueWithoutResponse(frame.toJS).toDart;
+      await _writeChar.writeValueWithoutResponse(frame.toJS).toALLBlueFuture;
     }
   }
 
@@ -543,7 +544,7 @@ final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
           'characteristicvaluechanged', _notifyListener!);
       _notifyListener = null;
       try {
-        await notify.stopNotifications().toDart;
+        await notify.stopNotifications().toALLBlueFuture;
       } on Object {
         // Ignore teardown errors when already disconnected.
       }
@@ -553,7 +554,7 @@ final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
       flow.removeEventListener('characteristicvaluechanged', _flowListener!);
       _flowListener = null;
       try {
-        await flow.stopNotifications().toDart;
+        await flow.stopNotifications().toALLBlueFuture;
       } on Object {
         // Ignore teardown errors when already disconnected.
       }

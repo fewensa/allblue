@@ -4,10 +4,12 @@ Future<_JsBluetoothDevice> _chooseDevice(
     _JsBluetooth bt, BleEndpoint endpoint) async {
   if (endpoint.deviceId.isNotEmpty && bt.has('getDevices')) {
     try {
-      final granted = await bt.getDevices()?.toDart;
+      final granted = await bt.getDevices()?.toALLBlueFuture;
       for (final device in granted?.toDart ?? <_JsBluetoothDevice>[]) {
         if (device.id == endpoint.deviceId) return device;
       }
+    } on ALLBlueCancelledException {
+      rethrow;
     } catch (_) {
       // Some browsers expose the enumeration method but reject its use.
       if (!bt.has('requestDevice')) rethrow;
@@ -35,5 +37,5 @@ Future<_JsBluetoothDevice> _chooseDevice(
       ],
     'optionalServices': services.toList(),
   };
-  return bt.requestDevice(options.jsify() as JSObject).toDart;
+  return bt.requestDevice(options.jsify() as JSObject).toALLBlueFuture;
 }

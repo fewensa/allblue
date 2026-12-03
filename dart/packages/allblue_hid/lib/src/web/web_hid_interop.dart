@@ -20,18 +20,22 @@ extension type _DomException(JSObject _) implements JSObject {
 
 /// Maps the browser's unsupported report error at the JS promise boundary.
 Future<T> webHidFeatureResult<T extends JSAny?>(JSPromise<T> promise) async {
-  String? unsupported;
+  ALLBlueHidException? failure;
   final value = await _FeaturePromise(promise).onRejected(((JSAny? reason) {
     if (reason.instanceOfString('DOMException')) {
       final error = _DomException(reason as JSObject);
       if (error.name == 'NotSupportedError') {
-        unsupported = error.message;
+        failure = ALLBlueHidUnsupportedException(error.message);
+        return null;
+      }
+      if (error.name == 'AbortError') {
+        failure = ALLBlueHidCancelledException(error.message);
         return null;
       }
     }
     return promise;
   }).toJS).toDart;
-  if (unsupported != null) throw ALLBlueHidUnsupportedException(unsupported!);
+  if (failure != null) throw failure!;
   return value as T;
 }
 
@@ -131,7 +135,7 @@ final class _BrowserWebHidHost implements WebHidHostAdapter {
   @override
   Future<List<ALLBlueHidInfo>> getDevices() async {
     final hid = _requireHid();
-    final jsList = (await hid.getDevices().toDart).toDart;
+    final jsList = (await webHidFeatureResult(hid.getDevices())).toDart;
     _known.clear();
     final infos = <ALLBlueHidInfo>[];
     for (var i = 0; i < jsList.length; i++) {
@@ -202,7 +206,7 @@ final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter {
   @override
   Future<void> open() async {
     if (!_device.opened) {
-      await _device.open().toDart;
+      await webHidFeatureResult(_device.open());
     }
     void onInput(_JsHidInputReportEvent event) {
       if (!_inputController.isClosed) {
@@ -221,7 +225,7 @@ final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter {
 
   @override
   Future<void> sendReport(int reportId, Uint8List payload) async {
-    await _device.sendReport(reportId, payload.toJS).toDart;
+    await webHidFeatureResult(_device.sendReport(reportId, payload.toJS));
   }
 
   @override
@@ -249,7 +253,7 @@ final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter {
       await _inputController.close();
     }
     if (_device.opened) {
-      await _device.close().toDart;
+      await webHidFeatureResult(_device.close());
     }
   }
 }

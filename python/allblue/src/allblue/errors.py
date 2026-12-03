@@ -1,4 +1,6 @@
+import asyncio
 import builtins
+from typing import Awaitable, TypeVar
 from enum import IntEnum
 
 from ._cdefs import ffi
@@ -17,10 +19,30 @@ class StatusCode(IntEnum):
     BUSY = -8
     IO = -9
     INTERNAL = -10
+    CANCELLED = -11
+
+
+ErrorCode = StatusCode
 
 
 class ALLBlueError(Exception):
     """Native channel or discovery operation failed."""
+
+
+class ALLBlueCancelledError(ALLBlueError, asyncio.CancelledError):
+    code = StatusCode.CANCELLED
+
+
+T = TypeVar("T")
+
+
+async def cancellable(operation: Awaitable[T]) -> T:
+    try:
+        return await operation
+    except ALLBlueCancelledError:
+        raise
+    except asyncio.CancelledError as exc:
+        raise ALLBlueCancelledError(*exc.args) from exc
 
 
 class InvalidArgError(ALLBlueError, ValueError):
@@ -84,6 +106,7 @@ _ERRORS = {
     StatusCode.UNSUPPORTED: UnsupportedError,
     StatusCode.BUSY: BusyError,
     StatusCode.IO: IoError,
+    StatusCode.CANCELLED: ALLBlueCancelledError,
     StatusCode.INTERNAL: InternalError,
 }
 

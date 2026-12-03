@@ -29,6 +29,13 @@ void main() {
         ));
   });
 
+  test('aborted reports expose the cancellation status', () async {
+    await expectLater(
+        webHidFeatureResult(_reject(_DomException('Stopped', 'AbortError'))),
+        throwsA(isA<ALLBlueHidCancelledException>()
+            .having((e) => e.code.code, 'status', -11)));
+  });
+
   test('other feature failures propagate the original promise rejection',
       () async {
     final reason = _DomException('Disconnected', 'NetworkError');

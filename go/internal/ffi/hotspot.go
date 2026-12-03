@@ -84,8 +84,11 @@ func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSe
 	if e.Match != model.Exact && e.Match != model.Prefix {
 		return nil, model.ErrInvalidArg
 	}
-	if err := ctx.Err(); err != nil {
+	if err := model.ContextError(ctx.Err()); err != nil {
 		return nil, err
+	}
+	if e.Security == model.WifiSecurityUnsupported {
+		return nil, model.ErrUnsupported
 	}
 	token := C.allblue_wifi_cancellation_new()
 	if token == nil {
@@ -118,11 +121,15 @@ func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSe
 	var out *C.allblue_wifi_session_t
 	if err := call(func() C.allblue_status_t { return C.wifi_connect(&opts, C.uintptr_t(h), &out) }); err != nil {
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, model.ContextError(ctx.Err())
 		}
 		return nil, err
 	}
 	closeSession := sync.OnceValue(func() error { return call(func() C.allblue_status_t { return C.allblue_wifi_session_close(out) }) })
+	if err := model.ContextError(ctx.Err()); err != nil {
+		closeSession()
+		return nil, err
+	}
 	if info == nil {
 		closeSession()
 		return nil, &model.Error{Code: -10, Message: "Missing hotspot session info"}

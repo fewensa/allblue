@@ -6,7 +6,7 @@ from typing import Any
 
 from . import _net_abi as abi
 from ._cdefs import ffi
-from .channel import AsyncChannel, Channel, _milliseconds
+from .channel import AsyncChannel, Channel, open_cancellable, _milliseconds
 from .endpoints import ALLBlueDevice
 from .errors import check
 from .net_types import (NetDetail, NetDiscoveryOptions, NetProtocol, NetworkBinding,
@@ -100,11 +100,11 @@ def discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:
 
 
 async def async_open_tcp(ep: TcpEndpoint) -> AsyncChannel:
-    return AsyncChannel(await asyncio.to_thread(open_tcp, ep))
+    return await open_cancellable(lambda: open_tcp(ep))
 
 
 async def async_open_udp(ep: UdpEndpoint) -> AsyncChannel:
-    return AsyncChannel(await asyncio.to_thread(open_udp, ep))
+    return await open_cancellable(lambda: open_udp(ep))
 
 
 async def async_discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:

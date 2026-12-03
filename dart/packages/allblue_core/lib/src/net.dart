@@ -72,7 +72,7 @@ final class NetDiscoveryOptions {
   final bool deduplicateResponses;
 }
 
-enum WifiSecurity { open, wpa2Personal, wpa3Personal }
+enum WifiSecurity { open, wpa2Personal, wpa3Personal, unsupported }
 
 final class SsidMatch {
   const SsidMatch.exact(this.value) : isPrefix = false;

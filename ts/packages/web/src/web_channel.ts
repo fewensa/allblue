@@ -1,3 +1,4 @@
+import { throwIfAborted, abortError } from "@allbluex/core";
 import {
   DisconnectedError,
   InvalidArgumentError,
@@ -231,7 +232,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     timeoutMs?: number,
   ): Promise<"event" | "timeout"> {
     if (signal?.aborted) {
-      return Promise.reject(signal.reason ?? new Error("Operation aborted"));
+      return Promise.reject(abortError(signal));
     }
     return new Promise<"event" | "timeout">((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -248,7 +249,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       };
       const onAbort = () => {
         cleanup();
-        reject(signal?.reason ?? new Error("Operation aborted"));
+        reject(abortError(signal));
       };
       bucket.add(onEvent);
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -266,7 +267,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       return Promise.reject(new InvalidArgumentError("write data must be a Uint8Array"));
     }
     if (signal?.aborted) {
-      return Promise.reject(signal.reason ?? new Error("Write aborted"));
+      return Promise.reject(abortError(signal));
     }
     const task = this.writeChain.then(() => this.performWrite(data, mode, signal));
     this.writeChain = task.catch(() => {});
@@ -284,7 +285,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     }
     let offset = 0;
     for (;;) {
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       if (this.engine.isFreed || this.currentState !== "connected") {
         throw new DisconnectedError("Channel disconnected");
       }
@@ -319,7 +320,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     let receivedEmpty = false;
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       if (receivedEmpty) return new Uint8Array(0);
       const chunk = this.engine.tryRead(maxBytes);
       if (chunk.byteLength > 0) return chunk;
@@ -350,7 +351,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     let filled = 0;
     const deadline = Date.now() + timeoutMs;
     while (filled < length) {
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       const chunk = this.engine.tryRead(length - filled);
       if (chunk.byteLength > 0) {
         output.set(chunk, filled);
@@ -434,13 +435,13 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       start: controller => {
         if (signal?.aborted) {
           cleanup();
-          controller.error(signal.reason ?? new Error("Watch aborted"));
+          controller.close();
           return;
         }
         onAbort = () => {
           cleanup();
           try {
-            controller.error(signal?.reason ?? new Error("Watch aborted"));
+            controller.close();
           } catch {
             // Stream already closed or errored.
           }
@@ -508,13 +509,13 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       start: controller => {
         if (signal?.aborted) {
           cleanup();
-          controller.error(signal.reason ?? new Error("watchState aborted"));
+          controller.close();
           return;
         }
         onAbort = () => {
           cleanup();
           try {
-            controller.error(signal?.reason ?? new Error("watchState aborted"));
+            controller.close();
           } catch {
             // Stream already closed.
           }
@@ -546,7 +547,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
   }
 
   async setCustomFlow(flow: CustomFlowConfig | null, { signal }: SignalOptions = {}): Promise<void> {
-    signal?.throwIfAborted();
+    throwIfAborted(signal);
     if (this.engine.isFreed || this.currentState !== "connected") {
       throw new DisconnectedError("Channel disconnected");
     }

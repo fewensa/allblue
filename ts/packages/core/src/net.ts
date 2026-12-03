@@ -86,7 +86,8 @@ export interface NetDiscoveryOptions {
   udpProbes?: readonly UdpProbeSpec[];
   tcpCandidates?: ReadonlyArray<Pick<TcpEndpoint, "host" | "port" | "connectTimeoutMs" | "bindWifi">>;
 }
-export type WifiSecurity = "open" | "wpa2Personal" | "wpa3Personal";
+export const wifiSecurityCodes = { open: 0, wpa2Personal: 1, wpa3Personal: 2, unsupported: 3 } as const;
+export type WifiSecurity = keyof typeof wifiSecurityCodes;
 export type SsidMatch = { kind: "exact" | "prefix"; value: string };
 export type WifiBand = "2.4ghz" | "5ghz" | "6ghz" | "unknown";
 export function wifiBandFromFrequencyMhz(mhz?: number): WifiBand {

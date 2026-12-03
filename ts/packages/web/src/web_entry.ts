@@ -1,3 +1,4 @@
+import { throwIfAborted } from "@allbluex/core";
 import {
   UnsupportedError,
   type ALLBlueDevice,
@@ -20,7 +21,7 @@ import {
 async function collectDevices({ transport = "all", filter, signal }: DeviceOptions = {}): Promise<
   ALLBlueDevice[]
 > {
-  signal?.throwIfAborted();
+  throwIfAborted(signal);
   const batches: Array<Promise<ALLBlueDevice[]>> = [];
   if (transport === "all" || transport === "ble") {
     batches.push(listWebBleDevices());
@@ -63,7 +64,7 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
     start: controller => {
       if (signal?.aborted) {
         cleanup();
-        controller.error(signal.reason ?? new Error("Discovery aborted"));
+        controller.close();
         return;
       }
       const emit = (device: ALLBlueDevice) => {
@@ -83,7 +84,7 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
       onAbort = () => {
         cleanup();
         try {
-          controller.error(signal?.reason ?? new Error("Discovery aborted"));
+          controller.close();
         } catch {
           // Stream already closed.
         }
@@ -133,6 +134,7 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
 }
 
 async function openEndpoint(endpoint: Endpoint, options?: SignalOptions): Promise<WebALLBlueChannel> {
+  throwIfAborted(options?.signal);
   switch (endpoint.transport) {
     case "ble":
       return openWebBle(endpoint, options?.signal);

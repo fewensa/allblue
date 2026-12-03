@@ -7,13 +7,14 @@ from weakref import finalize
 
 from . import _net_abi as abi
 from .channel import _milliseconds
-from .errors import check
+from .errors import ALLBlueCancelledError, UnsupportedError, cancellable, check
 from .net import _binding, _decode, _encode, _uint
 from .net_types import WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiSecurity
 
 
 class WifiConnectToken:
     def __init__(self) -> None:
+        self.cancelled = False
         lib = abi.library()
         self.handle = lib.allblue_wifi_cancellation_new()
         if not self.handle:
@@ -21,6 +22,7 @@ class WifiConnectToken:
         finalize(self, lib.allblue_wifi_cancellation_free, self.handle)
 
     def cancel(self) -> None:
+        self.cancelled = True
         abi.library().allblue_wifi_cancel(self.handle)
 
 
@@ -79,6 +81,10 @@ class WifiHotspot:
 
     @staticmethod
     def connect(config: WifiHotspotConfig, cancel_token: WifiConnectToken | None = None) -> WifiHotspotSession:
+        if cancel_token and cancel_token.cancelled:
+            raise ALLBlueCancelledError("Wi-Fi join cancelled")
+        if config.security == WifiSecurity.UNSUPPORTED:
+            raise UnsupportedError("Unsupported Wi-Fi security")
         infos: list[WifiHotspotInfo] = []
         cb = abi.Associated(lambda p, _: infos.append(_info(p)))
         opts = abi.Config(C.sizeof(abi.Config), _encode(config.ssid), config.match,
@@ -86,22 +92,27 @@ class WifiHotspot:
                           _uint(_milliseconds(config.timeout), 32), cancel_token.handle if cancel_token else None)
         out = C.c_void_p()
         lib = abi.library()
-        check(lib.allblue_wifi_connect(C.byref(opts), cb, None, C.byref(out)))
+        status = lib.allblue_wifi_connect(C.byref(opts), cb, None, C.byref(out))
+        if cancel_token and cancel_token.cancelled:
+            if out:
+                lib.allblue_wifi_session_close(out)
+            raise ALLBlueCancelledError("Wi-Fi join cancelled")
+        check(status)
         try:
             return WifiHotspotSession(out, infos[0])
         except BaseException:
             lib.allblue_wifi_session_close(out)
-            raise
+            raise ALLBlueCancelledError(*exc.args) from exc
 
 
 class AsyncWifiHotspot:
     @staticmethod
     async def scan_access_points(timeout: float = 0) -> list[WifiAccessPoint]:
-        return await asyncio.to_thread(WifiHotspot.scan_access_points, timeout)
+        return await cancellable(asyncio.to_thread(WifiHotspot.scan_access_points, timeout))
 
     @staticmethod
     async def current_network() -> WifiHotspotInfo | None:
-        return await asyncio.to_thread(WifiHotspot.current_network)
+        return await cancellable(asyncio.to_thread(WifiHotspot.current_network))
 
     @staticmethod
     async def connect(config: WifiHotspotConfig, cancel_token: WifiConnectToken | None = None) -> WifiHotspotSession:
@@ -109,7 +120,7 @@ class AsyncWifiHotspot:
         task = asyncio.create_task(asyncio.to_thread(WifiHotspot.connect, config, token))
         try:
             return await asyncio.shield(task)
-        except asyncio.CancelledError:
+        except asyncio.CancelledError as exc:
             token.cancel()
             try:
                 session = await task
@@ -117,4 +128,4 @@ class AsyncWifiHotspot:
                 pass
             else:
                 await asyncio.to_thread(session.close)
-            raise
+            raise ALLBlueCancelledError(*exc.args) from exc

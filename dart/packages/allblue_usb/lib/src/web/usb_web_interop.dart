@@ -3,6 +3,7 @@ import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:allblue_core/allblue_core.dart';
+import 'package:allblue_core/allblue_web.dart';
 
 import '../wasm/usb_wasm_abi.dart';
 import 'usb_web_driver.dart';
@@ -349,7 +350,7 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
   @override
   Future<List<ALLBlueDevice>> getDevices() async {
     final usb = _requireUsb();
-    final list = (await usb.getDevices().toDart).toDart;
+    final list = (await usb.getDevices().toALLBlueFuture).toDart;
     return list.map(_toUsbDevice).toList(growable: false);
   }
 
@@ -383,7 +384,7 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
   @override
   Future<UsbWebDeviceAdapter> openDevice(UsbEndpoint endpoint) async {
     final usb = _requireUsb();
-    final list = (await usb.getDevices().toDart).toDart;
+    final list = (await usb.getDevices().toALLBlueFuture).toDart;
     _JsUsbDevice? match;
     for (final dev in list) {
       if (dev.vendorId == endpoint.vid &&
@@ -401,13 +402,13 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
       );
     }
     if (!match.opened) {
-      await match.open().toDart;
+      await match.open().toALLBlueFuture;
     }
     if (match.configuration == null) {
-      await match.selectConfiguration(1).toDart;
+      await match.selectConfiguration(1).toALLBlueFuture;
     }
     final ifaceNum = endpoint.interfaceNumber ?? 0;
-    await match.claimInterface(ifaceNum).toDart;
+    await match.claimInterface(ifaceNum).toALLBlueFuture;
 
     var inEp = endpoint.inEndpoint ?? 0;
     var outEp = endpoint.outEndpoint ?? 0;
@@ -479,7 +480,7 @@ final class _BrowserUsbDeviceAdapter implements UsbWebDeviceAdapter {
   Future<void> _pumpBulkIn() async {
     while (!_closed) {
       try {
-        final res = await _device.transferIn(_inEndpoint, maxPacketSize).toDart;
+        final res = await _device.transferIn(_inEndpoint, maxPacketSize).toALLBlueFuture;
         if (_closed) {
           return;
         }
@@ -506,7 +507,7 @@ final class _BrowserUsbDeviceAdapter implements UsbWebDeviceAdapter {
     if (_outEndpoint <= 0) {
       throw const ALLBlueUnsupportedException('USB bulk OUT endpoint missing');
     }
-    await _device.transferOut(_outEndpoint, frame.toJS).toDart;
+    await _device.transferOut(_outEndpoint, frame.toJS).toALLBlueFuture;
   }
 
   @override
@@ -522,13 +523,13 @@ final class _BrowserUsbDeviceAdapter implements UsbWebDeviceAdapter {
     }
     _closed = true;
     try {
-      await _device.releaseInterface(_interfaceNumber).toDart;
+      await _device.releaseInterface(_interfaceNumber).toALLBlueFuture;
     } on Object {
       // Ignore interface release error during teardown.
     }
     if (_device.opened) {
       try {
-        await _device.close().toDart;
+        await _device.close().toALLBlueFuture;
       } on Object {
         // Ignore close errors during teardown.
       }

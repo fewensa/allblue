@@ -1,4 +1,4 @@
-/// Canonical HID status codes matching `allblue_hid_status_t` (`-1` .. `-10`).
+/// Canonical HID status codes matching `allblue_hid_status_t` (`-1` .. `-11`).
 enum HidErrorCode {
   invalidArg(-1),
   notFound(-2),
@@ -9,7 +9,8 @@ enum HidErrorCode {
   unsupported(-7),
   busy(-8),
   io(-9),
-  internal(-10);
+  internal(-10),
+  cancelled(-11);
 
   const HidErrorCode(this.code);
 
@@ -28,6 +29,7 @@ enum HidErrorCode {
       -7 => HidErrorCode.unsupported,
       -8 => HidErrorCode.busy,
       -9 => HidErrorCode.io,
+      -11 => HidErrorCode.cancelled,
       _ => HidErrorCode.internal,
     };
   }
@@ -57,6 +59,7 @@ sealed class ALLBlueHidException implements Exception {
       -7 => ALLBlueHidUnsupportedException(text),
       -8 => ALLBlueHidBusyException(text),
       -9 => ALLBlueHidIoException(text),
+      -11 => ALLBlueHidCancelledException(text),
       _ => ALLBlueHidInternalException(text),
     };
   }
@@ -112,4 +115,9 @@ final class ALLBlueHidIoException extends ALLBlueHidException {
 final class ALLBlueHidInternalException extends ALLBlueHidException {
   const ALLBlueHidInternalException(String message)
       : super(HidErrorCode.internal, message);
+}
+
+final class ALLBlueHidCancelledException extends ALLBlueHidException {
+  const ALLBlueHidCancelledException(String message)
+      : super(HidErrorCode.cancelled, message);
 }

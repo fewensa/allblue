@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createMiniAppALLBlue, DeviceUnavailableError, DisconnectedError, IoError, MiniAppWifiHotspot,
+import { CancelledError, createMiniAppALLBlue, DeviceUnavailableError, DisconnectedError, IoError, MiniAppWifiHotspot,
   PermissionDeniedError, PermissionError, TimeoutError, UnsupportedError, wifiBandFromFrequencyMhz } from "../build/index.mjs";
 import { events, fixture, tick } from "./net-host.mjs";
 
@@ -26,6 +26,7 @@ test("wx Android scan listens before requesting, returns access points and relea
   t.after(() => delete globalThis.wx);
   const points = await new MiniAppWifiHotspot().scan();
   assert.deepEqual(points, [{ ssid: accessPoint.SSID, bssid: accessPoint.BSSID, secure: true, signalStrength: 64, rssiDbm: -68, band: "unknown" }]);
+  await assert.rejects(new MiniAppWifiHotspot({ api }).connect({ ssid: "test", security: "unsupported" }), UnsupportedError);
   assert.equal(api.listeners(), 0);
   assert.deepEqual(calls, ["start", "stop"]);
 });
@@ -79,7 +80,7 @@ test("Wi-Fi failure codes, deadlines, and abort release the scan listener and se
   const pending = helper.scan({ signal: stop.signal });
   await tick();
   stop.abort();
-  await assert.rejects(pending, { name: "AbortError" });
+  await assert.rejects(pending, error => error instanceof CancelledError && error.cause === stop.signal.reason);
   assert.equal(api.listeners(), 0);
   await tick();
   assert.equal(calls.filter(call => call === "start").length, calls.filter(call => call === "stop").length);

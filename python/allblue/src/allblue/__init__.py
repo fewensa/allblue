@@ -58,6 +58,8 @@ from .endpoints import (
 from .errors import (
     ALLBlueError,
     StatusCode,
+    ErrorCode,
+    ALLBlueCancelledError,
     InvalidArgError,
     ALLBlueInvalidArgError,
     NotFoundError,
@@ -172,6 +174,8 @@ __all__ = [
     "SerialParity",
     "StateWatcher",
     "StatusCode",
+    "ErrorCode",
+    "ALLBlueCancelledError",
     "TimeoutError",
     "Transport",
     "UnsupportedError",

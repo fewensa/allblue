@@ -1,3 +1,4 @@
+import { throwIfAborted, abortError, abortable } from "@allbluex/core";
 import {
   HidDisconnectedError,
   HidInvalidArgumentError,
@@ -80,9 +81,9 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     filterOrOptions?: HidDeviceFilter | HidDiscoverOptions,
   ): Promise<ALLBlueHidInfo[]> {
     const { filter, signal } = normalizeDiscoverOptions(filterOrOptions);
-    signal?.throwIfAborted();
+    throwIfAborted(signal);
     const hid = getWebHid();
-    const raw = await hid.getDevices();
+    const raw = await abortable(signal, () => hid.getDevices());
     const list = raw.map(toHidInfo);
     return filter ? list.filter(filter) : list;
   }
@@ -110,7 +111,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
       start(controller) {
         if (signal?.aborted) {
           cleanup();
-          controller.error(signal.reason ?? new Error("Discovery aborted"));
+          controller.close();
           return;
         }
         let hid: WebHidHostLike;
@@ -134,7 +135,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
         onAbort = () => {
           cleanup();
           try {
-            controller.error(signal?.reason ?? new Error("Discovery aborted"));
+            controller.close();
           } catch {
             // Stream already closed.
           }
@@ -170,7 +171,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     target: ALLBlueHidInfo | string,
     options?: HidOpenOptions,
   ): Promise<ALLBlueHidDevice> {
-    options?.signal?.throwIfAborted();
+    throwIfAborted(options?.signal);
     const hid = getWebHid();
     const key = typeof target === "string" ? target : target.id || target.path;
 
@@ -178,7 +179,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
       ? lookupRegisteredWebHidDevice(key)
       : undefined;
     if (!device) {
-      const granted = await hid.getDevices();
+      const granted = await abortable(options?.signal, () => hid.getDevices());
       if (typeof target === "string") {
         device = granted.find(d => deviceIdFor(d) === target);
       } else {
@@ -211,7 +212,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
               },
             ]);
       try {
-        const picked = await hid.requestDevice({ filters });
+        const picked = await abortable(options?.signal, () => hid.requestDevice({ filters }));
         device = picked[0];
       } catch (error) {
         throw mapWebHidError(error, "WebHID requestDevice failed");
@@ -223,7 +224,8 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     }
     try {
       if (!device.opened) {
-        await device.open();
+        const selected = device;
+        await abortable(options?.signal, () => selected.open(), undefined, () => selected.close());
       }
     } catch (error) {
       throw mapWebHidError(error, "Failed to open WebHID device");
@@ -254,7 +256,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     payload: Uint8Array,
     options?: HidSignalOptions,
   ): Promise<number> {
-    options?.signal?.throwIfAborted();
+    throwIfAborted(options?.signal);
     validateReportId(reportId);
     if (!(payload instanceof Uint8Array)) {
       throw new HidInvalidArgumentError("payload must be a Uint8Array");
@@ -263,7 +265,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
       throw new HidDisconnectedError("HID device closed");
     }
     try {
-      await this.device.sendReport(reportId, toArrayBuffer(payload));
+      await abortable(options?.signal, () => this.device.sendReport(reportId, toArrayBuffer(payload)));
       return payload.byteLength;
     } catch (error) {
       throw mapWebHidError(error, "WebHID sendReport failed");
@@ -279,7 +281,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     const deadline = timeoutMs < 0 ? Number.POSITIVE_INFINITY : Date.now() + timeoutMs;
 
     for (;;) {
-      signal?.throwIfAborted();
+      throwIfAborted(signal);
       const next = this.trackBQueue[0];
       if (next) {
         if (next.data.byteLength > maxBytes) {
@@ -313,7 +315,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
         };
         const onAbort = () => {
           cleanup();
-          reject(signal?.reason ?? new Error("Operation aborted"));
+          reject(abortError(signal));
         };
         this.readWaiters.add(onEvent);
         signal?.addEventListener("abort", onAbort, { once: true });
@@ -339,7 +341,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     payload: Uint8Array,
     options?: HidSignalOptions,
   ): Promise<void> {
-    options?.signal?.throwIfAborted();
+    throwIfAborted(options?.signal);
     validateReportId(reportId);
     if (!(payload instanceof Uint8Array)) {
       throw new HidInvalidArgumentError("payload must be a Uint8Array");
@@ -348,7 +350,7 @@ export class ALLBlueHidDevice implements AsyncDisposable {
       throw new HidDisconnectedError("HID device closed");
     }
     try {
-      await this.device.sendFeatureReport(reportId, toArrayBuffer(payload));
+      await abortable(options?.signal, () => this.device.sendFeatureReport(reportId, toArrayBuffer(payload)));
     } catch (error) {
       throw mapWebHidError(error, "WebHID sendFeatureReport failed");
     }
@@ -359,13 +361,13 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     maxLength = 64,
     options?: HidSignalOptions,
   ): Promise<Uint8Array> {
-    options?.signal?.throwIfAborted();
+    throwIfAborted(options?.signal);
     validateReportId(reportId);
     if (this.closed) {
       throw new HidDisconnectedError("HID device closed");
     }
     try {
-      const view = await this.device.receiveFeatureReport(reportId);
+      const view = await abortable(options?.signal, () => this.device.receiveFeatureReport(reportId));
       return normalizeFeatureReportPayload(reportId, copyView(view), maxLength);
     } catch (error) {
       throw mapWebHidError(error, "WebHID receiveFeatureReport failed");
@@ -396,13 +398,13 @@ export class ALLBlueHidDevice implements AsyncDisposable {
         start: controller => {
           if (signal?.aborted) {
             cleanup();
-            controller.error(signal.reason ?? new Error("watchInputReports aborted"));
+            controller.close();
             return;
           }
           onAbort = () => {
             cleanup();
             try {
-              controller.error(signal?.reason ?? new Error("watchInputReports aborted"));
+              controller.close();
             } catch {
               // Stream already closed.
             }

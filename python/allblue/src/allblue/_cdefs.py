@@ -15,6 +15,7 @@ typedef enum allblue_status_t {
     ALLBLUE_ERR_BUSY           = -8,
     ALLBLUE_ERR_IO             = -9,
     ALLBLUE_ERR_INTERNAL       = -10,
+    ALLBLUE_ERR_CANCELLED      = -11,
 } allblue_status_t;
 
 typedef enum allblue_transport_t {

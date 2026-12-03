@@ -41,17 +41,18 @@ type WifiHotspotInfo = model.WifiHotspotInfo
 type WifiHotspotSession = ffi.WifiHotspotSession
 
 const (
-	TCP             = model.TCP
-	UDP             = model.UDP
-	SubnetBroadcast = model.SubnetBroadcast
-	GlobalBroadcast = model.GlobalBroadcast
-	Multicast       = model.Multicast
-	Unicast         = model.Unicast
-	WifiOpen        = model.WifiOpen
-	Wpa2Personal    = model.Wpa2Personal
-	Wpa3Personal    = model.Wpa3Personal
-	Exact           = model.Exact
-	Prefix          = model.Prefix
+	TCP                     = model.TCP
+	UDP                     = model.UDP
+	SubnetBroadcast         = model.SubnetBroadcast
+	GlobalBroadcast         = model.GlobalBroadcast
+	Multicast               = model.Multicast
+	Unicast                 = model.Unicast
+	WifiOpen                = model.WifiOpen
+	Wpa2Personal            = model.Wpa2Personal
+	Wpa3Personal            = model.Wpa3Personal
+	WifiSecurityUnsupported = model.WifiSecurityUnsupported
+	Exact                   = model.Exact
+	Prefix                  = model.Prefix
 )
 
 func DiscoverNet(ctx context.Context, opts NetDiscoveryOptions) (<-chan ALLBlueDevice, error) {
@@ -72,6 +73,11 @@ func (WifiHotspot) Connect(opts WifiHotspotConfig) (*WifiHotspotSession, error) 
 
 // ConnectContext aborts a pending association when ctx is cancelled.
 func (WifiHotspot) ConnectContext(ctx context.Context, opts WifiHotspotConfig) (*WifiHotspotSession, error) {
+	return ffi.WifiConnect(ctx, opts)
+}
+
+// ConnectHotspot joins a network until ctx ends.
+func ConnectHotspot(ctx context.Context, opts WifiHotspotConfig) (*WifiHotspotSession, error) {
 	return ffi.WifiConnect(ctx, opts)
 }
 
