@@ -94,6 +94,7 @@ static void packets(struct driver *d) {
     uint64_t id;
     size_t calls = 0;
     OK(allblue_channel_watch_packets(d->ch, packet, &calls, &id));
+    allblue_custom_sink_push_flow_control(d->sink, (const uint8_t *)"credit", 6);
     allblue_custom_sink_push_data(d->sink, (const uint8_t *)"ab", 2);
     allblue_custom_sink_push_data(d->sink, (const uint8_t *)"cde", 3);
     OK(allblue_channel_unwatch(d->ch, id));

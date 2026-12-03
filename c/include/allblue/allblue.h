@@ -528,7 +528,7 @@ allblue_status_t allblue_corebluetooth_handles(const allblue_channel_t *channel,
 
 allblue_status_t allblue_channel_watch(allblue_channel_t *ch, allblue_watch_data_fn cb, void *user_data, uint64_t *out_watch_id);
 
-// Packet callbacks include BLE flow-control frames. Data and UUIDs are borrowed until return.
+// Legacy data-packet callback. Use allblue_channel_watch_packet_details for tagged flow-control frames.
 // Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
 allblue_status_t allblue_channel_watch_packets(allblue_channel_t *ch, allblue_packet_watcher_t cb, void *user_data, uint64_t *out_watch_id);
 

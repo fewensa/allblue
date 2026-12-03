@@ -459,7 +459,11 @@ impl Channel {
     }
 
     pub fn watch_packets_with_callback(&self, callback: crate::PacketCallback) -> Result<u64> {
-        self.watch_packet_details(Box::new(move |bytes, meta| callback(bytes, meta.source)))
+        self.watch_packet_details(Box::new(move |bytes, meta| {
+            if meta.kind == crate::PacketKind::Data {
+                callback(bytes, meta.source);
+            }
+        }))
     }
 
     pub fn watch_packet_details(&self, callback: crate::PacketDetailCallback) -> Result<u64> {
