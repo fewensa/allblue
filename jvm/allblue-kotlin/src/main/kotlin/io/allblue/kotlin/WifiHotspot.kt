@@ -5,8 +5,8 @@ import io.allblue.core.WifiHotspotConfig
 import io.allblue.core.WifiHotspotInfo
 import io.allblue.core.WifiHotspotSession
 import java.time.Duration
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.withContext
 
 object WifiHotspot {
@@ -17,12 +17,23 @@ object WifiHotspot {
         withContext(ALLBlue.ioDispatcher) { io.allblue.java.WifiHotspot.currentNetwork().orElse(null) }
 
     suspend fun connect(config: WifiHotspotConfig): WifiHotspotSession {
-        var session: WifiHotspotSession? = null
-        return try {
-            withContext(ALLBlue.ioDispatcher) { io.allblue.java.WifiHotspot.connect(config).also { session = it } }
-        } catch (cancelled: CancellationException) {
-            withContext(NonCancellable + ALLBlue.ioDispatcher) { session?.close() }
-            throw cancelled
+        return withContext(ALLBlue.ioDispatcher) {
+            suspendCancellableCoroutine { continuation ->
+                val token = io.allblue.java.WifiHotspot.Cancellation()
+                // Serialize a late cancellation with freeing the token.
+                var finished = false
+                continuation.invokeOnCancellation {
+                    synchronized(token) { if (!finished) token.cancelConnect() }
+                }
+                try {
+                    val session = io.allblue.java.WifiHotspot.connect(config, token)
+                    continuation.resume(session) { _, value, _ -> value.close() }
+                } catch (error: Exception) {
+                    continuation.resumeWithException(error)
+                } finally {
+                    synchronized(token) { finished = true; token.close() }
+                }
+            }
         }
     }
 }

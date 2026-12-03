@@ -1,7 +1,7 @@
 #include "net_args.h"
 
 jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
-        jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send,
+        jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
         jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
     REQUIRE_NET(env, open_tcp, 0);
     net_args args = {env, NULL};
@@ -16,6 +16,8 @@ jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong t
     o.keepalive_idle_secs = (uint32_t)idle;
     o.keepalive_interval_secs = (uint32_t)interval;
     o.keepalive_retries = (uint32_t)retries;
+    o.read_buffer_capacity = (size_t)capacity;
+    o.overflow_policy = (size_t)overflow;
     o.recv_buffer_size = (size_t)receive;
     o.send_buffer_size = (size_t)send;
     o.bind = net_bind(&args, &binding, name, index, local_ip, handle);

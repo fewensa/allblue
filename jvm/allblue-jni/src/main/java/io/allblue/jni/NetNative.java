@@ -7,17 +7,36 @@ public final class NetNative {
     public interface Listener {
         void receive(byte[][] fields, long[] numbers, byte[] response, byte[][] keys, byte[][] values);
     }
-    public static native long openTcp(byte[] host, int port, long timeout, boolean noDelay,
+    public static long openTcp(byte[] host, int port, long timeout, boolean noDelay,
         boolean keepalive, int idle, int interval, int retries, int receive, int send,
+        byte[] name, long index, byte[] localIp, long handle) {
+        return openTcp(host, port, timeout, noDelay, keepalive, idle, interval, retries, receive, send,
+                0, 0, name, index, localIp, handle);
+    }
+    public static native long openTcp(byte[] host, int port, long timeout, boolean noDelay,
+        boolean keepalive, int idle, int interval, int retries, int receive, int send, int capacity, int overflow,
         byte[] name, long index, byte[] localIp, long handle);
     public static native long openUdp(byte[] host, int port, int localPort, boolean broadcast,
         byte[] group, int maxDatagram, byte[] name, long index, byte[] localIp, long handle);
+    public static long discover(byte[] name, long index, byte[] localIp, long handle,
+        byte[][] probeHosts, byte[][] payloads, int[] probeFields, byte[][] services,
+        byte[][] candidateHosts, int[] candidatePorts, byte[] destination, Listener listener) {
+        return discover(name, index, localIp, handle, probeHosts, payloads, probeFields, services,
+                candidateHosts, candidatePorts, destination, true, listener);
+    }
     public static native long discover(byte[] name, long index, byte[] localIp, long handle,
         byte[][] probeHosts, byte[][] payloads, int[] probeFields, byte[][] services,
-        byte[][] candidateHosts, int[] candidatePorts, byte[] destination, Listener listener);
+        byte[][] candidateHosts, int[] candidatePorts, byte[] destination, boolean deduplicate, Listener listener);
     public static native void scan(long timeout, Listener listener);
     public static native void current(Listener listener);
+    public static long connect(byte[] ssid, boolean prefix, byte[] passphrase, int security,
+        boolean persistent, long timeout, Listener listener) {
+        return connect(ssid, prefix, passphrase, security, persistent, timeout, 0, listener);
+    }
     public static native long connect(byte[] ssid, boolean prefix, byte[] passphrase, int security,
-        boolean persistent, long timeout, Listener listener);
+        boolean persistent, long timeout, long cancellation, Listener listener);
+    public static native long newCancellation();
+    public static native void cancel(long cancellation);
+    public static native void freeCancellation(long cancellation);
     public static native void closeSession(long session);
 }

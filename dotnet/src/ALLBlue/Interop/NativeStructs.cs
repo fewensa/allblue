@@ -24,6 +24,10 @@ internal unsafe struct BleOptions
     internal FlowOptions* Custom;
     internal uint Timeout;
     internal nuint Ring;
+    internal ushort PreferredMtu;
+    internal byte IvtFallback;
+    internal uint StallTimeout;
+    internal nuint ServiceSelectionOrder;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -34,6 +38,8 @@ internal struct ClassicOptions
     internal byte Secure;
     internal uint Timeout;
     internal nuint Ring;
+    internal byte RfcommChannel;
+    internal nuint OverflowPolicy;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -50,6 +56,7 @@ internal struct UsbOptions
     internal nint DeviceId;
     internal byte HasConfigurationValue, ConfigurationValue, HasAlternateSetting, AlternateSetting;
     internal sbyte DetachKernelDriver;
+    internal nuint ZeroLengthInPolicy;
 }
 
 [StructLayout(LayoutKind.Sequential)]

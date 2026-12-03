@@ -12,6 +12,8 @@ public final class NetDetail implements DeviceDetail {
     private final List<TxtRecord> txtRecords;
     private final byte[] rawProbeResponse;
 
+    private final String serviceInstanceName;
+
     public NetDetail(String host,
             int port,
             NetProtocol protocol,
@@ -20,6 +22,20 @@ public final class NetDetail implements DeviceDetail {
             String serviceType,
             List<TxtRecord> txtRecords,
             byte[] rawProbeResponse) {
+        this(host, port, protocol, binding, hostname, serviceType, txtRecords, rawProbeResponse, null);
+    }
+
+    public NetDetail(String host,
+            int port,
+            NetProtocol protocol,
+            NetworkBinding binding,
+            String hostname,
+            String serviceType,
+            List<TxtRecord> txtRecords,
+            byte[] rawProbeResponse,
+            String serviceInstanceName) {
+        this.serviceInstanceName = serviceInstanceName;
+
         this.host = host;
         this.port = port;
         this.protocol = protocol;
@@ -30,6 +46,7 @@ public final class NetDetail implements DeviceDetail {
         this.rawProbeResponse = rawProbeResponse.clone();
     }
 
+    public String serviceInstanceName() { return serviceInstanceName; }
     public String host() { return host; }
     public int port() { return port; }
     public NetProtocol protocol() { return protocol; }

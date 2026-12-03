@@ -60,7 +60,7 @@ public struct ALLBlueDevice: Sendable {
 
     init(_ net: NetDetail) {
         id = "\(net.protocol == .tcp ? "tcp" : "udp")://\(net.host):\(net.port)"
-        name = net.hostname
+        name = net.serviceInstanceName.flatMap { $0.isEmpty ? nil : $0 } ?? net.hostname
         transport = .net
         detail = .net(net)
     }

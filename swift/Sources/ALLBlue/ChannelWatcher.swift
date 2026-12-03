@@ -1,7 +1,12 @@
 import CALLBlue
 import Foundation
 
+public enum PacketKind: UInt8, Sendable { case data, flowControl }
+
 public struct ALLBluePacket: Sendable {
+    public let kind: PacketKind
+    public let remoteIp, source: String?
+    public let remotePort: UInt16?
     public let data: Data
     public let serviceUuid: String?
     public let characteristicUuid: String?
@@ -14,11 +19,15 @@ extension ALLBlueChannel {
             let box = CallbackBox<ALLBluePacket> { sink.yield($0) }
             do {
                 let id = try subscriptions.add(handle: native.acquire(), box: box, register: { pointer, context, id in
-                    try check(allblue_channel_watch_packets(pointer, { bytes, length, service, characteristic, context in
-                        let box = Unmanaged<CallbackBox<ALLBluePacket>>.fromOpaque(context!).takeUnretainedValue()
-                        box.receive(ALLBluePacket(data: bytes.map { Data(bytes: $0, count: length) } ?? Data(),
-                                                  serviceUuid: service.map { String(cString: $0) },
-                                                  characteristicUuid: characteristic.map { String(cString: $0) }))
+                    try check(allblue_channel_watch_packet_details(pointer, { detail, context in
+                        guard let packet = detail?.pointee, let context else { return }
+                        let box = Unmanaged<CallbackBox<ALLBluePacket>>.fromOpaque(context).takeUnretainedValue()
+                        box.receive(ALLBluePacket(kind: PacketKind(rawValue: packet.kind) ?? .data,
+                            remoteIp: packet.remote_ip.map(String.init(cString:)), source: packet.source.map(String.init(cString:)),
+                            remotePort: packet.remote_ip == nil ? nil : packet.remote_port,
+                            data: Data(UnsafeBufferPointer(start: packet.data, count: packet.length)),
+                            serviceUuid: packet.service_uuid.map(String.init(cString:)),
+                            characteristicUuid: packet.characteristic_uuid.map(String.init(cString:))))
                     }, context, &id))
                 }, finish: { sink.finish() })
                 sink.onTermination = { [subscriptions] _ in ioQueue.async { subscriptions.remove(id) } }

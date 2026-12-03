@@ -19,6 +19,7 @@ internal sealed unsafe partial class OpenChannel
         var options = new TcpOptions { Size = (uint)sizeof(TcpOptions), Host = Utf8(endpoint.Host),
             Port = endpoint.Port, Nagle = (byte)(endpoint.NoDelay ? 0 : 1), DisableKeepalive = (byte)(keep == null ? 1 : 0),
             Timeout = Milliseconds(endpoint.ConnectTimeout), Idle = keep?.IdleSeconds ?? 0, Interval = keep?.IntervalSeconds ?? 0,
+            ReadCapacity = endpoint.ReadBufferCapacity, OverflowPolicy = (nuint)endpoint.OverflowPolicy,
             Retries = keep?.Retries ?? 0, Receive = endpoint.ReceiveBufferSize, Send = endpoint.SendBufferSize,
             Bind = endpoint.Bind == null ? null : &bind };
         Errors.Check(Native.OpenTcp(&options, out var channel));
@@ -56,7 +57,8 @@ internal sealed unsafe partial class OpenChannel
         {
             var options = new NetOptions { Size = (uint)sizeof(NetOptions), Bind = request.Bind == null ? null : &bind,
                 Probes = pp, ProbeCount = (nuint)probes.Length, Candidates = cp, CandidateCount = (nuint)candidates.Length,
-                Services = sp, ServiceCount = (nuint)services.Length, Destination = Utf8(request.MdnsDestination) };
+                Services = sp, ServiceCount = (nuint)services.Length, Destination = Utf8(request.MdnsDestination),
+                RepeatResponses = (byte)(request.DeduplicateResponses ? 0 : 1) };
             var handle = new SafeDiscovererHandle(events);
             try
             {
@@ -69,10 +71,18 @@ internal sealed unsafe partial class OpenChannel
     }
 }
 
-internal sealed unsafe class NetEvents : EventQueue<NetRecord, ALLBlueDevice>
+internal struct DiscoveredNetRecord
 {
-    protected override void Store(ref NetRecord item, ref FieldWriter fields)
+    internal NetRecord Record;
+    internal nint Instance;
+}
+
+internal sealed unsafe class NetEvents : EventQueue<DiscoveredNetRecord, ALLBlueDevice>
+{
+    protected override void Store(ref DiscoveredNetRecord value, ref FieldWriter fields)
     {
+        value.Instance = fields.Text(value.Instance);
+        ref var item = ref value.Record;
         item.Host = fields.Text(item.Host);
         item.Hostname = fields.Text(item.Hostname);
         item.ServiceType = fields.Text(item.ServiceType);
@@ -90,8 +100,9 @@ internal sealed unsafe class NetEvents : EventQueue<NetRecord, ALLBlueDevice>
         }
     }
 
-    protected override ALLBlueDevice Copy(NetRecord info)
+    protected override ALLBlueDevice Copy(DiscoveredNetRecord recordValue)
     {
+        var info = recordValue.Record;
         var txt = new (string, byte[])[checked((int)info.TxtCount)];
         for (int i = 0; i < txt.Length; i++)
         {
@@ -101,12 +112,13 @@ internal sealed unsafe class NetEvents : EventQueue<NetRecord, ALLBlueDevice>
         }
         var detail = new NetDetail(Marshal.PtrToStringUTF8(info.Host)!, info.Port, info.Protocol,
             info.Bind.Copy(), Marshal.PtrToStringUTF8(info.Hostname), Marshal.PtrToStringUTF8(info.ServiceType),
-            txt, new ReadOnlySpan<byte>(info.Response, checked((int)info.Length)).ToArray());
+            txt, new ReadOnlySpan<byte>(info.Response, checked((int)info.Length)).ToArray())
+            { ServiceInstanceName = Marshal.PtrToStringUTF8(recordValue.Instance) };
         var scheme = detail.Protocol == NetProtocol.Tcp ? "tcp" : "udp";
-        return new($"{scheme}://{detail.Host}:{detail.Port}", detail.Hostname, Transport.Net, detail);
+        return new($"{scheme}://{detail.Host}:{detail.Port}", string.IsNullOrEmpty(detail.ServiceInstanceName) ? detail.Hostname : detail.ServiceInstanceName, Transport.Net, detail);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static void Receive(NetRecord* info, nint context) =>
-        ((NetEvents)GCHandle.FromIntPtr(context).Target!).Publish(*info);
+        ((NetEvents)GCHandle.FromIntPtr(context).Target!).Publish(new DiscoveredNetRecord { Record = *info, Instance = Native.InstanceName(info) });
 }

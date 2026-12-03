@@ -34,6 +34,25 @@ public final class ALLBlueChannel: @unchecked Sendable {
         }
     }
 
+    public func write(_ data: Data, withResponse: Bool?, characteristicUuid: String? = nil,
+                      mode: WriteMode = .default) async throws {
+        try await offload { [self] in
+            let strings = Strings()
+            defer { withExtendedLifetime(strings) {} }
+            let uuid = try strings.copy(characteristicUuid)
+            try native.use { channel in
+                try data.withUnsafeBytes { bytes in
+                    try check(allblue_ble_write_characteristic(channel, uuid, withResponse.map { $0 ? 1 : 0 } ?? -1,
+                        mode.rawValue, bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count))
+                }
+            }
+        }
+    }
+
+    public func checkTerminalError() throws {
+        try native.use { try check(allblue_channel_terminal_error($0)) }
+    }
+
     public func read(maxBytes: Int = 4096, timeout: TimeInterval = 2) async throws -> Data {
         try await offload { [self] in
             let ms = try milliseconds(timeout)

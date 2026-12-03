@@ -47,19 +47,31 @@ done:
 }
 
 void net_deliver(JNIEnv *env, jobject listener, const allblue_net_detail_t *d) {
-    const char *fields[] = {d->host, d->hostname, d->service_type, d->bind.interface_name, d->bind.local_ip};
+    const char *fields[] = {d->host, d->hostname, d->service_type, d->bind.interface_name, d->bind.local_ip,
+        core.net_service_instance_name ? core.net_service_instance_name(d) : NULL};
     jlong nums[] = {d->port, d->protocol, d->bind.interface_index, (jlong)d->bind.network_handle};
-    deliver(env, listener, fields, 5, nums, 4, d);
+    deliver(env, listener, fields, 6, nums, 4, d);
 }
+static void radio_numbers(jlong *out, const allblue_wifi_radio_t *radio) {
+    out[0] = radio && radio->has_rssi ? radio->rssi_dbm : INT_MIN;
+    out[1] = radio ? radio->frequency_mhz : 0;
+    out[2] = radio && radio->has_timestamp ? (jlong)radio->seen_timestamp_ms : -1;
+    out[3] = radio ? radio->band : 0;
+}
+
 void net_info(const allblue_wifi_info_t *info, void *ctx) {
     net_sync *s = ctx;
-    const char *fields[] = {info->ssid, info->gateway_ip, info->bind.interface_name, info->bind.local_ip};
-    jlong nums[] = {info->prefix_len, info->bind.interface_index, (jlong)info->bind.network_handle};
-    deliver(s->env, s->listener, fields, 4, nums, 3, NULL);
+    const allblue_wifi_radio_t *radio = core.wifi_info_radio ? core.wifi_info_radio(info) : NULL;
+    const char *fields[] = {info->ssid, info->gateway_ip, info->bind.interface_name, info->bind.local_ip, radio ? radio->bssid : NULL};
+    jlong nums[7] = {info->prefix_len, info->bind.interface_index, (jlong)info->bind.network_handle};
+    radio_numbers(nums + 3, radio);
+    deliver(s->env, s->listener, fields, 5, nums, 7, NULL);
 }
 void net_point(const allblue_wifi_access_point_t *point, void *ctx) {
     net_sync *s = ctx;
-    const char *fields[] = {point->ssid};
-    jlong nums[] = {point->security};
-    deliver(s->env, s->listener, fields, 1, nums, 1, NULL);
+    const allblue_wifi_radio_t *radio = core.wifi_access_point_radio ? core.wifi_access_point_radio(point) : NULL;
+    const char *fields[] = {point->ssid, radio ? radio->bssid : NULL};
+    jlong nums[5] = {point->security};
+    radio_numbers(nums + 1, radio);
+    deliver(s->env, s->listener, fields, 2, nums, 5, NULL);
 }

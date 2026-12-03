@@ -153,6 +153,13 @@ public final class ALLBlueAndroid {
         return io.allblue.java.ALLBlue.discover(options, listener);
     }
 
+    public static WatchSubscription discover(io.allblue.core.ClassicDiscoveryOptions options,
+            Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
+        requireInitialized();
+        preflightDiscover(Transport.CLASSIC);
+        return io.allblue.java.ALLBlue.discover(options, listener, onComplete, onError);
+    }
+
     /** Starts live device discovery across all transports. */
     public static WatchSubscription discover(Consumer<ALLBlueDevice> listener) {
         return discover(Transport.ALL, null, listener);
@@ -174,6 +181,28 @@ public final class ALLBlueAndroid {
         requireInitialized();
         preflightDiscover(transport);
         return io.allblue.java.ALLBlue.discover(transport, filter, listener);
+    }
+
+    public static List<io.allblue.core.WifiAccessPoint> scanAccessPoints(java.time.Duration timeout) {
+        requireInitialized();
+        return io.allblue.java.WifiHotspot.scanAccessPoints(timeout);
+    }
+
+    public static java.util.Optional<io.allblue.core.WifiHotspotInfo> currentNetwork() {
+        requireInitialized();
+        return io.allblue.java.WifiHotspot.currentNetwork();
+    }
+
+    /** The caller can signal cancellation from another thread while association is pending. */
+    public static io.allblue.core.WifiHotspotSession connectHotspot(io.allblue.core.WifiHotspotConfig config,
+            android.os.CancellationSignal cancellation) {
+        requireInitialized();
+        if (cancellation == null) return io.allblue.java.WifiHotspot.connect(config);
+        try (io.allblue.java.WifiHotspot.Cancellation token = new io.allblue.java.WifiHotspot.Cancellation()) {
+            cancellation.setOnCancelListener(token::cancelConnect);
+            try { return io.allblue.java.WifiHotspot.connect(config, token); }
+            finally { cancellation.setOnCancelListener(null); }
+        }
     }
 
     /** Enumerates attached Android USB Host devices via {@link ALLBlueUsbBridge}. */

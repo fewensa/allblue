@@ -72,6 +72,31 @@ void on_packet(const uint8_t *data, size_t size, const char *service, const char
     leave(&t);
 }
 
+void on_detail(const allblue_packet_detail_t *p, void *ctx) {
+    callback_thread t = {0};
+    if (!enter(&t)) return;
+    JNIEnv *env = t.env;
+    if ((*env)->PushLocalFrame(env, 5) == 0) {
+        jbyteArray packet = bytes(env, p->data, p->length);
+        const char *fields[] = {p->service_uuid, p->characteristic_uuid, p->remote_ip, p->source};
+        jstring values[4] = {0};
+        for (size_t i = 0; i < 4 && !(*env)->ExceptionCheck(env); ++i)
+            if (fields[i]) values[i] = (*env)->NewStringUTF(env, fields[i]);
+        if (packet && !(*env)->ExceptionCheck(env))
+            (*env)->CallVoidMethod(env, ((subscription *)ctx)->events, detail_method, packet,
+                values[0], values[1], (jint)p->kind, values[2], (jint)p->remote_port, values[3]);
+        (*env)->PopLocalFrame(env, NULL);
+    }
+    leave(&t);
+}
+
+void on_complete(void *ctx) {
+    callback_thread t = {0};
+    if (!enter(&t)) return;
+    (*t.env)->CallVoidMethod(t.env, ((subscription *)ctx)->events, complete_method);
+    leave(&t);
+}
+
 void on_state(int32_t state, void *ctx) {
     callback_thread t = {0};
     if (!enter(&t)) return;

@@ -1,4 +1,4 @@
-#include "bridge.h"
+#include "net_args.h"
 
 static allblue_custom_flow_t flow_config(subscription *s, jint credits, jint mtu) {
     allblue_custom_flow_t config = {sizeof(config), (uint32_t)credits, (uint32_t)mtu, on_flow, s};
@@ -10,11 +10,12 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
     channel *ch = allocate(env, sizeof(*ch));
     if (!ch) return 0;
     char *s[5] = {0};
-    jint n[12] = {0};
+    jint n[13] = {0};
     n[9] = n[10] = -1;
     jsize count = options ? (*env)->GetArrayLength(env, options) : 0;
     if (!text || !options || (*env)->GetArrayLength(env, text) != 5 ||
-        (count != 9 && !(transport == ALLBLUE_TRANSPORT_USB && count == 12))) {
+        (count != 9 && !(transport == ALLBLUE_TRANSPORT_SERIAL && count == 10) &&
+         !(transport == ALLBLUE_TRANSPORT_USB && (count == 12 || count == 13)))) {
         raise_java(env, "java/lang/IllegalArgumentException", "Invalid endpoint fields");
         goto done;
     }
@@ -33,7 +34,7 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
         case ALLBLUE_TRANSPORT_BLE: {
             allblue_ble_open_opts_t opts = {
                 .struct_size=sizeof(opts), .device_id=s[0], .service_uuid=s[1], .write_uuid=s[2],
-                .notify_uuid=s[3], .flow_uuid=s[4], .profile=n[0], .write_with_response=n[1],
+                .notify_uuid=s[3], .flow_uuid=s[4], .service_selection_order=(size_t)n[4], .profile=n[0], .write_with_response=n[1],
                 .write_mode=n[2], .override_chunk_size=(size_t)n[3], .custom_flow=parser ? &flow : NULL,
                 .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
             status = core.open_ble(&opts, &ch->handle);
@@ -42,7 +43,7 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
         case ALLBLUE_TRANSPORT_CLASSIC: {
             allblue_classic_open_opts_t opts = {
                 .struct_size=sizeof(opts), .device_id=s[0], .spp_uuid=s[1], .mfi_protocol=s[2],
-                .secure=(uint8_t)n[0], .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
+                .overflow_policy=(size_t)n[1], .secure=(uint8_t)n[0], .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
             status = core.open_classic(&opts, &ch->handle);
             break;
         }
@@ -52,7 +53,7 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
                 .interface_number=n[2], .in_endpoint=n[3], .out_endpoint=n[4], .backend=n[5],
                 .device_id=s[1], .has_configuration_value=n[9] >= 0, .configuration_value=(uint8_t)n[9],
                 .has_alternate_setting=n[10] >= 0, .alternate_setting=(uint8_t)n[10], .detach_kernel_driver=(int8_t)n[11],
-                .android_fd=-1, .open_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
+                .zero_length_in_policy=(size_t)n[12], .android_fd=count == 13 ? n[6] : -1, .open_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
             status = core.open_usb(&opts, &ch->handle);
             break;
         }
@@ -60,7 +61,7 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
             allblue_serial_open_opts_t opts = {
                 .struct_size=sizeof(opts), .path=s[0], .baud_rate=(uint32_t)n[0], .data_bits=(uint8_t)n[1],
                 .parity=(uint8_t)n[2], .stop_bits=(uint8_t)n[3], .flow_control=(uint8_t)n[4],
-                .vid=(uint16_t)n[5], .pid=(uint16_t)n[6], .android_fd=-1, .ring_capacity=(size_t)n[8]};
+                .vid=(uint16_t)n[5], .pid=(uint16_t)n[6], .android_fd=n[9], .ring_capacity=(size_t)n[8]};
             status = core.open_serial(&opts, &ch->handle);
             break;
         }
@@ -116,6 +117,23 @@ done:
     return (jint)count;
 }
 
+void CORE(writeCharacteristic)(JNIEnv *env, jclass type, jlong token, jbyteArray data,
+                              jbyteArray uuid, jint response, jint mode) {
+    REQUIRE_NET(env, ble_write_characteristic, );
+    net_args args = {env, NULL};
+    size_t length = 0;
+    const uint8_t *payload = (const uint8_t *)net_bytes(&args, data, 0, &length);
+    const char *id = net_bytes(&args, uuid, 1, NULL);
+    if (!(*env)->ExceptionCheck(env))
+        check(env, core.ble_write_characteristic(HANDLE(channel, token)->handle, id, response, mode, payload, length), 0);
+    net_done(&args);
+}
+
+void CORE(checkTerminalError)(JNIEnv *env, jclass type, jlong token) {
+    REQUIRE_NET(env, channel_terminal_error, );
+    check(env, core.channel_terminal_error(HANDLE(channel, token)->handle), 0);
+}
+
 jint CORE(state)(JNIEnv *env, jclass type, jlong token) {
     return core.channel_state(HANDLE(channel, token)->handle);
 }
@@ -137,13 +155,15 @@ jlong CORE(watch)(JNIEnv *env, jclass type, jlong token, jobject events, jboolea
 }
 
 jlong CORE(watchPackets)(JNIEnv *env, jclass type, jlong token, jobject events) {
-    if (!core.channel_watch_packets) {
+    if (!core.channel_watch_packet_details && !core.channel_watch_packets) {
         raise_java(env, "java/lang/UnsupportedOperationException", "Native library lacks packet watching");
         return 0;
     }
     subscription *sub = subscribe(env, events);
     if (!sub) return 0;
-    int status = core.channel_watch_packets(HANDLE(channel, token)->handle, on_packet, sub, &sub->id);
+    int status = core.channel_watch_packet_details
+        ? core.channel_watch_packet_details(HANDLE(channel, token)->handle, on_detail, sub, &sub->id)
+        : core.channel_watch_packets(HANDLE(channel, token)->handle, on_packet, sub, &sub->id);
     if (!check(env, status, 0)) { release(env, sub); return 0; }
     return TOKEN(sub);
 }

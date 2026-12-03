@@ -1,6 +1,24 @@
 import CALLBlue
 import Foundation
 
+public struct ClassicDiscoveryOptions: Sendable {
+    public var includeCached: Bool
+    public init(includeCached: Bool = true) { self.includeCached = includeCached }
+}
+
+extension ALLBlue {
+    public static func discover(_ options: ClassicDiscoveryOptions) -> AsyncThrowingStream<ALLBlueDevice, Error> {
+        discovery(nil) { context, pointer in
+            try check(allblue_discover_classic(options.includeCached ? 1 : 0, { context in
+                Unmanaged<CallbackBox<ALLBlueDevice>>.fromOpaque(context!).takeUnretainedValue().complete()
+            }, nil, { raw, context in
+                guard let raw, let value = ALLBlueDevice(raw.pointee) else { return }
+                Unmanaged<CallbackBox<ALLBlueDevice>>.fromOpaque(context!).takeUnretainedValue().receive(value)
+            }, context, &pointer))
+        }
+    }
+}
+
 func snapshot(_ transport: Transport, _ filter: (@Sendable (ALLBlueDevice) -> Bool)?) throws -> [ALLBlueDevice] {
     var list: UnsafeMutablePointer<allblue_device_t>?
     var count = 0
@@ -43,7 +61,7 @@ func discovery(_ filter: (@Sendable (ALLBlueDevice) -> Bool)?,
     AsyncThrowingStream { sink in
         let scan = Scan()
         scan.queue.async {
-            let box = CallbackBox<ALLBlueDevice> { value in
+            let box = CallbackBox<ALLBlueDevice>(complete: { sink.finish() }) { value in
                 if filter?(value) != false { sink.yield(value) }
             }
             let retained = Unmanaged.passRetained(box)

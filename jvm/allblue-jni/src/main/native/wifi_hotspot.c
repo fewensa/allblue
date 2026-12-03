@@ -23,7 +23,7 @@ void NET(current)(JNIEnv *env, jclass type, jobject listener) {
 }
 
 jlong NET(connect)(JNIEnv *env, jclass type, jbyteArray ssid, jboolean prefix, jbyteArray passphrase,
-        jint security, jboolean persistent, jlong timeout, jobject listener) {
+        jint security, jboolean persistent, jlong timeout, jlong cancellation, jobject listener) {
     REQUIRE_NET(env, wifi_connect, 0);
     REQUIRE_NET(env, wifi_session_close, 0);
     if (!has_listener(env, listener)) return 0;
@@ -34,6 +34,7 @@ jlong NET(connect)(JNIEnv *env, jclass type, jbyteArray ssid, jboolean prefix, j
     o.ssid = net_bytes(&args, ssid, 1, NULL);
     o.match_prefix = prefix;
     o.passphrase = net_bytes(&args, passphrase, 1, NULL);
+    o.cancellation = HANDLE(allblue_wifi_cancellation_t, cancellation);
     o.security = security;
     o.persistent = persistent;
     o.timeout_ms = (uint32_t)timeout;
@@ -45,6 +46,17 @@ jlong NET(connect)(JNIEnv *env, jclass type, jbyteArray ssid, jboolean prefix, j
     }
     net_done(&args);
     return TOKEN(session);
+}
+
+jlong NET(newCancellation)(JNIEnv *env, jclass type) {
+    REQUIRE_NET(env, wifi_cancellation_new, 0);
+    return TOKEN(core.wifi_cancellation_new());
+}
+void NET(cancel)(JNIEnv *env, jclass type, jlong token) {
+    core.wifi_cancel(HANDLE(allblue_wifi_cancellation_t, token));
+}
+void NET(freeCancellation)(JNIEnv *env, jclass type, jlong token) {
+    core.wifi_cancellation_free(HANDLE(allblue_wifi_cancellation_t, token));
 }
 
 void NET(closeSession)(JNIEnv *env, jclass type, jlong session) {

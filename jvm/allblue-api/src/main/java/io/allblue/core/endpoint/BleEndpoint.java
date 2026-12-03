@@ -16,6 +16,7 @@ public final class BleEndpoint implements Endpoint {
     private final int overrideChunkSize;
     private final CustomFlowConfig customFlow;
     private final Duration connectTimeout;
+    private final BleServiceSelectionOrder serviceSelectionOrder;
     private final int ringCapacity;
 
     private BleEndpoint(Builder builder) {
@@ -30,6 +31,7 @@ public final class BleEndpoint implements Endpoint {
         overrideChunkSize = builder.overrideChunkSize;
         customFlow = builder.customFlow;
         connectTimeout = Objects.requireNonNull(builder.connectTimeout);
+        serviceSelectionOrder = Objects.requireNonNull(builder.serviceSelectionOrder);
         ringCapacity = builder.ringCapacity;
         if (writeWithResponse < -1 || writeWithResponse > 1) throw new IllegalArgumentException("writeWithResponse");
         if (overrideChunkSize < 0) throw new IllegalArgumentException("overrideChunkSize");
@@ -48,6 +50,7 @@ public final class BleEndpoint implements Endpoint {
     public int overrideChunkSize() { return overrideChunkSize; }
     public CustomFlowConfig customFlow() { return customFlow; }
     public Duration connectTimeout() { return connectTimeout; }
+    public BleServiceSelectionOrder serviceSelectionOrder() { return serviceSelectionOrder; }
     public int ringCapacity() { return ringCapacity; }
 
     public static Builder builder(String deviceId) { return new Builder(deviceId); }
@@ -64,6 +67,7 @@ public final class BleEndpoint implements Endpoint {
         private int overrideChunkSize;
         private CustomFlowConfig customFlow;
         private Duration connectTimeout = Duration.ZERO;
+        private BleServiceSelectionOrder serviceSelectionOrder = BleServiceSelectionOrder.AUTO;
         private int ringCapacity;
 
         private Builder(String deviceId) {
@@ -80,6 +84,7 @@ public final class BleEndpoint implements Endpoint {
         public Builder overrideChunkSize(int value) { overrideChunkSize = value; return this; }
         public Builder customFlow(CustomFlowConfig value) { customFlow = value; return this; }
         public Builder connectTimeout(Duration value) { connectTimeout = value; return this; }
+        public Builder serviceSelectionOrder(BleServiceSelectionOrder value) { serviceSelectionOrder = value; return this; }
         public Builder ringCapacity(int value) { ringCapacity = value; return this; }
         public Builder writeWithResponse(boolean value) { return writeWithResponse(value ? 1 : 0); }
         public BleEndpoint build() { return new BleEndpoint(this); }

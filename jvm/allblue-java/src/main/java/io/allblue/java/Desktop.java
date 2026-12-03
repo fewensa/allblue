@@ -76,11 +76,12 @@ final class Desktop {
             BleEndpoint e = (BleEndpoint)endpoint;
             text = new String[]{e.deviceId(), e.serviceUuid(), e.writeUuid(), e.notifyUuid(), e.flowUuid()};
             options = new int[]{e.profile().code(), e.writeWithResponse(), e.writeMode().code(),
-                    e.overrideChunkSize(), 0, 0, 0, (int)millis(e.connectTimeout()), e.ringCapacity()};
+                    e.overrideChunkSize(), e.serviceSelectionOrder().ordinal(), 0, 0, (int)millis(e.connectTimeout()), e.ringCapacity()};
             config = e.customFlow();
         } else if (endpoint instanceof ClassicEndpoint) {
             ClassicEndpoint e = (ClassicEndpoint)endpoint;
             text[0] = e.deviceId(); text[1] = e.sppUuid(); text[2] = e.mfiProtocol();
+            options[1] = e.overflowPolicy().ordinal();
             options[0] = e.secure() ? 1 : 0;
             options[7] = (int)millis(e.connectTimeout());
             options[8] = e.ringCapacity();
@@ -89,15 +90,15 @@ final class Desktop {
             text[0] = e.serialNumber();
             text[1] = e.deviceId();
             options = new int[]{e.vid(), e.pid(), e.interfaceNumber(), e.inEndpoint(), e.outEndpoint(),
-                    e.backend().ordinal(), 0, (int)millis(e.openTimeout()), e.ringCapacity(),
+                    e.backend().ordinal(), e.androidFd(), (int)millis(e.openTimeout()), e.ringCapacity(),
                     e.configurationValue() == null ? -1 : e.configurationValue(),
                     e.alternateSetting() == null ? -1 : e.alternateSetting(),
-                    e.detachKernelDriver() == null ? 0 : (e.detachKernelDriver() ? 1 : -1)};
+                    e.detachKernelDriver() == null ? 0 : (e.detachKernelDriver() ? 1 : -1), e.zeroLengthInPolicy().ordinal()};
         } else if (endpoint instanceof SerialEndpoint) {
             SerialEndpoint e = (SerialEndpoint)endpoint;
             text[0] = e.path();
             options = new int[]{e.baudRate(), e.dataBits(), e.parity().ordinal(), e.stopBits().ordinal() + 1,
-                    e.flowControl().ordinal(), e.vid(), e.pid(), 0, e.ringCapacity()};
+                    e.flowControl().ordinal(), e.vid(), e.pid(), 0, e.ringCapacity(), e.androidFd()};
         } else throw new IllegalArgumentException("Unknown endpoint type");
         byte[][] utf8 = new byte[text.length][];
         for (int i = 0; i < text.length; i++) {

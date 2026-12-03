@@ -11,6 +11,16 @@ internal sealed class SafeDiscovererHandle(Doorbell events) : SubscriptionHandle
 
 internal sealed unsafe class DiscoveryEvents : EventQueue<DeviceInfo, ALLBlueDevice>
 {
+    internal volatile bool Ended;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static void Complete(nint context)
+    {
+        var events = (DiscoveryEvents)GCHandle.FromIntPtr(context).Target!;
+        events.Ended = true;
+        events.Ring();
+    }
+
     protected override void Store(ref DeviceInfo item, ref FieldWriter fields)
     {
         item.Id = fields.Text(item.Id);
@@ -45,12 +55,15 @@ internal static unsafe class Discovery
         finally { Native.DevicesFree(list, count); }
     }
 
-    internal static SafeDiscovererHandle Start(Transport transport, DiscoveryEvents events)
+    internal static SafeDiscovererHandle Start(Transport transport, DiscoveryEvents events, ClassicDiscoveryOptions? options = null)
     {
         var handle = new SafeDiscovererHandle(events);
         try
         {
-            Errors.Check(Native.Discover(transport, 0, &DiscoveryEvents.Received, handle.Context, out var discoverer));
+            nint discoverer;
+            Errors.Check(options is null ? Native.Discover(transport, 0, &DiscoveryEvents.Received, handle.Context, out discoverer)
+                : Native.DiscoverClassic((byte)(options.IncludeCached ? 1 : 0), &DiscoveryEvents.Complete, 0,
+                    &DiscoveryEvents.Received, handle.Context, out discoverer));
             handle.Attach(discoverer);
             return handle;
         }

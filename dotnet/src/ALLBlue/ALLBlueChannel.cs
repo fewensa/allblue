@@ -110,6 +110,17 @@ public sealed partial class ALLBlueChannel : Stream, IAsyncDisposable
         return bytes.AsSpan(0, TryRead(bytes)).ToArray();
     }
 
+    public unsafe void Write(ReadOnlySpan<byte> buffer, bool? withResponse, string? characteristicUuid = null,
+        WriteMode mode = WriteMode.Default)
+    {
+        using var scope = new OpenChannel();
+        nint uuid = scope.Text(characteristicUuid);
+        fixed (byte* data = buffer)
+            Errors.Check(Native.WriteCharacteristic(handle, uuid, withResponse switch { true => 1, false => 0, null => -1 },
+                mode, data, (nuint)buffer.Length));
+    }
+
+    public void CheckTerminalError() => Errors.Check(Native.TerminalError(handle));
     public void ClearReadBuffer() => Errors.Check(Native.Clear(handle));
     public void SetCustomFlow(CustomFlowConfig? flow) => handle.SetFlow(flow);
     protected override void Dispose(bool disposing)

@@ -31,5 +31,6 @@ public final class UdpProbeSpec {
     public UdpProbeTarget target() { return target; }
     public String host() { return host; }
     public Duration interval() { return interval; }
+    public int localPort() { return responsePort; }
     public int responsePort() { return responsePort; }
 }

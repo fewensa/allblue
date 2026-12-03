@@ -22,6 +22,23 @@ public class AndroidNetVhilTest {
         assertArrayEquals(new String[]{"-3"},
             ALLBlueWifiHotspotBridge.connect("local", false, "", 0, 50));
     }
+    @Test @Config(sdk = 34)
+    public void detailedScanCopiesRadioMeasurements() {
+        Application app = ApplicationProvider.getApplicationContext();
+        ALLBlueAndroid.init(app);
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.NEARBY_WIFI_DEVICES);
+        android.net.wifi.ScanResult ap = new android.net.wifi.ScanResult();
+        ap.SSID = "local";
+        ap.capabilities = "[PSK]";
+        ap.BSSID = "00:11:22:33:44:55";
+        ap.level = -61;
+        ap.frequency = 2412;
+        ap.timestamp = 12345000;
+        shadowOf(ALLBlueNetBridge.radio()).setScanResults(java.util.Collections.singletonList(ap));
+        assertArrayEquals(new String[]{"0", "local", "1", ap.BSSID, "-61", "2412", "12345"},
+                ALLBlueWifiHotspotBridge.scanDetailed(50));
+    }
+
     @Test @Config(sdk = 28)
     public void associationIsGatedByPlatformVersion() {
         assertArrayEquals(new String[]{"-7"},

@@ -57,6 +57,31 @@ public final class ALLBlue {
         return delivery.subscription(() -> CoreNative.stop(token))::run;
     }
 
+    public static WatchSubscription discover(ClassicDiscoveryOptions options, Consumer<ALLBlueDevice> listener,
+            Runnable onComplete, Consumer<Throwable> onError) {
+        // Queue completion behind the last sighting, off the native callback thread.
+        Delivery<Runnable> events = new Delivery<>(Runnable::run);
+        CompletableFuture<Long> registration = new CompletableFuture<>();
+        Runnable stop = events.subscription(() -> CoreNative.stop(registration.join()));
+        try {
+            registration.complete(Desktop.call(() -> CoreNative.discoverClassic(options.includeCached(), new Events() {
+                @Override public void device(DeviceRecord record) {
+                    ALLBlueDevice value = Desktop.device(record);
+                    events.offer(() -> listener.accept(value));
+                }
+                @Override public void complete() {
+                    events.offer(() -> { try { onComplete.run(); } finally { stop.run(); } });
+                }
+            })));
+        } catch (RuntimeException error) {
+            registration.completeExceptionally(error);
+            events.stop();
+            onError.accept(error);
+            return () -> {};
+        }
+        return stop::run;
+    }
+
     /** Delivers ordered device events until cancellation, disconnection, or a terminal failure. */
     public static WatchSubscription discover(Transport transport, Predicate<ALLBlueDevice> filter,
             Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
@@ -64,6 +89,11 @@ public final class ALLBlue {
         Objects.requireNonNull(listener);
         Objects.requireNonNull(onComplete);
         Objects.requireNonNull(onError);
+        if (transport == Transport.CLASSIC) {
+            return discover(new ClassicDiscoveryOptions(), device -> {
+                if (filter == null || filter.test(device)) listener.accept(device);
+            }, onComplete, onError);
+        }
         long handle;
         try { handle = Desktop.call(() -> CoreNative.openDiscovery(transport.code())); }
         catch (RuntimeException error) {

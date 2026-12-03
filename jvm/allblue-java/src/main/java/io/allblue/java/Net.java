@@ -20,7 +20,7 @@ final class Net {
         TcpKeepalive k = e.keepalive();
         return NetNative.openTcp(utf8(e.host()), e.port(), Desktop.millis(e.connectTimeout()), e.noDelay(),
                 k != null, k == null ? 0 : k.idleSeconds(), k == null ? 0 : k.intervalSeconds(),
-                k == null ? 0 : k.retries(), e.receiveBufferSize(), e.sendBufferSize(),
+                k == null ? 0 : k.retries(), e.receiveBufferSize(), e.sendBufferSize(), e.readBufferCapacity(), e.overflowPolicy().ordinal(),
                 utf8(b.interfaceName()), b.interfaceIndex(), utf8(b.localIp()), b.networkHandle());
     }
 
@@ -56,16 +56,17 @@ final class Net {
         Delivery<ALLBlueDevice> delivery = new Delivery<>(listener);
         long token = Desktop.call(() -> NetNative.discover(utf8(b.interfaceName()), b.interfaceIndex(),
                 utf8(b.localIp()), b.networkHandle(), hosts, payloads, fields, services, targets, ports,
-                utf8(options.mdnsDestination()), (names, nums, response, keys, values) -> {
+                utf8(options.mdnsDestination()), options.deduplicateResponses(), (names, nums, response, keys, values) -> {
                     NetworkBinding link = new NetworkBinding(text(names[3]), nums[2], text(names[4]), nums[3]);
                     List<NetDetail.TxtRecord> records = new ArrayList<>();
                     for (int i = 0; i < keys.length; ++i) records.add(new NetDetail.TxtRecord(text(keys[i]), values[i]));
                     NetProtocol protocol = NetProtocol.values()[(int)nums[1]];
                     NetDetail detail = new NetDetail(text(names[0]), (int)nums[0], protocol, link,
-                            text(names[1]), text(names[2]), records, response);
+                            text(names[1]), text(names[2]), records, response, text(names[5]));
                     String scheme = protocol == NetProtocol.TCP ? "tcp://" : "udp://";
                     delivery.offer(new ALLBlueDevice(scheme + detail.host() + ":" + detail.port(),
-                            detail.hostname(), Transport.NET, detail));
+                            detail.serviceInstanceName() == null || detail.serviceInstanceName().isEmpty()
+                                    ? detail.hostname() : detail.serviceInstanceName(), Transport.NET, detail));
                 }));
         return delivery.subscription(() -> CoreNative.stop(token))::run;
     }
