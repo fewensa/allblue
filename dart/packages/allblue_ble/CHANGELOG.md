@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Use the 0.2.1 core with updated Apple CoreBluetooth and Android BLE backends.
+
 ## 0.2.0
 
 - Update the BLE transport to use `allblue_core` 0.2.0.

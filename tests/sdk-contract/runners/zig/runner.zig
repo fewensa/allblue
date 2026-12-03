@@ -98,6 +98,7 @@ const Inbox = struct {
     const Queue = std.fifo.LinearFifo(Item, .Dynamic);
     queue: Queue = Queue.init(std.heap.page_allocator),
     mutex: std.Thread.Mutex = .{},
+    cond: std.Thread.Condition = .{},
 
     fn push(self: *Inbox, bytes: []const u8) void {
         self.report(0, bytes);
@@ -108,12 +109,21 @@ const Inbox = struct {
         defer self.mutex.unlock();
         const copy = std.heap.page_allocator.dupe(u8, bytes) catch @panic("out of memory");
         self.queue.writeItem(.{ .id = id, .bytes = copy }) catch @panic("out of memory");
+        self.cond.broadcast();
     }
 
     fn take(self: *Inbox, id: u8, hex: []const u8) !void {
         self.mutex.lock();
         defer self.mutex.unlock();
-        const item = self.queue.readItem() orelse return error.MissingEvent;
+        var clock = try std.time.Timer.start();
+        while (self.queue.readableLength() == 0) {
+            const remaining = (2 * std.time.ns_per_s) -| clock.read();
+            if (remaining == 0) return error.MissingEvent;
+            self.cond.timedWait(&self.mutex, remaining) catch {
+                if (self.queue.readableLength() == 0) return error.MissingEvent;
+            };
+        }
+        const item = self.queue.readItem().?;
         defer std.heap.page_allocator.free(item.bytes);
         try check(item.id == id);
         try compare(item.bytes, hex);
@@ -339,7 +349,11 @@ const Fixture = struct {
             .WATCH_STATE_OPEN => self.state_watch = try self.channel.?.watchState(self, onState),
             .ASSERT_DISCONNECTED_EVENT => {
                 c.contract_join(p);
-                try check(self.disconnected.load(.acquire));
+                var clock = try std.time.Timer.start();
+                while (!self.disconnected.load(.acquire)) {
+                    if (clock.read() >= 2 * std.time.ns_per_s) return error.MissingEvent;
+                    std.Thread.sleep(std.time.ns_per_ms);
+                }
             },
             .PEER_PUSH_RX, .PEER_PUSH_FLOW => {
                 const b = try decode(&buf, args[0]);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Use the 0.2.1 core and transport packages together for consistent network and radio options across SDKs.
+
 ## 0.2.0
 
 - Update all transport dependencies and the core SDK to 0.2.0.

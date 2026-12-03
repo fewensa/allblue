@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Use the 0.2.1 core with updated BlueZ discovery and lossless backpressure for Classic reads.
+
 ## 0.2.0
 
 - Update the Bluetooth Classic transport to use `allblue_core` 0.2.0.

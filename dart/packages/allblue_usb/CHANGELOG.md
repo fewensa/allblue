@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Use the 0.2.1 core with USB zero-length packet support and preserved packet boundaries on the web.
+
 ## 0.2.0
 
 - Update the USB transport to use `allblue_core` 0.2.0.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Resolve the standalone 0.2.1 HID library. Android consumers can obtain the HID API and native libraries from the public Maven repository.
+
 ## 0.2.0
 
 - Resolve standalone HID native libraries from the v0.2.0 release.

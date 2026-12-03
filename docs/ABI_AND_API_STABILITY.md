@@ -1,7 +1,7 @@
 # ABI and API stability
 
 `ALLBLUE_ABI_VERSION` is the C calling-contract generation. The core library reports it
-through `allblue_abi_version()`. ABI 1 applies to the 0.2.0 headers. Package versions
+through `allblue_abi_version()`. ABI 1 applies to the 0.2.0 and 0.2.1 headers. Package versions
 advance independently of this integer. A compatible addition keeps the ABI version.
 An incompatible calling convention, layout, ownership or lifetime change requires a
 new ABI generation and a migration path.

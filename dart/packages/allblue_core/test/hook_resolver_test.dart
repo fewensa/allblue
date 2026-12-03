@@ -43,13 +43,13 @@ void main() {
     test('maps desktop and mobile OS/architecture pairs accurately', () {
       final linuxX64 = NativeTargetSpec.forTarget(OS.linux, Architecture.x64)!;
       expect(linuxX64.targetId, 'linux-x86_64-gnu');
-      expect(linuxX64.assetName('0.2.0'),
-          'allblue-v0.2.0-linux-x86_64-gnu.tar.gz');
+      expect(linuxX64.assetName('0.2.1'),
+          'allblue-v0.2.1-linux-x86_64-gnu.tar.gz');
       expect(linuxX64.primaryRelativePath, 'lib/liballblue.so');
 
       final winX64 = NativeTargetSpec.forTarget(OS.windows, Architecture.x64)!;
       expect(winX64.targetId, 'windows-x86_64');
-      expect(winX64.assetName('0.2.0'), 'allblue-v0.2.0-windows-x86_64.zip');
+      expect(winX64.assetName('0.2.1'), 'allblue-v0.2.1-windows-x86_64.zip');
       expect(winX64.primaryRelativePath, 'bin/allblue.dll');
 
       final macArm = NativeTargetSpec.forTarget(OS.macOS, Architecture.arm64)!;
@@ -165,7 +165,7 @@ void main() {
 
       // Populate warm verified .complete cache.
       final dest = Directory(
-        p.join(cacheDir.path, 'v0.2.0', 'allblue', target.targetId),
+        p.join(cacheDir.path, 'v0.2.1', 'allblue', target.targetId),
       );
       final libFile = File(p.join(dest.path, 'lib', 'liballblue.so'))
         ..createSync(recursive: true)
@@ -189,14 +189,14 @@ void main() {
         'include/allblue/allblue.h': utf8.encode('// header'),
       });
       final archiveSha = sha256.convert(archiveBytes).toString();
-      final asset = target.assetName('0.2.0');
+      final asset = target.assetName('0.2.1');
 
       var requestCount = 0;
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);
       server.listen((request) {
         requestCount++;
-        if (request.uri.path == '/v0.2.0/$asset') {
+        if (request.uri.path == '/v0.2.1/$asset') {
           request.response
             ..statusCode = HttpStatus.ok
             ..headers.contentLength = archiveBytes.length
@@ -237,7 +237,7 @@ void main() {
       final archiveBytes = _buildTarGz({
         'lib/liballblue.so': utf8.encode('tampered'),
       });
-      final asset = target.assetName('0.2.0');
+      final asset = target.assetName('0.2.1');
 
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);

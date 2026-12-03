@@ -39,6 +39,7 @@ static void compare(const uint8_t *buf, size_t n, const char *hex) {
 }
 typedef struct {
     mtx_t lock;
+    cnd_t cond;
     uint8_t bytes[LIMIT], id;
     size_t len;
 } Inbox;
@@ -48,6 +49,7 @@ static void received(const uint8_t *b, size_t n, void *ctx) {
     CHECK(n <= LIMIT - in->len);
     memcpy(in->bytes + in->len, b, n);
     in->len += n;
+    cnd_broadcast(&in->cond);
     mtx_unlock(&in->lock);
 }
 static void report(uint8_t id, const uint8_t *b, size_t n, void *ctx) {
@@ -58,7 +60,14 @@ static void report(uint8_t id, const uint8_t *b, size_t n, void *ctx) {
 static void take(Inbox *in, const char *hex) {
     uint8_t expected[LIMIT];
     size_t n = decode(hex, expected);
+    struct timespec deadline;
+    CHECK(timespec_get(&deadline, TIME_UTC) == TIME_UTC);
+    deadline.tv_sec += 2;
     mtx_lock(&in->lock);
+    while (in->len < n) {
+        int status = cnd_timedwait(&in->cond, &in->lock, &deadline);
+        CHECK(status == thrd_success || (status == thrd_timedout && in->len >= n));
+    }
     CHECK(n <= in->len && !memcmp(in->bytes, expected, n));
     in->len -= n;
     memmove(in->bytes, in->bytes + n, in->len);
@@ -215,7 +224,11 @@ static void execute(Case *c, char **args) {
         CHECK(!sdk_state_watch(s, state, &c->disconnected));
     } else if (IS("ASSERT_DISCONNECTED_EVENT")) {
         contract_join(p);
-        CHECK(atomic_load(&c->disconnected));
+        double deadline = now() + 2000;
+        while (!atomic_load(&c->disconnected)) {
+            CHECK(now() < deadline);
+            thrd_sleep(&(struct timespec){0, 1000000L}, NULL);
+        }
     } else if (IS("PEER_PUSH_RX")) {
         n = decode(a, b);
         allblue_contract_peer_push_rx(p, b, n);
@@ -349,8 +362,10 @@ int main(int argc, char **argv) {
             atomic_init(&c.net_count, 0);
             atomic_init(&c.disconnected, 0);
             c.sdk = sdk_new();
-            for (size_t i = 0; i < 8; i++)
+            for (size_t i = 0; i < 8; i++) {
                 CHECK(mtx_init(&c.inbox[i].lock, mtx_plain) == thrd_success);
+                CHECK(cnd_init(&c.inbox[i].cond) == thrd_success);
+            }
         } else if (IS("END_CASE")) {
             CHECK(name);
             if (c.closing)
@@ -358,8 +373,10 @@ int main(int argc, char **argv) {
             contract_join(c.peer);
             sdk_free(c.sdk);
             contract_free(c.peer);
-            for (size_t i = 0; i < 8; i++)
+            for (size_t i = 0; i < 8; i++) {
+                cnd_destroy(&c.inbox[i].cond);
                 mtx_destroy(&c.inbox[i].lock);
+            }
             printf("CONTRACT_PASS %s %s %d\n", argv[1], name, assertions);
             free(name);
             name = NULL;
