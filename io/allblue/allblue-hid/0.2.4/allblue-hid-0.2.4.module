@@ -1,0 +1,69 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "io.allblue",
+    "module": "allblue-hid",
+    "version": "0.2.4",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "allblue-hid-0.2.4.jar",
+          "url": "allblue-hid-0.2.4.jar",
+          "size": 9407,
+          "sha512": "0c16242a853d62d76b4cbc9747e167b973dd0f2c037b0fc2f14bf7fc8496cf2bb0b6bc61c874a52e61a86467d4cacbcc78d2886c74c63ceb4357a80e2c60915b",
+          "sha256": "fdd466144863227ac13a2cbc0991bcfaad646f77e48a9cef72bb629d9fc60f0a",
+          "sha1": "376ddaf9fe8150357e2fd2e6338c20063775c2e9",
+          "md5": "91bc2314b9b66d006bd97ff5580a031e"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "dependencies": [
+        {
+          "group": "io.allblue",
+          "module": "allblue-jni",
+          "version": {
+            "requires": "0.2.4"
+          }
+        }
+      ],
+      "files": [
+        {
+          "name": "allblue-hid-0.2.4.jar",
+          "url": "allblue-hid-0.2.4.jar",
+          "size": 9407,
+          "sha512": "0c16242a853d62d76b4cbc9747e167b973dd0f2c037b0fc2f14bf7fc8496cf2bb0b6bc61c874a52e61a86467d4cacbcc78d2886c74c63ceb4357a80e2c60915b",
+          "sha256": "fdd466144863227ac13a2cbc0991bcfaad646f77e48a9cef72bb629d9fc60f0a",
+          "sha1": "376ddaf9fe8150357e2fd2e6338c20063775c2e9",
+          "md5": "91bc2314b9b66d006bd97ff5580a031e"
+        }
+      ]
+    }
+  ]
+}
