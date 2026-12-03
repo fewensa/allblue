@@ -11,6 +11,7 @@ Dolphin is the native network transport for Dart and Flutter. Use `ALLBlueNet` t
 | Capability | Android | iOS | macOS | Windows | Linux | Web |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Opt-in Dart TCP Socket channel** | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 | **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ | — |
 
@@ -44,6 +45,44 @@ Future<Uint8List> exchange(
   }
 }
 ```
+
+## Use a live Dart `Socket` with an ALLBlue channel
+
+On Dart VM and Flutter native targets, import `package:allblue_net/allblue_net_io.dart` to opt in to `DartTcpChannel`. It implements `ALLBlueChannel` and exposes **the same real `dart:io Socket` used for its one TCP connection**. `allblue_net.dart` remains the Web-safe entrypoint; `allblue_net_io.dart` imports `dart:io` and must not be imported by Web code. Use a conditional import in a cross-platform application.
+
+```dart
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:allblue_net/allblue_net_io.dart';
+
+Future<void> useExistingSocket(Socket connectedSocket) async {
+  // Adopt before anyone subscribes to connectedSocket. On successful adoption
+  // the channel owns its inbound subscription and closes the socket.
+  final channel = DartTcpChannel.adopt(connectedSocket);
+  try {
+    final Socket origin = channel.socket; // identical(connectedSocket, origin)
+    origin.setOption(SocketOption.tcpNoDelay, true);
+    print('${origin.remoteAddress.address}:${origin.remotePort}');
+    final reply = channel.readExact(4);
+    await channel.write(Uint8List.fromList([1, 2, 3]));
+    print(await reply);
+  } finally {
+    await channel.close();
+  }
+}
+```
+
+Alternatively, `await DartTcpChannel.connect(host, port, timeout: ..., tcpNoDelay: ..., sourceAddress: ..., sourcePort: ...)` opens and exposes one socket. It uses public `Socket.connect` and `Socket.setOption` APIs. Adoption of an already-listened socket throws `StateError` and leaves that caller-owned socket open. If the factory's connection or setup fails, no channel is returned and any newly opened socket is destroyed.
+
+### Ownership and I/O contract
+
+- The channel is the **sole inbound reader**. Use `read`, `readExact`, `tryRead` or `watch` for inbound bytes. `watch` has independent byte streams and does not steal bytes from reads; `clearReadBuffer` clears only the read track. A caller must not call `socket.listen`, `socket.first`, or another stream consumer after adoption. An existing raw receiver must instead consume channel reads or `watch`. The public Dart Socket stream is single-subscription; exposing the object does not add a second reader.
+- Socket metadata, `setOption(SocketOption.tcpNoDelay, ...)`, supported platform-specific `setRawOption`, and `getRawOption` can be used while the channel is live. Direct `socket.add` plus `await socket.flush()` can be mixed **sequentially** with awaited `channel.write` calls on the same connection. Coordinate overlapping raw and channel writes in the caller; no interleaving order is promised for them. `channel.write` queues channel writes in order and awaits the real `Socket.flush()` future. Flush completion means Dart's outgoing sink has drained to its underlying socket, **not** that the peer received or processed the bytes.
+- `socket.close()` gracefully ends only the outgoing half of the connection. Inbound channel reads continue; later channel writes fail through the Dart sink. `socket.destroy()` aborts both directions and causes the channel to observe disconnect. Prefer `await channel.close()` to finish: it destroys the socket, cancels its subscription, fails pending reads and writes, and is idempotent. Do not independently close or destroy the raw socket while channel I/O is pending. A wrapper that publishes the socket as an `origin` remains responsible for clearing that reference when its device disconnects; observe `watchState()` or close the channel in that wrapper.
+- On peer EOF, buffered final bytes remain readable, then `read` returns an empty list; an incomplete `readExact` fails with `ALLBlueDisconnectedException` and leaves its partial bytes for a later read. On stream error, buffered final bytes remain readable, then reads fail with the original socket error. Active `watch` streams receive that error, and `terminalError` holds it. `watchState` emits `disconnected` for EOF or error. Since the channel owns the raw read subscription, a second socket stream consumer cannot receive that error independently. Socket control or sink calls may themselves throw Dart socket errors.
+- The read track has a 1 MiB default buffer and pauses the socket subscription at the chosen `readBufferCapacity` until reads drain it; this is asynchronous backpressure. Each `watch(queueCapacity: ...)` has its own queue when paused and reports overflow instead of silently dropping bytes. `WriteMode.defaultMode` and `singlePacket` are supported; TCP has no packet boundaries, and `singlePacket` is limited to 65536 bytes. `chunked`, `ivtFf03` and `customFlow` writes, and installing a custom flow parser, throw `ALLBlueUnsupportedException`.
+
+The existing `ALLBlueNet.open(TcpEndpoint(...))` and `ALLBlue.open(...)` paths still use the native FFI transport by default. Its interface or Android network-handle binding, keepalive tuning, socket buffer sizes, and overflow policies are not accepted by the Dart factory. Use the native path when those are required. The native FFI socket cannot be converted into a public Dart `Socket` through supported Dart VM APIs; a second `Socket.connect` would create a different TCP connection.
 
 ## Keep UDP replies separate
 

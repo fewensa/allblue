@@ -1,3 +1,7 @@
+## Unreleased
+
+- Add an opt-in Dart VM TCP channel that exposes and adopts the exact live `Socket`, with explicit single-reader and lifecycle semantics.
+
 ## 0.2.2
 
 - Synchronize package versions for ALLBlue 0.2.2.
