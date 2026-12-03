@@ -27,12 +27,17 @@ compiled = out / "browser.js"
 if "dart-web" in sys.argv[2:]:
     subprocess.run(["dart", "compile", "js", packages, here / "web.dart", "-o", compiled], check=True)
 wasm = os.getenv("ALLBLUE_WASM", dart / "packages/allblue/lib/wasm/allblue_wasm.wasm")
+# Running the VM entry point as a package activates the SDK's packet and DNS native asset hooks.
+if "dart-vm" in sys.argv[2:]:
+    for source in ("runner.dart", "native.dart"):
+        (project / source).write_bytes((here / source).read_bytes())
 for name, command, suffix in [
-        ("dart-vm", ["dart", packages, here / "native.dart"], []),
+        ("dart-vm", ["dart", "run", "native.dart"], []),
         ("dart-web", ["node", here / "web.mjs", compiled], [wasm])]:
     if name not in sys.argv[2:]:
         continue
     path = out / name
-    path.write_text("#!/bin/sh\nexec " + shlex.join(map(str, command)) + ' "$@" '
+    cwd = "cd " + shlex.quote(str(project)) + "\n" if name == "dart-vm" else ""
+    path.write_text("#!/bin/sh\n" + cwd + "exec " + shlex.join(map(str, command)) + ' "$@" '
                     + shlex.join(map(str, suffix)) + "\n")
     path.chmod(0o755)

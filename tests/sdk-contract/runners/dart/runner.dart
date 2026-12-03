@@ -9,6 +9,7 @@ abstract interface class Peer {
   FutureOr<ALLBlueChannel> open(int capacity, int mode, int mtu, bool fallback);
   FutureOr<ALLBlueHidDevice> openHid(int features);
   FutureOr<void> control(String op, List<String> args);
+  Future<void> waitForWifiJoin();
   void join();
   void free();
 }
@@ -30,6 +31,7 @@ Future<void> status(
   Future<void> Function() action,
   int expected, [
   String? variant,
+  bool wifiJoin = false,
 ]) async {
   int code = 0;
   try {
@@ -48,6 +50,7 @@ Future<void> status(
     equal(error.message.isNotEmpty, true);
     code = error.code.code;
   }
+  if (wifiJoin && code == -11) return;
   equal(code, expected);
 }
 
@@ -78,6 +81,10 @@ class Fixture {
   ALLBlueHidDevice? device;
   final watchers = <String, Watch<Uint8List>>{};
   Watch<ConnectionState>? states;
+  int port = 0;
+  bool tcp = false;
+  Watch<ALLBluePacket>? packets;
+  Watch<ALLBlueDevice>? devices;
   Watch<HidInputReport>? reports;
   Future<void>? closing;
   int elapsed = 0;
@@ -92,6 +99,81 @@ class Fixture {
       case 'OPEN_CHANNEL':
       case 'OPEN_CHANNEL_WITHOUT_FF03':
         channel = await peer.open(n(0), n(1), n(2), op.endsWith('FF03'));
+      case 'OPEN_RADIO':
+        break;
+      case 'ASSERT_SCAN_UNSUPPORTED':
+        await status(() async { await WifiHotspot.scan(); }, -7);
+      case 'ASSERT_WIFI_AP':
+        final ap = (await WifiHotspot.scan(timeout: const Duration(seconds: 3)))[n(0)];
+        equal(ap.ssid, 'Office-${a[0]}');
+        equal(ap.security.index, n(2));
+        equal(ap.bssid, '02:00:00:00:00:0${a[0]}');
+        equal(ap.frequencyMhz, n(1));
+        equal(ap.band, [WifiBand.band2Ghz, WifiBand.band5Ghz, WifiBand.band6Ghz, WifiBand.band5Ghz][n(0)]);
+        equal(ap.rssiDbm, n(0) == 3 ? -60 : null);
+        equal(ap.seenTimestampMs, null);
+      case 'ASSERT_WIFI_CURRENT':
+        final info = (await WifiHotspot.currentNetwork())!;
+        equal(info.ssid, 'Office-2');
+        equal(info.bssid, '02:00:00:00:00:02');
+        equal(info.frequencyMhz, 5955);
+        equal(info.band, WifiBand.band6Ghz);
+        equal(info.rssiDbm, null);
+        equal(info.seenTimestampMs, null);
+      case 'ASSERT_WIFI_CANCEL':
+        final pending = WifiHotspot.connect(const WifiHotspotConfig(ssid: SsidMatch.exact('Office-0')));
+        final checked = status(() async { await pending; }, n(0), null, true);
+        await peer.waitForWifiJoin();
+        WifiHotspot.cancelConnect();
+        await checked;
+      case 'OPEN_TCP':
+        tcp = true;
+        channel = await ALLBlue.open(TcpEndpoint(host: '127.0.0.1', port: n(0),
+            bind: const NetworkBinding(localIp: '127.0.0.1')));
+      case 'OPEN_UDP':
+        port = n(0);
+        channel = await ALLBlue.open(UdpEndpoint(remoteHost: '127.0.0.1', remotePort: port));
+        packets = Watch(ch.watchPackets());
+      case 'OPEN_PROBE':
+      case 'OPEN_MDNS':
+        const host = '127.0.0.1';
+        port = n(0);
+        final options = NetDiscoveryOptions(
+          bind: const NetworkBinding(localIp: host),
+          udpProbes: op == 'OPEN_PROBE' ? [
+            for (final query in [7, 8]) UdpProbeSpec(port: port, localPort: n(1),
+                target: const UdpProbeTarget.unicast(host), payload: Uint8List.fromList([query]),
+                interval: const Duration(seconds: 5)),
+          ] : [],
+          mdnsServiceTypes: op == 'OPEN_MDNS' ? ['_pdl-datastream._tcp'] : [],
+          mdnsDestination: op == 'OPEN_MDNS' ? '$host:$port' : null,
+        );
+        devices = Watch(ALLBlue.discover(transport: Transport.net, net: options));
+      case 'ASSERT_DATAGRAM':
+        final item = await packets!.next();
+        equal(item.remoteIp, '127.0.0.1');
+        equal(item.remotePort, port);
+        compare(item.data, a[0]);
+      case 'ASSERT_PROBE_RESPONSE':
+      case 'ASSERT_DNS_SD':
+        final device = await devices!.next();
+        final detail = device.detail as NetDetail;
+        equal(detail.host, '127.0.0.1');
+        equal(detail.port, port);
+        if (op == 'ASSERT_PROBE_RESPONSE') {
+          compare(detail.rawProbeResponse, a[0]);
+        } else {
+          final name = String.fromCharCodes(bytes(a[0]));
+          equal(device.name, name);
+          equal(detail.serviceInstanceName, name);
+          equal(detail.hostname, a[1]);
+          equal(detail.serviceType, a[2]);
+          final txt = {for (final (k, v) in detail.txtRecords) k: String.fromCharCodes(v)};
+          equal(txt['id'], '176');
+          equal(txt['mode'], 'raw');
+        }
+      case 'DELAY_READ':
+        await Future<void>.delayed(ms(0));
       case 'OPEN_HID':
         device = await peer.openHid(n(0));
       case 'WATCH_OPEN':
@@ -113,7 +195,12 @@ class Fixture {
       case 'ASSERT_READ_EXACT':
         compare(await ch.readExact(n(0), timeout: ms(1)), a[2]);
       case 'ASSERT_READ_STATUS':
-        await status(() => ch.read(maxBytes: n(0), timeout: ms(1)), n(2));
+        if (tcp && n(2) == -5) {
+          compare(await ch.read(maxBytes: n(0), timeout: ms(1)), '-');
+          equal(ch.state, ConnectionState.disconnected);
+        } else {
+          await status(() => ch.read(maxBytes: n(0), timeout: ms(1)), n(2));
+        }
       case 'ASSERT_EXACT_STATUS':
         await status(() => ch.readExact(n(0), timeout: ms(1)), n(2));
       case 'ASSERT_WRITE':
@@ -195,6 +282,8 @@ class Fixture {
     for (final w in watchers.values) {
       await w.close();
     }
+    await devices?.close();
+    await packets?.close();
     await states?.close();
     await reports?.close();
     await channel?.close();

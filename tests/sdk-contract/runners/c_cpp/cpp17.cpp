@@ -6,6 +6,7 @@ using namespace allblue;
 using namespace std::chrono;
 int sdk_net_transport(void) { return static_cast<int>(Transport::Net); }
 struct Sdk {
+    DiscoverSubscription scan;
     Channel ch;
     hid::ALLBlueHidDevice hid;
     WatchSubscription watch[8], state;
@@ -45,6 +46,71 @@ static int failed(const Error &e) {
 
 Sdk *sdk_new() { return new Sdk; }
 void sdk_free(Sdk *s) { delete s; }
+int sdk_open_udp(Sdk *s, uint16_t port, allblue_packet_detail_fn callback, void *ctx) {
+    UdpEndpoint ep("127.0.0.1", port);
+    auto open = [&]() -> int { TAKE(s->ch =, ALLBlue::open, ep) };
+    if (int status = open()) return status;
+    TAKE(s->watch[0] =, s->ch.watch_packet_details, [=](const auto &p) { callback(&p, ctx); })
+}
+int sdk_discover(Sdk *s, uint16_t port, uint16_t local, void *ctx) {
+    NetDiscoveryConfig cfg;
+    NetworkBinding bind;
+    bind.local_ip = "127.0.0.1";
+    cfg.bind = bind;
+    if (local) {
+        for (uint8_t q : {7, 8})
+            cfg.udp_probes.push_back({UdpProbeTarget::Unicast, bind.local_ip, port, {q}, seconds(5), local});
+    } else {
+        cfg.mdns_destination = bind.local_ip + ":" + std::to_string(port);
+        cfg.mdns_service_types.push_back("_pdl-datastream._tcp");
+    }
+    auto found = [ctx](const NetDetail &d) {
+        if (!d.service_type) {
+            net_payload(ctx, d.host.c_str(), d.port, d.raw_probe_response.data(), d.raw_probe_response.size());
+            return;
+        }
+        bool id = false, mode = false;
+        for (const auto &r : d.txt_records) {
+            const std::string value(r.second.begin(), r.second.end());
+            id |= r.first == "id" && value == "176";
+            mode |= r.first == "mode" && value == "raw";
+        }
+        net_service(ctx, d.host.c_str(), d.port, d.service_instance_name.value_or("").c_str(),
+                    d.hostname.value_or("").c_str(), d.service_type->c_str(), id && mode);
+    };
+    TAKE(s->scan =, ALLBlue::discover_net, cfg, found)
+}
+static bool radio_matches(const WifiRadioInfo &r, const std::string &bssid, unsigned mhz, int band, bool has_signal = false) {
+    return r.bssid == bssid && r.frequency_mhz == mhz && static_cast<int>(r.band) == band &&
+           (has_signal ? r.rssi_dbm == -60 : !r.rssi_dbm) && !r.seen_timestamp_ms;
+}
+int sdk_wifi_ap(int index, int mhz, int security) {
+    auto result = WifiHotspot::scan_access_points_nothrow(seconds(3));
+    if (!result.ok()) return false;
+    const auto &ap = result.value().at(static_cast<size_t>(index));
+    const int bands[] = {1, 2, 3, 2};
+    return ap.ssid == "Office-" + std::to_string(index) && static_cast<int>(ap.security) == security &&
+           radio_matches(ap.radio, "02:00:00:00:00:0" + std::to_string(index), mhz, bands[index], security == 3);
+}
+int sdk_wifi_current(void) {
+    auto result = WifiHotspot::current_network_nothrow();
+    if (!result.ok() || !result.value()) return false;
+    const auto &info = *result.value();
+    return info.ssid == "Office-2" && radio_matches(info.radio, "02:00:00:00:00:02", 5955, 3);
+}
+int sdk_wifi_connect(allblue_wifi_cancellation_t *token) {
+    WifiHotspotConfig config;
+    config.ssid = "Office-0";
+    config.cancellation = token;
+    config.timeout = seconds(5);
+    auto result = WifiHotspot::connect_nothrow(config);
+    return result.ok() ? 0 : failed(result.error());
+}
+int sdk_open_tcp(Sdk *s, uint16_t port) {
+    TcpEndpoint ep("127.0.0.1", port);
+    ep.bind.local_ip = ep.host;
+    TAKE(s->ch =, ALLBlue::open, ep)
+}
 int sdk_open(Sdk *s, Peer *p, int cap, int mode) {
     CustomEndpoint ep(contract_table(p), cap, static_cast<WriteMode>(mode));
     TAKE(s->ch =, ALLBlue::open, ep)

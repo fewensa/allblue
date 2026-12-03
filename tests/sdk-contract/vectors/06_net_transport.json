@@ -1,6 +1,68 @@
 {
   "suite": "net_transport",
   "cases": [
+    {"id": "tcp_bound_binary_echo", "requires_capability": "native_net", "steps": [
+      {"op":"open_tcp","peer":"echo"},
+      {"op":"assert_write","hex":"001bff0d0a","status":0},
+      {"op":"assert_read_exact","length":5,"timeout_ms":3000,"expect_hex":"001bff0d0a"}
+    ]},
+    {"id": "tcp_delayed_reader_lossless", "requires_capability": "native_net", "steps": [
+      {"op":"open_tcp","peer":"burst"},
+      {"op":"assert_write","hex":"001bff0d0a","status":0},
+      {"op":"delay_read","delay_ms":150},
+      {"op":"assert_burst","length":262144}
+    ]},
+    {"id": "tcp_fin_terminal", "requires_capability": "native_net", "steps": [
+      {"op":"open_tcp","peer":"fin"},
+      {"op":"assert_write","hex":"001bff0d0a","status":0},
+      {"op":"assert_read_status","length":1,"timeout_ms":3000,"status":-5}
+    ]},
+    {"id": "tcp_reset_terminal", "requires_capability": "native_net", "steps": [
+      {"op":"open_tcp","peer":"reset"},
+      {"op":"assert_write","hex":"001bff0d0a","status":0},
+      {"op":"assert_read_status","length":1,"timeout_ms":3000,"status":-9}
+    ]},
+    {"id": "udp_packet_boundaries_and_sender", "requires_capability": "native_net", "steps": [
+      {"op":"open_udp"},
+      {"op":"assert_write","hex":"001bff","status":0},
+      {"op":"assert_write","hex":"0102030d0a","status":0},
+      {"op":"write_counting_datagram","length":1472},
+      {"op":"assert_datagram","hex":"001bff"},
+      {"op":"assert_datagram","hex":"0102030d0a"},
+      {"op":"assert_counting_datagram","length":1472}
+    ]},
+    {"id": "udp_shared_local_port_responses", "requires_capability": "native_net", "steps": [
+      {"op":"open_probe"},
+      {"op":"assert_probe_response","hex":"00"},
+      {"op":"assert_probe_response","hex":"01020304"}
+    ]},
+    {"id": "mdns_office_unit", "requires_capability": "native_net", "steps": [
+      {"op":"open_mdns"},
+      {"op":"assert_dns_sd","instance_hex":"4f666669636520556e6974","hostname":"office.local","service_type":"_pdl-datastream._tcp"}
+    ]},
+    {"id": "wifi_scan_and_current", "requires_capability": "desktop_radio", "steps": [
+      {"op":"open_radio"},
+      {"op":"assert_wifi_ap","index":0,"frequency_mhz":2412,"security":0},
+      {"op":"assert_wifi_ap","index":1,"frequency_mhz":5180,"security":1},
+      {"op":"assert_wifi_ap","index":2,"frequency_mhz":5955,"security":2},
+      {"op":"assert_wifi_current"}
+    ]},
+    {"id": "wifi_inflight_cancel", "requires_capability": "desktop_radio", "steps": [
+      {"op":"open_radio"},
+      {"op":"assert_wifi_cancel","code":-11}
+    ]},
+    {"id": "wifi_unsupported_security", "requires_capability": "extended_security", "steps": [
+      {"op":"open_radio"},
+      {"op":"assert_wifi_ap","index":3,"frequency_mhz":5180,"security":3}
+    ]},
+    {"id": "wifi_miniapp_scan_current_cancel", "requires_capability": "miniapp_radio", "steps": [
+      {"op":"open_radio"},
+      {"op":"assert_miniapp_radio"}
+    ]},
+    {"id": "wifi_web_scan_unsupported", "requires_capability": "web_scan", "steps": [
+      {"op":"open_radio"},
+      {"op":"assert_scan_unsupported"}
+    ]},
     {"id": "net_transport_wire_code", "steps": [
       {"op":"open_channel","ring_capacity":64,"write_mode":"default","max_packet_size":64},
       {"op":"assert_net_transport","code":5}

@@ -35,6 +35,18 @@ fn status(value: anytype, expected: []const u8) !void {
 const Op = enum {
     OPEN_CHANNEL,
     OPEN_CHANNEL_WITHOUT_FF03,
+    OPEN_UDP,
+    OPEN_PROBE,
+    OPEN_MDNS,
+    ASSERT_DATAGRAM,
+    ASSERT_PROBE_RESPONSE,
+    ASSERT_DNS_SD,
+    OPEN_RADIO,
+    ASSERT_WIFI_AP,
+    ASSERT_WIFI_CURRENT,
+    ASSERT_WIFI_CANCEL,
+    OPEN_TCP,
+    DELAY_READ,
     OPEN_HID,
     WATCH_OPEN,
     WATCH_CLOSE,
@@ -120,6 +132,12 @@ const Fixture = struct {
     closer: ?std.Thread = null,
     watches: [8]?ab.WatchSubscription = @splat(null),
     inbox: [8]Inbox = @splat(.{}),
+    port: u16 = 0,
+    packet_watch: ?ab.PacketWatcher = null,
+    scan: ?ab.DiscoverSubscription = null,
+    found: [2]?ab.Device = .{ null, null },
+    next_found: usize = 0,
+    net_count: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
     state_watch: ?ab.WatchSubscription = null,
     hid_watch: ?hid.HidWatchSubscription = null,
     disconnected: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
@@ -127,16 +145,55 @@ const Fixture = struct {
 
     fn finish(self: *Fixture) void {
         if (self.closer) |t| t.join();
-        if (self.peer) |p| {
-            c.contract_join(p);
-            for (&self.watches) |*watch| if (watch.*) |*w| w.cancel();
-            if (self.state_watch) |*s| s.cancel();
-            if (self.hid_watch) |*w| w.cancel();
-            if (self.device) |*d| d.close();
-            if (self.channel) |*ch| ch.close();
-            c.contract_free(p);
-            for (&self.inbox) |*inbox| inbox.deinit();
+        if (self.peer) |p| c.contract_join(p);
+        for (&self.watches) |*watch| if (watch.*) |*w| w.cancel();
+        if (self.state_watch) |*s| s.cancel();
+        if (self.hid_watch) |*w| w.cancel();
+        if (self.packet_watch) |*w| w.cancel();
+        if (self.scan) |*s| s.cancel();
+        for (self.found) |item| if (item) |dev| dev.deinit(std.heap.page_allocator);
+        if (self.device) |*d| d.close();
+        if (self.channel) |*ch| ch.close();
+        c.contract_free(self.peer);
+        for (&self.inbox) |*inbox| inbox.deinit();
+    }
+
+    fn packet(self: *Fixture, item: ab.Packet) void {
+        if (item.remote_port != self.port or !eql(u8, item.remote_ip orelse "", "127.0.0.1"))
+            @panic("Wrong datagram sender");
+        self.inbox[0].push(item.data);
+        _ = self.net_count.fetchAdd(1, .release);
+    }
+
+    fn discovered(self: *Fixture, dev: ab.Device) void {
+        const i = self.net_count.load(.acquire);
+        self.found[i] = dev.clone(std.heap.page_allocator) catch @panic("Cannot copy device");
+        _ = self.net_count.fetchAdd(1, .release);
+    }
+
+    fn waitNext(self: *Fixture) !usize {
+        var clock = try std.time.Timer.start();
+        const i = self.next_found;
+        while (self.net_count.load(.acquire) <= i) {
+            if (clock.read() > 3 * std.time.ns_per_s) return error.MissingEvent;
+            std.Thread.sleep(std.time.ns_per_ms);
         }
+        self.next_found += 1;
+        return i;
+    }
+
+    fn cancelJoin(token: ab.WifiConnectToken) void {
+        const path = std.posix.getenv("CONTRACT_WIFI_PENDING") orelse @panic("Missing radio fixture");
+        var clock = std.time.Timer.start() catch @panic("Missing timer");
+        while (true) {
+            std.fs.cwd().access(path, .{}) catch {
+                if (clock.read() > 3 * std.time.ns_per_s) @panic("Wi-Fi join never started");
+                std.Thread.sleep(5 * std.time.ns_per_ms);
+                continue;
+            };
+            break;
+        }
+        token.cancel();
     }
 
     fn onState(self: *Fixture, state: ab.ConnectionState) void {
@@ -168,6 +225,98 @@ const Fixture = struct {
                 try check(c.allblue_contract_peer_open(try number(usize, args[0]), mode, try number(usize, args[2]), &self.peer, &raw) == 0);
                 self.channel = .{ .raw = @ptrCast(raw.?) };
             },
+            .OPEN_RADIO => {},
+            .ASSERT_WIFI_AP => {
+                const alloc = std.heap.page_allocator;
+                const aps = try ab.WifiHotspot.scanAccessPoints(alloc, 3000);
+                defer ab.WifiHotspot.freeAccessPoints(alloc, aps);
+                const i = try number(usize, args[0]);
+                const ap = aps[i];
+                var ssid: [16]u8 = undefined;
+                var bssid: [24]u8 = undefined;
+                try check(eql(u8, ap.ssid, try std.fmt.bufPrint(&ssid, "Office-{d}", .{i})));
+                try check(eql(u8, ap.bssid.?, try std.fmt.bufPrint(&bssid, "02:00:00:00:00:0{d}", .{i})));
+                try check(@intFromEnum(ap.security) == try number(i32, args[2]));
+                try check(ap.frequency_mhz == try number(u32, args[1]));
+                try check(@intFromEnum(ap.band) == ([_]u8{1, 2, 3, 2})[i]);
+                try check(ap.rssi_dbm == (if (i == 3) @as(?i16, -60) else null) and ap.seen_timestamp_ms == null);
+            },
+            .ASSERT_WIFI_CURRENT => {
+                const alloc = std.heap.page_allocator;
+                const info = (try ab.WifiHotspot.currentNetwork(alloc)) orelse return error.MissingNetwork;
+                defer info.deinit(alloc);
+                try check(eql(u8, info.ssid, "Office-2") and eql(u8, info.bssid.?, "02:00:00:00:00:02"));
+                try check(info.frequency_mhz == 5955 and @intFromEnum(info.band) == 3);
+                try check(info.rssi_dbm == null and info.seen_timestamp_ms == null);
+            },
+            .ASSERT_WIFI_CANCEL => {
+                const token = try ab.WifiConnectToken.init();
+                defer token.deinit();
+                const signal = try std.Thread.spawn(.{}, cancelJoin, .{token});
+                defer signal.join();
+                if (ab.WifiHotspot.connect(std.heap.page_allocator, .{ .ssid = .{ .exact = "Office-0" },
+                    .timeout_ms = 5000, .cancellation = token })) |joined| {
+                    var session = joined;
+                    try session.close();
+                    return error.JoinNotCancelled;
+                } else |err| {
+                    const expected = if (try number(i32, args[0]) == -5) "Disconnected" else "Cancelled";
+                    try check(eql(u8, @errorName(err), expected) or eql(u8, @errorName(err), "Cancelled"));
+                }
+            },
+            .OPEN_TCP => {
+                self.channel = try ab.open(.{ .tcp = .{
+                    .host = "127.0.0.1", .port = try number(u16, args[0]), .bind = .{ .local_ip = "127.0.0.1" },
+                } });
+            },
+            .OPEN_UDP => {
+                self.port = try number(u16, args[0]);
+                self.channel = try ab.open(.{ .udp = .{ .remote_host = "127.0.0.1", .remote_port = self.port } });
+                self.packet_watch = try self.channel.?.watchPackets(self, packet);
+            },
+            .OPEN_PROBE, .OPEN_MDNS => {
+                self.port = try number(u16, args[0]);
+                const host = "127.0.0.1";
+                var opts = ab.NetDiscoveryOptions{ .bind = .{ .local_ip = host } };
+                var dest: [32]u8 = undefined;
+                var probes: [2]ab.UdpProbeSpec = undefined;
+                if (op == .OPEN_PROBE) {
+                    for (&probes, [_][]const u8{ &.{7}, &.{8} }) |*probe, query| {
+                        probe.* = .{ .target = .{ .unicast = host }, .port = self.port,
+                            .payload = query, .local_port = try number(u16, args[1]), .interval_ms = 5000 };
+                    }
+                    opts.udp_probes = &probes;
+                } else {
+                    opts.mdns_destination = try std.fmt.bufPrintZ(&dest, "{s}:{d}", .{ host, self.port });
+                    opts.mdns_service_types = &.{"_pdl-datastream._tcp"};
+                }
+                self.scan = try ab.discoverNet(std.heap.page_allocator, opts, self, discovered);
+            },
+            .ASSERT_DATAGRAM => {
+                _ = try self.waitNext();
+                try self.inbox[0].take(0, args[0]);
+            },
+            .ASSERT_PROBE_RESPONSE, .ASSERT_DNS_SD => {
+                const index = try self.waitNext();
+                const dev = self.found[index].?;
+                const detail = dev.detail.net;
+                try check(detail.port == self.port and eql(u8, detail.host, "127.0.0.1"));
+                if (op == .ASSERT_PROBE_RESPONSE) {
+                    try compare(detail.raw_probe_response, args[0]);
+                } else {
+                    try compare(dev.name.?, args[0]);
+                    try compare(detail.service_instance_name.?, args[0]);
+                    try check(eql(u8, detail.hostname.?, args[1]) and eql(u8, detail.service_type.?, args[2]));
+                    var has_id = false;
+                    var has_mode = false;
+                    for (detail.txt_records) |txt| {
+                        if (eql(u8, std.mem.span(txt.key), "id")) has_id = eql(u8, txt.value(), "176");
+                        if (eql(u8, std.mem.span(txt.key), "mode")) has_mode = eql(u8, txt.value(), "raw");
+                    }
+                    try check(has_id and has_mode);
+                }
+            },
+            .DELAY_READ => std.Thread.sleep(try number(u64, args[0]) * std.time.ns_per_ms),
             .OPEN_HID => {
                 self.peer = c.contract_new(0);
                 var raw: ?*c.allblue_hid_device_t = null;

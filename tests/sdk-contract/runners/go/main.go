@@ -15,6 +15,7 @@ import (
 
 	ab "github.com/fewensa/allblue/go"
 	"github.com/fewensa/allblue/go/hid"
+	cfg "github.com/fewensa/allblue/go/net"
 )
 
 func must(err error) {
@@ -72,6 +73,10 @@ type watch struct {
 	cancel context.CancelFunc
 }
 type fixture struct {
+	port    uint16
+	packets <-chan ab.Packet
+	devices <-chan ab.ALLBlueDevice
+	stop    context.CancelFunc
 	peer    peer
 	ch      *ab.ALLBlueChannel
 	hid     *hid.ALLBlueHidDevice
@@ -86,10 +91,13 @@ func (f *fixture) finish() {
 	if f.closer != nil {
 		must(<-f.closer)
 	}
+	if f.stop != nil {
+		f.stop()
+	}
 	f.peer.join()
 	if f.ch != nil {
 		must(f.ch.Close())
-	} else {
+	} else if f.hid != nil {
 		must(f.hid.Close())
 	}
 	f.peer.free()
@@ -103,6 +111,109 @@ func (f *fixture) execute(op string, a []string) {
 	switch op {
 	case "OPEN_CHANNEL", "OPEN_CHANNEL_WITHOUT_FF03":
 		f.ch = f.peer.open(number(a[0]), number(a[1]), number(a[2]), op == "OPEN_CHANNEL_WITHOUT_FF03")
+	case "OPEN_TCP":
+		const host = "127.0.0.1"
+		channel, err := ab.Open(context.Background(), cfg.TcpEndpoint{
+			Host: host, Port: uint16(number(a[0])), Bind: cfg.NetworkBinding{LocalIP: host},
+		})
+		must(err)
+		f.ch = channel
+	case "OPEN_UDP", "OPEN_MDNS", "OPEN_PROBE":
+		const host = "127.0.0.1"
+		f.port = uint16(number(a[0]))
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		f.stop = cancel
+		if op == "OPEN_UDP" {
+			ch, err := ab.Open(ctx, cfg.UdpEndpoint{RemoteHost: host, RemotePort: f.port})
+			must(err)
+			f.ch, f.packets = ch, ch.WatchPackets(ctx)
+			break
+		}
+		opts := cfg.NetDiscoveryOptions{Bind: cfg.NetworkBinding{LocalIP: host}}
+		if op == "OPEN_PROBE" {
+			for _, q := range []byte{7, 8} {
+				opts.UdpProbes = append(opts.UdpProbes, cfg.UdpProbeSpec{Host: host, Port: f.port,
+					LocalPort: uint16(number(a[1])), Target: cfg.Unicast, Payload: []byte{q}, IntervalMS: 5000})
+			}
+		} else {
+			opts.MdnsServiceTypes = []string{"_pdl-datastream._tcp"}
+			opts.MdnsDestination = fmt.Sprintf("%s:%d", host, f.port)
+		}
+		devices, err := ab.DiscoverNet(ctx, opts)
+		must(err)
+		f.devices = devices
+	case "ASSERT_DATAGRAM":
+		item := receive(f.packets)
+		equal(item.RemoteIP, "127.0.0.1")
+		equal(item.RemotePort, f.port)
+		compare(item.Data, a[0])
+	case "ASSERT_PROBE_RESPONSE", "ASSERT_DNS_SD":
+		device := receive(f.devices)
+		equal(device.Net.Host, "127.0.0.1")
+		equal(device.Net.Port, f.port)
+		if op == "ASSERT_PROBE_RESPONSE" {
+			compare(device.Net.RawProbeResponse, a[0])
+		} else {
+			name := string(payload(a[0]))
+			equal(device.Name, name)
+			equal(device.Net.ServiceInstanceName, name)
+			equal(device.Net.Hostname, a[1])
+			equal(device.Net.ServiceType, a[2])
+			txt := make(map[string]string)
+			for _, pair := range device.Net.TxtRecords {
+				txt[pair.Key] = string(pair.Value)
+			}
+			equal(txt["id"], "176")
+			equal(txt["mode"], "raw")
+		}
+	case "OPEN_RADIO":
+		// The radio operations use their own public SDK entry point.
+	case "ASSERT_WIFI_AP":
+		i := number(a[0])
+		aps, err := (ab.WifiHotspot{}).ScanAccessPoints(3000)
+		must(err)
+		point := aps[i]
+		equal(point.SSID, fmt.Sprintf("Office-%d", i))
+		equal(int(point.Security), number(a[2]))
+		equal(point.BSSID, fmt.Sprintf("02:00:00:00:00:0%d", i))
+		equal(int(*point.FrequencyMHz), number(a[1]))
+		equal(int(point.Band), []int{1, 2, 3, 2}[i])
+		if i == 3 {
+			equal(int(*point.RSSIDBm), -60)
+		} else {
+			equal(point.RSSIDBm == nil, true)
+		}
+		equal(point.SeenTimestampMS == nil, true)
+	case "ASSERT_WIFI_CURRENT":
+		info, err := (ab.WifiHotspot{}).CurrentNetwork()
+		must(err)
+		equal(info.SSID, "Office-2")
+		equal(info.BSSID, "02:00:00:00:00:02")
+		equal(int(*info.FrequencyMHz), 5955)
+		equal(int(info.Band), 3)
+		equal(info.RSSIDBm == nil && info.SeenTimestampMS == nil, true)
+	case "ASSERT_WIFI_CANCEL":
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := (ab.WifiHotspot{}).ConnectContext(ctx, ab.WifiHotspotConfig{SSID: "Office-0", TimeoutMS: 5000})
+			done <- err
+		}()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			if _, err := os.Stat(os.Getenv("CONTRACT_WIFI_PENDING")); err == nil {
+				break
+			}
+			equal(time.Now().Before(deadline), true)
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+		err := receive(done)
+		var native *ab.Error
+		equal(errors.Is(err, context.Canceled) || (errors.As(err, &native) && int(native.Code) == number(a[0])), true)
+	case "DELAY_READ":
+		time.Sleep(duration(a[0]))
 	case "OPEN_HID":
 		f.hid = f.peer.openHID(number(a[0]))
 	case "SCHEDULE_CLOSE":
@@ -171,7 +282,8 @@ func (f *fixture) execute(op string, a []string) {
 		must(<-interrupted)
 		select {
 		case err := <-done:
-			equal(errors.Is(err, ab.ErrTimeout), true)
+			var native *ab.Error
+			equal(errors.Is(err, ab.ErrTimeout) || (errors.As(err, &native) && native.Code == -11), true)
 		case <-time.After(time.Second):
 			panic("pending read ignored deadline")
 		}

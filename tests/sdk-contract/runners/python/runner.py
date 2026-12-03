@@ -1,6 +1,7 @@
 """Execute one compiled transcript through the public channel and HID bindings."""
 import asyncio
 import inspect
+import os
 import sys
 import time
 from pathlib import Path
@@ -8,6 +9,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import AsyncExitStack
 
 from allblue import WifiAccessPoint, WifiBand, WifiSecurity, errors
+from allblue.net import TcpEndpoint, NetworkBinding, open_tcp, async_open_tcp
+from allblue.net import UdpEndpoint, open_udp, async_open_udp, discover_net, async_discover_net
+from allblue.net_types import NetDiscoveryOptions, UdpProbeSpec, UdpProbeTarget
+from allblue import WifiHotspot, AsyncWifiHotspot, WifiConnectToken, WifiHotspotConfig
 from allblue.channel import AsyncChannel
 from allblue.types import ConnectionState, CustomFlowConfig, FlowDecision, Transport, WriteMode
 from peer import hid_peer, open_channel, open_hid, output, packet, peer, profile
@@ -67,6 +72,9 @@ class Case:
             await self.resources.aclose()
             lib.contract_free(self.p)
 
+        else:
+            await self.resources.aclose()
+
     async def next(self, watcher):
         if self.asynchronous:
             return await asyncio.wait_for(watcher.__anext__(), 1)
@@ -84,6 +92,84 @@ class Case:
                 self.ch = await self.resources.enter_async_context(AsyncChannel(channel))
             else:
                 self.ch = self.resources.enter_context(channel)
+        elif op == "OPEN_TCP":
+            ep = TcpEndpoint("127.0.0.1", int(args[0]), bind=NetworkBinding(local_ip="127.0.0.1"))
+            if self.asynchronous:
+                self.ch = await self.resources.enter_async_context(await async_open_tcp(ep))
+            else:
+                self.ch = self.resources.enter_context(open_tcp(ep))
+        elif op == "OPEN_RADIO":
+            self.radio = AsyncWifiHotspot if self.asynchronous else WifiHotspot
+        elif op == "ASSERT_WIFI_AP":
+            i, mhz, security = map(int, args)
+            points = await result(self.radio.scan_access_points, 3)
+            point = next(p for p in points if p.ssid == f"Office-{i}")
+            equal((point.bssid, point.frequency_mhz, point.band, point.security, point.rssi_dbm,
+                   point.seen_timestamp_ms), (f"02:00:00:00:00:0{i}", mhz, [1, 2, 3, 2][i], security, -60 if i == 3 else None, None))
+        elif op == "ASSERT_WIFI_CURRENT":
+            info = await result(self.radio.current_network)
+            equal((info.ssid, info.bssid, info.frequency_mhz, info.band, info.rssi_dbm, info.seen_timestamp_ms),
+                  ("Office-2", "02:00:00:00:00:02", 5955, 3, None, None))
+        elif op == "ASSERT_WIFI_CANCEL":
+            token = WifiConnectToken()
+            cfg = WifiHotspotConfig("Office-0", timeout=5)
+            join = (self.radio.connect(cfg, token) if self.asynchronous
+                    else asyncio.to_thread(self.radio.connect, cfg, token))
+            task = asyncio.create_task(join)
+            async def started():
+                while not Path(os.environ["CONTRACT_WIFI_PENDING"]).exists():
+                    await asyncio.sleep(.005)
+            try:
+                await asyncio.wait_for(started(), 3)
+            finally:
+                token.cancel()
+            legacy = int(args[0]) == -5
+            try:
+                await task
+            except errors.DisconnectedError:
+                if legacy:
+                    return
+                raise
+            except errors.ALLBlueError as error:
+                equal(error.code, -11)
+                return
+            raise AssertionError("Cancelled association succeeded")
+        elif op == "OPEN_UDP":
+            self.port = int(args[0])
+            ep = UdpEndpoint("127.0.0.1", self.port)
+            if self.asynchronous:
+                self.ch = await self.resources.enter_async_context(await async_open_udp(ep))
+            else:
+                self.ch = self.resources.enter_context(open_udp(ep))
+            self.packets = self.resources.enter_context(self.ch.watch_packets())
+        elif op in ("OPEN_PROBE", "OPEN_MDNS"):
+            host, self.port = "127.0.0.1", int(args[0])
+            bind = NetworkBinding(local_ip=host)
+            if op == "OPEN_PROBE":
+                probes = tuple(UdpProbeSpec(self.port, bytes([q]), UdpProbeTarget.UNICAST,
+                                            host, interval=5, local_port=int(args[1])) for q in (7, 8))
+                options = NetDiscoveryOptions(bind, probes)
+            else:
+                options = NetDiscoveryOptions(bind, mdns_service_types=("_pdl-datastream._tcp",),
+                                              mdns_destination=f"{host}:{self.port}")
+            devices = await async_discover_net(options) if self.asynchronous else discover_net(options)
+            self.devices = self.resources.enter_context(devices)
+        elif op == "ASSERT_DATAGRAM":
+            item = await self.next(self.packets)
+            equal((item.data, item.remote_ip, item.remote_port), (data(args[0]), "127.0.0.1", self.port))
+        elif op in ("ASSERT_PROBE_RESPONSE", "ASSERT_DNS_SD"):
+            device = await self.next(self.devices)
+            detail = device.detail
+            equal((detail.host, detail.port), ("127.0.0.1", self.port))
+            if op == "ASSERT_PROBE_RESPONSE":
+                equal(detail.raw_probe_response, data(args[0]))
+            else:
+                name = data(args[0]).decode()
+                equal((device.name, detail.service_instance_name, detail.hostname, detail.service_type),
+                      (name, name, args[1], args[2]))
+                equal(dict(detail.txt_records), {"id": b"176", "mode": b"raw"})
+        elif op == "DELAY_READ":
+            await asyncio.sleep(int(args[0]) / 1000)
         elif op == "OPEN_HID":
             self.p, device = open_hid(int(args[0]))
             self.hid = self.resources.enter_context(device)

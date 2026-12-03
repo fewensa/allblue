@@ -53,6 +53,10 @@ public final class Runner {
     final Watch<HidInputReport> reports = new Watch<>();
     ALLBlueHidDevice hid;
     CompletableFuture<Void> closer;
+    boolean radio;
+    int port;
+    final Watch<ALLBluePacket> packets = new Watch<>();
+    final Watch<ALLBlueDevice> devices = new Watch<>();
     long elapsed;
 
     Runner(Ops ops) { this.ops = ops; }
@@ -61,6 +65,88 @@ public final class Runner {
         switch (op) {
         case "OPEN_CHANNEL": case "OPEN_CHANNEL_WITHOUT_FF03":
             ops.attach(peer.channel(n(a[0]), n(a[1]), n(a[2]), op.endsWith("FF03"))); break;
+        case "OPEN_RADIO": radio = true; break;
+        case "ASSERT_WIFI_AP": {
+            int i = n(a[0]);
+            WifiAccessPoint ap = io.allblue.java.WifiHotspot.scanAccessPoints(java.time.Duration.ofSeconds(3)).get(i);
+            equal(ap.ssid(), "Office-" + i); equal(ap.security().ordinal(), n(a[2]));
+            equal(ap.bssid(), "02:00:00:00:00:0" + i); equal(ap.frequencyMhz(), n(a[1]));
+            equal(ap.band().ordinal(), new int[]{1,2,3,2}[i]); equal(ap.rssiDbm(), i == 3 ? -60 : null); equal(ap.seenTimestampMs(), null);
+            break;
+        }
+        case "ASSERT_WIFI_CURRENT": {
+            WifiHotspotInfo info = io.allblue.java.WifiHotspot.currentNetwork().get();
+            equal(info.ssid(), "Office-2"); equal(info.bssid(), "02:00:00:00:00:02");
+            equal(info.frequencyMhz(), 5955); equal(info.band().ordinal(), 3);
+            equal(info.rssiDbm(), null); equal(info.seenTimestampMs(), null); break;
+        }
+        case "ASSERT_WIFI_CANCEL": {
+            try (io.allblue.java.WifiHotspot.Cancellation token = new io.allblue.java.WifiHotspot.Cancellation()) {
+                WifiHotspotConfig config = new WifiHotspotConfig("Office-0", SsidMatch.EXACT, null, WifiSecurity.OPEN,
+                        true, java.time.Duration.ofSeconds(5));
+                CompletableFuture<Void> pending = CompletableFuture.runAsync(() -> io.allblue.java.WifiHotspot.connect(config, token).close());
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+                while (!Files.exists(Paths.get(System.getenv("CONTRACT_WIFI_PENDING")))) {
+                    if (System.nanoTime() >= deadline) throw new AssertionError("Wi-Fi join never started");
+                    Thread.sleep(5);
+                }
+                token.cancelConnect();
+                try {
+                    pending.join();
+                    throw new AssertionError("Cancelled association succeeded");
+                } catch (CompletionException e) {
+                    if (!(e.getCause() instanceof ALLBlueException)) throw e;
+                    int code = ((ALLBlueException) e.getCause()).code();
+                    equal(code == n(a[0]) || code == -11, true);
+                }
+            }
+            break;
+        }
+        case "OPEN_TCP":
+            ops.attach(io.allblue.java.ALLBlue.open(io.allblue.core.endpoint.TcpEndpoint.builder("127.0.0.1", n(a[0]))
+                    .bind(new NetworkBinding(null, 0, "127.0.0.1", 0)).build())); break;
+        case "OPEN_UDP": {
+            port = n(a[0]);
+            ALLBlueChannel channel = io.allblue.java.ALLBlue.open(io.allblue.core.endpoint.UdpEndpoint.builder("127.0.0.1", port).build());
+            ops.attach(channel);
+            packets.subscription = channel.watchPackets(packets);
+            break;
+        }
+        case "OPEN_PROBE": case "OPEN_MDNS": {
+            port = n(a[0]);
+            String host = "127.0.0.1";
+            List<UdpProbeSpec> probes = new ArrayList<>();
+            boolean probe = op.equals("OPEN_PROBE");
+            if (probe) for (byte q : new byte[]{7, 8})
+                probes.add(new UdpProbeSpec(port, new byte[]{q}, UdpProbeTarget.UNICAST, host, java.time.Duration.ofSeconds(5), n(a[1])));
+            NetDiscoveryOptions options = new NetDiscoveryOptions(new NetworkBinding(null, 0, host, 0), probes,
+                    probe ? Collections.emptyList() : Collections.singletonList("_pdl-datastream._tcp"),
+                    Collections.emptyList(), probe ? null : host + ":" + port);
+            devices.subscription = io.allblue.java.ALLBlue.discover(options, devices);
+            break;
+        }
+        case "ASSERT_DATAGRAM": {
+            ALLBluePacket item = packets.next();
+            compare(item.data(), a[0]); equal(item.remoteIp(), "127.0.0.1"); equal(item.remotePort(), port);
+            break;
+        }
+        case "ASSERT_PROBE_RESPONSE": case "ASSERT_DNS_SD": {
+            ALLBlueDevice device = devices.next();
+            NetDetail detail = (NetDetail)device.detail();
+            equal(detail.host(), "127.0.0.1"); equal(detail.port(), port);
+            if (op.equals("ASSERT_PROBE_RESPONSE")) compare(detail.rawProbeResponse(), a[0]);
+            else {
+                String label = new String(bytes(a[0]), java.nio.charset.StandardCharsets.UTF_8);
+                equal(device.name(), label); equal(detail.serviceInstanceName(), label);
+                equal(detail.hostname(), a[1]); equal(detail.serviceType(), a[2]);
+                Map<String,String> txt = new HashMap<>();
+                for (NetDetail.TxtRecord record : detail.txtRecords())
+                    txt.put(record.key(), new String(record.value(), java.nio.charset.StandardCharsets.UTF_8));
+                equal(txt.get("id"), "176"); equal(txt.get("mode"), "raw");
+            }
+            break;
+        }
+        case "DELAY_READ": Thread.sleep(n(a[0])); break;
         case "OPEN_HID": hid = peer.hid(n(a[0])); ops.attach(hid); break;
         case "WATCH_OPEN":
             Watch<byte[]> w = new Watch<>(); w.subscription = ops.watch(w); watches.put(a[0], w); break;
@@ -114,7 +200,9 @@ public final class Runner {
         for (Watch<byte[]> w : watches.values()) w.close();
         if (states.subscription != null) states.close();
         if (reports.subscription != null) reports.close();
-        if (hid != null) hid.close(); else ops.close();
+        if (packets.subscription != null) packets.close();
+        if (devices.subscription != null) devices.close();
+        else if (hid != null) hid.close(); else if (!radio) ops.close();
         peer.apply("free");
     }
     public static void main(String[] args) throws Exception {

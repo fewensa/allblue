@@ -20,7 +20,7 @@ subprocess.run(["cc", "-shared", "-fPIC", "-std=c11", "-Wall", "-Wextra", "-Werr
                 "-I", repo / "c/include", "-I", here.parent.parent / "peer",
                 "-I", jvm / "allblue-jni/src/main/native", here / "peer.c", "-L", lib,
                 "-lcontract_peer", f"-Wl,-rpath,{lib}", "-o", bridge], check=True)
-subprocess.run([jvm / "gradlew", "--max-workers=4", "--no-daemon", "-PallbluePublishing",
+subprocess.run([jvm / "gradlew", "--max-workers=2", "--no-daemon", "-PallbluePublishing",
                 "-p", here, "installDist"], check=True)
 classpath = str(here / "build/install/sdk-contract-jvm/lib/*")
 command = ["java", "-Dcontract.bridge=" + str(bridge), "-cp", classpath, "contract.Runner"]

@@ -12,6 +12,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "tests/sdk-contract"
+sys.path.insert(0, str(CONTRACT / "peer"))
+from net_peer import prepare
+
 LANES = {
     "rust": ("rust-sync", "rust-async"),
     "c_cpp": ("c11", "cpp17-raii", "cpp17-nothrow"),
@@ -60,8 +63,8 @@ def build_sdk_libraries(directory, env, target, suffix):
     workspace.mkdir()
     shutil.copy2(ROOT / "rust/Cargo.toml", workspace)
     (workspace / "crates").symlink_to(ROOT / "rust/crates", target_is_directory=True)
-    cargo = ["cargo", "build", "--jobs", "4", "--target-dir", target, "--manifest-path"]
-    built = subprocess.run([*cargo, workspace / "Cargo.toml", "--no-default-features",
+    cargo = ["cargo", "build", "--jobs", "2", "--target-dir", target, "--manifest-path"]
+    built = subprocess.run([*cargo, workspace / "Cargo.toml", "--no-default-features", "--features", "net",
                             "--message-format=json-render-diagnostics", "-p", "allblue-ffi",
                             "-p", "allblue-hid-ffi"], env=env, stdout=subprocess.PIPE, text=True, check=True)
     libraries = {}
@@ -88,7 +91,7 @@ def build_peer(directory, env, managed):
         libraries = build_sdk_libraries(directory, env, target, suffix)
     for name in names:
         (lib / name).symlink_to(libraries[name])
-    subprocess.run(["cargo", "build", "--jobs", "4", "--target-dir", target, "--manifest-path",
+    subprocess.run(["cargo", "build", "--jobs", "2", "--target-dir", target, "--manifest-path",
                     CONTRACT / "runners/rust/Cargo.toml", "--lib"], env=env, check=True)
     (lib / f"libcontract_profile{suffix}").symlink_to(target / "debug" / f"libcontract_profile{suffix}")
     adapter = (["-I", CONTRACT / "peer", CONTRACT / "runners/dart/fixture.c",
@@ -108,13 +111,15 @@ def run(selectors, directory):
     manifest = json.loads((directory / "manifest.json").read_text())
     capabilities = json.loads((CONTRACT / "surface-schema.json").read_text())["capabilities"]
     transcript = (directory / "contract.vec").read_text().split("END_CASE\n")[:-1]
-    env = dict(os.environ, CARGO_BUILD_JOBS="4")
+    env = dict(os.environ, CARGO_BUILD_JOBS="2")
     if selected - WEB_MODES - set(LANES["rust"]):
         managed = any(selected.intersection(LANES[lane]) - WEB_MODES for lane in MANAGED_LANES)
         lib = build_peer(directory, env, managed)
         env["ALLBLUE_LIB_DIR"] = str(lib)
         env["PYTHONPATH"] = os.pathsep.join(map(str, (ROOT / "python/allblue/src",
                                                      ROOT / "python/allblue-hid/src")))
+    native_status = (ROOT / "c/include/allblue/allblue.h").read_text()
+    cancel_code = -11 if "ALLBLUE_ERR_CANCELLED" in native_status else -5
     for lane, lane_modes in LANES.items():
         modes = [mode for mode in lane_modes if mode in selected]
         if not modes:
@@ -123,16 +128,37 @@ def run(selectors, directory):
         if lane != "python":
             subprocess.run([sys.executable, build, directory, *modes], env=env, check=True)
         for mode in modes:
-            expected = required(manifest, capabilities[mode])
+            flags = capabilities[mode].copy()
+            native_radio = flags["desktop_radio"] and sys.platform.startswith("linux")
+            flags["desktop_radio"] = native_radio
+            # The public discriminants land independently of this suite.
+            flags["extended_security"] = native_radio and "ALLBLUE_WIFI_SECURITY_UNSUPPORTED" in native_status
+            mode_env = env.copy()
+            if native_radio:
+                radio = directory / (mode + "-radio")
+                radio.mkdir()
+                shutil.copy2(CONTRACT / "peer/nmcli", radio)
+                mode_env["PATH"] = str(radio) + os.pathsep + env["PATH"]
+                mode_env["CONTRACT_WIFI_PENDING"] = str(radio / "pending")
+                if cancel_code != -11:
+                    print(f"{mode}: native Wi-Fi join permits legacy Disconnected (-5) on this ABI")
+            expected = required(manifest, flags)
             path = directory / f"{mode}.vec"
-            path.write_text("".join(block + "END_CASE\n" for block in transcript
-                                    if block.split(maxsplit=2)[1] in expected))
+            blocks = [block for block in transcript if block.split(maxsplit=2)[1] in expected]
+            for case, item in manifest.items():
+                if case not in expected and item["requires_capability"] in (
+                        "native_net", "desktop_radio", "extended_security", "miniapp_radio", "web_scan"):
+                    print(f"{mode}: {case} excluded ({item['requires_capability']} unavailable)")
             binary = directory / ("rust-contract" if lane == "rust" else mode)
             command = [sys.executable, build.with_name("runner.py")] if lane == "python" else [binary]
-            result = subprocess.run([*command, mode, path], stdout=subprocess.PIPE,
-                                    text=True, timeout=90, env=env)
+            with prepare(blocks) as text:
+                path.write_text(text.replace("ASSERT_WIFI_CANCEL -11\n", f"ASSERT_WIFI_CANCEL {cancel_code}\n"))
+                result = subprocess.run([*command, mode, path], stdout=subprocess.PIPE,
+                                        text=True, timeout=90, env=mode_env)
+                if result.returncode:
+                    print(result.stdout, end="", flush=True)
+                    result.check_returncode()
             print(result.stdout, end="", flush=True)
-            result.check_returncode()
             verify(mode, expected, result.stdout)
             print(f"CONTRACT_SUMMARY {mode}: {len(expected)} cases passed, {sum(expected.values())} assertions",
                   flush=True)

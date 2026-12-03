@@ -36,6 +36,8 @@ export async function sdk(mode) {
   if (name === "node") {
     const { ALLBlueHidDevice } = requirePackage("hid")("@allbluex/hid");
     return {
+      radio: api.WifiHotspot,
+      net: api.ALLBlue,
       transports: api.transports,
       wifiBandFromFrequencyMhz: api.wifiBandFromFrequencyMhz,
       async channel(capacity, mode, mtu, fallback) {
@@ -56,6 +58,7 @@ export async function sdk(mode) {
   }
   const { errorFromStatus } = requirePackage(name)("@allbluex/core");
   return {
+    miniAppHotspot: api.MiniAppWifiHotspot,
     transports: api.transports,
     wifiBandFromFrequencyMhz: api.wifiBandFromFrequencyMhz,
     async channel(ringCapacity, code, maxPacketSize, fallback) {

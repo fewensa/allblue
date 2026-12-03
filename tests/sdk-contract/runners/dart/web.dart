@@ -96,6 +96,8 @@ class BrowserPeer implements Peer {
   }
 
   @override
+  Future<void> waitForWifiJoin() => throw UnsupportedError('Native Wi-Fi join is unavailable');
+  @override
   void join() {}
   @override
   void free() {}

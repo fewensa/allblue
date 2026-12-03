@@ -113,6 +113,70 @@ internal sealed class Fixture
         {
             case "OPEN_CHANNEL": case "OPEN_CHANNEL_WITHOUT_FF03":
                 channel = peer.Channel(N(0), N(1), N(2), op.EndsWith("FF03")); break;
+            case "OPEN_RADIO": break;
+            case "ASSERT_WIFI_AP":
+                var ap = WifiHotspot.ScanAccessPoints(TimeSpan.FromSeconds(3))[N(0)];
+                Equal(ap.Ssid, "Office-" + a[0]); Equal((int)ap.Security, N(2));
+                Equal(ap.Bssid, "02:00:00:00:00:0" + a[0]); Equal((int?)ap.FrequencyMhz, N(1));
+                Equal((int)ap.Band, new[]{1, 2, 3, 2}[N(0)]);
+                Equal((int?)ap.RssiDbm, N(0) == 3 ? (int?)-60 : null); Equal(ap.SeenTimestampMs == null, true);
+                break;
+            case "ASSERT_WIFI_CURRENT":
+                var info = WifiHotspot.CurrentNetwork()!;
+                Equal(info.Ssid, "Office-2"); Equal(info.Bssid, "02:00:00:00:00:02");
+                Equal((int?)info.FrequencyMhz, 5955); Equal((int)info.Band, 3);
+                Equal(info.RssiDbm == null && info.SeenTimestampMs == null, true);
+                break;
+            case "ASSERT_WIFI_CANCEL":
+                using (var stop = new CancellationTokenSource()) {
+                    var join = Task.Run(() => WifiHotspot.Connect(new("Office-0", Timeout: TimeSpan.FromSeconds(5)), stop.Token));
+                    var joining = Stopwatch.StartNew();
+                    while (!File.Exists(Environment.GetEnvironmentVariable("CONTRACT_WIFI_PENDING"))) {
+                        if (joining.ElapsedMilliseconds > 3000) throw new TimeoutException("Wi-Fi join never started");
+                        await Task.Delay(5);
+                    }
+                    stop.Cancel();
+                    try { using var session = await join; throw new InvalidDataException("Cancelled join succeeded"); }
+                    catch (OperationCanceledException ex) { Equal(ex.CancellationToken, stop.Token); }
+                    catch (ALLBlueException ex) when ((int)ex.Code == N(0) || (int)ex.Code == -11) { }
+                }
+                break;
+            case "OPEN_TCP":
+                channel = AllBlue.ALLBlue.Open(new AllBlue.Endpoints.TcpEndpoint("127.0.0.1", ushort.Parse(a[0]),
+                    new NetworkBinding(LocalIp: "127.0.0.1"))); break;
+            case "OPEN_UDP":
+                port = ushort.Parse(a[0]);
+                channel = AllBlue.ALLBlue.Open(new AllBlue.Endpoints.UdpEndpoint("127.0.0.1", port));
+                packets = new Subscription<ALLBluePacket>(channel.WatchPacketsAsync()).Start();
+                break;
+            case "OPEN_PROBE": case "OPEN_MDNS":
+                port = ushort.Parse(a[0]);
+                const string host = "127.0.0.1";
+                var options = new NetDiscoveryOptions { Bind = new(LocalIp: host) };
+                if (op == "OPEN_PROBE")
+                    options = options with { UdpProbes = new byte[]{7, 8}.Select(q => new UdpProbeSpec(port,
+                        new byte[]{q}, UdpProbeTarget.Unicast, TimeSpan.FromSeconds(5), host) { LocalPort = ushort.Parse(a[1]) }).ToArray() };
+                else options = options with { MdnsServiceTypes = ["_pdl-datastream._tcp"], MdnsDestination = $"{host}:{port}" };
+                devices = new Subscription<ALLBlueDevice>(AllBlue.ALLBlue.DiscoverAsync(options)).Start();
+                break;
+            case "ASSERT_DATAGRAM":
+                var packet = await packets!.Next();
+                Compare(packet.Data.ToArray(), a[0]); Equal(packet.RemoteIp, "127.0.0.1"); Equal(packet.RemotePort, port);
+                break;
+            case "ASSERT_PROBE_RESPONSE": case "ASSERT_DNS_SD":
+                var device = await devices!.Next();
+                var detail = (NetDetail)device.Detail!;
+                Equal(detail.Host, "127.0.0.1"); Equal(detail.Port, port);
+                if (op == "ASSERT_PROBE_RESPONSE") Compare(detail.RawProbeResponse, a[0]);
+                else {
+                    string label = System.Text.Encoding.UTF8.GetString(Convert.FromHexString(a[0]));
+                    Equal(device.Name, label); Equal(detail.ServiceInstanceName, label);
+                    Equal(detail.Hostname, a[1]); Equal(detail.ServiceType, a[2]);
+                    var txt = detail.TxtRecords.ToDictionary(t => t.Key, t => System.Text.Encoding.UTF8.GetString(t.Value));
+                    Equal(txt["id"], "176"); Equal(txt["mode"], "raw");
+                }
+                break;
+            case "DELAY_READ": await Task.Delay(N(0)); break;
             case "OPEN_HID": hid = peer.Hid(N(0)); break;
             case "WATCH_OPEN": watches.Add(a[0], new Subscription<ReadOnlyMemory<byte>>(channel.WatchAsync()).Start()); break;
             case "WATCH_CLOSE": await watches[a[0]].DisposeAsync(); watches.Remove(a[0]); break;
@@ -143,6 +207,7 @@ internal sealed class Fixture
                     stop.Cancel();
                     try { await read.WaitAsync(TimeSpan.FromMilliseconds(250)); throw new InvalidDataException("Read succeeded"); }
                     catch (OperationCanceledException e) { Equal(e.CancellationToken, stop.Token); }
+                    catch (ALLBlueException e) when ((int)e.Code == -11) { }
                 }
                 break;
             case "ASSERT_NET_TRANSPORT":
@@ -173,11 +238,17 @@ internal sealed class Fixture
 
     async Task CloseAfter(TimeSpan delay) { await Task.Delay(delay); await channel.DisposeAsync(); }
 
+    ushort port;
+    Subscription<ALLBlueDevice>? devices;
+    Subscription<ALLBluePacket>? packets;
+
     internal async Task Finish()
     {
         if (close != null) await close;
         peer.Join();
         foreach (var subscription in watches.Values) await subscription.DisposeAsync();
+        if (devices != null) await devices.DisposeAsync();
+        if (packets != null) await packets.DisposeAsync();
         if (states != null) await states.DisposeAsync();
         if (reports != null) await reports.DisposeAsync();
         if (channel != null) await channel.DisposeAsync();

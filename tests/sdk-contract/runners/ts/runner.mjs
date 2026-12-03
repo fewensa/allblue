@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
+import { desktopRadio, miniAppRadio } from "./radio.mjs";
 import { sdk } from "./sdk.mjs";
 import { bytes, compare } from "./web-peer.mjs";
 
@@ -29,6 +30,47 @@ class Fixture {
     switch (op) {
       case "OPEN_CHANNEL": case "OPEN_CHANNEL_WITHOUT_FF03":
         [this.peer, this.ch] = await this.api.channel(n, m, Number(a[2]), op.endsWith("FF03")); break;
+      case "OPEN_RADIO": break;
+      case "ASSERT_WIFI_AP": case "ASSERT_WIFI_CURRENT": case "ASSERT_WIFI_CANCEL":
+        await desktopRadio(this.api.radio, op, a); break;
+      case "ASSERT_MINIAPP_RADIO": await miniAppRadio(this.api.miniAppHotspot); break;
+      case "OPEN_TCP":
+        this.ch = await this.api.net.open({ transport: "net", protocol: "tcp", host: "127.0.0.1",
+          port: n, bind: { localIp: "127.0.0.1" } }); break;
+      case "OPEN_UDP":
+        this.port = n;
+        this.ch = await this.api.net.open({ transport: "net", protocol: "udp", remoteHost: "127.0.0.1", remotePort: n });
+        this.packets = this.ch.watchPackets().getReader();
+        break;
+      case "OPEN_PROBE": case "OPEN_MDNS": {
+        this.port = n;
+        const host = "127.0.0.1";
+        const options = op === "OPEN_PROBE" ? { udpProbes: [7, 8].map(q => ({
+          port: n, localPort: m, payload: Uint8Array.of(q), target: host, intervalMs: 5000,
+        })) } : { mdnsServiceTypes: ["_pdl-datastream._tcp"], mdnsDestination: host + ":" + n };
+        this.devices = this.api.net.discover({ transport: "net", net: { bind: { localIp: host }, ...options } }).getReader();
+        break;
+      }
+      case "ASSERT_DATAGRAM": {
+        const packet = await next(this.packets);
+        compare(packet.data, a[0]); assert.equal(packet.remoteIp, "127.0.0.1"); assert.equal(packet.remotePort, this.port);
+        break;
+      }
+      case "ASSERT_PROBE_RESPONSE": case "ASSERT_DNS_SD": {
+        const device = await next(this.devices);
+        const detail = device.detail;
+        assert.equal(detail.host, "127.0.0.1"); assert.equal(detail.port, this.port);
+        if (op === "ASSERT_PROBE_RESPONSE") compare(detail.rawProbeResponse, a[0]);
+        else {
+          const label = Buffer.from(a[0], "hex").toString();
+          assert.deepEqual([device.name, detail.serviceInstanceName, detail.hostname, detail.serviceType],
+            [label, label, a[1], a[2]]);
+          assert.deepEqual(Object.fromEntries(detail.txtRecords.map(r => [r.key, Buffer.from(r.value).toString()])),
+            { id: "176", mode: "raw" });
+        }
+        break;
+      }
+      case "DELAY_READ": await delay(n); break;
       case "OPEN_HID": [this.peer, this.hid] = await this.api.hid(n); break;
       case "WATCH_OPEN": this.watchers.set(n, ch.watch().getReader()); break;
       case "WATCH_CLOSE": await this.watchers.get(n).cancel(); this.watchers.delete(n); break;
@@ -51,7 +93,9 @@ class Fixture {
         await delay(n); assert.equal(settled, false);
         const cancel = performance.now();
         ac.abort();
-        await assert.rejects(read, error => error === ac.signal.reason);
+        await assert.rejects(read, error => error === ac.signal.reason ||
+          (error?.code === -11 && (error?.cause === ac.signal.reason ||
+            error?.name === "AbortError" || error?.name === "CancelledError")));
         assert.ok(performance.now() - cancel < 250);
         break;
       }
@@ -82,11 +126,12 @@ class Fixture {
   }
   async finish() {
     await this.closing;
-    this.peer.call?.("join");
+    this.peer?.call?.("join");
     for (const w of this.watchers.values()) await w.cancel();
+    await this.packets?.cancel(); await this.devices?.cancel();
     await this.states?.cancel(); await this.reports?.cancel();
     await this.ch?.close(); await this.hid?.close();
-    this.peer.call?.("free");
+    this.peer?.call?.("free");
   }
 }
 

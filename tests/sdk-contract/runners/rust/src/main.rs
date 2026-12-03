@@ -1,5 +1,6 @@
 #[path = "../../../peer/contract_peer.rs"]
 mod peer;
+mod radio;
 use allblue::*;
 use futures_lite::future::{block_on, poll_once};
 use peer::{HidPeer, Parser, Peer};
@@ -209,6 +210,133 @@ fn channel_case(async_mode: bool, steps: &[Vec<&str>]) {
     }
 }
 
+fn socket_case(asynchronous: bool, steps: &[Vec<&str>]) {
+    let host = "127.0.0.1";
+    let port = steps[0][1].parse().unwrap();
+    let ep: Endpoint = if steps[0][0] == "OPEN_UDP" {
+        net::UdpEndpoint::new(host, port).into()
+    } else {
+        let mut ep = net::TcpEndpoint::new(host, port);
+        ep.bind = Some(net::NetworkBinding {
+            local_ip: Some(host.parse().unwrap()),
+            ..Default::default()
+        });
+        ep.into()
+    };
+    let ch = if asynchronous {
+        Sdk::Async(block_on(ALLBlue::open_async(ep)).unwrap())
+    } else {
+        Sdk::Sync(ALLBlue::open(ep).unwrap())
+    };
+    let packets = steps.iter().any(|s| matches!(s[0], "ASSERT_READ_STATUS" | "ASSERT_DATAGRAM"))
+        .then(|| direct!(&ch, watch_packets()));
+    for s in &steps[1..] {
+        match s[0] {
+            "ASSERT_WRITE" => {
+                assert_eq!(s[2], "0");
+                invoke!(&ch, write(&bytes(s[1]), WriteMode::Default)).unwrap();
+            }
+            "ASSERT_DATAGRAM" => {
+                let deadline = Instant::now() + Duration::from_secs(3);
+                let packet = loop {
+                    if let Some(packet) = packets.as_ref().unwrap().try_next().unwrap() {
+                        break packet;
+                    }
+                    assert!(Instant::now() < deadline, "Missing datagram");
+                    thread::yield_now();
+                };
+                assert_eq!(packet.remote_ip.as_deref(), Some(host));
+                assert_eq!(packet.remote_port, Some(port));
+                assert_eq!(packet.data, bytes(s[1]));
+            }
+            "DELAY_READ" => thread::sleep(ms(s[1])),
+            "ASSERT_READ_EXACT" => {
+                let mut buf = vec![0; num(s[1])];
+                invoke!(&ch, read_exact(&mut buf, ms(s[2]))).unwrap();
+                assert_eq!(buf, bytes(s[3]));
+            }
+            "ASSERT_READ_STATUS" => {
+                let mut buf = vec![0; num(s[1])];
+                let error = invoke!(&ch, read(&mut buf, Some(ms(s[2])))).unwrap_err();
+                assert_eq!(error.code(), code(s[3]));
+                let deadline = Instant::now() + Duration::from_secs(3);
+                loop {
+                    match packets.as_ref().unwrap().try_next() {
+                        Err(error) => { assert_eq!(error.code(), code(s[3])); break; }
+                        Ok(None) if Instant::now() < deadline => thread::yield_now(),
+                        other => panic!("Missing terminal packet event: {other:?}"),
+                    }
+                }
+                assert_eq!(direct!(&ch, state()), ConnectionState::Disconnected);
+            }
+            op => panic!("Unknown TCP operation {op}"),
+        }
+        assertion(s[0]);
+    }
+    invoke!(&ch, close()).unwrap();
+}
+
+fn discovery_case(steps: &[Vec<&str>]) {
+    let host = "127.0.0.1";
+    let port = steps[0][1].parse().unwrap();
+    let mut config = net::NetDiscoveryConfig {
+        bind: Some(net::NetworkBinding {
+            local_ip: Some(host.parse().unwrap()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    if steps[0][0] == "OPEN_PROBE" {
+        let local = steps[0][2].parse().unwrap();
+        config.udp_probes = [7, 8]
+            .into_iter()
+            .map(|query| net::UdpProbeSpec {
+                target: net::UdpProbeTarget::Unicast(host.into()),
+                port,
+                response_port: Some(local),
+                interval: Duration::from_secs(5),
+                payload: vec![query],
+            })
+            .collect();
+    } else {
+        config
+            .mdns_service_types
+            .push("_pdl-datastream._tcp".into());
+        config.mdns_destination = Some((std::net::Ipv4Addr::LOCALHOST, port).into());
+    }
+    let scan = ALLBlue::discover(config, None).unwrap();
+    for step in &steps[1..] {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let device = loop {
+            if let Some(device) = scan.try_next().unwrap() {
+                break device;
+            }
+            assert!(Instant::now() < deadline, "Missing discovered device");
+            thread::yield_now();
+        };
+        let DeviceDetail::Net(detail) = device.detail else {
+            panic!("Missing Net detail")
+        };
+        assert_eq!(detail.host, host);
+        assert_eq!(detail.port, port);
+        match step[0] {
+            "ASSERT_PROBE_RESPONSE" => assert_eq!(detail.raw_probe_response, bytes(step[1])),
+            "ASSERT_DNS_SD" => {
+                let name = String::from_utf8(bytes(step[1])).unwrap();
+                assert_eq!(device.name.as_ref(), Some(&name));
+                assert_eq!(detail.service_instance_name.as_ref(), Some(&name));
+                assert_eq!(detail.hostname.as_deref(), Some(step[2]));
+                assert_eq!(detail.service_type.as_deref(), Some(step[3]));
+                let txt: HashMap<_, _> = detail.txt_records.into_iter().collect();
+                assert_eq!(txt["id"], b"176");
+                assert_eq!(txt["mode"], b"raw");
+            }
+            op => panic!("Unknown discovery operation {op}"),
+        }
+        assertion(step[0]);
+    }
+}
+
 fn hid_case(steps: &[Vec<&str>]) {
     assert_eq!(steps[0][0], "OPEN_HID");
     let (peer, dev, sink) = HidPeer::open(steps[0][1] == "1");
@@ -295,8 +423,14 @@ fn main() {
             steps.push(line.split_whitespace().collect::<Vec<_>>())
         }
         COUNT.with(|c| c.set(0));
-        if steps[0][0] == "OPEN_HID" {
+        if steps[0][0] == "OPEN_RADIO" {
+            radio::run(&steps);
+        } else if steps[0][0] == "OPEN_HID" {
             hid_case(&steps)
+        } else if matches!(steps[0][0], "OPEN_PROBE" | "OPEN_MDNS") {
+            discovery_case(&steps)
+        } else if matches!(steps[0][0], "OPEN_TCP" | "OPEN_UDP") {
+            socket_case(args[1] == "rust-async", &steps)
         } else {
             channel_case(args[1] == "rust-async", &steps)
         }

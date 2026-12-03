@@ -66,6 +66,9 @@ final class Fixture {
     var watches: [String: DataWatch] = [:]
     var states: AsyncStream<ConnectionState>.Iterator?
     var reports: AsyncThrowingStream<HidInputReport, Error>.Iterator?
+    var port: UInt16 = 0
+    var packets: AsyncStream<ALLBluePacket>.Iterator?
+    var devices: AsyncThrowingStream<ALLBlueDevice, Error>.Iterator?
     var closer: Task<Void, Error>?
     var elapsed: UInt64 = 0
 
@@ -89,6 +92,75 @@ final class Fixture {
             guard let raw = fixture_open(&peer, Int32(n(0)), Int32(n(1)), Int32(n(2)), op.hasSuffix("FF03") ? 1 : 0)
                 else { throw Failure("Failed opening channel") }
             ch = ALLBlueChannel(OpaquePointer(raw))
+        case "OPEN_RADIO": break
+        case "ASSERT_WIFI_AP":
+            let points = try await WifiHotspot.scanAccessPoints(timeout: 3)
+            let i = n(0)
+            let ap = points[i]
+            try equal(ap.ssid, "Office-" + a[0]); try equal(ap.security.rawValue, Int32(n(2)))
+            try equal(ap.bssid, "02:00:00:00:00:0" + a[0]); try equal(ap.frequencyMhz, UInt32(n(1)))
+            try equal(ap.band.rawValue, [1, 2, 3, 2][i]); try equal(ap.rssiDbm, i == 3 ? -60 : nil); try equal(ap.seenTimestampMs, nil)
+        case "ASSERT_WIFI_CURRENT":
+            guard let info = try await WifiHotspot.currentNetwork() else { throw Failure("Missing Wi-Fi info") }
+            try equal(info.ssid, "Office-2"); try equal(info.bssid, "02:00:00:00:00:02")
+            try equal(info.frequencyMhz, 5955); try equal(info.band, .band6Ghz)
+            try equal(info.rssiDbm, nil); try equal(info.seenTimestampMs, nil)
+        case "ASSERT_WIFI_CANCEL":
+            let token = WifiConnectCancellation()
+            let pending = Task { try await WifiHotspot.connect(.init(ssid: .exact("Office-0"), timeout: 5), cancellation: token) }
+            let marker = ProcessInfo.processInfo.environment["CONTRACT_WIFI_PENDING"]!
+            let deadline = Date().addingTimeInterval(3)
+            while !FileManager.default.fileExists(atPath: marker) {
+                guard Date() < deadline else { throw Failure("Wi-Fi join never started") }
+                try await Task.sleep(nanoseconds: 5_000_000)
+            }
+            token.cancelConnect()
+            do {
+                _ = try await pending.value
+                throw Failure("Cancelled association succeeded")
+            } catch let error as ALLBlueError {
+                try equal([n(0), -11].contains(Int(error.code.rawValue)), true)
+            }
+        case "OPEN_TCP":
+            ch = try await ALLBlue.open(TcpEndpoint(host: "127.0.0.1", port: UInt16(n(0)),
+                                                    bind: NetworkBinding(localIp: "127.0.0.1")))
+        case "OPEN_UDP":
+            port = UInt16(n(0))
+            ch = try await ALLBlue.open(UdpEndpoint(remoteHost: "127.0.0.1", remotePort: port))
+            packets = ch.watchPackets().makeAsyncIterator()
+        case "OPEN_PROBE", "OPEN_MDNS":
+            port = UInt16(n(0))
+            let host = "127.0.0.1"
+            var options = NetDiscoveryOptions()
+            options.bind = NetworkBinding(localIp: host)
+            if op == "OPEN_PROBE" {
+                options.udpProbes = [UInt8(7), 8].map {
+                    UdpProbeSpec(port: port, payload: Data([$0]), target: .unicast(host), interval: 5,
+                                 responsePort: UInt16(n(1)))
+                }
+            } else {
+                options.mdnsServiceTypes = ["_pdl-datastream._tcp"]
+                options.mdnsDestination = host + ":" + String(port)
+            }
+            devices = ALLBlue.discover(options).makeAsyncIterator()
+        case "ASSERT_DATAGRAM":
+            guard let packet = await packets?.next() else { throw Failure("Missing UDP packet") }
+            try equal(packet.data, bytes(a[0]))
+            try equal(packet.remoteIp, "127.0.0.1"); try equal(packet.remotePort, port)
+        case "ASSERT_PROBE_RESPONSE", "ASSERT_DNS_SD":
+            guard let device = try await devices?.next(), case .net(let detail) = device.detail
+                else { throw Failure("Missing discovered network device") }
+            try equal(detail.host, "127.0.0.1"); try equal(detail.port, port)
+            if op == "ASSERT_PROBE_RESPONSE" {
+                try equal(detail.rawProbeResponse, bytes(a[0]))
+            } else {
+                let name = String(decoding: try bytes(a[0]), as: UTF8.self)
+                try equal(device.name, name); try equal(detail.serviceInstanceName, name)
+                try equal(detail.hostname, a[1]); try equal(detail.serviceType, a[2])
+                let txt = Dictionary(uniqueKeysWithValues: detail.txtRecords.map { ($0.key, $0.value) })
+                try equal(txt["id"], Data("176".utf8)); try equal(txt["mode"], Data("raw".utf8))
+            }
+        case "DELAY_READ": try await Task.sleep(nanoseconds: UInt64(n(0)) * 1_000_000)
         case "OPEN_HID":
             guard let raw = fixture_hid(&peer, Int32(n(0))) else { throw Failure("Failed opening HID") }
             hid = ALLBlueHidDevice(OpaquePointer(raw))
@@ -129,6 +201,7 @@ final class Fixture {
             task.cancel()
             do { _ = try await task.value; throw Failure("Cancelled read succeeded") }
             catch is CancellationError {}
+            catch let error as ALLBlueError where error.code.rawValue == -11 {}
             try equal(DispatchTime.now().uptimeNanoseconds - cancel < 250_000_000, true)
         case "ASSERT_NET_TRANSPORT": try equal(Transport.net.rawValue, Int32(n(0)))
         case "ASSERT_ELAPSED":
