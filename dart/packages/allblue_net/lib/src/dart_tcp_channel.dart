@@ -10,8 +10,10 @@ import 'package:allblue_core/allblue_core.dart';
 /// The channel owns the socket's single inbound stream subscription and the
 /// socket itself until [close]. The caller may use [socket] for metadata,
 /// options and outgoing writes, but must not listen to its inbound stream or
-/// independently close it while channel operations are pending. To receive
-/// bytes, use [read], [readExact], or [watch].
+/// independently close it while channel operations are pending. Drain inbound
+/// bytes with [read] or [readExact]; [watch] only observes copies and does not
+/// drain the bounded read track. A watch-only receiver eventually pauses the
+/// socket when the read buffer fills.
 final class DartTcpChannel implements ALLBlueChannel {
   DartTcpChannel._(this.socket, this._readBufferCapacity) {
     // Socket.listen throws StateError if another reader already owns it.
