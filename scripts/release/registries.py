@@ -90,11 +90,23 @@ def publish_crate(pkg, version):
             return
 
 
-def stage_dart_archive(path, pkg):
+def stage_dart_archive(path, pkg, version):
     # Pub lists the exact archive inputs in verbose dry-run output, including its ignore rules.
     tool = "flutter" if pkg == "allblue_flutter" else "dart"
-    result = subprocess.run([tool, "pub", "publish", "--dry-run", "--verbose"], cwd=path,
-                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    overrides = path / "pubspec_overrides.yaml"
+    if pkg == "allblue_flutter":
+        # Flutter is outside the Dart workspace and needs the unpublished core during staging.
+        core = (path.parent / "allblue_core" / "pubspec.yaml").read_text().splitlines()
+        require("name: allblue_core" in core and f"version: {version}" in core,
+                f"Expected staged allblue_core {version} for {pkg}")
+        with overrides.open("x") as file:
+            file.write("dependency_overrides:\n  allblue_core:\n    path: ../allblue_core\n")
+    try:
+        result = subprocess.run([tool, "pub", "publish", "--dry-run", "--verbose"], cwd=path,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    finally:
+        if pkg == "allblue_flutter":
+            overrides.unlink(missing_ok=True)
     if result.returncode:
         diagnostics = [line for line in result.stdout.splitlines()
                        if line.startswith(("ERR ", "MSG ", "    | * ", "version solving failed"))]
@@ -113,7 +125,7 @@ def stage_dart_archive(path, pkg):
                 break
             member = (path / line[6:]).resolve()
             relative = member.relative_to(path.resolve())
-            if member.is_file():
+            if relative.name != overrides.name and member.is_file():
                 archive.add(member, arcname=relative, recursive=False)
     with tarfile.open(target) as archive:
         dart_archive(archive, pkg)
@@ -142,7 +154,7 @@ def publish(registry, version, dry, root=Path("."), hashes=None):
                     continue
                 if registry == "dart":
                     if dry:
-                        stage_dart_archive(path, pkg)
+                        stage_dart_archive(path, pkg, version)
                     else:
                         tool = "flutter" if pkg == "allblue_flutter" else "dart"
                         run(tool, "pub", "publish", "--force", cwd=path)
