@@ -6,10 +6,13 @@ namespace AllBlue.Hid.Interop;
 
 internal static class Errors
 {
-    internal static void Check(int status)
+    private const int Cancelled = -11;
+
+    internal static void Check(int status, CancellationToken token = default)
     {
         if (status == 0) return;
         var message = Marshal.PtrToStringUTF8(Native.LastError()) ?? $"HID error {status}";
+        if (status == Cancelled) throw new OperationCanceledException(message, token);
         if (status == -4) throw new TimeoutException(message);
         throw new ALLBlueHidException(status, message);
     }
@@ -72,7 +75,7 @@ internal static unsafe class ReportIo
             {
                 int status = Native.Read(device, out byte id, p, (nuint)capacity, deadline.Next(ct), out var n);
                 if (status == -4 && deadline.Retry) continue;
-                Errors.Check(status);
+                Errors.Check(status, ct);
                 return new(id, bytes.AsSpan(0, checked((int)n)).ToArray());
             }
         }

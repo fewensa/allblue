@@ -49,6 +49,29 @@ public class NetTests
     }
 
     [Fact]
+    public void NativeCancellationPreservesCodeAndToken()
+    {
+        using var stop = new CancellationTokenSource();
+        stop.Cancel();
+        var error = Assert.Throws<Exceptions.ALLBlueOperationCanceledException>(() => Interop.Errors.Check(-11, stop.Token));
+        Assert.Equal(Exceptions.ALLBlueErrorCode.Cancelled, error.Code);
+        Assert.Equal(-11, (int)error.Code);
+        Assert.Equal(stop.Token, error.CancellationToken);
+        Assert.Throws<Exceptions.ALLBlueTimeoutException>(() => Interop.Errors.Check(-4, stop.Token));
+        Assert.Equal(Exceptions.ErrorCode.Disconnected,
+            Assert.Throws<Exceptions.ALLBlueException>(() => Interop.Errors.Check(-5, stop.Token)).Code);
+    }
+
+    [Fact]
+    public void UnsupportedSecurityCannotJoin()
+    {
+        Assert.Equal(3, (int)WifiSecurity.Unsupported);
+        var error = Assert.Throws<Exceptions.ALLBlueException>(() =>
+            WifiHotspot.Connect(new("sample", Security: WifiSecurity.Unsupported)));
+        Assert.Equal(Exceptions.ErrorCode.Unsupported, error.Code);
+    }
+
+    [Fact]
     public async Task TcpDuplex()
     {
         using var limit = Deadline();

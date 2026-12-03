@@ -29,7 +29,7 @@ public sealed record NetDiscoveryOptions
     public string? MdnsDestination { get; init; }
 }
 
-public enum WifiSecurity { Open, Wpa2Personal, Wpa3Personal }
+public enum WifiSecurity { Open, Wpa2Personal, Wpa3Personal, Unsupported = 3 }
 public enum SsidMatch { Exact, Prefix }
 public sealed record WifiAccessPoint(string Ssid, WifiSecurity Security)
 {

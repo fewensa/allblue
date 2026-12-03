@@ -2,7 +2,7 @@ import CALLBlue
 import Foundation
 
 public enum WifiBand: UInt8, Sendable { case unknown, band2Ghz, band5Ghz, band6Ghz }
-public enum WifiSecurity: Int32, Sendable { case open, wpa2Personal, wpa3Personal }
+public enum WifiSecurity: Int32, Sendable { case open, wpa2Personal, wpa3Personal, unsupported = 3 }
 public enum SsidMatch: Sendable { case exact(String), prefix(String) }
 public struct WifiAccessPoint: Sendable {
     public let ssid: String
@@ -92,7 +92,13 @@ private func captureInfo(_ raw: UnsafePointer<allblue_wifi_info_t>?, _ context: 
 public final class WifiConnectCancellation: @unchecked Sendable {
     fileprivate let pointer = allblue_wifi_cancellation_new()
     public init() {}
-    public func cancelConnect() { allblue_wifi_cancel(pointer) }
+    private let lock = NSLock()
+    private var cancelled = false
+    fileprivate var isCancelled: Bool { lock.whileLocked { cancelled } }
+    public func cancelConnect() {
+        lock.whileLocked { cancelled = true }
+        allblue_wifi_cancel(pointer)
+    }
     deinit { allblue_wifi_cancellation_free(pointer) }
 }
 
@@ -102,7 +108,8 @@ public enum WifiHotspot {
             var points: [WifiAccessPoint] = []
             try withUnsafeMutablePointer(to: &points) { context in
                 try check(allblue_wifi_scan(try milliseconds(timeout), { raw, context in
-                    guard let raw, let context, let security = WifiSecurity(rawValue: raw.pointee.security) else { return }
+                    guard let raw, let context else { return }
+                    let security = WifiSecurity(rawValue: raw.pointee.security) ?? .unsupported
                     context.assumingMemoryBound(to: [WifiAccessPoint].self).pointee.append(
                         WifiAccessPoint(raw, security: security))
                 }, context))
@@ -127,6 +134,10 @@ public enum WifiHotspot {
     private static func associate(_ config: WifiHotspotConfig, _ cancellation: WifiConnectCancellation)
         async throws -> WifiHotspotSession {
         try await offload {
+            if cancellation.isCancelled { throw ALLBlueError.cancelled }
+            guard config.security != .unsupported else {
+                throw ALLBlueError(code: .unsupported, message: "Unsupported Wi-Fi security")
+            }
             let strings = Strings()
             defer { withExtendedLifetime(strings) {} }
             var raw = allblue_wifi_config_t()
@@ -143,7 +154,12 @@ public enum WifiHotspot {
             raw.timeout_ms = try milliseconds(config.timeout)
             var pointer: OpaquePointer?
             var info: WifiHotspotInfo?
-            try withUnsafeMutablePointer(to: &info) { try check(allblue_wifi_connect(&raw, captureInfo, $0, &pointer)) }
+            do {
+                try withUnsafeMutablePointer(to: &info) { try check(allblue_wifi_connect(&raw, captureInfo, $0, &pointer)) }
+            } catch let error as ALLBlueError where error.code == .disconnected && cancellation.isCancelled {
+                // Older native libraries report a cancelled join as disconnected.
+                throw ALLBlueError(code: .cancelled, message: error.message)
+            }
             guard let pointer, let info else {
                 _ = allblue_wifi_session_close(pointer)
                 throw ALLBlueError(code: .internalError, message: "Missing hotspot session information")

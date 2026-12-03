@@ -24,6 +24,10 @@ void NET(current)(JNIEnv *env, jclass type, jobject listener) {
 
 jlong NET(connect)(JNIEnv *env, jclass type, jbyteArray ssid, jboolean prefix, jbyteArray passphrase,
         jint security, jboolean persistent, jlong timeout, jlong cancellation, jobject listener) {
+    if (security == NET_WIFI_SECURITY_UNSUPPORTED) {
+        throw_status(env, ALLBLUE_ERR_UNSUPPORTED, "Unsupported Wi-Fi security");
+        return 0;
+    }
     REQUIRE_NET(env, wifi_connect, 0);
     REQUIRE_NET(env, wifi_session_close, 0);
     if (!has_listener(env, listener)) return 0;

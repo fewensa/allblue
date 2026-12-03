@@ -2,6 +2,8 @@
 #define ALLBLUE_NET_ARGS_H
 #include "bridge.h"
 
+enum { NET_WIFI_SECURITY_UNSUPPORTED = 3 };
+
 #define NET(name) JNIEXPORT JNICALL Java_io_allblue_jni_NetNative_##name
 #define REQUIRE_NET(env, name, failure) do { \
     if (!core.name) { raise_java(env, "java/lang/UnsupportedOperationException", \

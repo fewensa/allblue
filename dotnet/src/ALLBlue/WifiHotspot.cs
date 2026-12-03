@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AllBlue.Interop;
+using AllBlue.Exceptions;
 using Microsoft.Win32.SafeHandles;
 
 namespace AllBlue;
@@ -78,6 +79,8 @@ public static unsafe class WifiHotspot
     public static WifiHotspotSession Connect(WifiHotspotConfig config, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (config.Security == WifiSecurity.Unsupported)
+            throw new ALLBlueException(ErrorCode.Unsupported, "Unsupported Wi-Fi security");
         using var scope = new OpenChannel();
         var options = new HotspotOptions { Size = (uint)sizeof(HotspotOptions), Ssid = scope.Text(config.Ssid),
             Prefix = (byte)(config.Match == SsidMatch.Prefix ? 1 : 0), Persistent = (byte)(config.JoinOnce ? 0 : 1),
@@ -89,8 +92,10 @@ public static unsafe class WifiHotspot
             options.Cancellation = cancellationToken.CanBeCanceled ? Native.NewCancellation() : 0;
             using var registration = cancellationToken.Register(static token => Native.WifiCancel((nint)token!), options.Cancellation);
             int status = Native.WifiConnect(&options, &Info, GCHandle.ToIntPtr(context), out var session);
-            if (status != 0) cancellationToken.ThrowIfCancellationRequested();
-            Errors.Check(status);
+            // Older native libraries report a cancelled join as disconnected.
+            if (status == (int)ErrorCode.Disconnected && cancellationToken.IsCancellationRequested)
+                status = (int)ErrorCode.Cancelled;
+            Errors.Check(status, cancellationToken);
             return new(session, result.Info!);
         }
         finally { Native.FreeCancellation(options.Cancellation); context.Free(); }

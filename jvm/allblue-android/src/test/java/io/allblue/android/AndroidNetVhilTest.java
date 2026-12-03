@@ -39,6 +39,18 @@ public class AndroidNetVhilTest {
                 ALLBlueWifiHotspotBridge.scanDetailed(50));
     }
 
+    @Test @Config(sdk = 34)
+    public void cancelledAssociationSignalReturnsCancelled() {
+        ALLBlueAndroid.init(ApplicationProvider.getApplicationContext());
+        android.os.CancellationSignal signal = new android.os.CancellationSignal();
+        signal.cancel();
+        io.allblue.core.WifiHotspotConfig config = new io.allblue.core.WifiHotspotConfig("local",
+                io.allblue.core.SsidMatch.EXACT, null, io.allblue.core.WifiSecurity.OPEN,
+                true, java.time.Duration.ofSeconds(1));
+        assertEquals(io.allblue.core.ErrorCode.CANCELLED, assertThrows(io.allblue.core.ALLBlueException.Cancelled.class,
+                () -> ALLBlueAndroid.connectHotspot(config, signal)).code());
+    }
+
     @Test @Config(sdk = 28)
     public void associationIsGatedByPlatformVersion() {
         assertArrayEquals(new String[]{"-7"},

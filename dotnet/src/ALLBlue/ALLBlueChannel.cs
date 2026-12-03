@@ -53,7 +53,7 @@ public sealed partial class ALLBlueChannel : Stream, IAsyncDisposable
                 int status = Native.Read(handle, p, (nuint)buffer.Length, (uint)deadline.Next(ct), out var count);
                 if (status == -5 && eof) return 0;
                 if (status == -4 && deadline.Retry) continue;
-                Errors.Check(status);
+                Errors.Check(status, ct);
                 return checked((int)count);
             }
         }

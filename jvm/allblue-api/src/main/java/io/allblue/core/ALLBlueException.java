@@ -21,6 +21,7 @@ public class ALLBlueException extends RuntimeException {
             case -8: return new Busy(message);
             case -9: return new Io(message);
             case -10: return new Internal(message);
+            case ErrorCode.CANCELLED: return new Cancelled(message);
             default: return new ALLBlueException(code, message);
         }
     }
@@ -54,5 +55,8 @@ public class ALLBlueException extends RuntimeException {
     }
     public static final class Internal extends ALLBlueException {
         public Internal(String message) { super(-10, message); }
+    }
+    public static final class Cancelled extends ALLBlueException {
+        public Cancelled(String message) { super(ErrorCode.CANCELLED, message); }
     }
 }

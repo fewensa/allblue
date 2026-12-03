@@ -1,5 +1,7 @@
 package io.allblue.kotlin
 
+import io.allblue.core.ALLBlueException
+import kotlinx.coroutines.CancellationException
 import io.allblue.core.WifiAccessPoint
 import io.allblue.core.WifiHotspotConfig
 import io.allblue.core.WifiHotspotInfo
@@ -28,6 +30,8 @@ object WifiHotspot {
                 try {
                     val session = io.allblue.java.WifiHotspot.connect(config, token)
                     continuation.resume(session) { _, value, _ -> value.close() }
+                } catch (error: ALLBlueException.Cancelled) {
+                    continuation.cancel(CancellationException(error.message, error))
                 } catch (error: Exception) {
                     continuation.resumeWithException(error)
                 } finally {

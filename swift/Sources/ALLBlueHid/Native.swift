@@ -12,9 +12,12 @@ extension NSLock {
 let ioQueue = DispatchQueue(label: "io.allblue.hid", attributes: .concurrent)
 
 func offload<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-    try await withCheckedThrowingContinuation { continuation in
-        ioQueue.async { continuation.resume(with: Result(catching: body)) }
+    try Task.checkCancellation()
+    let result = await withCheckedContinuation { continuation in
+        ioQueue.async { continuation.resume(returning: Result(catching: body)) }
     }
+    try Task.checkCancellation()
+    return try result.get()
 }
 
 // Operations retain this owner through their last native call. Close may

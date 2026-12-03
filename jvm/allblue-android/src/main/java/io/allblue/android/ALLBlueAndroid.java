@@ -198,6 +198,7 @@ public final class ALLBlueAndroid {
             android.os.CancellationSignal cancellation) {
         requireInitialized();
         if (cancellation == null) return io.allblue.java.WifiHotspot.connect(config);
+        if (cancellation.isCanceled()) throw new ALLBlueException.Cancelled("Wi-Fi join cancelled");
         try (io.allblue.java.WifiHotspot.Cancellation token = new io.allblue.java.WifiHotspot.Cancellation()) {
             cancellation.setOnCancelListener(token::cancelConnect);
             try { return io.allblue.java.WifiHotspot.connect(config, token); }

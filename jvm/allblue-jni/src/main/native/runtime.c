@@ -94,7 +94,11 @@ char *copy_array(JNIEnv *env, jbyteArray array, int string) {
 int check(JNIEnv *env, int status, int is_hid) {
     if (!status) return 1;
     const char *msg = is_hid ? hid.last_error_message() : core.last_error_message();
-    if (!msg) msg = "Native operation failed";
+    throw_status(env, status, msg ? msg : "Native operation failed");
+    return 0;
+}
+
+void throw_status(JNIEnv *env, int status, const char *msg) {
     jbyteArray text = bytes(env, msg, strlen(msg));
     if (text && !(*env)->ExceptionCheck(env)) {
         jthrowable error = (*env)->NewObject(env, failure_class, failure_ctor, status, text);
@@ -104,7 +108,6 @@ int check(JNIEnv *env, int status, int is_hid) {
         }
         (*env)->DeleteLocalRef(env, text);
     }
-    return 0;
 }
 
 static library_handle open_library(const char *path) {

@@ -34,11 +34,13 @@ class HotspotJoinTest {
     public static final class Consumer {
         public static void main(String[] args) throws Exception {
             List<WifiAccessPoint> points = WifiHotspot.scanAccessPoints(Duration.ofSeconds(2));
-            if (points.size() != 2 || points.get(0).band() != WifiBand.BAND_2_GHZ
+            boolean hasSignal = Files.exists(Paths.get(args[0], "signal"));
+            if (points.size() != (hasSignal ? 3 : 2) || points.get(0).band() != WifiBand.BAND_2_GHZ
                     || points.get(1).band() != WifiBand.BAND_5_GHZ
                     || !"00:11:22:33:44:55".equals(points.get(0).bssid())
                     || !Integer.valueOf(5180).equals(points.get(1).frequencyMhz())
-                    || points.get(0).rssiDbm() != null || points.get(0).seenTimestampMs() != null)
+                    || (points.get(0).rssiDbm() != null) != hasSignal || points.get(0).seenTimestampMs() != null
+                    || (hasSignal && points.get(2).security() != WifiSecurity.UNSUPPORTED))
                 throw new AssertionError("Unexpected scan metadata");
             try (WifiHotspot.Cancellation token = new WifiHotspot.Cancellation()) {
                 WifiHotspotConfig config = new WifiHotspotConfig("example", SsidMatch.EXACT, null,
@@ -46,7 +48,7 @@ class HotspotJoinTest {
                 CompletableFuture<Void> join = CompletableFuture.runAsync(() -> {
                     try (WifiHotspotSession session = WifiHotspot.connect(config, token)) {
                         throw new AssertionError("Unexpected association");
-                    } catch (ALLBlueException.Disconnected expected) { }
+                    } catch (ALLBlueException.Cancelled expected) { }
                 });
                 Path active = Paths.get(args[0], "pending");
                 long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(4);

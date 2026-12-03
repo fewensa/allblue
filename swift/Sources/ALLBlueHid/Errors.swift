@@ -5,7 +5,7 @@ public struct ALLBlueHidError: LocalizedError, CustomStringConvertible, Sendable
     public enum Code: Int32, Sendable {
         case invalidArgument = -1, notFound = -2, permission = -3, timeout = -4
         case disconnected = -5, packetTooBig = -6, unsupported = -7, busy = -8
-        case io = -9, internalError = -10
+        case io = -9, internalError = -10, cancelled = -11
     }
 
     public let code: Code

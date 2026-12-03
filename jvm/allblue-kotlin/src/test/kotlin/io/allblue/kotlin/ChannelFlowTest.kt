@@ -49,6 +49,24 @@ class ChannelFlowTest {
     }
 
     @Test
+    fun cancelPendingRead() = kotlinx.coroutines.runBlocking {
+        val raw = TestLoopback.open()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val tracked = object : ALLBlueChannel by raw {
+            override fun read(maxBytes: Int, timeout: java.time.Duration): ByteArray {
+                entered.countDown()
+                return raw.read(maxBytes, timeout)
+            }
+        }
+        tracked.asCoroutines().use { ch ->
+            val reader = launch(Dispatchers.Default) { ch.read(1, 5.seconds) }
+            assertTrue(entered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            withTimeout(2000) { reader.cancelAndJoin() }
+            assertTrue(reader.isCancelled)
+        }
+    }
+
+    @Test
     fun symmetricByteArraySliceAndByteBufferSuspendOverloads() = runTest {
         TestLoopback.open().asCoroutines().use { ch ->
             assertEquals(ConnectionState.CONNECTED, ch.state)

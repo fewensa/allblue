@@ -32,8 +32,19 @@ class BindingOptionsTest {
             token.cancelConnect();
             WifiHotspotConfig config = new WifiHotspotConfig("example", SsidMatch.EXACT, null,
                     WifiSecurity.OPEN, true, java.time.Duration.ofSeconds(30));
-            assertThrows(ALLBlueException.Disconnected.class, () -> WifiHotspot.connect(config, token));
+            assertEquals(-11, assertThrows(ALLBlueException.Cancelled.class, () -> WifiHotspot.connect(config, token)).code());
         }
+    }
+
+    @Test void mapsCancellationAndUnsupportedSecurity() {
+        assertEquals(-11, ErrorCode.CANCELLED);
+        assertInstanceOf(ALLBlueException.Cancelled.class, ALLBlueException.fromStatus(-11, "cancelled"));
+        assertInstanceOf(ALLBlueException.Timeout.class, ALLBlueException.fromStatus(-4, "expired"));
+        assertInstanceOf(ALLBlueException.Disconnected.class, ALLBlueException.fromStatus(-5, "closed"));
+        assertEquals(WifiSecurity.UNSUPPORTED, WifiSecurity.values()[3]);
+        WifiHotspotConfig config = new WifiHotspotConfig("example", SsidMatch.EXACT, null,
+                WifiSecurity.UNSUPPORTED, true, java.time.Duration.ofSeconds(2));
+        assertThrows(ALLBlueException.Unsupported.class, () -> WifiHotspot.connect(config));
     }
 
     @Test void perWriteOptionsAndFlowPacketReachNative() throws Exception {

@@ -54,32 +54,39 @@ public final class ALLBlueChannel: @unchecked Sendable {
     }
 
     public func read(maxBytes: Int = 4096, timeout: TimeInterval = 2) async throws -> Data {
-        try await offload { [self] in
-            let ms = try milliseconds(timeout)
-            return try native.use { pointer in
-                try readBuffer(maxBytes) { bytes, count in allblue_channel_read(pointer, bytes, maxBytes, ms, &count) }
+        try await read(maxBytes: maxBytes, until: deadline(timeout))
+    }
+
+    private func deadline(_ timeout: TimeInterval) throws -> UInt64 {
+        DispatchTime.now().uptimeNanoseconds + UInt64(try milliseconds(timeout)) * 1_000_000
+    }
+
+    private func read(maxBytes: Int, until deadline: UInt64) async throws -> Data {
+        while true {
+            let now = DispatchTime.now().uptimeNanoseconds
+            let remaining = now < deadline ? deadline - now : 0
+            let ms = UInt32(min(20, (remaining + 999_999) / 1_000_000))
+            do {
+                return try await offload { [self] in
+                    try native.use { pointer in
+                        try readBuffer(maxBytes) { bytes, count in allblue_channel_read(pointer, bytes, maxBytes, ms, &count) }
+                    }
+                }
+            } catch let error as ALLBlueError where error.code == .timeout {
+                if DispatchTime.now().uptimeNanoseconds >= deadline { throw error }
             }
         }
     }
 
     public func readExact(length: Int, timeout: TimeInterval = 2) async throws -> Data {
         try Task.checkCancellation()
-        let ms = try milliseconds(timeout)
+        let end = try deadline(timeout)
         guard length >= 0 else { throw ALLBlueError.invalid("Negative buffer length") }
-        let deadline = DispatchTime.now().uptimeNanoseconds + UInt64(ms) * 1_000_000
         var result = Data()
         result.reserveCapacity(length)
         repeat {
-            let now = DispatchTime.now().uptimeNanoseconds
-            let remaining = now < deadline ? Double(deadline - now) / 1e9 : 0
-            do {
-                let chunk = try await read(maxBytes: min(65536, length - result.count), timeout: min(remaining, 0.02))
-                result.append(chunk)
-            } catch let error as ALLBlueError where error.code == .timeout {
-                try Task.checkCancellation()
-                if DispatchTime.now().uptimeNanoseconds >= deadline { throw error }
-            }
-            try Task.checkCancellation()
+            let chunk = try await read(maxBytes: min(65536, length - result.count), until: end)
+            result.append(chunk)
         } while result.count < length
         return result
     }
