@@ -168,6 +168,20 @@ final class ChannelTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(channel.state, .disconnected)
     }
 
+    func testCancelPendingRead() async throws {
+        let channel = try Loopback().open()
+        defer { channel.close() }
+        let reader = Task { try await channel.read(maxBytes: 1, timeout: 5) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let start = DispatchTime.now().uptimeNanoseconds
+        reader.cancel()
+        do {
+            _ = try await reader.value
+            XCTFail("Cancelled read returned data")
+        } catch is CancellationError {}
+        XCTAssertLessThan(DispatchTime.now().uptimeNanoseconds - start, 2_000_000_000)
+    }
+
     func testReadTimeoutAndCloseWakeup() async throws {
         let channel = try Loopback().open()
         do {

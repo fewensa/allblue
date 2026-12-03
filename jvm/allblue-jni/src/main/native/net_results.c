@@ -71,7 +71,8 @@ void net_point(const allblue_wifi_access_point_t *point, void *ctx) {
     net_sync *s = ctx;
     const allblue_wifi_radio_t *radio = core.wifi_access_point_radio ? core.wifi_access_point_radio(point) : NULL;
     const char *fields[] = {point->ssid, radio ? radio->bssid : NULL};
-    jlong nums[5] = {point->security};
+    jlong nums[5] = {point->security >= 0 && point->security < NET_WIFI_SECURITY_UNSUPPORTED
+        ? point->security : NET_WIFI_SECURITY_UNSUPPORTED};
     radio_numbers(nums + 1, radio);
     deliver(s->env, s->listener, fields, 2, nums, 5, NULL);
 }

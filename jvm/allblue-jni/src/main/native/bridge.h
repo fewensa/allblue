@@ -31,6 +31,7 @@ extern jclass record_class, bytes_class;
 extern jmethodID record_ctor, packet_method, detail_method, complete_method, received_packet_method, state_method, device_method, flow_method;
 void raise_java(JNIEnv *env, const char *type, const char *message);
 void *allocate(JNIEnv *env, size_t count);
+void throw_status(JNIEnv *env, int status, const char *message);
 int check(JNIEnv *env, int status, int is_hid);
 jbyteArray bytes(JNIEnv *env, const void *data, size_t length);
 char *copy_array(JNIEnv *env, jbyteArray array, int string);

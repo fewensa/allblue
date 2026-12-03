@@ -11,6 +11,7 @@ import java.time.Duration as JavaDuration
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toJavaDuration
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -67,8 +68,7 @@ class CoroutinesALLBlueChannel(
 
     /** Reads up to [maxBytes] bytes within [timeout]. */
     suspend fun read(maxBytes: Int = 4096, timeout: Duration = 2.seconds): ByteArray {
-        val javaTimeout = requireTimeout(timeout)
-        return withContext(dispatcher) { raw.read(maxBytes, javaTimeout) }
+        return withContext(dispatcher) { readUntil(deadline(timeout)) { raw.read(maxBytes, it) } }
     }
 
     /** Reads up to [length] bytes into [buffer] at [offset] within [timeout]. */
@@ -78,14 +78,12 @@ class CoroutinesALLBlueChannel(
         length: Int = buffer.size - offset,
         timeout: Duration = 2.seconds,
     ): Int {
-        val javaTimeout = requireTimeout(timeout)
-        return withContext(dispatcher) { raw.read(buffer, offset, length, javaTimeout) }
+        return withContext(dispatcher) { readUntil(deadline(timeout)) { raw.read(buffer, offset, length, it) } }
     }
 
     /** Reads up to [ByteBuffer.remaining] bytes into [buffer] within [timeout]. */
     suspend fun read(buffer: ByteBuffer, timeout: Duration = 2.seconds): Int {
-        val javaTimeout = requireTimeout(timeout)
-        return withContext(dispatcher) { raw.read(buffer, javaTimeout) }
+        return withContext(dispatcher) { readUntil(deadline(timeout)) { raw.read(buffer, it) } }
     }
 
     /** Reads exactly [length] bytes within [timeout] or throws on timeout/disconnect. */
@@ -106,20 +104,11 @@ class CoroutinesALLBlueChannel(
 
     /** Reads exactly [ByteBuffer.remaining] bytes into [buffer] within [timeout]. */
     suspend fun readExact(buffer: ByteBuffer, timeout: Duration = 2.seconds) {
-        val duration = requireTimeout(timeout)
-        require(duration <= JavaDuration.ofMillis(0xffff_ffffL)) { "Invalid timeout" }
         withContext(dispatcher) {
-            val deadline = System.nanoTime() + duration.toNanos()
+            val end = deadline(timeout)
             val dest = buffer.duplicate()
             do {
-                ensureActive()
-                val remaining = (deadline - System.nanoTime()).coerceIn(0, 20_000_000L)
-                try {
-                    raw.read(dest, JavaDuration.ofMillis((remaining + 999_999) / 1_000_000))
-                } catch (e: ALLBlueException.Timeout) {
-                    ensureActive()
-                    if (System.nanoTime() >= deadline) throw e
-                }
+                readUntil(end) { raw.read(dest, it) }
             } while (dest.hasRemaining())
             ensureActive()
             buffer.position(dest.position())
@@ -185,6 +174,25 @@ class CoroutinesALLBlueChannel(
     }
 
     private companion object {
+        fun deadline(timeout: Duration): Long {
+            val duration = requireTimeout(timeout)
+            require(duration <= JavaDuration.ofMillis(0xffff_ffffL)) { "Invalid timeout" }
+            return System.nanoTime() + duration.toNanos()
+        }
+
+        inline fun <T> CoroutineScope.readUntil(end: Long, read: (JavaDuration) -> T): T {
+            while (true) {
+                ensureActive()
+                val remaining = (end - System.nanoTime()).coerceIn(0, 20_000_000L)
+                try {
+                    return read(JavaDuration.ofMillis((remaining + 999_999) / 1_000_000))
+                } catch (e: ALLBlueException.Timeout) {
+                    ensureActive()
+                    if (end - System.nanoTime() <= 0) throw e
+                }
+            }
+        }
+
         fun requireTimeout(timeout: Duration): JavaDuration {
             require(!timeout.isNegative()) { "Timeout must not be negative: $timeout" }
             return timeout.toJavaDuration()

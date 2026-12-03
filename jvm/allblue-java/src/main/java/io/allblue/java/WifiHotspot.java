@@ -42,14 +42,23 @@ public final class WifiHotspot {
 
     /** One cancellation token may be signalled from another thread during connect. */
     public static final class Cancellation implements AutoCloseable {
+        private volatile boolean cancelled;
         private final NativeResource nativeToken = new NativeResource(NetNative.newCancellation(),
                 NetNative::cancel, NetNative::freeCancellation, e -> ALLBlueException.fromStatus(e.code, e.getMessage()));
-        public void cancelConnect() { nativeToken.use(t -> { NetNative.cancel(t); return null; }); }
-        public void close() { nativeToken.close(); }
+        public void cancelConnect() {
+            nativeToken.use(t -> { cancelled = true; NetNative.cancel(t); return null; });
+        }
+        public void close() { cancelled = true; nativeToken.close(); }
     }
 
     public static WifiHotspotSession connect(WifiHotspotConfig config, Cancellation cancellation) {
-        return cancellation.nativeToken.use(t -> connect(config, t));
+        try {
+            return cancellation.nativeToken.use(t -> connect(config, t));
+        } catch (ALLBlueException.Disconnected e) {
+            // Older native libraries report a cancelled join as disconnected.
+            if (cancellation.cancelled) throw new ALLBlueException.Cancelled(e.getMessage());
+            throw e;
+        }
     }
 
     private static WifiHotspotSession connect(WifiHotspotConfig config, long cancellation) {
