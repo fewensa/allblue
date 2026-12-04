@@ -5,8 +5,9 @@ import 'package:allblue_core/allblue_core.dart';
 import 'web_discovery_state.dart';
 
 /// Routes browser operations to their transport and merges discovery streams.
-final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime {
+final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime, ALLBlueAccessRuntime, InteractiveDiscoveryRuntime {
   CompositeWebRuntime({
+    this.access,
     required FutureOr<ALLBlueRuntime> Function() ble,
     required FutureOr<ALLBlueRuntime> Function() usb,
     required FutureOr<ALLBlueRuntime> Function() serial,
@@ -15,6 +16,22 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
           Transport.usb: usb,
           Transport.serial: serial
         };
+
+  final Future<AccessResult> Function(AccessRequest request, bool interactive)? access;
+
+  @override
+  Future<AccessResult> accessStatus(AccessRequest request) =>
+      _access(request, false);
+
+  @override
+  Future<AccessResult> requestAccess(AccessRequest request) =>
+      _access(request, true);
+
+  Future<AccessResult> _access(AccessRequest request, bool interactive) {
+    final provider = access;
+    if (provider != null) return provider(request, interactive);
+    return Future.value(const AccessResult(AccessStatus.unknown, 'Custom driver exposes no access query'));
+  }
 
   final Map<Transport, FutureOr<ALLBlueRuntime> Function()> _loaders;
   final _activity = WebDiscoveryState();
@@ -87,6 +104,26 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
       }
     }));
     return [for (final devices in snapshots) ...devices];
+  }
+
+  @override
+  Stream<ALLBlueDevice> discoverWithAccess({
+    required Transport transport,
+    required bool interactive,
+    DeviceFilter? filter,
+    int queueCapacity = 256,
+  }) {
+    if (access != null && interactive && transport == Transport.ble) {
+      final end = _activity.begin(transport);
+      final selected = requestAccess(AccessRequest.select(const BleEndpoint(deviceId: ''))).whenComplete(end);
+      return Stream.fromFuture(selected).map((result) {
+        result.require();
+        final endpoint = result.endpoint as BleEndpoint;
+        return ALLBlueDevice(id: endpoint.deviceId, name: null, transport: transport,
+            detail: const BleDetail(rssi: 0, connectable: true));
+      }).where((device) => filter == null || filter(device));
+    }
+    return discover(transport: transport, filter: filter, queueCapacity: queueCapacity);
   }
 
   @override

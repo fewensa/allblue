@@ -25,7 +25,7 @@ const retry = OpenRetry(
     maxAttempts: 2,
     delay: Duration(milliseconds: 2),
     timeout: Duration(seconds: 2));
-const target = SerialEndpoint(path: 'webserial:0:0:0', baudRate: 9600);
+late SerialEndpoint target;
 
 void replaceApi(String key, JSObject value) {
   final old = _descriptor(_navigator, key);
@@ -63,7 +63,8 @@ void main() {
     serial['removeEventListener'] = ((JSString kind, JSFunction cb) {}).toJS;
     replaceApi('serial', serial);
     ALLBlueWeb.configure();
-    await ALLBlue.devices(transport: Transport.serial);
+    final device = (await ALLBlue.devices(transport: Transport.serial)).single;
+    target = SerialEndpoint(path: device.id, baudRate: 9600);
   });
 
   test('selected serial device retries only its acquisition', () async {
@@ -160,6 +161,7 @@ void main() {
     final device = JSObject();
     final gatt = JSObject();
     int requests = 0, attempts = 0;
+    device['id'] = 'selected'.toJS;
     device['gatt'] = gatt;
     bluetooth['requestDevice'] = ((JSObject options) {
       requests++;
@@ -173,7 +175,7 @@ void main() {
     replaceApi('bluetooth', bluetooth);
     ALLBlueWeb.configure();
     await expectLater(
-        ALLBlue.open(const BleEndpoint(deviceId: ''), retry: retry),
+        ALLBlue.open(const BleEndpoint(deviceId: ''), interactive: true, retry: retry),
         throwsA(isA<ALLBlueDisconnectedException>()));
     expect(requests, 1);
     expect(attempts, 2);
