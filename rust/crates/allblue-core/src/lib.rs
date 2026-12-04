@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod access;
+pub use access::{AccessOperation, AccessStatus};
 mod activity;
 #[cfg(feature = "async")]
 mod async_adapter;
