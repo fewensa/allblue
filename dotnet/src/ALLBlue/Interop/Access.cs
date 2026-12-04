@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AllBlue.Endpoints;
+using AllBlue.Exceptions;
 using Microsoft.Win32.SafeHandles;
 
 namespace AllBlue.Interop;
@@ -23,26 +24,40 @@ internal static unsafe class AccessInterop
         if (ct.IsCancellationRequested) return new(AccessStatus.Cancelled);
         using var control = new OpenControl(timeout is null ? null : new OpenRetry(1, TimeSpan.Zero, timeout.Value));
         using var cancellation = ct.Register(control.Cancel);
-        var endpoint = request.Endpoint;
-        if (endpoint is null) return Call(request, interactive, control, 0, null);
-        if (endpoint is CustomEndpoint) return new(AccessStatus.Unsupported);
-        using var scope = new OpenChannel();
-        var result = scope.WithEndpoint(endpoint, (kind, typed) => Call(request, interactive, control, kind, typed),
-            out var flow);
-        if (flow.IsAllocated) flow.Free();
+        var result = Evaluate(request, interactive, control, null);
         if (!ct.IsCancellationRequested) return result;
         result.Dispose();
         return new(AccessStatus.Cancelled);
     }
 
-    private static AccessResult Call(AccessRequest request, bool interactive, OpenControl control, int kind, void* options)
+    internal static AccessResult EvaluatePairing(AccessRequest request, PairingDialogHandle dialog)
+        => Evaluate(request, true, null, dialog);
+
+    private static AccessResult Evaluate(AccessRequest request, bool interactive, OpenControl? control,
+        PairingDialogHandle? dialog)
+    {
+        var endpoint = request.Endpoint;
+        if (endpoint is null) return Call(request, interactive, control, dialog, 0, null);
+        if (endpoint is CustomEndpoint) return new(AccessStatus.Unsupported);
+        using var scope = new OpenChannel();
+        var result = scope.WithEndpoint(endpoint, (kind, typed) => Call(request, interactive, control, dialog, kind, typed),
+            out var flow);
+        if (flow.IsAllocated) flow.Free();
+        return result;
+    }
+
+    private static AccessResult Call(AccessRequest request, bool interactive, OpenControl? control,
+        PairingDialogHandle? dialog, int kind, void* options)
     {
         var input = new TypedEndpoint { Size = (uint)sizeof(TypedEndpoint), Kind = kind, Options = options };
         var native = new NativeAccessRequest {
             Size = (uint)sizeof(NativeAccessRequest), Operation = request.Operation, Transport = request.Transport,
-            Endpoint = options == null ? null : &input, Control = control.DangerousGetHandle()
+            Endpoint = options == null ? null : &input, Control = control?.DangerousGetHandle() ?? 0
         };
-        int code = interactive ? Native.RequestAccess(&native, out var raw) : Native.AccessStatus(&native, out raw);
+        nint raw;
+        int code = dialog is not null ? Native.RequestAccessWithPairingDialog(&native, dialog, out raw)
+            : interactive ? Native.RequestAccess(&native, out raw) : Native.AccessStatus(&native, out raw);
+        if (dialog is not null && code == (int)ErrorCode.Unsupported) return new(AccessStatus.Unsupported);
         GC.KeepAlive(control);
         Errors.Check(code);
         if (raw == 0) throw new InvalidDataException("Missing native access result.");

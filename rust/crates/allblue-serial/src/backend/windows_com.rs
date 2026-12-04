@@ -6,6 +6,7 @@ use crate::{
 };
 use allblue_core::{
     ALLBlueDevice, DiscoveryBackend, DiscoverySink, Error, ErrorCode, InboundSink, Result,
+    WriteCancellation, WriteCapabilities, WriteConfirmation,
 };
 use allblue_pal::windows::{CancelToken, OwnedHandle, Win32OverlappedStream};
 use std::fs::{File, OpenOptions};
@@ -23,6 +24,7 @@ use windows_sys::{
     core::GUID,
     Win32::{
         Devices::{Communication::*, DeviceAndDriverInstallation::*},
+        Foundation::ERROR_OPERATION_ABORTED,
         Storage::FileSystem::FILE_FLAG_OVERLAPPED,
     },
 };
@@ -179,6 +181,44 @@ impl Duplex for Port {
         self.stream
             .write(bytes, &self.cancel, Some(self.write_timeout))
             .map_err(pal_error)
+    }
+    fn write_capabilities(&self) -> WriteCapabilities {
+        WriteCapabilities {
+            confirmation: WriteConfirmation::OsAccepted,
+            observes_submission: true,
+            datagram: false,
+        }
+    }
+    fn write_tracked(
+        &self,
+        bytes: &[u8],
+        cancel: &WriteCancellation,
+        mut submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Error::disconnected());
+        }
+        cancel.check()?;
+        self.stream
+            .write_tracked_with_cancel(
+                bytes,
+                &self.cancel,
+                Some(self.write_timeout),
+                &|| cancel.check().is_err(),
+                &mut submitted,
+            )
+            .map_err(|error| {
+                let aborted = ERROR_OPERATION_ABORTED as i32;
+                if error.os_code == Some(aborted) {
+                    if self.closed.load(Ordering::Acquire) {
+                        return Error::disconnected().with_os_error(aborted);
+                    }
+                    if let Err(cancelled) = cancel.check() {
+                        return cancelled.with_os_error(aborted);
+                    }
+                }
+                pal_error(error)
+            })
     }
     fn cancel(&self) -> Result<()> {
         self.closed.store(true, Ordering::Release);

@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const c = @import("c.zig").abi;
 const errors = @import("error.zig");
+const pairing = @import("pairing.zig");
 const endpoint = @import("endpoint.zig");
 const OpenControl = @import("open_options.zig").OpenControl;
 const Transport = @import("types.zig").Transport;
@@ -34,6 +35,7 @@ pub const AccessRequest = union(enum) {
 pub const AccessOptions = struct {
     allocator: Allocator = std.heap.page_allocator,
     control: ?OpenControl = null,
+    pairing: ?pairing.PairingOptions = null,
 };
 
 pub const AccessResult = struct {
@@ -108,6 +110,7 @@ const AccessError = Allocator.Error || errors.Error;
 const Call = struct {
     request: c.allblue_access_request_t,
     interactive: bool,
+    pairing_options: ?pairing.PairingOptions,
     kind: *i32,
     result: *?*c.allblue_access_result_t,
 
@@ -116,6 +119,7 @@ const Call = struct {
         var request = self.request;
         request.endpoint = if (typed == null) null else &input;
         self.kind.* = kind;
+        if (self.pairing_options) |opts| return pairing.run(opts, &request, self.result);
         return if (self.interactive)
             c.allblue_request_access(&request, self.result)
         else
@@ -124,6 +128,8 @@ const Call = struct {
 };
 
 fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) AccessError!AccessResult {
+    const managed = if (interactive) options.pairing else null;
+    if (managed != null and (request != .pair or options.control != null)) return error.InvalidArg;
     var raw: ?*c.allblue_access_result_t = null;
     var kind: i32 = 0;
     const target: ?endpoint.Endpoint = switch (request) {
@@ -144,6 +150,7 @@ fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) A
     const call: Call = .{
         .request = raw_request,
         .interactive = interactive,
+        .pairing_options = managed,
         .kind = &kind,
         .result = &raw,
     };
@@ -156,6 +163,8 @@ fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) A
         .udp => |e| e.withNative(call),
         .custom => return .{ .status = .unsupported, .allocator = options.allocator },
     } else call.call(0, null);
+    if (managed != null and status == c.ALLBLUE_ERR_UNSUPPORTED)
+        return .{ .status = .unsupported, .allocator = options.allocator };
     try errors.check(status);
     const handle = raw orelse return error.Internal;
     defer c.allblue_access_result_free(handle);

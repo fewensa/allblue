@@ -1,3 +1,4 @@
+from .pairing import PairingHandler, PairingKind, PairingPrompt, PairingReply
 from .access import (
     AccessOperation, AccessRequest, AccessResult, AccessStatus,
     access_status, access_status_async, request_access, request_access_async,
@@ -120,6 +121,7 @@ from .watcher import (
 )
 
 __all__ = [
+    "PairingHandler", "PairingKind", "PairingPrompt", "PairingReply",
     "AccessOperation", "AccessRequest", "AccessResult", "AccessStatus",
     "access_status", "access_status_async", "request_access", "request_access_async",
 
