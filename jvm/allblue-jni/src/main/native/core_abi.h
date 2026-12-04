@@ -4,6 +4,8 @@
 #include <allblue/allblue.h>
 
 typedef struct {
+    allblue_status_t (*discover_watcher_open_with_access)(int32_t, size_t, uint8_t,
+            const allblue_open_control_t *, allblue_doorbell_fn, void *, allblue_discover_watcher_t **);
     allblue_status_t (*request_access)(const allblue_access_request_t *, allblue_access_result_t **);
     allblue_status_t (*access_status)(const allblue_access_request_t *, allblue_access_result_t **);
     int32_t (*access_result_status)(const allblue_access_result_t *);
