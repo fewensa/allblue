@@ -23,6 +23,8 @@ abstract interface class HidDiscoveryStateRuntime {
 
 /// Runtime that applies the shared native retry policy to one selected HID collection.
 abstract interface class HidNativeOpenRuntime {
-  Future<ALLBlueHidDevice> openSelected(String path, HidOpenRetry? retry, HidOpenCancelToken? token);
-  Future<ALLBlueHidDevice> openGrantedFd(int fd, int interfaceNumber, HidOpenRetry? retry, HidOpenCancelToken? token);
+  Future<ALLBlueHidDevice> openSelected(
+      String path, HidOpenRetry? retry, HidOpenCancelToken? token);
+  Future<ALLBlueHidDevice> openGrantedFd(int fd, int interfaceNumber,
+      HidOpenRetry? retry, HidOpenCancelToken? token);
 }

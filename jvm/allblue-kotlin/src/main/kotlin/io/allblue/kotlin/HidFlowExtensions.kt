@@ -3,6 +3,7 @@ package io.allblue.kotlin
 import io.allblue.hid.ALLBlueHidDevice
 import io.allblue.hid.ALLBlueHidInfo
 import io.allblue.hid.HidInputReport
+import io.allblue.hid.HidOpenRetry
 import java.util.function.Predicate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -127,4 +128,36 @@ object ALLBlueHid {
         idOrPath: String,
         dispatcher: CoroutineDispatcher = Dispatchers.IO,
     ): ALLBlueHidDevice = withContext(dispatcher) { ALLBlueHidDevice.open(idOrPath) }
+
+    suspend fun open(
+        info: ALLBlueHidInfo,
+        retry: HidOpenRetry,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ): ALLBlueHidDevice = awaitOpen(ALLBlueHidDevice.openAsync(info, retry, dispatcher.asExecutor()))
+
+    suspend fun open(
+        idOrPath: String,
+        retry: HidOpenRetry,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ): ALLBlueHidDevice = awaitOpen(ALLBlueHidDevice.openAsync(idOrPath, retry, dispatcher.asExecutor()))
+
+    suspend fun openAndroidFd(
+        descriptor: Int,
+        interfaceNumber: Int,
+        retry: HidOpenRetry? = null,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ): ALLBlueHidDevice = awaitOpen(
+        ALLBlueHidDevice.openAndroidFdAsync(descriptor, interfaceNumber, retry, dispatcher.asExecutor()),
+    )
+
+    private suspend fun awaitOpen(
+        future: java.util.concurrent.CompletableFuture<ALLBlueHidDevice>,
+    ): ALLBlueHidDevice = kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { future.cancel(false) }
+        future.whenComplete { device, error ->
+            if (error == null) continuation.resume(device) { _, opened, _ -> opened.close() }
+            else continuation.resumeWith(Result.failure(error))
+        }
+    }
+
 }

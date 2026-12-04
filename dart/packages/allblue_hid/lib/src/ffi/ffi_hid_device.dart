@@ -42,7 +42,11 @@ final class CustomHidHooks {
 }
 
 /// Native `dart:ffi` implementation of [ALLBlueHidRuntime].
-final class NativeHidRuntime implements ALLBlueHidRuntime, HidDiscoveryStateRuntime, HidNativeOpenRuntime {
+final class NativeHidRuntime
+    implements
+        ALLBlueHidRuntime,
+        HidDiscoveryStateRuntime,
+        HidNativeOpenRuntime {
   const NativeHidRuntime();
 
   @override
@@ -77,22 +81,32 @@ final class NativeHidRuntime implements ALLBlueHidRuntime, HidDiscoveryStateRunt
   }
 
   @override
-  Future<ALLBlueHidDevice> openPath(String deviceIdOrPath) => openSelected(deviceIdOrPath, null, null);
+  Future<ALLBlueHidDevice> openPath(String deviceIdOrPath) =>
+      openSelected(deviceIdOrPath, null, null);
 
   @override
-  Future<ALLBlueHidDevice> openSelected(String path, HidOpenRetry? retry, HidOpenCancelToken? token) =>
-      withHidOpenControl(retry, token, (control) async =>
-        FfiALLBlueHidDevice.fromAddress(await openHidNative(control, path: path)));
+  Future<ALLBlueHidDevice> openSelected(
+          String path, HidOpenRetry? retry, HidOpenCancelToken? token) =>
+      withHidOpenControl(
+          retry,
+          token,
+          (control) async => FfiALLBlueHidDevice.fromAddress(
+              await openHidNative(control, path: path)));
 
   @override
-  Future<ALLBlueHidDevice> openGrantedFd(int fd, int interfaceNumber, HidOpenRetry? retry, HidOpenCancelToken? token) =>
-      withHidOpenControl(retry, token, (control) async =>
-        FfiALLBlueHidDevice.fromAddress(await openHidNative(control, fd: fd, interfaceNumber: interfaceNumber)));
-
+  Future<ALLBlueHidDevice> openGrantedFd(int fd, int interfaceNumber,
+          HidOpenRetry? retry, HidOpenCancelToken? token) =>
+      withHidOpenControl(
+          retry,
+          token,
+          (control) async => FfiALLBlueHidDevice.fromAddress(
+              await openHidNative(control,
+                  fd: fd, interfaceNumber: interfaceNumber)));
 }
 
 /// Native `dart:ffi` implementation of [ALLBlueHidDevice].
-final class FfiALLBlueHidDevice implements HidOutputReportingDevice, Finalizable {
+final class FfiALLBlueHidDevice
+    implements HidOutputReportingDevice, Finalizable {
   FfiALLBlueHidDevice._({
     required Pointer<AllblueHidDevice> device,
     CustomHidHooks? customHooks,
@@ -156,14 +170,26 @@ final class FfiALLBlueHidDevice implements HidOutputReportingDevice, Finalizable
   }
 
   @override
-  Future<HidWriteReport> writeReport(int reportId, Uint8List payload, {void Function()? onSubmitted}) async {
+  Future<HidWriteReport> writeReport(int reportId, Uint8List payload,
+      {void Function()? onSubmitted}) async {
     validateHidReportId(reportId);
     try {
-      return await _trackOp((dev) => reportOutput(dev, reportId, payload, onSubmitted,
-          _customHooks?.reportOutput ?? (_writeWorker ??= HidIoWorker()).reportOutput));
+      return await _trackOp((dev) => reportOutput(
+          dev,
+          reportId,
+          payload,
+          onSubmitted,
+          _customHooks?.reportOutput ??
+              (_writeWorker ??= HidIoWorker()).reportOutput));
     } on ALLBlueHidDisconnectedException catch (error) {
-      return HidWriteReport(outcome:HidWriteOutcome.failure, confirmation:HidWriteConfirmation.driverAccepted,
-          confirmedBytes:0, submittedUnknownBytes:0, unsubmittedBytes:payload.length, observesSubmission:false,error:error);
+      return HidWriteReport(
+          outcome: HidWriteOutcome.failure,
+          confirmation: HidWriteConfirmation.driverAccepted,
+          confirmedBytes: 0,
+          submittedUnknownBytes: 0,
+          unsubmittedBytes: payload.length,
+          observesSubmission: false,
+          error: error);
     }
   }
 
@@ -173,8 +199,9 @@ final class FfiALLBlueHidDevice implements HidOutputReportingDevice, Finalizable
   @override
   Future<int> writeOutputReport(int reportId, Uint8List payload) {
     validateHidReportId(reportId);
-    if (AllblueHidNativeLibrary.instance.library.providesSymbol('allblue_hid_prepare_output_write')) {
-      return writeReport(reportId,payload).then((r)=>r.writtenOrThrow());
+    if (AllblueHidNativeLibrary.instance.library
+        .providesSymbol('allblue_hid_prepare_output_write')) {
+      return writeReport(reportId, payload).then((r) => r.writtenOrThrow());
     }
     return _trackOp((dev) async {
       final hooks = _customHooks;

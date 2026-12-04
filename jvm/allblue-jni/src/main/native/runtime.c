@@ -166,6 +166,12 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL_HID(discovery_state_next);
         OPTIONAL_HID(discovery_state_stop);
         OPTIONAL_HID(discovery_state_free);
+        OPTIONAL_HID(open_control_new);
+        OPTIONAL_HID(open_control_cancel);
+        OPTIONAL_HID(open_control_free);
+        OPTIONAL_HID(open_with_control);
+        OPTIONAL_HID(open_android_fd);
+        OPTIONAL_HID(open_android_fd_with_control);
         OPTIONAL_HID(discover_status);
         OPTIONAL_HID(prepare_output_write);
         OPTIONAL_HID(prepared_output_write_report);

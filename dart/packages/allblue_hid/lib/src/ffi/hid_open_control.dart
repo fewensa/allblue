@@ -23,7 +23,8 @@ final class _Retry extends Struct {
 }
 
 Future<ALLBlueHidDevice> withHidOpenControl(
-    HidOpenRetry? retry, HidOpenCancelToken? token,
+    HidOpenRetry? retry,
+    HidOpenCancelToken? token,
     Future<ALLBlueHidDevice> Function(int control) open) async {
   retry?.validate();
   if (token?.isCancelled ?? false) {
@@ -33,10 +34,13 @@ Future<ALLBlueHidDevice> withHidOpenControl(
   final lib = AllblueHidNativeLibrary.instance;
   final dll = lib.library;
   if (!dll.providesSymbol('allblue_hid_open_control_new')) {
-    throw const ALLBlueHidUnsupportedException('Native HID open control unavailable');
+    throw const ALLBlueHidUnsupportedException(
+        'Native HID open control unavailable');
   }
-  final create = dll.lookupFunction<Int32 Function(Pointer<_Retry>, Pointer<Pointer<_Control>>),
-      int Function(Pointer<_Retry>, Pointer<Pointer<_Control>>)>('allblue_hid_open_control_new');
+  final create = dll.lookupFunction<
+      Int32 Function(Pointer<_Retry>, Pointer<Pointer<_Control>>),
+      int Function(Pointer<_Retry>,
+          Pointer<Pointer<_Control>>)>('allblue_hid_open_control_new');
   final cancel = dll.lookupFunction<Void Function(Pointer<_Control>),
       void Function(Pointer<_Control>)>('allblue_hid_open_control_cancel');
   final free = dll.lookupFunction<Void Function(Pointer<_Control>),
@@ -72,30 +76,36 @@ Future<ALLBlueHidDevice> withHidOpenControl(
 
 /// Only scalar arguments cross the isolate boundary. The owner keeps the
 /// control and any borrowed Android descriptor live until this call returns.
-Future<int> openHidNative(int controlAddress, {String? path, int? fd, int interfaceNumber = 0}) =>
+Future<int> openHidNative(int controlAddress,
+        {String? path, int? fd, int interfaceNumber = 0}) =>
     Isolate.run(() => using((arena) {
-      final lib = AllblueHidNativeLibrary.instance;
-      final out = arena<Pointer<AllblueHidDevice>>();
-      final control = Pointer<_Control>.fromAddress(controlAddress);
-      if (path != null) {
-        final key = path.toNativeUtf8(allocator: arena);
-        if (control == nullptr) {
-          lib.checkStatus(lib.bindings.open(key, out));
-        } else {
-          final open = lib.library.lookupFunction<
-              Int32 Function(Pointer<Utf8>, Pointer<_Control>, Pointer<Pointer<AllblueHidDevice>>),
-              int Function(Pointer<Utf8>, Pointer<_Control>, Pointer<Pointer<AllblueHidDevice>>)
-              >('allblue_hid_open_with_control');
-          lib.checkStatus(open(key, control, out));
-        }
-      } else if (control == nullptr) {
-        lib.checkStatus(lib.bindings.openAndroidFd(fd!, interfaceNumber, out));
-      } else {
-        final open = lib.library.lookupFunction<
-            Int32 Function(Int32, Uint8, Pointer<_Control>, Pointer<Pointer<AllblueHidDevice>>),
-            int Function(int, int, Pointer<_Control>, Pointer<Pointer<AllblueHidDevice>>)
-            >('allblue_hid_open_android_fd_with_control');
-        lib.checkStatus(open(fd!, interfaceNumber, control, out));
-      }
-      return out.value.address;
-    }));
+          final lib = AllblueHidNativeLibrary.instance;
+          final out = arena<Pointer<AllblueHidDevice>>();
+          final control = Pointer<_Control>.fromAddress(controlAddress);
+          if (path != null) {
+            final key = path.toNativeUtf8(allocator: arena);
+            if (control == nullptr) {
+              lib.checkStatus(lib.bindings.open(key, out));
+            } else {
+              final open = lib.library.lookupFunction<
+                      Int32 Function(Pointer<Utf8>, Pointer<_Control>,
+                          Pointer<Pointer<AllblueHidDevice>>),
+                      int Function(Pointer<Utf8>, Pointer<_Control>,
+                          Pointer<Pointer<AllblueHidDevice>>)>(
+                  'allblue_hid_open_with_control');
+              lib.checkStatus(open(key, control, out));
+            }
+          } else if (control == nullptr) {
+            lib.checkStatus(
+                lib.bindings.openAndroidFd(fd!, interfaceNumber, out));
+          } else {
+            final open = lib.library.lookupFunction<
+                    Int32 Function(Int32, Uint8, Pointer<_Control>,
+                        Pointer<Pointer<AllblueHidDevice>>),
+                    int Function(int, int, Pointer<_Control>,
+                        Pointer<Pointer<AllblueHidDevice>>)>(
+                'allblue_hid_open_android_fd_with_control');
+            lib.checkStatus(open(fd!, interfaceNumber, control, out));
+          }
+          return out.value.address;
+        }));

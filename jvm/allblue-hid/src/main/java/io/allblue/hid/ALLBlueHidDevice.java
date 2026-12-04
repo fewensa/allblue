@@ -11,12 +11,12 @@ import java.util.concurrent.Executor;
 public final class ALLBlueHidDevice implements AutoCloseable {
     private final NativeResource handle;
 
-    private ALLBlueHidDevice(long token) {
+    ALLBlueHidDevice(long token) {
         handle = new NativeResource(token, HidNative::close, HidNative::free,
                 e -> new HidException(e.code, e.getMessage()));
     }
 
-    private static <T> T call(Supplier<T> operation) {
+    static <T> T call(Supplier<T> operation) {
         try { return operation.get(); }
         catch (NativeFailure e) { throw new HidException(e.code, e.getMessage()); }
     }
@@ -84,6 +84,53 @@ public final class ALLBlueHidDevice implements AutoCloseable {
     public static ALLBlueHidDevice open(String idOrPath) {
         return new ALLBlueHidDevice(call(() -> HidNative.open(idOrPath.getBytes(StandardCharsets.UTF_8))));
     }
+    public static ALLBlueHidDevice open(ALLBlueHidInfo info, HidOpenRetry retry) {
+        return open(selectedId(info), retry);
+    }
+
+    /** Opens the selected collection using one deadline for all attempts. */
+    public static ALLBlueHidDevice open(String idOrPath, HidOpenRetry retry) {
+        if (retry == null) return open(idOrPath);
+        try (HidOpenOperation operation = new HidOpenOperation(retry)) {
+            return new ALLBlueHidDevice(call(() -> HidNative.openControlled(
+                    idOrPath.getBytes(StandardCharsets.UTF_8), operation.handle())));
+        }
+    }
+
+    public static CompletableFuture<ALLBlueHidDevice> openAsync(
+            ALLBlueHidInfo info, HidOpenRetry retry, Executor executor) {
+        return openAsync(selectedId(info), retry, executor);
+    }
+
+    public static CompletableFuture<ALLBlueHidDevice> openAsync(
+            String idOrPath, HidOpenRetry retry, Executor executor) {
+        byte[] key = idOrPath.getBytes(StandardCharsets.UTF_8);
+        return HidOpenOperation.submit(retry, executor, control -> HidNative.openControlled(key, control), () -> {});
+    }
+
+    /** The caller keeps the original descriptor and closes it after this call returns. */
+    public static ALLBlueHidDevice openAndroidFd(int descriptor, int interfaceNumber, HidOpenRetry retry) {
+        if (retry == null)
+            return new ALLBlueHidDevice(call(() -> HidNative.openAndroidFd(descriptor, interfaceNumber, 0)));
+        try (HidOpenOperation operation = new HidOpenOperation(retry)) {
+            return new ALLBlueHidDevice(call(() -> HidNative.openAndroidFd(descriptor, interfaceNumber, operation.handle())));
+        }
+    }
+
+    /** Acquires an owned descriptor duplicate before handing the open to the executor. */
+    public static CompletableFuture<ALLBlueHidDevice> openAndroidFdAsync(
+            int descriptor, int interfaceNumber, HidOpenRetry retry, Executor executor) {
+        Objects.requireNonNull(executor);
+        int owned = call(() -> HidNative.duplicateOpenFd(descriptor));
+        return HidOpenOperation.submit(retry, executor, control -> HidNative.openAndroidFd(owned, interfaceNumber, control),
+                () -> HidNative.releaseOpenFd(owned));
+    }
+
+    private static String selectedId(ALLBlueHidInfo info) {
+        String id = info.id();
+        return id == null || id.isEmpty() ? info.path() : id;
+    }
+
     static ALLBlueHidDevice loopback() { return new ALLBlueHidDevice(HidNative.loopback()); }
 
     public int writeOutputReport(byte id, byte[] payload) {
