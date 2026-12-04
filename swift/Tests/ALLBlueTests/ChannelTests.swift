@@ -71,6 +71,7 @@ final class ChannelTests: XCTestCase, @unchecked Sendable {
         let channel = try Loopback().open()
         defer { channel.close() }
         XCTAssertEqual(channel.state, .connected)
+        XCTAssertNil(channel.disconnectReason)
         XCTAssertEqual(channel.maxPacketSize, 512)
         var a = channel.watch().makeAsyncIterator()
         var b = channel.watch(queueCapacity: 8).makeAsyncIterator()
@@ -95,9 +96,36 @@ final class ChannelTests: XCTestCase, @unchecked Sendable {
         let end = try await a.next()
         XCTAssertNil(end)
         var observed: [ConnectionState] = []
-        while let state = await states.next() { observed.append(state) }
+        while let state = await states.next() {
+            if state == .disconnected { XCTAssertEqual(channel.disconnectReason?.kind, .localClose) }
+            observed.append(state)
+        }
         XCTAssertEqual(observed.last, .disconnected)
+        XCTAssertEqual(observed.filter { $0 == .disconnected }.count, 1)
         XCTAssertEqual(channel.state, .disconnected)
+        XCTAssertEqual(channel.disconnectReason?.kind, .localClose)
+    }
+
+    func testCancelledAdmissionRetainsUnsubmittedBytes() async throws {
+        let channel = try Loopback().open()
+        defer { channel.close() }
+        let payload = Data([1, 2, 3])
+        let admitted = try channel.prepareWrite()
+        try channel.cancelWrites()
+        let old = try admitted.execute(payload, mode: .default)
+        XCTAssertEqual(old.outcome, .cancelled)
+        XCTAssertEqual(old.confirmedBytes, 0)
+        XCTAssertEqual(old.unsubmittedBytes, payload.count)
+        XCTAssertEqual(old.error?.code, .cancelled)
+        XCTAssertTrue(try channel.tryRead().isEmpty)
+
+        let next = try await channel.writeReport(payload) { XCTFail("Opaque driver reported submission") }
+        XCTAssertEqual(next.outcome, .success)
+        XCTAssertEqual(next.confirmedBytes, payload.count)
+        XCTAssertEqual(next.confirmation, .driverAccepted)
+        XCTAssertFalse(next.observesSubmission)
+        let received = try await channel.readExact(length: payload.count)
+        XCTAssertEqual(received, payload)
     }
 
     private static func delayedWrite(_ payload: Data, _ channel: ALLBlueChannel) async throws {
@@ -155,6 +183,7 @@ final class ChannelTests: XCTestCase, @unchecked Sendable {
         // that queue, then ask the native registry about this subscription.
         await withCheckedContinuation { done in ioQueue.async(flags: .barrier) { done.resume() } }
         XCTAssertEqual(allblue_channel_unwatch(try channel.native.acquire().pointer, previousID + 1), ALLBLUE_ERR_NOT_FOUND)
+        XCTAssertEqual(allblue_channel_unwatch(try channel.native.acquire().pointer, previousID + 2), ALLBLUE_ERR_NOT_FOUND)
         try await channel.write(Data([42]))
         XCTAssertEqual(try channel.tryRead(), Data([42]))
     }

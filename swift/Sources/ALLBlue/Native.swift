@@ -49,6 +49,11 @@ final class HandleSlot: @unchecked Sendable {
         return try withExtendedLifetime(handle) { try body(handle.pointer) }
     }
 
+    func inspect<T>(_ body: (OpaquePointer) -> T) -> T? {
+        let handle = lock.whileLocked { owned ?? closing }
+        return handle.map { handle in withExtendedLifetime(handle) { body(handle.pointer) } }
+    }
+
     func takeForClose() -> NativeHandle? {
         lock.whileLocked {
             if let owned {

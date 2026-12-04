@@ -152,7 +152,31 @@ final class NetTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try checked(send(client, received, received.count, 0)), received.count)
         let reply = try await channel.readExact(length: payload.count, timeout: 3)
         XCTAssertEqual(reply, payload)
+
+        let states = channel.watchState()
+        let bytes = channel.watch()
+        try checked(shutdown(client, Int32(SHUT_WR)))
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                var terminalCount = 0
+                for await state in states where state == .disconnected {
+                    terminalCount += 1
+                    XCTAssertEqual(channel.disconnectReason?.kind, .peerClosed)
+                }
+                XCTAssertEqual(terminalCount, 1)
+                var watcher = bytes.makeAsyncIterator()
+                let remaining = try await watcher.next()
+                XCTAssertNil(remaining)
+            }
+            group.addTask {
+                try await Task.sleep(nanoseconds: 4_000_000_000)
+                throw SocketFailure(code: ETIMEDOUT)
+            }
+            defer { group.cancelAll() }
+            _ = try await group.next()
+        }
         channel.close()
+        XCTAssertEqual(channel.disconnectReason?.kind, .peerClosed)
         XCTAssertEqual(channel.netInfo?.remotePort, peer.port)
     }
 
@@ -177,6 +201,33 @@ final class NetTests: XCTestCase, @unchecked Sendable {
             XCTAssertEqual(frame?.remotePort, peer.port)
             XCTAssertEqual(frame?.source, "\(local):\(peer.port)")
         }
+    }
+
+    func testUdpWriteReportPreservesAcceptedDatagramOnCancellation() async throws {
+        let peer = try Peer(datagram)
+        let channel = try await ALLBlue.open(UdpEndpoint(remoteHost: local, remotePort: peer.port))
+        defer { channel.close() }
+        let first = Data([1, 2, 3])
+        let report = try await channel.writeReport(first) {
+            do { try channel.cancelWrites() }
+            catch { XCTFail("Cancel during submission failed: \(error)") }
+        }
+        XCTAssertEqual(report.outcome, .cancelled)
+        XCTAssertEqual(report.error?.code, .cancelled)
+        XCTAssertEqual(report.confirmedBytes, first.count)
+        XCTAssertEqual(report.confirmation, .osAccepted)
+        XCTAssertTrue(report.observesSubmission)
+        try peer.reply(to: first, with: first)
+        let echoedFirst = try await channel.readExact(length: first.count)
+        XCTAssertEqual(echoedFirst, first)
+
+        let second = Data([4, 5])
+        let next = try await channel.writeReport(second)
+        XCTAssertEqual(next.outcome, .success)
+        XCTAssertEqual(next.confirmedBytes, second.count)
+        try peer.reply(to: second, with: second)
+        let echoedSecond = try await channel.readExact(length: second.count)
+        XCTAssertEqual(echoedSecond, second)
     }
 
     func testTcpCandidate() async throws {
