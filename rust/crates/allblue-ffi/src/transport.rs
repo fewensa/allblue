@@ -1,3 +1,4 @@
+mod open_control;
 use crate::abi::*;
 use crate::boundary::{invalid, output, status, versioned};
 use crate::channel::ChannelHandle;
