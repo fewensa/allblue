@@ -1,8 +1,9 @@
 import { waitForEvent, wakeWaiters } from "./channel-waiters.js";
-import { throwIfAborted, abortError } from "@allbluex/core";
+import { throwIfAborted, abortError, abortable, SerialWrites, WriteProgress } from "@allbluex/core";
 import {
   DisconnectedError,
   InvalidArgumentError,
+  IoError,
   TimeoutError,
   errorFromStatus,
   writeModes,
@@ -10,35 +11,21 @@ import {
   type Packet,
   type ConnectionState,
   type CustomFlowConfig,
+  type DisconnectReason,
   type ReadOptions,
   type SignalOptions,
   type WatchOptions,
   type WriteMode,
   type WriteOptions,
+  type WriteReport,
+  type WriteReportOptions,
+  UnsupportedError,
 } from "@allbluex/core";
 import { PacketStreams } from "./packet_streams.js";
 import { WasmChannelEngine, loadWasmRuntime, type WasmRuntime } from "./wasm_engine.js";
 
-export interface WebTransportCallbacks {
-  onData(bytes: Uint8Array, source?: Omit<Packet, "data">): void;
-  onFlowControl(bytes: Uint8Array): void;
-  onWriteReady(ready: boolean): void;
-  onMaxPacketSize(size: number): void;
-  onDisconnected(): void;
-  onReadError(error: Error): void;
-}
-
-export interface WebTransportAdapter {
-  readonly writeTiming?: { interChunkDelayMs?: number; writeStallTimeoutMs?: number; ivtFallbackOnCreditTimeout?: boolean };
-  readonly initialMaxPacketSize: number;
-  readonly defaultWriteMode: WriteMode;
-  readonly overrideChunkSize?: number | undefined;
-  start(callbacks: WebTransportCallbacks): Promise<void>;
-  readonly pullMode?: boolean;
-  requestRead?(length: number, onEmpty?: () => void): void;
-  sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void>;
-  close(): Promise<void>;
-}
+import { PartialPacketWriteError, type WebPacketWriter, type WebTransportAdapter } from "./channel-adapter.js";
+export { PartialPacketWriteError, type WebPacketWriter, type WebTransportAdapter, type WebTransportCallbacks } from "./channel-adapter.js";
 
 interface WatcherRegistration {
   readonly id: number;
@@ -58,9 +45,11 @@ export class WebALLBlueChannel implements ALLBlueChannel {
 
   private readError: Error | undefined;
   private currentState: ConnectionState = "connected";
+  private terminal: DisconnectReason | undefined;
   private currentMaxPacketSize: number;
   private customFlow: CustomFlowConfig | undefined;
-  private writeChain: Promise<void> = Promise.resolve();
+  private readonly writes = new SerialWrites();
+  private readonly lifetime = new AbortController();
   private closing: Promise<void> | undefined;
 
   private constructor(
@@ -111,7 +100,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
           channel.readError = error;
           wakeWaiters(channel.readWaiters);
         },
-        onDisconnected: () => channel.handleDisconnected(),
+        onDisconnected: reason => channel.handleDisconnected(reason),
       });
       return channel;
     } catch (error) {
@@ -130,6 +119,10 @@ export class WebALLBlueChannel implements ALLBlueChannel {
 
   get maxPacketSize(): number {
     return this.currentMaxPacketSize;
+  }
+
+  get disconnectReason(): DisconnectReason | undefined {
+    return this.currentState === "disconnected" ? this.terminal : undefined;
   }
 
   private handleInboundData(bytes: Uint8Array, source?: Omit<Packet, "data">): void {
@@ -190,11 +183,15 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     wakeWaiters(this.writeWaiters);
   }
 
-  private handleDisconnected(): void {
+  private handleDisconnected(reason: DisconnectReason = { kind: "unknown" }): void {
     if (this.currentState === "disconnected") {
       return;
     }
+    this.terminal ??= Object.freeze({ ...reason });
     this.currentState = "disconnected";
+    const error = new DisconnectedError("Channel disconnected");
+    this.writes.cancel(error);
+    this.lifetime.abort(new DisconnectedError(error.message));
     this.engine.setDisconnected();
     this.packets.close();
     for (const watcher of this.watchers) {
@@ -212,22 +209,41 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     }
   }
 
-  write(data: Uint8Array, { mode = "default", signal }: WriteOptions = {}): Promise<void> {
+  write(data: Uint8Array, options: WriteOptions = {}): Promise<void> {
+    return abortable(options.signal, () => this.queueWrite(data, options));
+  }
+
+  writeReport(data: Uint8Array, options: WriteReportOptions = {}): Promise<WriteReport> {
+    if (!(data instanceof Uint8Array)) return Promise.reject(new InvalidArgumentError("Expected bytes to write"));
+    const payload = new Uint8Array(data);
+    const progress = new WriteProgress(payload.byteLength, this.adapter.writeConfirmation ?? "driverAccepted",
+      false, options.onSubmitted);
+    return this.queueWrite(payload, options, progress).then(() => progress.result(), error => progress.failure(error));
+  }
+
+  cancelWrites(): void { this.writes.cancel(); }
+
+  private queueWrite(data: Uint8Array, options: WriteOptions, progress?: WriteProgress): Promise<void> {
     if (!(data instanceof Uint8Array)) {
       return Promise.reject(new InvalidArgumentError("write data must be a Uint8Array"));
     }
-    if (signal?.aborted) {
-      return Promise.reject(abortError(signal));
-    }
-    const task = this.writeChain.then(() => this.performWrite(data, mode, signal));
-    this.writeChain = task.catch(() => {});
-    return task;
+    return this.writes.run(options.signal, async signal => {
+      if (this.currentState !== "connected") throw new DisconnectedError("Channel disconnected");
+      if (!this.adapter.prepareWrite && (options.characteristicUuid !== undefined || options.withResponse !== undefined)) {
+        throw new UnsupportedError("Targeted writes require a BLE channel");
+      }
+      const writer = await this.adapter.prepareWrite?.(options, signal);
+      if (writer) progress?.setConfirmation(writer.confirmation);
+      await this.performWrite(data, options.mode ?? "default", writer ?? this.adapter, signal, progress);
+    });
   }
 
   private async performWrite(
     data: Uint8Array,
     mode: WriteMode,
-    signal?: AbortSignal,
+    writer: Pick<WebPacketWriter, "sendPacket">,
+    signal: AbortSignal,
+    progress?: WriteProgress,
   ): Promise<void> {
     let modeCode = writeModes[mode];
     if (modeCode === undefined) {
@@ -261,11 +277,20 @@ export class WebALLBlueChannel implements ALLBlueChannel {
         continue;
       }
       const slice = data.subarray(step.start, step.end);
+      progress?.startPacket(slice.length);
       try {
-        await this.adapter.sendPacket(slice, signal);
+        const confirmed = await writer.sendPacket(slice, this.lifetime.signal, signal);
+        progress?.completePacket(typeof confirmed === "number" ? confirmed : undefined);
+        if (progress && typeof confirmed === "number" && confirmed < slice.length) {
+          throw new IoError("Host completed a partial write");
+        }
         this.engine.consumeWriteSlice();
         offset = step.end;
       } catch (error) {
+        if (error instanceof PartialPacketWriteError) progress?.completePacket(error.confirmedBytes);
+        else if (signal.aborted && (error === signal.reason || error instanceof Error && error.cause === signal.reason)) {
+          progress?.completePacket(0);
+        }
         this.engine.refundWriteCredit();
         throw error;
       }
@@ -549,7 +574,11 @@ export class WebALLBlueChannel implements ALLBlueChannel {
 
   private async performClose(): Promise<void> {
     if (this.currentState === "connected") {
+      this.terminal ??= Object.freeze({ kind: "localClose" });
       this.currentState = "disconnecting";
+      const error = new DisconnectedError("Channel disconnected");
+      this.writes.cancel(error);
+      this.lifetime.abort(new DisconnectedError(error.message));
       this.emitState("disconnecting");
     }
     try {

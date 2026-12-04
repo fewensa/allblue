@@ -175,3 +175,16 @@ All failures throw subclasses of `ALLBlueHidError` (`status` `-1`..`-10`): `HidI
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Bounded open and discovery state
+
+Use `ALLBlueHidDevice.open(info, { retry, signal })` with
+`retry: { maxAttempts: 2, delayMs: 100, timeoutMs: 2000 }`.
+Node uses the standalone native deadline. WebHID starts its chooser from
+the user action, then retries eligible acquisition failures on the
+chosen collection. Omitting retry makes one attempt.
+
+`ALLBlueHidDevice.isDiscovering()` reads current discovery activity.
+`watchDiscoveryState()` delivers the current state and subsequent changes.
+WebHID tracks arrival listeners and interactive discovery choosers separately
+from passive device listing. Node tracks shared native monitor leases.

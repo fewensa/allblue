@@ -166,6 +166,24 @@ const { reportId, data } = await hid.readInputReport(64, { timeoutMs: 2_000 });
 | **Net** *(Dolphin)* | Winsock | BSD sockets | Linux sockets | — |
 | **HID** *(Anglerfish · `@allbluex/hid`)* | Win32 `HidD` + BT | `IOHIDManager` | `hidraw` / `uhid` | WebHID |
 
+Node, Web and MiniApp can also open a caller-managed connection using
+`await ALLBlue.open({ transport: "custom", driver })`. The driver supplies I/O
+and receives an attachment-specific sink for inbound data and terminal events.
+Choose `framing: "datagram"` for whole datagrams through reads, writes and packet
+watchers. A custom GATT driver exposes the same typed BLE capability as a
+host-managed connection. Close detaches a borrowed driver. Transferred
+ownership starts at attach and closes the driver after detaching, including
+if open fails or expires.
+
+All three runtimes expose `disconnectReason`, `writeReport()` and `cancelWrites()`.
+Node reports the native backend's available submission and confirmation data.
+WebUSB uses the host's confirmed byte count. Web Bluetooth reports peer
+acknowledgement when it uses the host's acknowledged write method. MiniApp
+BLE, TCP and UDP report acceptance observed through their host methods.
+Web and MiniApp host writes have no separate submission event in these paths.
+They retain confirmed progress and prevent the unsent suffix from being
+submitted after cancellation.
+
 ---
 
 ## Workspace Development & Verification

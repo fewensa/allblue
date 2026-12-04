@@ -19,7 +19,9 @@ static void execute(napi_env env, void *data) {
     allblue_hid_device_t *dev = j->device ? j->device->raw : NULL;
     switch (j->op) {
     case HID_OP_OPEN:
-        j->status = j->api.allblue_hid_open(j->path, &j->device->raw);
+        j->status = j->open_control
+            ? j->api.allblue_hid_open_with_control(j->path, j->open_control, &j->device->raw)
+            : j->api.allblue_hid_open(j->path, &j->device->raw);
         break;
     case HID_OP_LOOPBACK:
         j->status = hid_open_loopback(&j->api, &j->device->raw);
@@ -72,6 +74,7 @@ static void discard(napi_env env, HidJob *j) {
         hid_abandon_device(j->device);
     }
     if (j->devices) j->api.allblue_hid_devices_free(j->devices, j->count);
+    if (j->open_token) napi_delete_reference(env, j->open_token);
     free(j->path);
     free(j->bytes);
     if (j->work) napi_delete_async_work(env, j->work);
@@ -155,6 +158,7 @@ static int prepare(napi_env env, HidJob *j, napi_value *args) {
                 hid_fail(env, "Expected HID device ID or path");
                 return 0;
             }
+            if (!hid_prepare_open_control(env, j, args[3])) return 0;
         }
         return 1;
     }

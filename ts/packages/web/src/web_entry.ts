@@ -1,12 +1,14 @@
 import { unsupportedAccessories } from "@allbluex/core";
 import { grantedDevices, prepareWebAccess, requireReady } from "./access.js";
-import { AccessRequest, openWithRetry, type OpenOptions, throwIfAborted } from "@allbluex/core";
+import { AccessRequest, openWithRetry, openCustomEndpoint, type OpenOptions, throwIfAborted } from "@allbluex/core";
 import {
   UnsupportedError,
+  type ALLBlueChannel,
   type ALLBlueDevice,
   type AccessResult,
   type BleChannel,
   type BleEndpoint,
+  type CustomEndpoint,
   type DeviceOptions,
   type Endpoint,
   type SignalOptions,
@@ -30,7 +32,9 @@ async function collectDevices(options?: DeviceOptions): Promise<ALLBlueDevice[]>
 
 function openEndpoint(target: BleEndpoint, options?: OpenOptions): Promise<WebALLBlueChannel & BleChannel>;
 function openEndpoint(target: Endpoint, options?: OpenOptions): Promise<WebALLBlueChannel>;
-function openEndpoint(target: Endpoint, options: OpenOptions = {}): Promise<WebALLBlueChannel> {
+function openEndpoint(target: CustomEndpoint, options?: OpenOptions): Promise<ALLBlueChannel>;
+function openEndpoint(target: Endpoint | CustomEndpoint, options: OpenOptions = {}): Promise<ALLBlueChannel> {
+  if (target.transport === "custom") return openCustomEndpoint(target, options);
   return openWithRetry(options, async signal =>
     requireReady(await prepareWebAccess(AccessRequest.open(target),
       options.interactive ? "interactiveOpen" : "passiveOpen", signal ? { signal } : {})),

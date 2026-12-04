@@ -1,4 +1,5 @@
-import { throwIfAborted, type OpenOptions, type ClassicAccessories, type BleEndpoint, type NetInterface, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
+import { throwIfAborted, openCustomEndpoint, type ALLBlueChannel, type CustomEndpoint, type OpenOptions,
+  type ClassicAccessories, type BleEndpoint, type NetInterface, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
 import { nativeAccess } from "./access.js";
 import { classicAccessories } from "./accessory.js";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
@@ -26,7 +27,9 @@ export async function openCustomLoopback() {
 }
 function open(endpoint: BleEndpoint, options?: OpenOptions): Promise<NodeBleChannel>;
 function open(endpoint: NativeEndpoint, options?: OpenOptions): Promise<NodeALLBlueChannel>;
-function open(endpoint: NativeEndpoint, options?: OpenOptions) {
+function open(endpoint: CustomEndpoint, options?: OpenOptions): Promise<ALLBlueChannel>;
+function open(endpoint: NativeEndpoint | CustomEndpoint, options?: OpenOptions) {
+  if (endpoint.transport === "custom") return openCustomEndpoint(endpoint, options);
   return controlledOpen(load, endpoint, options, handle =>
     endpoint.transport === "ble" ? new NodeBleChannel(handle) : new NodeALLBlueChannel(handle));
 }
