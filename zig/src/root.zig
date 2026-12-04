@@ -87,6 +87,7 @@ pub const DisconnectKind = @import("channel.zig").DisconnectKind;
 pub const DisconnectReason = @import("channel.zig").DisconnectReason;
 pub const WriteOutcome = @import("write_report.zig").WriteOutcome;
 pub const WriteConfirmation = @import("write_report.zig").WriteConfirmation;
+pub const BleWriteTarget = @import("write_report.zig").BleWriteTarget;
 pub const WriteReportOptions = @import("write_report.zig").WriteReportOptions;
 pub const WriteReport = @import("write_report.zig").WriteReport;
 pub const ALLBlueBle = @import("ble.zig").ALLBlueBle;

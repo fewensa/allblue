@@ -8,6 +8,8 @@ type LossHandler = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Default)]
 struct State {
+    #[cfg(target_os = "android")]
+    framework_session: Option<i32>,
     users: BTreeMap<u64, Option<LossHandler>>,
     requested: u64,
     observed: u64,
@@ -76,6 +78,10 @@ impl Association {
         match result {
             Ok(session) => {
                 let mut state = self.lock();
+                #[cfg(target_os = "android")]
+                {
+                    state.framework_session = session.framework_session;
+                }
                 while !state.users.is_empty() {
                     let ticket = state.requested;
                     drop(state);
@@ -149,6 +155,15 @@ pub struct HotspotLease {
     info: WifiHotspotInfo,
 }
 impl HotspotLease {
+    #[cfg(target_os = "android")]
+    pub(crate) fn framework_session(&self) -> Result<i32> {
+        self.reference
+            .association
+            .lock()
+            .framework_session
+            .ok_or_else(Error::disconnected)
+    }
+
     pub fn info(&self) -> &WifiHotspotInfo {
         &self.info
     }

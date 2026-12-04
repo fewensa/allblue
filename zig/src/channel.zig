@@ -84,9 +84,14 @@ pub const Channel = struct {
     }
 
     pub fn writeReport(self: *Channel, bytes: []const u8, options: reports.WriteReportOptions) Error!reports.WriteReport {
-        const raw = try self.borrow();
-        defer self.lock.unlockShared();
-        return reports.write(raw, bytes, options);
+        var ticket: ?*c.allblue_prepared_write_t = null;
+        {
+            const raw = try self.borrow();
+            defer self.lock.unlockShared();
+            try errors.check(c.allblue_channel_prepare_write(raw, &ticket));
+        }
+        defer c.allblue_prepared_write_free(ticket);
+        return reports.write(ticket.?, bytes, options);
     }
 
     pub fn cancelWrites(self: *Channel) Error!void {

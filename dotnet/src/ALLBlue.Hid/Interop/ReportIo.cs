@@ -47,6 +47,15 @@ internal sealed class SafeReportWatcher(Doorbell bell) : SubscriptionHandle(bell
 
 internal static unsafe class ReportIo
 {
+    internal static void WriteLegacy(SafeHidHandle device, byte id, ReadOnlySpan<byte> payload)
+    {
+        fixed (byte* p = payload)
+        {
+            Errors.Check(Native.Write(device, id, p, (nuint)payload.Length, out var written));
+            if (written != (nuint)payload.Length) throw new IOException("Incomplete HID output report.");
+        }
+    }
+
     internal static void SendFeature(SafeHidHandle device, byte id, ReadOnlySpan<byte> payload)
     {
         fixed (byte* p = payload)
