@@ -40,8 +40,9 @@ Future<T> webHidFeatureResult<T extends JSAny?>(JSPromise<T> promise) async {
 }
 
 /// Creates the Flutter Web (`navigator.hid`) HID runtime.
-ALLBlueHidRuntime createHidRuntime() =>
-    WebALLBlueHidRuntime(_BrowserWebHidHost());
+ALLBlueHidRuntime createHidRuntime() => _defaultRuntime;
+final _browserHost = _BrowserWebHidHost();
+final _defaultRuntime = WebALLBlueHidRuntime(_browserHost, checkDiscovery: _browserHost._requireHid);
 
 @JS('navigator')
 external _JsNavigator? get _navigator;
@@ -166,14 +167,11 @@ final class _BrowserWebHidHost implements WebHidHostAdapter {
       jsListener = onConnect.toJS;
       hid.addEventListener('connect', jsListener!);
     };
-    controller.onCancel = () async {
+    controller.onCancel = () {
       final listener = jsListener;
       jsListener = null;
       if (listener != null) {
         hid.removeEventListener('connect', listener);
-      }
-      if (!controller.isClosed) {
-        await controller.close();
       }
     };
     return controller.stream;
