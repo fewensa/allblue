@@ -42,7 +42,7 @@ typedef struct {
 
 typedef enum { OPEN, LOOPBACK, DEVICES, WRITE, READ, EXACT, TRY_READ, CLEAR,
                SET_FLOW, CLOSE, WIFI_SCAN, WIFI_CURRENT, WIFI_CONNECT, WIFI_CLOSE, BLE_ADAPTER, BLE_READ, BLE_MTU,
-               BLE_PROFILE, BLE_WATCH_ADAPTER, BLE_WATCH_MTU } Operation;
+               BLE_PROFILE, BLE_WATCH_ADAPTER, BLE_WATCH_MTU, ACCESS } Operation;
 typedef struct {
     napi_async_work work;
     napi_deferred promise;
@@ -65,6 +65,8 @@ typedef struct {
     bool ble_write;
     const char *characteristic;
     allblue_device_t *devices;
+    int32_t access_operation;
+    allblue_access_result_t *access_result;
     allblue_custom_flow_t flow;
     Parser *parser;
     union {
@@ -103,6 +105,10 @@ napi_value open_token(napi_env env, napi_callback_info info);
 napi_value cancel_open(napi_env env, napi_callback_info info);
 int prepare_open_control(napi_env env, Job *job, napi_value endpoint);
 int open_controlled_channel(Job *job);
+allblue_endpoint_t job_endpoint(const Job *job);
+int prepare_access(napi_env env, Job *job, napi_value request);
+void execute_access(Job *job);
+napi_value access_value(napi_env env, Job *job);
 int parse_endpoint(napi_env env, Job *job, napi_value obj);
 int parse_flow(napi_env env, Job *job, napi_value obj);
 void release_parser(Parser *parser);

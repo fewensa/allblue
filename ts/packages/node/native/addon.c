@@ -60,7 +60,9 @@ char *string_copy(napi_env env, napi_value value) {
 }
 // ABI v1 gained these optional operations after the original release.
 static bool optional_symbol(const char *name) {
-    return strncmp(name, "allblue_classic_accessory_", sizeof("allblue_classic_accessory_") - 1) == 0 ||
+    return strcmp(name, "allblue_request_access") == 0 || strcmp(name, "allblue_access_status") == 0 ||
+        strncmp(name, "allblue_access_result_", sizeof("allblue_access_result_") - 1) == 0 ||
+        strncmp(name, "allblue_classic_accessory_", sizeof("allblue_classic_accessory_") - 1) == 0 ||
         strcmp(name, "allblue_classic_watch_accessories") == 0 || strcmp(name, "allblue_classic_show_accessory_picker") == 0 ||
         strncmp(name, "allblue_open_control_", 21) == 0 ||
         strcmp(name, "allblue_open_prepared_with_control") == 0 || strcmp(name, "allblue_open_with_options") == 0 ||

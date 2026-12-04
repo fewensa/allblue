@@ -3,12 +3,14 @@ import { join } from "node:path";
 import { errorFromStatus } from "@allbluex/core";
 import type { RawDevice } from "./device.js";
 
-export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Clear, SetFlow, Close, WifiScan, WifiCurrent, WifiConnect, WifiClose, BleAdapter, BleRead, BleMtu, BleProfile, BleWatchAdapter, BleWatchMtu }
+export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Clear, SetFlow, Close, WifiScan, WifiCurrent, WifiConnect, WifiClose, BleAdapter, BleRead, BleMtu, BleProfile, BleWatchAdapter, BleWatchMtu, Access }
 export const enum StreamKind { Data, State, Discover, Packet, Net, Classic }
 export type Handle = object;
+export type RawAccess = { status: number; target?: { identity?: string; protocol?: string } };
 export interface Binding {
   load(path: string): void;
   run(op: Op.Open | Op.Loopback, handle: null, arg: unknown, aux: number): Promise<Handle>;
+  run(op: Op.Access, handle: null, arg: object, aux: number): Promise<RawAccess>;
   run(op: Op.Devices, handle: null, arg: number, aux: number): Promise<RawDevice[]>;
   run(op: Op.Read | Op.Exact | Op.TryRead, handle: Handle, arg: number, aux: number): Promise<Uint8Array>;
   run(op: Op.Write | Op.Clear | Op.SetFlow | Op.Close, handle: Handle, arg: unknown, aux: number): Promise<void>;

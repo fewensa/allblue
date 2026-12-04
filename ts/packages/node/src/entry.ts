@@ -1,3 +1,4 @@
+import { nativeAccess } from "./access.js";
 import { classicAccessories } from "./accessory.js";
 import { throwIfAborted, netDevice, type OpenOptions, type ClassicAccessories, type BleEndpoint, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
@@ -28,8 +29,9 @@ function open(endpoint: NativeEndpoint, options?: OpenOptions) {
     endpoint.transport === "ble" ? new NodeBleChannel(handle) : new NodeALLBlueChannel(handle));
 }
 export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>, "open"> &
-  ReturnType<typeof discoveryState> & { open: typeof open; ble: typeof ble; classic: ClassicAccessories } = {
+  ReturnType<typeof discoveryState> & ReturnType<typeof nativeAccess> & { open: typeof open; ble: typeof ble; classic: ClassicAccessories } = {
   ...discoveryState(load),
+  ...nativeAccess(load),
   classic: classicAccessories(load),
   ble,
   open,
