@@ -337,42 +337,12 @@ jobs:
         with:
           dotnet-version: 8.0.x
       - uses: ./.github/actions/setup-zig
-      - name: Exercise packaged macOS custom drivers
-        if: runner.os == 'macOS'
-        run: |
-          tar -xf dist/allblue-v*-macos-universal.tar.gz
-          export ALLBLUE_LIB_DIR="$PWD/lib"
-          dotnet test dotnet/tests/ALLBlue.Tests -m:1 --filter FullyQualifiedName~CustomEndpointTests --logger "trx;LogFileName=custom.trx" --results-directory results
-          zig test -lc -j2 -L"$ALLBLUE_LIB_DIR" -lallblue -rpath "$ALLBLUE_LIB_DIR" \
-            --dep allblue -Mroot=zig/tests/custom.zig -I c/include -Mallblue=zig/src/root.zig
-      - name: Exercise packaged Windows custom drivers
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $archive = Get-Item dist/allblue-v*-windows-x86_64.zip
-          Expand-Archive $archive.FullName native
-          $env:ALLBLUE_LIB_DIR = (Resolve-Path native/bin).Path
-          $env:PATH = "$env:ALLBLUE_LIB_DIR;$env:PATH"
-          dotnet test dotnet/tests/ALLBlue.Tests -m:1 --filter FullyQualifiedName~CustomEndpointTests --logger "trx;LogFileName=custom.trx" --results-directory results
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          zig test -target x86_64-windows-msvc -lc -j2 native/lib/allblue.dll.lib `
-            --dep allblue -Mroot=zig/tests/custom.zig -I c/include -Mallblue=zig/src/root.zig
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Record executed custom endpoint cases
-        shell: bash
-        run: |
-          python - <<'PYTHON'
-          from xml.etree import ElementTree
-          counters = ElementTree.parse("results/custom.trx").find(".//{*}Counters")
-          passed = int(counters.attrib["passed"])
-          assert passed > 0 and passed == int(counters.attrib["total"]), counters.attrib
-          print(f"Passed all {passed} .NET custom endpoint cases.")
-          PYTHON
+      - name: Exercise packaged channel and HID drivers
+        run: python tests/vhil-polyglot/ci/desktop-custom.py
       - uses: actions/upload-artifact@v7
         with:
           name: custom-endpoints-${{ runner.os }}
-          path: results/custom.trx
+          path: results/*.trx
           if-no-files-found: error
 
   resolver-failure-injection:
