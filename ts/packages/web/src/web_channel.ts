@@ -57,7 +57,6 @@ export class PartialPacketWriteError extends IoError {
 }
 
 interface WatcherRegistration {
-  readonly id: number;
   pump(): void;
   closeOnDisconnect(): void;
 }
@@ -155,7 +154,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
   }
 
   private handleInboundData(bytes: Uint8Array, source?: Omit<Packet, "data">): void {
-    if (this.engine.isFreed) return;
+    if (this.engine.isFreed || this.currentState === "disconnected") return;
     this.packets.push(bytes, source);
     if (bytes.byteLength === 0) {
       this.notifyReadWaiters();
@@ -224,7 +223,6 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     this.engine.setDisconnected();
     this.packets.close();
     for (const watcher of this.watchers) {
-      watcher.pump();
       watcher.closeOnDisconnect();
     }
     this.emitState("disconnected");
@@ -487,6 +485,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     }
     const drainChunkSize = Math.min(Math.max(queueCapacity ?? 65536, 1), 65536);
     let closed = false;
+    let awaitingRead = false;
     let registration: WatcherRegistration | undefined;
     let onAbort: (() => void) | undefined;
 
@@ -521,43 +520,32 @@ export class WebALLBlueChannel implements ALLBlueChannel {
         };
         signal?.addEventListener("abort", onAbort, { once: true });
 
+        const drain = () => {
+          if (this.engine.isFreed) return false;
+          const size = Math.min(drainChunkSize, this.engine.watcherBufferedLen(watcherId));
+          if (!size) return false;
+          controller.enqueue(this.engine.watcherTryRead(watcherId, size));
+          return true;
+        };
         registration = {
-          id: watcherId,
           pump: () => {
-            if (closed || this.engine.isFreed) {
-              return;
-            }
-            while (!closed && this.engine.watcherBufferedLen(watcherId) > 0) {
-              const chunk = this.engine.watcherTryRead(watcherId, drainChunkSize);
-              if (chunk.byteLength === 0) {
-                break;
-              }
-              try {
-                controller.enqueue(chunk);
-              } catch {
-                cleanup();
-                return;
-              }
-            }
+            if (awaitingRead && drain()) awaitingRead = false;
           },
           closeOnDisconnect: () => {
-            if (closed) {
-              return;
-            }
+            // Transfer the bounded tail before close() can free the engine.
+            while (drain()) {}
             cleanup();
-            try {
-              controller.close();
-            } catch {
-              // Stream already closed.
-            }
+            controller.close();
           },
         };
         this.watchers.add(registration);
       },
-      cancel: () => {
-        cleanup();
+      pull: () => {
+        awaitingRead = true;
+        registration?.pump();
       },
-    });
+      cancel: cleanup,
+    }, { highWaterMark: 0 });
   }
 
   watchState({ signal }: SignalOptions = {}): ReadableStream<ConnectionState> {
