@@ -170,6 +170,28 @@ pub unsafe extern "C" fn allblue_custom_sink_notify_write_ready(p: *const allblu
     });
 }
 #[no_mangle]
+pub unsafe extern "C" fn allblue_custom_sink_disconnect(
+    p: *const allblue_custom_sink_t,
+    kind: i32,
+) -> allblue_status_t {
+    use allblue_core::{DisconnectKind, DisconnectReason};
+    status(|| {
+        let kind = match kind {
+            1 => DisconnectKind::LocalClose,
+            2 => DisconnectKind::DeviceRemoved,
+            3 => DisconnectKind::BluetoothLinkLost,
+            4 => DisconnectKind::NetworkLost,
+            5 => DisconnectKind::PeerClosed,
+            6 => DisconnectKind::TransportError,
+            7 => DisconnectKind::Unknown,
+            _ => return Err(invalid("Unknown disconnect kind")),
+        };
+        // SAFETY: caller holds a live bound sink.
+        unsafe { sink(p)? }.disconnect(DisconnectReason::new(kind));
+        Ok(())
+    })
+}
+#[no_mangle]
 pub unsafe extern "C" fn allblue_custom_sink_notify_state(
     p: *const allblue_custom_sink_t,
     state: i32,

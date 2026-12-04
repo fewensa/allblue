@@ -1,0 +1,207 @@
+//! Shared Android USB Host adapter. Register from JNI_OnLoad on the application
+//! class loader before calling discovery or opening a discovered attachment.
+use super::android_fd::Device;
+use crate::{discovery::device, UsbConnection, UsbDetail, UsbEndpoint, UsbTransportBackend};
+use allblue_core::{
+    ALLBlueDevice, DiscoveryBackend, DiscoverySink, Error, ErrorCode, InboundSink, Result,
+};
+use allblue_pal::jni_ext::{sys, Env, JavaVmSlot, Reply, Return};
+use std::collections::HashMap;
+use std::sync::{mpsc, Arc, Mutex};
+use std::time::Duration;
+
+static HOST: JavaVmSlot = JavaVmSlot::new();
+static SCANS: Mutex<Vec<(u64, mpsc::SyncSender<()>)>> = Mutex::new(Vec::new());
+
+fn io(e: impl ToString) -> Error {
+    Error::new(ErrorCode::Io, e.to_string())
+}
+
+extern "system" fn changed(_: *mut sys::JNIEnv, _: sys::jclass) {
+    for (_, tx) in SCANS.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        let _ = tx.try_send(());
+    }
+}
+
+pub fn register(env: &Env) -> Result<()> {
+    let class = c"io/allblue/android/ALLBlueUsbBridge";
+    // SAFETY: devicesChanged is a static zero-argument native void method.
+    unsafe {
+        env.register(
+            class,
+            &[sys::JNINativeMethod {
+                name: c"devicesChanged".as_ptr().cast_mut(),
+                signature: c"()V".as_ptr().cast_mut(),
+                fnPtr: changed as *mut std::ffi::c_void,
+            }],
+        )
+    }
+    .map_err(io)?;
+    HOST.install(
+        env,
+        class,
+        &[
+            (c"snapshot", c"()[Ljava/lang/String;"),
+            (c"access", c"(Ljava/lang/String;ZJ)I"),
+            (c"openSelected", c"(Ljava/lang/String;)I"),
+            (c"closeConnection", c"(I)V"),
+            (c"enableNativeEvents", c"()V"),
+        ],
+    )
+    .map_err(io)?;
+    let env = HOST.attach().map_err(io)?;
+    // SAFETY: method 4 is enableNativeEvents()V.
+    unsafe { env.invoke(4, &[], Return::Void) }.map_err(io)?;
+    Ok(())
+}
+
+fn checked(n: i32) -> Result<i32> {
+    let code = match n {
+        0.. => return Ok(n),
+        -1 => ErrorCode::InvalidArg,
+        -2 => ErrorCode::NotFound,
+        -3 => ErrorCode::Permission,
+        -4 => ErrorCode::Timeout,
+        -5 => ErrorCode::Disconnected,
+        -7 => ErrorCode::Unsupported,
+        -11 => ErrorCode::Cancelled,
+        _ => ErrorCode::Io,
+    };
+    Err(Error::new(code, "Android USB host operation failed"))
+}
+
+fn id(endpoint: &UsbEndpoint) -> Result<&str> {
+    endpoint
+        .device_id
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidArg,
+                "Select a discovered Android USB attachment",
+            )
+        })
+}
+
+/// Check a grant silently, or request it for this attachment on a worker thread.
+pub fn access(endpoint: &UsbEndpoint, interactive: bool, timeout: Duration) -> Result<()> {
+    let env = HOST.attach().map_err(io)?;
+    let args = [
+        env.string_arg(id(endpoint)?).map_err(io)?,
+        sys::jvalue { z: interactive },
+        sys::jvalue {
+            j: i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX),
+        },
+    ];
+    // SAFETY: method 1 takes String, boolean, long and returns int.
+    match unsafe { env.invoke(1, &args, Return::Int) }.map_err(io)? {
+        Reply::Int(n) => checked(n).map(|_| ()),
+        _ => Err(io("Invalid USB access reply")),
+    }
+}
+
+struct Scan(u64);
+impl DiscoveryBackend for Scan {
+    fn stop(&self) {
+        SCANS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(n, _)| *n != self.0);
+    }
+}
+impl Drop for Scan {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+pub struct AndroidUsbBackend;
+impl UsbTransportBackend for AndroidUsbBackend {
+    fn devices(&self) -> Result<Vec<ALLBlueDevice>> {
+        let env = HOST.attach().map_err(io)?;
+        // SAFETY: method 0 has no arguments and returns a string array.
+        let Reply::Strings(rows) = (unsafe { env.invoke(0, &[], Return::Strings) }).map_err(io)?
+        else {
+            return Err(io("Invalid USB snapshot"));
+        };
+        let (status, data) = rows.split_first().ok_or_else(|| io("Missing USB status"))?;
+        checked(status.parse().map_err(io)?)?;
+        let rows = data.chunks_exact(5);
+        if !rows.remainder().is_empty() {
+            return Err(io("Truncated USB snapshot"));
+        }
+        rows.map(|row| {
+            Ok(device(
+                row[0].clone(),
+                Some(row[3].clone()),
+                UsbDetail {
+                    vid: row[1].parse().map_err(io)?,
+                    pid: row[2].parse().map_err(io)?,
+                    serial_number: (!row[4].is_empty()).then(|| row[4].clone()),
+                    interface_number: None,
+                },
+            ))
+        })
+        .collect()
+    }
+
+    fn start_scan(&self, sink: Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::sync_channel(1);
+        SCANS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push((id, tx));
+        let scan = Scan(id);
+        let errors = sink.clone();
+        let refresh = move |known: &mut HashMap<String, ALLBlueDevice>| -> Result<()> {
+            let mut next = HashMap::new();
+            for device in AndroidUsbBackend.devices()? {
+                if known.get(&device.id) != Some(&device) {
+                    sink.push_device(device.clone());
+                }
+                next.insert(device.id.clone(), device);
+            }
+            *known = next;
+            Ok(())
+        };
+        let mut known = HashMap::new();
+        refresh(&mut known)?;
+        allblue_core::spawn_worker(
+            Some("usb-attachments"),
+            Box::new(move || {
+                while rx.recv().is_ok() {
+                    if let Err(error) = refresh(&mut known) {
+                        errors.report_error(error);
+                        break;
+                    }
+                }
+            }),
+        )
+        .map_err(io)?;
+        Ok(Box::new(scan))
+    }
+
+    fn connect(
+        &self,
+        endpoint: &UsbEndpoint,
+        sink: Arc<dyn InboundSink>,
+    ) -> Result<Arc<dyn UsbConnection>> {
+        let env = HOST.attach().map_err(io)?;
+        let name = env.string_arg(id(endpoint)?).map_err(io)?;
+        // SAFETY: method 2 takes String and returns a borrowed descriptor or error.
+        let Reply::Int(n) = (unsafe { env.invoke(2, &[name], Return::Int) }).map_err(io)? else {
+            return Err(io("Invalid USB open reply"));
+        };
+        let fd = checked(n)?;
+        let mut ep = endpoint.clone();
+        ep.android_fd = Some(fd);
+        let device = Device::open(&ep, |_, _, _| true);
+        // SAFETY: method 3 takes the FD retained by openSelected and returns void.
+        unsafe { env.invoke(3, &[sys::jvalue { i: fd }], Return::Void) }.map_err(io)?;
+        let (stream, _) = device?.start(sink.clone(), move |data| sink.push_data(data))?;
+        Ok(stream)
+    }
+}

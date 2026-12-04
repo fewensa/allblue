@@ -35,6 +35,8 @@ int main(void) {
     assert(allblue_open_custom(&table, 0, 0, &ch) == ALLBLUE_ERR_INVALID_ARG && !ch);
     table.struct_size = sizeof(table);
     assert(allblue_open_custom(&table, 2048, ALLBLUE_WRITE_CHUNKED, &ch) == ALLBLUE_OK);
+    int32_t kind = -1;
+    assert(allblue_channel_disconnect_reason(ch, &kind) == ALLBLUE_OK && kind == ALLBLUE_DISCONNECT_NONE);
     uint8_t data[1024], buf[1024];
     for (size_t i = 0; i < sizeof(data); ++i) data[i] = (uint8_t)i;
     atomic_size_t watched = 0;
@@ -63,7 +65,10 @@ int main(void) {
     allblue_custom_sink_push_flow_control(d.sink, data, 1);
     assert(parsed == 1);
     assert(allblue_channel_unwatch(ch, id) == ALLBLUE_OK);
+    assert(allblue_custom_sink_disconnect(d.sink, -1) == ALLBLUE_ERR_INVALID_ARG);
+    assert(allblue_custom_sink_disconnect(d.sink, ALLBLUE_DISCONNECT_DEVICE_REMOVED) == ALLBLUE_OK);
     assert(allblue_channel_close(ch) == ALLBLUE_OK);
+    assert(allblue_channel_disconnect_reason(ch, &kind) == ALLBLUE_OK && kind == ALLBLUE_DISCONNECT_DEVICE_REMOVED);
     allblue_channel_free(ch);
     assert(d.destroyed == 1);
     discovery();
