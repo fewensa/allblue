@@ -29,12 +29,12 @@ pub use allblue_core::{
     PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher,
     WatcherOptions, WriteMode,
 };
+pub use allblue_core::{CustomDriver, CustomEndpoint, DriverOwnership};
 pub use allblue_core::{
     WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
 };
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};
-pub use allblue_core::{CustomDriver, CustomEndpoint, DriverOwnership};
 pub use client::{ALLBlue, Channel};
 pub use discovery::{DeviceFilter, DeviceWatcher, DiscoveryRequest};
 pub use endpoint::{ALLBlueDeviceExt, Endpoint};

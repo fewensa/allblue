@@ -57,9 +57,11 @@ pub unsafe extern "C" fn allblue_channel_write(
     })
 }
 fn custom_batch(channel: &allblue_core::Channel) -> Option<allblue_core::CallbackBatch> {
-    channel
-        .driver_as::<crate::custom::Driver>()
-        .map(|_| allblue_core::CallbackBatch::begin())
+    (channel.driver_as::<crate::custom::Driver>().is_some()
+        || channel
+            .driver_as::<crate::custom::external::Driver>()
+            .is_some())
+    .then(allblue_core::CallbackBatch::begin)
 }
 /// Writes the confirmed prefix length to out_written on success and failure.
 #[no_mangle]

@@ -65,7 +65,9 @@ impl From<crate::net::UdpEndpoint> for Endpoint {
 }
 
 impl From<crate::CustomEndpoint> for Endpoint {
-    fn from(ep: crate::CustomEndpoint) -> Self { Self::Custom(Box::new(move |sink| ep.attach(sink))) }
+    fn from(ep: crate::CustomEndpoint) -> Self {
+        Self::Custom(Box::new(move |sink| ep.attach(sink)))
+    }
 }
 
 pub trait ALLBlueDeviceExt {

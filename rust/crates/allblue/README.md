@@ -126,6 +126,11 @@ When `Transport::All` is passed to `devices` or `discover`, `allblue` queries ev
 
 ---
 
+## Externally managed connections
+
+Implement `CustomDriver` on your byte driver. Open it with `ALLBlue::open(CustomEndpoint::new(driver.clone()))`.
+Use the supplied `InboundSink` for received bytes, complete datagrams, or a witnessed terminal event. Remove that attachment's sink in `detach`. A borrowed close leaves the external connection available. Set `with_ownership(DriverOwnership::Transferred)` to close it on detach, including a failed attach. Ownership starts when attach is attempted.
+
 ## Usage Examples
 
 ### Snapshot Discovery, `to_endpoint()`, and Broadcast-Tee

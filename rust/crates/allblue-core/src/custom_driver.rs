@@ -28,7 +28,10 @@ pub struct CustomEndpoint {
 
 impl CustomEndpoint {
     pub fn new(driver: Arc<dyn CustomDriver>) -> Self {
-        Self { driver, ownership: DriverOwnership::Borrowed }
+        Self {
+            driver,
+            ownership: DriverOwnership::Borrowed,
+        }
     }
 
     pub fn with_ownership(mut self, ownership: DriverOwnership) -> Self {
@@ -40,7 +43,10 @@ impl CustomEndpoint {
     /// even a failed attach detaches and closes a transferred driver once.
     pub fn attach(self, sink: Arc<dyn InboundSink>) -> Result<Box<dyn RawDriver>> {
         let attachment = Attachment {
-            driver: self.driver, ownership: self.ownership, sink, closed: AtomicBool::new(false),
+            driver: self.driver,
+            ownership: self.ownership,
+            sink,
+            closed: AtomicBool::new(false),
         };
         attachment.driver.attach(attachment.sink.clone())?;
         Ok(Box::new(attachment))
@@ -58,23 +64,44 @@ struct Attachment {
 }
 
 impl RawDriver for Attachment {
-    fn transport(&self) -> Option<Transport> { self.driver.transport() }
-    fn max_packet_size(&self) -> usize { self.driver.max_packet_size() }
-    fn is_write_ready(&self) -> bool { self.driver.is_write_ready() }
-    fn write_packet(&self, packet: &[u8]) -> Result<usize> { self.driver.write_packet(packet) }
-    fn write_capabilities(&self) -> WriteCapabilities { self.driver.write_capabilities() }
-    fn write_packet_tracked(&self, packet: &[u8], cancel: &WriteCancellation, submitted: &(dyn Fn() + Sync)) -> Result<usize> {
+    fn transport(&self) -> Option<Transport> {
+        self.driver.transport()
+    }
+    fn max_packet_size(&self) -> usize {
+        self.driver.max_packet_size()
+    }
+    fn is_write_ready(&self) -> bool {
+        self.driver.is_write_ready()
+    }
+    fn write_packet(&self, packet: &[u8]) -> Result<usize> {
+        self.driver.write_packet(packet)
+    }
+    fn write_capabilities(&self) -> WriteCapabilities {
+        self.driver.write_capabilities()
+    }
+    fn write_packet_tracked(
+        &self,
+        packet: &[u8],
+        cancel: &WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
         self.driver.write_packet_tracked(packet, cancel, submitted)
     }
 
     fn close(&self) -> Result<()> {
-        if self.closed.swap(true, Ordering::AcqRel) { return Ok(()); }
+        if self.closed.swap(true, Ordering::AcqRel) {
+            return Ok(());
+        }
         self.driver.detach(&self.sink);
-        if self.ownership == DriverOwnership::Transferred { self.driver.close()?; }
+        if self.ownership == DriverOwnership::Transferred {
+            self.driver.close()?;
+        }
         Ok(())
     }
 
-    fn as_any(&self) -> &dyn Any { self.driver.as_any() }
+    fn as_any(&self) -> &dyn Any {
+        self.driver.as_any()
+    }
 }
 
 impl Drop for Attachment {
