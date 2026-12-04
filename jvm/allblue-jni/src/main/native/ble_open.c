@@ -30,7 +30,7 @@ static allblue_ble_profile_candidate_t *candidates(net_args *args, jobjectArray 
 }
 
 static jlong open_impl(JNIEnv *env, jclass type, jobjectArray text, jintArray options, jobject parser, jint credits,
-                jint mtu, jobjectArray values, jintArray kinds, jlong control, jboolean interactive) {
+                jint mtu, jobjectArray values, jintArray kinds, jlong control, jboolean interactive, jint operation) {
     if (!text || !options || !values || !kinds || (*env)->GetArrayLength(env, text) != 5 ||
         (*env)->GetArrayLength(env, options) != 11) {
         raise_java(env, "java/lang/IllegalArgumentException", "Invalid BLE endpoint");
@@ -50,6 +50,7 @@ static jlong open_impl(JNIEnv *env, jclass type, jobjectArray text, jintArray op
     }
     channel *ch = allocate(env, sizeof(*ch));
     if (!ch) return 0;
+    jlong result = 0;
     net_args args = {env, NULL};
     char *s[5];
     for (jsize i = 0; i < 5; i++) s[i] = string_at(&args, text, i);
@@ -64,19 +65,24 @@ static jlong open_impl(JNIEnv *env, jclass type, jobjectArray text, jintArray op
             .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8], .write_stall_timeout_ms=(uint32_t)n[9],
             .inter_chunk_delay_ms=(uint32_t)n[10], .profile_candidate_count=(size_t)size / 4,
             .profile_candidates=candidates(&args, values, kinds, size), .custom_flow=parser ? &flow : NULL};
-        if (!(*env)->ExceptionCheck(env)) check(env, open_endpoint(env, 1, &opts, control, interactive, &ch->handle), 0);
+        if (!(*env)->ExceptionCheck(env)) result = endpoint_operation(env, 1, &opts, control, interactive, operation, ch);
     }
     net_done(&args);
-    if (!ch->handle) { release(env, ch->parser); free(ch); return 0; }
-    return TOKEN(ch);
+    if (!ch->handle) { release(env, ch->parser); free(ch); }
+    return result;
 }
 
 jlong BLE(open)(JNIEnv *env, jclass type, jobjectArray text, jintArray options, jobject parser, jint credits,
                 jint mtu, jobjectArray values, jintArray kinds) {
-    return open_impl(env, type, text, options, parser, credits, mtu, values, kinds, 0, JNI_FALSE);
+    return open_impl(env, type, text, options, parser, credits, mtu, values, kinds, 0, JNI_FALSE, 0);
 }
 
 jlong BLE(openControlled)(JNIEnv *env, jclass type, jobjectArray text, jintArray options, jobject parser, jint credits,
                 jint mtu, jobjectArray values, jintArray kinds, jlong control, jboolean interactive) {
-    return open_impl(env, type, text, options, parser, credits, mtu, values, kinds, control, interactive);
+    return open_impl(env, type, text, options, parser, credits, mtu, values, kinds, control, interactive, 0);
+}
+
+jlong BLE(endpointOperation)(JNIEnv *env, jclass type, jobjectArray text, jintArray options, jobject parser, jint credits,
+                jint mtu, jobjectArray values, jintArray kinds, jlong control, jboolean interactive, jint operation) {
+    return open_impl(env, type, text, options, parser, credits, mtu, values, kinds, control, interactive, operation);
 }

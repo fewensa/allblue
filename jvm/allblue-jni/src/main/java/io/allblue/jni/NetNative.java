@@ -24,6 +24,12 @@ public final class NetNative {
         byte[] group, int maxDatagram, byte[] name, long index, byte[] localIp, long handle);
     public static native long openUdpControlled(byte[] host, int port, int localPort, boolean broadcast,
         byte[] group, int maxDatagram, byte[] name, long index, byte[] localIp, long handle, long control, boolean interactive);
+    public static native long tcpEndpointOperation(byte[] host, int port, long timeout, boolean noDelay,
+        boolean keepalive, int idle, int interval, int retries, int receive, int send, int capacity, int overflow,
+        byte[] name, long index, byte[] localIp, long handle, long control, boolean interactive, int operation);
+    public static native long udpEndpointOperation(byte[] host, int port, int localPort, boolean broadcast,
+        byte[] group, int maxDatagram, byte[] name, long index, byte[] localIp, long handle,
+        long control, boolean interactive, int operation);
     public static long discover(byte[] name, long index, byte[] localIp, long handle,
         byte[][] probeHosts, byte[][] payloads, int[] probeFields, byte[][] services,
         byte[][] candidateHosts, int[] candidatePorts, byte[] destination, Listener listener) {

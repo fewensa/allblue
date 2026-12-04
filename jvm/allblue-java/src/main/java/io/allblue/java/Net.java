@@ -25,20 +25,20 @@ final class Net {
         return result[0];
     }
 
-    static long open(TcpEndpoint e, long control, boolean interactive) {
+    static long endpointOperation(TcpEndpoint e, long control, boolean interactive, int operation) {
         NetworkBinding b = binding(e.bind());
         TcpKeepalive k = e.keepalive();
-        return NetNative.openTcpControlled(utf8(e.host()), e.port(), Desktop.millis(e.connectTimeout()), e.noDelay(),
+        return NetNative.tcpEndpointOperation(utf8(e.host()), e.port(), Desktop.millis(e.connectTimeout()), e.noDelay(),
                 k != null, k == null ? 0 : k.idleSeconds(), k == null ? 0 : k.intervalSeconds(),
                 k == null ? 0 : k.retries(), e.receiveBufferSize(), e.sendBufferSize(), e.readBufferCapacity(), e.overflowPolicy().ordinal(),
-                utf8(b.interfaceName()), b.interfaceIndex(), utf8(b.localIp()), b.networkHandle(), control, interactive);
+                utf8(b.interfaceName()), b.interfaceIndex(), utf8(b.localIp()), b.networkHandle(), control, interactive, operation);
     }
 
-    static long open(UdpEndpoint e, long control, boolean interactive) {
+    static long endpointOperation(UdpEndpoint e, long control, boolean interactive, int operation) {
         NetworkBinding b = binding(e.bind());
-        return NetNative.openUdpControlled(utf8(e.remoteHost()), e.remotePort(), e.localPort(), e.broadcast(),
+        return NetNative.udpEndpointOperation(utf8(e.remoteHost()), e.remotePort(), e.localPort(), e.broadcast(),
                 utf8(e.multicastGroup()), e.maxDatagramSize(), utf8(b.interfaceName()), b.interfaceIndex(),
-                utf8(b.localIp()), b.networkHandle(), control, interactive);
+                utf8(b.localIp()), b.networkHandle(), control, interactive, operation);
     }
 
     static WatchSubscription discover(NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {
