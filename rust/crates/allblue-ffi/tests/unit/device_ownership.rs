@@ -141,10 +141,8 @@ fn android_usb_descriptors_borrow_the_device_record() -> allblue_core::Result<()
     let mut items = std::ptr::null();
     let mut count = 0;
     // SAFETY: row is an unmodified live discovery record and both outputs are writable.
-    assert_eq!(
-        unsafe { allblue_device_usb_interfaces(&row, &mut items, &mut count) },
-        0
-    );
+    let status = unsafe { allblue_device_usb_interfaces(&row, &mut items, &mut count) };
+    assert_eq!(status, 0);
     assert_eq!(count, 1);
     // SAFETY: the successful call returned count nonempty interface descriptors owned by row.
     let f = unsafe { &*items };

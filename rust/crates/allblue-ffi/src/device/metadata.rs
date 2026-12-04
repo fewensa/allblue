@@ -37,7 +37,6 @@ impl Metadata {
         })
     }
 
-
     pub(super) fn new(
         name: Option<String>,
         address: Option<String>,
@@ -64,7 +63,10 @@ impl Metadata {
     }
 }
 
-unsafe fn metadata<'a>(device: *const allblue_device_t, transport: Transport) -> Result<Option<&'a Metadata>> {
+unsafe fn metadata<'a>(
+    device: *const allblue_device_t,
+    transport: Transport,
+) -> Result<Option<&'a Metadata>> {
     // SAFETY: caller borrows an unmodified library-owned discovery record.
     unsafe {
         let d = handle(device)?;

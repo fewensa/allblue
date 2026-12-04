@@ -136,7 +136,18 @@ fn discovers_serials_and_routes_identical_models_independently() -> Result<()> {
     assert_eq!(first.try_read(&mut byte)?, 0);
     second.read_exact(&mut byte, Duration::from_secs(1))?;
     assert_eq!(byte, *b"B");
+    let (terminal, events) = mpsc::channel();
+    second.watch_state_with_callback(Box::new(move |state| {
+        if state == ConnectionState::Disconnected {
+            let _ = terminal.send(());
+        }
+    }))?;
     bus.unplug("B")?;
+    second.close()?;
+    events
+        .recv_timeout(Duration::from_secs(1))
+        .map_err(|_| allblue_core::Error::timeout())?;
+    assert!(events.try_recv().is_err());
     assert_eq!(second.state(), ConnectionState::Disconnected);
     assert_eq!(
         second.disconnect_reason().map(|r| r.kind),
