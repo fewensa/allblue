@@ -45,7 +45,7 @@ func OpenWithOptions(ctx context.Context, ep Endpoint, opt OpenOptions) (*Channe
 	}
 	var retry *ffi.Retry
 	if r := opt.Retry; r != nil {
-		if err := r.validate(); err != nil {
+		if err := r.Validate(); err != nil {
 			return nil, err
 		}
 		retry = &ffi.Retry{MaxAttempts: uint32(r.MaxAttempts), DelayMS: milliseconds(r.Delay), TimeoutMS: milliseconds(r.Timeout)}

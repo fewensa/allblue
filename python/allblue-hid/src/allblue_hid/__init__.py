@@ -1,4 +1,5 @@
 from .discovery_state import DiscoveryStateWatcher, is_discovering, watch_discovery_state
+from .open_retry import OpenRetry
 from .device import (
     ALLBlueCancelledError,
     ALLBlueHidDevice,
@@ -8,6 +9,7 @@ from .device import (
 )
 
 __all__ = [
+    "OpenRetry",
     "DiscoveryStateWatcher",
     "is_discovering",
     "watch_discovery_state",

@@ -8,11 +8,13 @@ from weakref import finalize
 
 from dataclasses import dataclass
 import math
+import os
 from threading import RLock
 from weakref import WeakSet
 
 from ._cdefs import ffi
 from ._loader import native
+from .open_retry import OpenRetry, _OpenControl, _open_async
 from .errors import ALLBlueCancelledError as ALLBlueCancelledError, _check
 from .discovery_state import is_discovering, watch_discovery_state
 
@@ -231,13 +233,41 @@ class ALLBlueHidDevice:
         return HidDeviceWatcher(box, stop, (ready,), filter)
 
     @staticmethod
-    def open(info: ALLBlueHidInfo) -> ALLBlueHidDevice:
+    def open(info: ALLBlueHidInfo, *, retry: OpenRetry | None = None) -> ALLBlueHidDevice:
         identifier = info.id or info.path
+        if retry is not None:
+            return ALLBlueHidDevice(_OpenControl(retry).open(identifier))
         if "\0" in identifier:
             raise ValueError("NUL in HID identifier")
         out = ffi.new("allblue_hid_device_t **")
         _check(native().allblue_hid_open(identifier.encode("utf-8"), out))
         return ALLBlueHidDevice(out[0])
+
+    @staticmethod
+    async def open_async(info: ALLBlueHidInfo, *, retry: OpenRetry | None = None) -> ALLBlueHidDevice:
+        control = _OpenControl(retry)
+        return await _open_async(control, lambda: ALLBlueHidDevice(control.open(info.id or info.path)),
+                                 ALLBlueHidDevice.close)
+
+    @staticmethod
+    def open_android_fd(fd: int, interface_number: int, *, retry: OpenRetry | None = None) -> ALLBlueHidDevice:
+        return ALLBlueHidDevice(_OpenControl(retry).open_fd(fd, interface_number))
+
+    @staticmethod
+    async def open_android_fd_async(fd: int, interface_number: int, *,
+                                    retry: OpenRetry | None = None) -> ALLBlueHidDevice:
+        control = _OpenControl(retry)
+        # Keep a private descriptor valid even when task cancellation races worker admission.
+        owned = os.dup(fd)
+        release = finalize(control, os.close, owned)
+
+        def open_device() -> ALLBlueHidDevice:
+            try:
+                return ALLBlueHidDevice(control.open_fd(owned, interface_number))
+            finally:
+                release()
+
+        return await _open_async(control, open_device, ALLBlueHidDevice.close)
 
     def _live(self) -> Any:
         ptr = self._ptr
