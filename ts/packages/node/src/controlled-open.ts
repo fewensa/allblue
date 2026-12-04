@@ -1,5 +1,5 @@
 import { abortable, InvalidArgumentError, throwIfAborted, TimeoutError, UnsupportedError, type OpenOptions, type OpenRetry } from "@allbluex/core";
-import { addon, nativeCall, Op, translate } from "./binding.js";
+import { addon, nativeCall, Op, translate, type Handle } from "./binding.js";
 import { NodeALLBlueChannel } from "./channel.js";
 import { nativeEndpoint, type NativeEndpoint } from "./endpoint.js";
 
@@ -23,7 +23,8 @@ async function loadWithin(load: () => Promise<void>, signal: AbortSignal | undef
   try { await abortable(signal, () => Promise.race([load(), timeout])); }
   finally { clearTimeout(timer!); }
 }
-export async function controlledOpen(load: () => Promise<void>, endpoint: NativeEndpoint, options: OpenOptions = {}) {
+export async function controlledOpen(load: () => Promise<void>, endpoint: NativeEndpoint, options: OpenOptions = {},
+  channel: (handle: Handle) => NodeALLBlueChannel) {
   const { signal, retry } = options;
   throwIfAborted(signal);
   let remaining = retry;
@@ -42,7 +43,7 @@ export async function controlledOpen(load: () => Promise<void>, endpoint: Native
     const token = api.openToken(remaining ?? null);
     if (!token) {
       if (retry || options.interactive) throw new UnsupportedError("Native library lacks controlled open");
-      return await abortable(signal, async () => new NodeALLBlueChannel(await nativeCall(() => api.run(Op.Open, null, target, 0))),
+      return await abortable(signal, async () => channel(await nativeCall(() => api.run(Op.Open, null, target, 0))),
         undefined, ch => ch.close());
     }
     const cancel = () => api.cancelOpen(token);
@@ -50,7 +51,7 @@ export async function controlledOpen(load: () => Promise<void>, endpoint: Native
     try {
       throwIfAborted(signal);
       const raw = await api.run(Op.Open, null, { ...target, openControl: token, interactive: !!options.interactive }, 0);
-      const ch = new NodeALLBlueChannel(raw);
+      const ch = channel(raw);
       if (signal?.aborted) { await ch.close(); throwIfAborted(signal); }
       return ch;
     } finally { signal?.removeEventListener("abort", cancel); }

@@ -104,3 +104,69 @@ discovery. Each active listener and scan owns a reference. A failed join
 releases its reference, and closing one listener preserves the lock for other
 users. Unicast TCP and UDP do not acquire a multicast lock. Applications
 open and close regular UDP channels and have no lock calls to make.
+
+### Interface selection and delayed UDP discovery
+
+`allblue::net::interfaces()?` returns one row per IPv4 address on each up
+interface, including loopback. Keep the chosen row's binding to select that
+specific local address. Selecting only an index schedules probes on each
+matching address. Linux uses sysfs, Darwin queries interface media, Windows
+uses adapter type, and Android uses network capabilities and link properties.
+An unobserved type is `Unknown`. Android returns a numeric network handle
+when the OS exposes one unambiguous network for that interface.
+
+For a printer protocol, configure its request bytes, port and reply predicate.
+The CIDRs below are explicitly supplied by the application.
+
+```rust
+use allblue::{net::*, ALLBlue, DeviceDetail, DeviceFilter};
+use std::time::Duration;
+
+let selected = interfaces()?.into_iter()
+    .find(|i| i.binding.local_ip == Some(local_ip)).ok_or("missing link")?;
+let probe = |target, delay| UdpProbeSpec {
+    target, port: discovery_port, payload: query.to_vec(),
+    interval: Duration::from_millis(100), start_after: Duration::from_millis(delay),
+    response_port: None,
+};
+let options = NetDiscoveryConfig {
+    bind: Some(selected.binding),
+    udp_probes: vec![
+        probe(UdpProbeTarget::DirectedBroadcast("192.168.4.0/24".into()), 0),
+        probe(UdpProbeTarget::DirectedBroadcast("192.168.5.0/24".into()), 300),
+        probe(UdpProbeTarget::HostSweep { cidr: "192.168.4.0/28".into(), max_hosts: 14 }, 700),
+    ],
+    stop_udp_on_first_match: true,
+    ..Default::default()
+};
+let accept = DeviceFilter::new(|d| matches!(&d.detail, DeviceDetail::Net(n)
+    if is_printer_reply(&n.raw_probe_response)));
+let mut devices = ALLBlue::discover(options, Some(accept))?;
+let first = devices.next();
+devices.close();
+```
+
+Directed broadcast requires an IPv4 prefix of at most 30. A host sweep sends
+once per address, up to 254 hosts, at least 25 ms apart. Each sweep expires
+30 seconds after its configured start. A /31 includes both addresses and a
+/32 includes its one address. Other prefixes exclude network and broadcast
+addresses. An accepted UDP probe releases UDP sockets and cancels all remaining
+UDP sends. Independently configured TCP candidates and DNS-SD browsing continue.
+Close the subscription when the application is finished observing them.
+
+C11 callers pass an optional parallel schedule array to
+`allblue_discover_net`, a synchronous `filter`, and optionally `on_finished`.
+An event-loop binding can set `defer_udp_match` and call
+`allblue_net_accept_udp` on its live discoverer after its public filter accepts
+a UDP probe reply. DNS-SD observations carry a service type and do not qualify.
+The terminal callback receives a status and borrowed diagnostic. Explicit stop
+drains callbacks. See the C++17 example and asynchronous C ABI test in
+[c/tests/net_fallback_fixture.hpp](../../../c/tests/net_fallback_fixture.hpp).
+
+The Linux multi-interface test expects two veth pairs in an isolated network
+namespace. Bring up `lo`, both ends of `abnet/abpeer` and `abother/abunused`,
+assign `192.0.2.2/24` and `192.0.2.3/24` to `abnet` and `198.51.100.2/24`
+to `abother`, each with `broadcast +`. Run the built `test_cpp17_net` with
+`ALLBLUE_TEST_VETH=1` and packet capture capability in that namespace.
+It checks the source, directed destination and payload on the selected peer
+and checks that the competing peer receives no probe.

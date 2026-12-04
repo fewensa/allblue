@@ -1,5 +1,6 @@
-import { throwIfAborted, netDevice, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
+import { throwIfAborted, netDevice, type OpenOptions, type BleEndpoint, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
+import { ble, NodeBleChannel } from "./ble.js";
 import { NodeALLBlueChannel } from "./channel.js";
 import { controlledOpen } from "./controlled-open.js";
 import { discoveryState } from "./discovery-state.js";
@@ -19,9 +20,17 @@ export async function openCustomLoopback() {
   await load();
   return new NodeALLBlueChannel(await nativeCall(() => addon().run(Op.Loopback, null, null, 0)));
 }
-export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint> & ReturnType<typeof discoveryState> = {
+function open(endpoint: BleEndpoint, options?: OpenOptions): Promise<NodeBleChannel>;
+function open(endpoint: NativeEndpoint, options?: OpenOptions): Promise<NodeALLBlueChannel>;
+function open(endpoint: NativeEndpoint, options?: OpenOptions) {
+  return controlledOpen(load, endpoint, options, handle =>
+    endpoint.transport === "ble" ? new NodeBleChannel(handle) : new NodeALLBlueChannel(handle));
+}
+export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>, "open"> &
+  ReturnType<typeof discoveryState> & { open: typeof open; ble: typeof ble } = {
   ...discoveryState(load),
-  open(endpoint, options) { return controlledOpen(load, endpoint, options); },
+  ble,
+  open,
   devices({ transport = "all", filter, signal } = {}) {
     return abortable(signal, async () => {
       await load();

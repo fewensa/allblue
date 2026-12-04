@@ -32,6 +32,16 @@ HID report I/O uses the standalone companion.
 
 ---
 
+## Bounded open
+
+```swift
+let retry = OpenRetry(maxAttempts: 2, delay: 0.3, timeout: 8)
+let channel = try await ALLBlue.open(endpoint, retry: retry)
+defer { channel.close() }
+```
+
+Durations are seconds. The timeout covers preparation and retry waits. Pass `interactive: true` to allow a user-driven access request.
+
 ## Discovery activity
 
 ```swift

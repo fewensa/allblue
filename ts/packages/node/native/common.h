@@ -41,7 +41,8 @@ typedef struct {
 } Channel;
 
 typedef enum { OPEN, LOOPBACK, DEVICES, WRITE, READ, EXACT, TRY_READ, CLEAR,
-               SET_FLOW, CLOSE, WIFI_SCAN, WIFI_CURRENT, WIFI_CONNECT, WIFI_CLOSE } Operation;
+               SET_FLOW, CLOSE, WIFI_SCAN, WIFI_CURRENT, WIFI_CONNECT, WIFI_CLOSE, BLE_ADAPTER, BLE_READ, BLE_MTU,
+               BLE_PROFILE, BLE_WATCH_ADAPTER, BLE_WATCH_MTU } Operation;
 typedef struct {
     napi_async_work work;
     napi_deferred promise;
@@ -77,6 +78,10 @@ typedef struct {
     bool udp;
     Arena arena;
     RadioJob radio;
+    allblue_ble_mtu_t mtu;
+    allblue_ble_profile_info_t profile_info;
+    allblue_ble_observer_t *ble_observer;
+    const char *service;
     char *strings[6];
 } Job;
 
@@ -113,6 +118,9 @@ napi_value observe(napi_env env, napi_callback_info info);
 napi_value stop_observing(napi_env env, napi_callback_info info);
 napi_value lock_file(napi_env env, napi_callback_info info);
 napi_value device_value(napi_env env, const allblue_device_t *device);
+typedef struct Advertisement Advertisement;
+Advertisement *copy_advertisement(Arena *arena, Api *api, const allblue_device_t *device);
+void set_advertisement(napi_env env, napi_value obj, const Advertisement *ad);
 allblue_device_t *copy_device(const allblue_device_t *device);
 void drop_device(allblue_device_t *device);
 void *arena_alloc(Arena *a, size_t count, size_t size);
@@ -128,6 +136,11 @@ allblue_net_detail_t *copy_net(Arena *a, const allblue_net_detail_t *src);
 napi_value net_value(napi_env env, const allblue_net_detail_t *d);
 napi_value binding_value(napi_env env, const allblue_network_binding_t *b);
 void set_text(napi_env env, napi_value obj, const char *key, const char *value);
+int parse_ble_candidates(napi_env env, Job *j, napi_value obj);
+void execute_ble(Job *j);
+napi_value ble_value(napi_env env, Job *j);
+napi_value ble_next(napi_env env, napi_callback_info info);
+napi_value ble_stop(napi_env env, napi_callback_info info);
 int prepare_radio(napi_env env, Job *j, napi_value arg);
 void execute_radio(Job *j);
 napi_value radio_value(napi_env env, Job *j);

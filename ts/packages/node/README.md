@@ -204,6 +204,22 @@ local and remote addresses and ports. The snapshot remains readable after
 close. Missing observations are omitted. Other channel types and native
 libraries predating the metadata query report `UnsupportedError`.
 
+### BLE observations and GATT
+
+```ts
+const state = await ALLBlue.ble.adapterState();
+const states = ALLBlue.ble.watchAdapterState({ signal });
+await using channel = await ALLBlue.open({ transport: "ble", deviceId, preferredMtu: 247 });
+const profile = await channel.profileInfo();
+const limits = await channel.mtu();
+const status = await channel.readCharacteristic("ff04", { serviceUuid: "ff00", timeoutMs: 1000 });
+```
+
+The BLE channel exposes payload-limit changes through `watchMtu({ signal })`.
+Use ordered `profileCandidates` for service-scoped matching and
+`interChunkDelayMs` for pacing. IVT writes honor `writeStallTimeoutMs`.
+Set `ivtFallbackOnCreditTimeout` to send the remaining suffix when credits stall.
+
 ### Open retry and discovery state
 
 ```ts

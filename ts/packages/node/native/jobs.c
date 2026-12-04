@@ -16,6 +16,8 @@ static void execute(napi_env env, void *data) {
     Job *j = data;
     allblue_channel_t *ch = j->channel ? j->channel->raw : NULL;
     switch (j->op) {
+    case BLE_ADAPTER: case BLE_READ: case BLE_MTU: case BLE_PROFILE:
+    case BLE_WATCH_ADAPTER: case BLE_WATCH_MTU: execute_ble(j); break;
     case WIFI_SCAN: case WIFI_CURRENT: case WIFI_CONNECT: case WIFI_CLOSE: execute_radio(j); break;
     case OPEN: case LOOPBACK:
         j->status = open_channel(j);
@@ -75,6 +77,7 @@ static void discard(napi_env env, Job *j) {
     if (j->open_token) napi_delete_reference(env, j->open_token);
     if (j->radio.token) napi_delete_reference(env, j->radio.token);
     if (j->radio.session) j->api.allblue_wifi_session_close(j->radio.session);
+    if (j->ble_observer) j->api.allblue_ble_observer_free(j->ble_observer);
     free(j->bytes);
     if (j->work) napi_delete_async_work(env, j->work);
     free(j);
@@ -98,12 +101,19 @@ static void complete(napi_env env, napi_status status, void *data) {
             if (attach_channel(env, j->channel, &value)) {
                 j->channel = NULL;
             } else value = NULL;
+        } else if (j->op >= BLE_ADAPTER) {
+            value = ble_value(env, j);
         } else if (j->op >= WIFI_SCAN) {
             value = radio_value(env, j);
         } else if (j->op == DEVICES) {
             napi_create_array_with_length(env, j->count, &value);
-            for (size_t i = 0; i < j->count; ++i)
-                napi_set_element(env, value, (uint32_t)i, device_value(env, &j->devices[i]));
+            for (size_t i = 0; i < j->count; ++i) {
+                Arena arena = {0};
+                napi_value item = device_value(env, &j->devices[i]);
+                set_advertisement(env, item, copy_advertisement(&arena, &j->api, &j->devices[i]));
+                napi_set_element(env, value, (uint32_t)i, item);
+                arena_free(&arena);
+            }
         } else if (j->op == READ || j->op == EXACT || j->op == TRY_READ) {
             value = bytes(env, j->bytes, j->count);
         }
@@ -114,7 +124,8 @@ static void complete(napi_env env, napi_status status, void *data) {
 }
 static int prepare(napi_env env, Job *j, napi_value *args) {
     int64_t n;
-    if (j->op >= WIFI_SCAN) return prepare_radio(env, j, args[2]);
+    if (j->op == BLE_ADAPTER || j->op == BLE_WATCH_ADAPTER) return 1;
+    if (j->op >= WIFI_SCAN && j->op <= WIFI_CLOSE) return prepare_radio(env, j, args[2]);
     if (j->op == DEVICES) {
         if (!number(env, args[2], 0, 5, &n)) return 0;
         j->mode = (int32_t)n;
@@ -139,7 +150,19 @@ static int prepare(napi_env env, Job *j, napi_value *args) {
         if (napi_typeof(env, args[2], &type) != napi_ok) return 0;
         return type == napi_null || parse_flow(env, j, args[2]);
     }
-    if (j->op == WRITE) {
+    if (j->op == BLE_READ) {
+        j->characteristic = net_string(env, &j->arena, property(env, args[2], "characteristicUuid"));
+        j->service = net_string(env, &j->arena, property(env, args[2], "serviceUuid"));
+        bool pending;
+        napi_is_exception_pending(env, &pending);
+        if (pending) return 0;
+        if (!j->characteristic || j->arena.failed) { fail(env, "Expected BLE characteristic UUID"); return 0; }
+        if (!number(env, args[3], 0, UINT32_MAX, &n)) return 0;
+        j->timeout = (uint32_t)n;
+        j->length = 512;
+        j->bytes = malloc(j->length);
+        if (!j->bytes) { fail(env, "Out of memory"); return 0; }
+    } else if (j->op == WRITE) {
         napi_typedarray_type type;
         void *ptr;
         napi_value payload = args[2];
@@ -175,7 +198,7 @@ napi_value run_job(napi_env env, napi_callback_info info) {
     napi_value args[4], label, promise;
     void *ctx;
     int64_t op;
-    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], OPEN, WIFI_CLOSE, &op)) return NULL;
+    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], OPEN, BLE_WATCH_MTU, &op)) return NULL;
     Binding *b = ctx;
     if (!b->loaded) return fail(env, "Library not loaded");
     Job *j = calloc(1, sizeof(*j));

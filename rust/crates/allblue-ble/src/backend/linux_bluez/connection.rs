@@ -267,7 +267,7 @@ impl BleConnection for GattConnection {
         if self.closed.swap(true, Ordering::AcqRel) {
             return Ok(());
         }
-        self.link.end(false);
+        self.link.end(None);
         let handles = std::mem::take(&mut *lock(&self.handles));
         drop(handles.writers);
         drop(handles.active_writer);
