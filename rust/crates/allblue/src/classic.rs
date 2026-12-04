@@ -9,9 +9,9 @@ pub use allblue_classic::{
 #[cfg(feature = "async")]
 #[path = "async_accessory.rs"]
 mod async_accessory;
+pub use allblue_classic::access::{PairingChallenge, PairingHandler, PairingResponse};
 #[cfg(feature = "async")]
 pub use async_accessory::{
     show_accessory_picker_async, show_accessory_picker_with_timeout_async, watch_accessories_async,
     AsyncAccessoryWatcher,
 };
-pub use allblue_classic::access::{PairingChallenge, PairingHandler, PairingResponse};

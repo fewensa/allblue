@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)] // Fail immediately on unexpected fixture synchronization errors.
+
 use allblue_hid::{
     ALLBlueHidDevice, HidError, HidErrorCode, HidOutputCapabilities, HidOutputControl, HidResult,
     HidTransport, HidWriteConfirmation,

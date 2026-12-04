@@ -98,7 +98,9 @@ fn local_target(host: &str) -> bool {
             ip.is_private() || ip.is_link_local() || ip.is_multicast() || ip.is_broadcast()
         }
         Ok(IpAddr::V6(ip)) => {
-            ip.is_unicast_link_local() || ip.is_unique_local() || ip.is_multicast()
+            let prefix = ip.segments()[0];
+            // Link-local (fe80::/10) and unique local (fc00::/7).
+            (prefix & 0xffc0) == 0xfe80 || (prefix & 0xfe00) == 0xfc00 || ip.is_multicast()
         }
         Err(_) => !host.contains('.') || host.to_ascii_lowercase().ends_with(".local"),
     }
@@ -332,13 +334,17 @@ mod tests {
             "169.254.2.3",
             "224.0.0.251",
             "[fe80::30%en0]",
+            "febf::1",
+            "fc00::7",
             "fd00::7",
+            "ff02::1",
         ] {
             assert!(local_target(target), "{target}");
         }
         for target in [
             "127.0.0.1",
             "::1",
+            "fec0::1",
             "localhost.",
             "8.8.8.8",
             "2606:4700:4700::1111",
