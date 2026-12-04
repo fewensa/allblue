@@ -1,4 +1,4 @@
-use super::{broadcast, Interface};
+use super::{broadcast, Interface, InterfaceKind};
 use crate::NetworkBinding;
 use std::{
     ffi::CStr,
@@ -83,6 +83,14 @@ pub fn active() -> io::Result<Vec<Interface>> {
                         g = entry.Next;
                     }
                     out.push(Interface {
+                        kind: match adapter.IfType {
+                            IF_TYPE_IEEE80211 => InterfaceKind::Wifi,
+                            IF_TYPE_ETHERNET_CSMACD => InterfaceKind::Ethernet,
+                            IF_TYPE_SOFTWARE_LOOPBACK => InterfaceKind::Loopback,
+                            IF_TYPE_TUNNEL => InterfaceKind::Tunnel,
+                            IF_TYPE_WWANPP | IF_TYPE_WWANPP2 => InterfaceKind::Cellular,
+                            _ => InterfaceKind::Unknown,
+                        },
                         binding: NetworkBinding {
                             interface_index: Some(idx),
                             interface_name: Some(name.clone()),

@@ -10,7 +10,7 @@ use allblue_core::{
 use std::{
     net::SocketAddr,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -20,19 +20,38 @@ use std::{
 pub trait NetDiscoverySink: Send + Sync {
     fn complete(&self) {}
     fn found(&self, detail: NetDetail);
+    /// Return true only when this observation passed the consumer filter.
+    fn offer(&self, detail: NetDetail) -> bool {
+        self.found(detail);
+        true
+    }
     fn report_error(&self, error: Error);
 }
-struct DeviceSink(Arc<dyn DiscoverySink>);
+pub type NetDeviceFilter = Arc<dyn Fn(&ALLBlueDevice) -> bool + Send + Sync>;
+struct DeviceSink(Arc<dyn DiscoverySink>, Option<NetDeviceFilter>);
+
+/// Acknowledgement from an async SDK after its public filter accepted a UDP probe response.
+#[derive(Clone, Default)]
+pub struct UdpMatch(Arc<AtomicBool>);
+impl UdpMatch {
+    pub fn accept(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 impl NetDiscoverySink for DeviceSink {
     fn complete(&self) {
         self.0.complete();
     }
     fn found(&self, n: NetDetail) {
+        self.offer(n);
+    }
+    fn offer(&self, n: NetDetail) -> bool {
         let protocol = match n.protocol {
             NetProtocol::Tcp => "tcp",
             NetProtocol::Udp => "udp",
         };
-        self.0.push_device(ALLBlueDevice {
+        let device = ALLBlueDevice {
             id: format!("{protocol}://{}:{}", n.host, n.port),
             name: n
                 .service_instance_name
@@ -41,7 +60,12 @@ impl NetDiscoverySink for DeviceSink {
                 .or_else(|| n.hostname.clone()),
             transport: Transport::Net,
             detail: DeviceDetail::Net(n),
-        });
+        };
+        if self.1.as_ref().is_some_and(|filter| !filter(&device)) {
+            return false;
+        }
+        self.0.push_device(device);
+        true
     }
     fn report_error(&self, error: Error) {
         self.0.report_error(error);
@@ -60,6 +84,8 @@ type Sighting = (
 
 pub(super) struct Scan {
     stopped: AtomicBool,
+    udp_match: Option<UdpMatch>,
+    sources: AtomicUsize,
     activity: Mutex<Option<allblue_core::DiscoveryLease>>,
     sink: Arc<dyn NetDiscoverySink>,
     deduplicate_responses: bool,
@@ -80,6 +106,18 @@ impl Scan {
         if self.stop() {
             self.sink.complete();
         }
+    }
+    pub(super) fn source_done(&self) {
+        if self.sources.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.complete();
+        }
+    }
+    pub(super) fn udp_running(&self) -> bool {
+        self.running()
+            && !self
+                .udp_match
+                .as_ref()
+                .is_some_and(|m| m.0.load(Ordering::Acquire))
     }
     pub(super) fn running(&self) -> bool {
         !self.stopped.load(Ordering::Acquire)
@@ -105,7 +143,12 @@ impl Scan {
             }
         }
         if self.running() {
-            self.sink.found(n);
+            let probe = n.protocol == NetProtocol::Udp && n.service_type.is_none();
+            if self.sink.offer(n) && probe {
+                if let Some(ack) = &self.udp_match {
+                    ack.accept();
+                }
+            }
         }
     }
 }
@@ -130,13 +173,29 @@ impl NetDiscoveryProvider {
         cfg: NetDiscoveryConfig,
         sink: Arc<dyn DiscoverySink>,
     ) -> Result<Box<dyn DiscoveryBackend>> {
-        Self::start_details(cfg, Arc::new(DeviceSink(sink)))
+        Self::start_filtered(cfg, sink, None)
+    }
+    pub fn start_filtered(
+        cfg: NetDiscoveryConfig,
+        sink: Arc<dyn DiscoverySink>,
+        filter: Option<NetDeviceFilter>,
+    ) -> Result<Box<dyn DiscoveryBackend>> {
+        Self::start_details(cfg, Arc::new(DeviceSink(sink, filter)))
     }
     pub fn start_details(
         cfg: NetDiscoveryConfig,
         sink: Arc<dyn NetDiscoverySink>,
     ) -> Result<Box<dyn DiscoveryBackend>> {
+        Self::start_controlled(cfg, sink, UdpMatch::default())
+    }
+    pub fn start_controlled(
+        cfg: NetDiscoveryConfig,
+        sink: Arc<dyn NetDiscoverySink>,
+        ack: UdpMatch,
+    ) -> Result<Box<dyn DiscoveryBackend>> {
         let scan = Arc::new(Scan {
+            udp_match: cfg.stop_udp_on_first_match.then_some(ack),
+            sources: AtomicUsize::new(0),
             sink,
             stopped: AtomicBool::new(false),
             activity: Mutex::default(),
@@ -167,11 +226,6 @@ impl NetDiscoveryProvider {
             Some(b) => link.matches(b),
             None => link.binding.local_ip.is_some_and(|ip| !ip.is_loopback()),
         });
-        if let Some(b) = explicit {
-            for link in &mut links {
-                link.binding.android_network_handle = b.android_network_handle;
-            }
-        }
         if links.is_empty() && !system_selects_links {
             return Err(error(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
@@ -179,28 +233,36 @@ impl NetDiscoveryProvider {
             )));
         }
         #[cfg(target_os = "android")]
-        let locks = crate::hotspot::android::locks(
-            (!cfg.mdns_service_types.is_empty()
-                && cfg
-                    .mdns_destination
-                    .is_none_or(|addr| addr.ip().is_multicast()))
-                || cfg
-                    .udp_probes
-                    .iter()
-                    .any(|probe| !matches!(probe.target, crate::UdpProbeTarget::Unicast(_))),
+        let dns_locks = crate::hotspot::android::locks(
+            !cfg.mdns_service_types.is_empty()
+                && cfg.mdns_destination.is_none_or(|a| a.ip().is_multicast()),
+        )?;
+        #[cfg(target_os = "android")]
+        let udp_locks = crate::hotspot::android::locks(
+            cfg.udp_probes
+                .iter()
+                .any(|probe| probe.target.needs_multicast_reception()),
         )?;
         let mut probes = udp_probe::prepare(&cfg, &links).map_err(error)?;
         let mut dns = mdns::prepare(&cfg, &links).map_err(error)?;
-        let finite = probes.is_empty() && dns.is_empty();
+        let io = !probes.is_empty() || !dns.is_empty();
+        let sources = usize::from(io) + usize::from(!cfg.tcp_candidates.is_empty());
+        if sources == 0 {
+            scan.complete();
+            return Ok(Box::new(session));
+        }
+        scan.sources.store(sources, Ordering::Release);
         let lease = allblue_core::DiscoveryLease::begin(Transport::Net);
         *scan.activity.lock().unwrap_or_else(|p| p.into_inner()) = Some(lease);
-        tcp_probe::start(cfg.tcp_candidates, links, scan.clone(), finite).map_err(error)?;
-        if !probes.is_empty() || !dns.is_empty() {
+        tcp_probe::start(cfg.tcp_candidates, links, scan.clone()).map_err(error)?;
+        if io {
             allblue_core::spawn_worker(
                 None,
                 Box::new(move || {
                     #[cfg(target_os = "android")]
-                    let _locks = locks;
+                    let _dns_locks = dns_locks;
+                    #[cfg(target_os = "android")]
+                    let mut udp_locks = Some(udp_locks);
                     while scan.running() {
                         let result = probes
                             .iter_mut()
@@ -211,6 +273,19 @@ impl NetDiscoveryProvider {
                                 scan.sink.report_error(error(e));
                             }
                             return;
+                        }
+                        if scan.udp_running() {
+                            probes.retain(|probe| probe.active());
+                        } else {
+                            probes.clear();
+                        }
+                        if probes.is_empty() {
+                            #[cfg(target_os = "android")]
+                            drop(udp_locks.take());
+                            if dns.is_empty() {
+                                scan.source_done();
+                                return;
+                            }
                         }
                         std::thread::sleep(Duration::from_millis(10));
                     }

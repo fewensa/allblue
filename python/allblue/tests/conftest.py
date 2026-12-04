@@ -41,3 +41,13 @@ def loopback():
     with Channel(pointer) as ch:
         yield ch, sinks[0], packets
     assert not sinks
+
+@pytest.fixture
+def intercept_open(monkeypatch):
+    """Replace only the access/open dispatcher; keep real native control ownership."""
+    from unittest.mock import Mock
+    from allblue import open_retry
+
+    lib = Mock(wraps=open_retry.native())
+    monkeypatch.setattr(open_retry, "native", lambda: lib)
+    return lib.allblue_open_with_options

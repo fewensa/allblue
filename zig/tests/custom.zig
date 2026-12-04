@@ -7,6 +7,7 @@ const Driver = struct {
     closes: usize = 0,
     detaches: usize = 0,
     fail_attach: bool = false,
+    cancel_on_attach: ?sdk.OpenControl = null,
     fail_write: bool = false,
     reads: usize = 0,
     payload: std.atomic.Value(u32) = .init(20),
@@ -19,6 +20,7 @@ const Driver = struct {
     fn attach(ctx: *anyopaque, sink: *sdk.CustomSink) sdk.Error!void {
         const d = from(ctx);
         d.sink = sink;
+        if (d.cancel_on_attach) |control| control.cancel();
         if (d.fail_attach) return error.Busy;
     }
     fn detach(ctx: *anyopaque, sink: *sdk.CustomSink) void {
@@ -213,4 +215,20 @@ test "only custom GATT drivers advertise typed reads and MTU observations" {
     defer snapshot.close();
     try t.expectEqual(@as(?u32, 100), (try snapshot.asBle().?.mtu()).effective_payload);
     try t.expectError(error.Unsupported, snapshot.asBle().?.watchMtu());
+}
+
+test "cancel during custom attach disposes late handle and preserves ownership" {
+    for ([_]sdk.DriverOwnership{ .borrowed, .transferred }) |ownership| {
+        const control = try sdk.OpenControl.init(.{ .max_attempts = 4, .delay_ms = 0, .timeout_ms = 3000 });
+        defer control.deinit();
+        var driver = Driver{ .cancel_on_attach = control };
+        var ep = driver.endpoint();
+        ep.ownership = ownership;
+        ep.open_options = .{ .control = control };
+        try t.expectError(error.Cancelled, sdk.open(.{ .custom = ep }));
+        try t.expect(driver.sink == null);
+        try t.expectError(error.Cancelled, sdk.open(.{ .custom = ep }));
+        try t.expectEqual(@as(usize, 1), driver.detaches);
+        try t.expectEqual(@as(usize, @intFromBool(ownership == .transferred)), driver.closes);
+    }
 }

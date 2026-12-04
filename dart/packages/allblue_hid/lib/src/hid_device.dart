@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
-import 'hid_info.dart';
 import 'hid_exception.dart';
+import 'hid_info.dart';
+import 'hid_open_retry.dart';
 import 'hid_runtime.dart';
 import 'platform/hid_runtime_stub.dart'
     if (dart.library.ffi) 'ffi/ffi_hid_device.dart'
@@ -54,13 +55,21 @@ abstract interface class ALLBlueHidDevice {
   }
 
   /// 3. Opens a discovered HID device by its [ALLBlueHidInfo] descriptor.
-  static Future<ALLBlueHidDevice> open(ALLBlueHidInfo info) {
-    return _runtime.open(info);
+  static Future<ALLBlueHidDevice> open(ALLBlueHidInfo info, {
+    HidOpenRetry? retry, HidOpenCancelToken? cancelToken,
+  }) {
+    final runtime = _runtime;
+    if (retry == null && cancelToken == null) return runtime.open(info);
+    return HidHostOpenScope.run(retry, cancelToken, () => runtime.open(info));
   }
 
   /// Convenience opener using an exact UTF-8 device ID or OS path.
-  static Future<ALLBlueHidDevice> openPath(String deviceIdOrPath) {
-    return _runtime.openPath(deviceIdOrPath);
+  static Future<ALLBlueHidDevice> openPath(String deviceIdOrPath, {
+    HidOpenRetry? retry, HidOpenCancelToken? cancelToken,
+  }) {
+    final runtime = _runtime;
+    if (retry == null && cancelToken == null) return runtime.openPath(deviceIdOrPath);
+    return HidHostOpenScope.run(retry, cancelToken, () => runtime.openPath(deviceIdOrPath));
   }
 
   /// 4. Writes an output report (`reportId == 0` unnumbered, `1..255` numbered).
