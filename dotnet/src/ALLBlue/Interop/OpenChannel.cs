@@ -31,6 +31,7 @@ internal sealed unsafe partial class OpenChannel : IDisposable
         {
             switch (endpoint)
             {
+                case CustomEndpoint custom: channel = ExternalDriver.Open(custom); break;
                 case TcpEndpoint tcp: channel = OpenTcp(tcp); break;
                 case UdpEndpoint udp: channel = OpenUdp(udp); break;
                 case BleEndpoint b:
