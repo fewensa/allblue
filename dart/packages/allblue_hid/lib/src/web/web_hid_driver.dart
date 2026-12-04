@@ -6,7 +6,10 @@ import '../hid_device.dart';
 import '../hid_exception.dart';
 import '../hid_info.dart';
 import '../hid_runtime.dart';
+import '../hid_write_report.dart';
 import 'web_hid_discovery.dart';
+
+part 'web_hid_output.dart';
 
 /// Low-level per-device adapter backing [WebALLBlueHidDevice].
 ///
@@ -104,7 +107,7 @@ final class _PendingRead {
 
 /// WebHID implementation of [ALLBlueHidDevice] with Broadcast-Tee isolation and
 /// identical Report ID `0` (unnumbered) vs `1..255` (numbered) framing.
-final class WebALLBlueHidDevice implements ALLBlueHidDevice {
+final class WebALLBlueHidDevice implements HidOutputReportingDevice {
   WebALLBlueHidDevice(
     this._adapter, {
     int readQueueCapacity = 256,
@@ -117,6 +120,7 @@ final class WebALLBlueHidDevice implements ALLBlueHidDevice {
   }
 
   final WebHidDeviceAdapter _adapter;
+  final _output = _WebOutputQueue();
   final int _readQueueCapacity;
   final Queue<HidInputReport> _trackBQueue = Queue<HidInputReport>();
   final List<_PendingRead> _waiters = <_PendingRead>[];
@@ -153,6 +157,7 @@ final class WebALLBlueHidDevice implements ALLBlueHidDevice {
 
   void _onDisconnected() {
     _closed = true;
+    _output.stop(const ALLBlueHidDisconnectedException('HID device disconnected'));
     _wakeWaiters();
     for (final watcher in _watchers.toList()) {
       unawaited(watcher.close());
@@ -174,12 +179,17 @@ final class WebALLBlueHidDevice implements ALLBlueHidDevice {
   }
 
   @override
-  Future<int> writeOutputReport(int reportId, Uint8List payload) async {
+  Future<int> writeOutputReport(int reportId, Uint8List payload) async =>
+      (await writeReport(reportId, payload)).writtenOrThrow();
+
+  @override
+  Future<HidWriteReport> writeReport(int reportId, Uint8List payload, {void Function()? onSubmitted}) {
     validateHidReportId(reportId);
-    _requireOpen();
-    await _adapter.sendReport(reportId, Uint8List.fromList(payload));
-    return payload.length;
+    return _output.write(_adapter,reportId,payload,_requireOpen,onSubmitted);
   }
+
+  @override
+  Future<void> cancelWrites() async => _output.stop(const ALLBlueHidCancelledException('HID output writes cancelled'));
 
   @override
   Future<(int reportId, Uint8List data)> readInputReport({
@@ -286,6 +296,7 @@ final class WebALLBlueHidDevice implements ALLBlueHidDevice {
       return;
     }
     _closed = true;
+    _output.stop(const ALLBlueHidDisconnectedException('HID device closed'));
     await _inputSub?.cancel();
     _inputSub = null;
     _wakeWaiters();

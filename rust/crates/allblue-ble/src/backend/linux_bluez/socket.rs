@@ -119,14 +119,25 @@ impl Writer {
         let _ = shutdown(&self.fd, Shutdown::Both);
     }
 
-    pub fn write(&self, link: &Link, packet: &[u8]) -> Result<usize> {
+    pub fn write(
+        &self,
+        link: &Link,
+        packet: &[u8],
+        cancel: &allblue_core::WriteCancellation,
+    ) -> Result<usize> {
         loop {
+            cancel.check()?;
             match send(&self.fd, packet, SendFlags::NOSIGNAL | SendFlags::DONTWAIT) {
                 Ok(n) => return Ok(n),
                 Err(Errno::INTR) => continue,
                 Err(Errno::AGAIN) => {
-                    writable(&self.fd, link, None)?;
-                    link.ready();
+                    if writable(
+                        &self.fd,
+                        link,
+                        Some(Instant::now() + std::time::Duration::from_millis(10)),
+                    )? {
+                        link.ready();
+                    }
                 }
                 Err(Errno::PIPE | Errno::CONNRESET) => return Err(Error::disconnected()),
                 Err(Errno::MSGSIZE) => {

@@ -95,7 +95,7 @@ fn limit(timeout: Duration, budget: Option<Duration>) -> Duration {
 }
 
 #[cfg(any(feature = "usb", feature = "serial"))]
-fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
+pub(crate) fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
     let Some(raw) = *fd else { return Ok(None) };
     #[cfg(any(target_os = "linux", target_os = "android"))]
     {

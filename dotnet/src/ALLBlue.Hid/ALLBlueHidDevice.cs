@@ -44,10 +44,13 @@ public sealed partial class ALLBlueHidDevice : IDisposable, IAsyncDisposable
     public static ValueTask<ALLBlueHidDevice> OpenAsync(string idOrPath, CancellationToken ct = default) =>
         new(Task.Run(() => Open(idOrPath), ct));
 
-    public ValueTask WriteOutputReportAsync(byte reportId, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
-        => new(Task.Run(() => ReportIo.Write(handle, reportId, payload.Span, feature: false), ct));
+    public async ValueTask WriteOutputReportAsync(byte reportId, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
+    {
+        var report = await WriteReportAsync(reportId, payload, ct: ct).ConfigureAwait(false);
+        if (report.Status != 0) Errors.Throw(report.Status, report.Diagnostic ?? $"HID error {report.Status}", ct);
+    }
     public ValueTask SendFeatureReportAsync(byte reportId, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
-        => new(Task.Run(() => ReportIo.Write(handle, reportId, payload.Span, feature: true), ct));
+        => new(Task.Run(() => ReportIo.SendFeature(handle, reportId, payload.Span), ct));
     public ValueTask<byte[]> GetFeatureReportAsync(byte reportId, int maxBytes, CancellationToken ct = default)
         => new(Task.Run(() => ReportIo.Feature(handle, reportId, maxBytes), ct));
     public ValueTask<HidInputReport> ReadInputReportAsync(int maxBytes, TimeSpan timeout, CancellationToken ct = default)
