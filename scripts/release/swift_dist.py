@@ -6,6 +6,7 @@ import re
 import shutil
 
 from catalog import PACKAGES, asset_name, require
+from public_headers import standalone
 
 NAMES = ("ALLBlue", "ALLBlueHid")
 
@@ -67,7 +68,7 @@ def stage(directory, readiness, doc, version):
             require((directory / path).is_dir(), f"Missing {path}")
         header = pkg.replace("-", "_") + ".h"
         include = directory / "Sources" / ("C" + name) / "include"
-        shutil.copyfile(Path("c/include/allblue") / header, include / header)
+        standalone(Path("c/include/allblue") / header, include / header)
         (include / "bridge.h").write_text(f'#pragma once\n#include "{header}"\n')
     text = render(Path("swift/Package.swift").read_text(), doc, version)
     verify_manifest(text, doc, version)

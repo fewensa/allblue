@@ -33,7 +33,7 @@ for pkg in allblue allblue-hid; do
     -output "$stage/lib/lib${stem}.a"
   xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64
   xcrun lipo "$stage/lib/lib${stem}.a" -verify_arch arm64 x86_64
-  cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+  python3 scripts/public_headers.py stage "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
   tar -C "$stage" -czf "dist/${pkg}-v${VERSION}-macos-universal.tar.gz" lib include
   rm -rf "$stage"
 done

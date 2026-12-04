@@ -23,6 +23,7 @@ from unittest.mock import patch
 import zipfile
 
 import allblue_resolver as resolver
+from public_headers import standalone
 
 
 VERSION = "0.2.5"
@@ -86,8 +87,9 @@ def build_archive(archive):
     output = resolver.build_ffi(target_dir, offline=True)
     layout, _ = resolver.layout(PKG, TARGET)
     shared = Path(layout["shared_lib"])
-    files = {layout["shared_lib"]: output / shared.name,
-             "include/allblue/allblue.h": root / "c/include/allblue/allblue.h"}
+    header = archive.with_name("allblue.h")
+    standalone(root / "c/include/allblue/allblue.h", header)
+    files = {layout["shared_lib"]: output / shared.name, "include/allblue/allblue.h": header}
     if os.name == "nt":
         files[layout["static_lib"]] = output / "allblue.lib"
         files[layout["import_lib"]] = output / "allblue.dll.lib"
