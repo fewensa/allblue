@@ -10,6 +10,8 @@ pub mod ble;
 pub mod classic;
 mod client;
 mod discovery;
+mod discovery_state;
+pub use discovery_state::DiscoveryStateWatcher;
 mod endpoint;
 mod io_adapter;
 mod native;

@@ -259,3 +259,22 @@ fn send_with_vendor_flow(ch: &allblue::Channel, payload: &[u8]) -> Result<()> {
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Discovery activity
+
+```rust,no_run
+use allblue::{ALLBlue, Transport};
+
+let mut state = ALLBlue::watch_discovery_state(Transport::Serial)?;
+let current = state.next();
+let results = ALLBlue::discover(Transport::Serial, None)?;
+assert!(ALLBlue::is_discovering(Transport::Serial)?);
+results.stop();
+state.close();
+# Ok::<(), allblue::Error>(())
+```
+
+The watcher delivers its current Boolean first. Compatible simultaneous scans
+share one backend until their last result subscription stops. Observing activity
+and reading device snapshots do not start discovery. `Transport::All` observes
+activity across the enabled selectors, including configured network probes.

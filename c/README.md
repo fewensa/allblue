@@ -265,3 +265,19 @@ Each setting can be passed either as `-D<NAME>=...` to CMake or as an environmen
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Discovery activity
+
+```cpp
+auto state = allblue::ALLBlue::watch_discovery_state(allblue::Transport::Net);
+auto initial = state.next();  // Current Boolean.
+auto scan = allblue::ALLBlue::discover_net(config, on_service);
+bool running = allblue::ALLBlue::is_discovering(allblue::Transport::Net);
+scan.cancel();
+state.stop();
+```
+
+C11 callers acquire a watcher using `allblue_watch_discovery_state`, then read
+the initial state and transitions with `allblue_discovery_state_next`. A waiting
+read wakes when another thread calls `allblue_discovery_state_stop`. Free the
+watcher after its readers return. Querying `allblue_is_discovering` is passive.
