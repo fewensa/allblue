@@ -6,7 +6,7 @@ root=$(cd "$suite/../.." && pwd)
 cd "$root"
 lane=${1:?expected c, cpp, go, python, dart, node, jvm, zig, or dotnet}
 scenario=${2:-identity}
-if [[ $scenario != identity && !( $scenario == access && $lane =~ ^(c|dart|go|zig)$ ) ]]; then
+if [[ $scenario != identity && !( $scenario == access && $lane =~ ^(c|dart|go|jvm|node|zig)$ ) ]]; then
     echo "Unknown USB test: $lane $scenario" >&2; exit 2
 fi
 tmp=$(mktemp -d)
@@ -35,6 +35,9 @@ repeat() {
         USB_FIXTURE_REPLY=timeout "$@"
         if [[ $lane == go || $lane == zig ]]; then
             LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug:$LD_LIBRARY_PATH" "$@" --native-fd
+        elif [[ $lane == jvm ]]; then
+            ALLBLUE_LIB_DIR="$CARGO_TARGET_DIR/debug" LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug:$LD_LIBRARY_PATH" \
+                USB_NATIVE_FD=8 "$@" --native-fd 8</dev/null
         fi
     else
         env -u USB_FIXTURE_SERIAL "$@"
@@ -68,7 +71,11 @@ case "$lane" in
         cd ts
         pnpm install --frozen-lockfile --ignore-scripts
         pnpm --workspace-concurrency=1 --filter @allbluex/node... run build
-        repeat node "$suite/identity.mjs" ;;
+        if [[ $scenario == access ]]; then
+            repeat node --test --test-name-pattern 'Node native Access prepares the exact hosted USB attachment' packages/node/test/access.test.mjs
+        else
+            repeat node "$suite/identity.mjs"
+        fi ;;
     zig)
         "${ZIG:-zig}" build-exe -lc -L"$tmp" -lallblue -lallblue_core_fixture \
             --dep allblue -Mroot="$suite/$scenario.zig" -I c/include -Mallblue=zig/src/root.zig \
@@ -79,9 +86,11 @@ case "$lane" in
             -p:EnableSourceControlManagerQueries=false -o "$tmp/net"
         repeat "${DOTNET:-dotnet}" "$tmp/net/Identity.dll" ;;
     jvm)
-        jvm/gradlew --max-workers=3 -p "$suite/jvm" -PallbluePublishing installDist
+        jvm/gradlew --max-workers="$CMAKE_BUILD_PARALLEL_LEVEL" -p "$suite/jvm" -PallbluePublishing installDist
         jars="$suite/jvm/build/install/usb-identity/lib/*"
-        repeat java -cp "$jars" Identity
-        repeat java -cp "$jars" IdentityKt ;;
+        entry=Identity
+        [[ $scenario != access ]] || entry=Access
+        repeat java -Xcheck:jni -cp "$jars" "$entry"
+        repeat java -Xcheck:jni -cp "$jars" "${entry}Kt" ;;
     *) echo "Unknown lane $lane" >&2; exit 2 ;;
 esac

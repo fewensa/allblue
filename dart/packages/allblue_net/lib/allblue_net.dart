@@ -20,6 +20,8 @@ export 'package:allblue_core/allblue_core.dart'
         NetProtocol,
         NetworkBinding,
         ProcessNetworkBinding,
+        NetInterface,
+        NetInterfaceKind,
         TcpKeepalive,
         TcpEndpoint,
         UdpEndpoint,

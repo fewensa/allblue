@@ -12,6 +12,24 @@ import java.util.function.*;
 public final class ALLBlue {
     private ALLBlue() {}
 
+    /** Reads host readiness without requesting permission or starting a chooser. */
+    public static AccessResult accessStatus(AccessRequest request) {
+        return AccessOperation.run(request, false, 0);
+    }
+
+    /** Requests host consent or device selection for a user action. */
+    public static AccessResult requestAccess(AccessRequest request) {
+        return AccessOperation.run(request, true, 0);
+    }
+
+    public static CompletableFuture<AccessResult> accessStatusAsync(AccessRequest request) {
+        return AccessOperation.submit(request, false);
+    }
+
+    public static CompletableFuture<AccessResult> requestAccessAsync(AccessRequest request) {
+        return AccessOperation.submit(request, true);
+    }
+
     public static BleChannel open(BleEndpoint endpoint) {
         return Desktop.call(() -> new NativeBleChannel(Desktop.open(endpoint)));
     }

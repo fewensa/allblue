@@ -16,6 +16,8 @@ import androidx.test.core.app.ApplicationProvider;
 import io.allblue.android.ALLBlueAndroidHost.PermissionOperation;
 import io.allblue.android.ALLBlueAndroidHost.PermissionPreflightResult;
 import io.allblue.core.ALLBlueException;
+import io.allblue.core.AccessRequest;
+import io.allblue.core.AccessStatus;
 import io.allblue.core.Transport;
 import io.allblue.core.endpoint.BleEndpoint;
 import io.allblue.core.endpoint.ClassicEndpoint;
@@ -76,6 +78,14 @@ public class AndroidPermissionAndHostVhilTest {
                         ALLBlueException.Permission.class,
                         () -> ALLBlueAndroid.discover(Transport.BLE, d -> {}));
         assertEquals(-3, discoverErr.code());
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    public void uninitializedAccessReturnsMissingConfigurationBeforeNativeDispatch() {
+        AccessRequest request = AccessRequest.open(BleEndpoint.builder("AA:BB:CC:DD:EE:FF").build());
+        assertEquals(AccessStatus.MISSING_CONFIGURATION, ALLBlueAndroid.accessStatus(request).status());
+        assertEquals(AccessStatus.MISSING_CONFIGURATION, ALLBlueAndroid.requestAccessAsync(request).join().status());
     }
 
     @Test

@@ -22,7 +22,7 @@ export 'src/platform/custom_loopback_stub.dart'
     show CustomLoopbackChannel;
 export 'src/platform/net_stub.dart'
     if (dart.library.ffi) 'src/native/net_api.dart'
-    show discoverNet, WifiHotspot;
+    show discoverNet, nativeNetInterfaces, WifiHotspot;
 export 'src/platform/net_stub.dart'
     if (dart.library.ffi) 'src/native/process_network.dart'
     show ProcessNetworkBinding;

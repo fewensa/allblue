@@ -12,13 +12,50 @@ public struct ALLBluePacket: Sendable {
     public let characteristicUuid: String?
 }
 
+// A stream can finish from a native callback before registration returns its ID.
+private final class StreamWatches: @unchecked Sendable {
+    private let subscriptions: Subscriptions
+    private let lock = NSLock()
+    private var ids: [UInt64]? = []
+
+    init(_ subscriptions: Subscriptions) { self.subscriptions = subscriptions }
+
+    func add(_ id: UInt64) {
+        let finished = lock.whileLocked {
+            guard ids != nil else { return true }
+            ids?.append(id)
+            return false
+        }
+        if finished { remove([id]) }
+    }
+
+    func finish() {
+        let current = lock.whileLocked {
+            defer { ids = nil }
+            return ids ?? []
+        }
+        if !current.isEmpty { remove(current) }
+    }
+
+    private func remove(_ ids: [UInt64]) {
+        ioQueue.async { [subscriptions] in
+            for id in ids { subscriptions.remove(id) }
+        }
+    }
+}
+
 extension ALLBlueChannel {
     /// Yields one event per incoming packet. BLE notifications can identify their source.
     public func watchPackets() -> AsyncStream<ALLBluePacket> {
-        AsyncStream { sink in
+        AsyncStream(bufferingPolicy: .bufferingNewest(256)) { sink in
             let box = CallbackBox<ALLBluePacket> { sink.yield($0) }
+            let watches = StreamWatches(subscriptions)
+            sink.onTermination = { _ in watches.finish() }
             do {
-                let id = try subscriptions.add(handle: native.acquire(), box: box, register: { pointer, context, id in
+                let handle = try native.acquire()
+                let finish: @Sendable () -> Void = { sink.finish() }
+                watches.add(try registerStateWatch(handle, receive: { if $0 == .disconnected { finish() } }, finish: finish))
+                watches.add(try subscriptions.add(handle: handle, box: box, register: { pointer, context, id in
                     try check(allblue_channel_watch_packet_details(pointer, { detail, context in
                         guard let packet = detail?.pointee, let context else { return }
                         let box = Unmanaged<CallbackBox<ALLBluePacket>>.fromOpaque(context).takeUnretainedValue()
@@ -29,8 +66,7 @@ extension ALLBlueChannel {
                             serviceUuid: packet.service_uuid.map(String.init(cString:)),
                             characteristicUuid: packet.characteristic_uuid.map(String.init(cString:))))
                     }, context, &id))
-                }, finish: { sink.finish() })
-                sink.onTermination = { [subscriptions] _ in ioQueue.async { subscriptions.remove(id) } }
+                }, finish: finish))
             } catch { sink.finish() }
         }
     }
@@ -41,30 +77,45 @@ extension ALLBlueChannel {
         }
         return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(queueCapacity == 0 ? 256 : queueCapacity)) { sink in
             let box = CallbackBox<Data> { sink.yield($0) }
+            let watches = StreamWatches(subscriptions)
+            sink.onTermination = { _ in watches.finish() }
             do {
-                let id = try subscriptions.add(handle: native.acquire(), box: box, register: { pointer, context, id in
+                let handle = try native.acquire()
+                let finish: @Sendable () -> Void = { sink.finish() }
+                watches.add(try registerStateWatch(handle, receive: { if $0 == .disconnected { finish() } }, finish: finish))
+                watches.add(try subscriptions.add(handle: handle, box: box, register: { pointer, context, id in
                     try check(allblue_channel_watch(pointer, { bytes, length, context in
                         let box = Unmanaged<CallbackBox<Data>>.fromOpaque(context!).takeUnretainedValue()
                         box.receive(bytes.map { Data(bytes: $0, count: length) } ?? Data())
                     }, context, &id))
-                }, finish: { sink.finish() })
-                sink.onTermination = { [subscriptions] _ in ioQueue.async { subscriptions.remove(id) } }
+                }, finish: finish))
             } catch { sink.finish(throwing: error) }
         }
     }
 
     public func watchState() -> AsyncStream<ConnectionState> {
         AsyncStream { sink in
-            let box = CallbackBox<ConnectionState> { sink.yield($0) }
+            let watches = StreamWatches(subscriptions)
+            sink.onTermination = { _ in watches.finish() }
             do {
-                let id = try subscriptions.add(handle: native.acquire(), box: box, register: { pointer, context, id in
-                    try check(allblue_channel_watch_state(pointer, { value, context in
-                        let box = Unmanaged<CallbackBox<ConnectionState>>.fromOpaque(context!).takeUnretainedValue()
-                        if let state = ConnectionState(rawValue: value) { box.receive(state) }
-                    }, context, &id))
-                }, finish: { sink.finish() })
-                sink.onTermination = { [subscriptions] _ in ioQueue.async { subscriptions.remove(id) } }
+                watches.add(try registerStateWatch(native.acquire(), receive: { state in
+                    sink.yield(state)
+                    if state == .disconnected { sink.finish() }
+                }, finish: { sink.finish() }))
             } catch { sink.finish() }
         }
+    }
+
+    private func registerStateWatch(
+        _ handle: NativeHandle,
+        receive: @escaping @Sendable (ConnectionState) -> Void,
+        finish: @escaping @Sendable () -> Void
+    ) throws -> UInt64 {
+        try subscriptions.add(handle: handle, box: CallbackBox(receive), register: { pointer, context, id in
+            try check(allblue_channel_watch_state(pointer, { value, context in
+                let box = Unmanaged<CallbackBox<ConnectionState>>.fromOpaque(context!).takeUnretainedValue()
+                if let state = ConnectionState(rawValue: value) { box.receive(state) }
+            }, context, &id))
+        }, finish: finish)
     }
 }
