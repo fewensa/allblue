@@ -221,3 +221,16 @@ All endpoint records inherit `RingCapacity` (`nuint`) from `Endpoint`:
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+BLE discovery keeps the device ID for opening and the advertised local name
+separate from the display name. Payloads remain available after discovery ends.
+
+```csharp
+foreach (var device in await ALLBlue.DevicesAsync(Transport.Ble, ct: ct))
+    if (device.Detail is DeviceDetail.BleDetail ad)
+        foreach (var frame in ad.ManufacturerData)
+            Console.WriteLine($"{device.Id} {ad.LocalName} {ad.Address} {ad.TxPowerDbm} {frame.CompanyId:X4}");
+```
+
+Look up service payloads by UUID in `ad.ServiceData`. Manufacturer frames stay
+in advertisement order, including repeated company IDs.

@@ -6,7 +6,14 @@ const Transport = @import("types.zig").Transport;
 
 const Strings = []const [*:0]const u8;
 
+const advertisement = @import("advertisement.zig");
+
 pub const BleDetail = struct {
+    local_name: ?[:0]const u8 = null,
+    address: ?[:0]const u8 = null,
+    tx_power_dbm: ?i16 = null,
+    manufacturer_records: advertisement.Records(advertisement.ManufacturerRecord) = .{},
+    service_data: advertisement.Records(advertisement.ServiceRecord) = .{},
     rssi: i16,
     connectable: bool,
     manufacturer_company_id: u16,
@@ -43,6 +50,23 @@ fn freeStrings(a: Allocator, strings: Strings) void {
     a.free(strings);
 }
 
+fn borrowedBle(raw: *const c.allblue_device_t, strings: Strings) BleDetail {
+    var ad: c.allblue_ble_advertisement_t = undefined;
+    std.debug.assert(c.allblue_device_ble_advertisement(raw, &ad) == c.ALLBLUE_OK);
+    return .{
+        .rssi = raw.rssi,
+        .connectable = raw.connectable != 0,
+        .manufacturer_company_id = raw.manufacturer_company_id,
+        .manufacturer_data = if (raw.manufacturer_data_len == 0) &.{} else raw.manufacturer_data[0..raw.manufacturer_data_len],
+        .service_uuids = strings,
+        .local_name = optionalString(ad.metadata.local_name),
+        .address = optionalString(ad.address),
+        .tx_power_dbm = if (ad.metadata.has_tx_power_level == 0) null else ad.metadata.tx_power_level,
+        .manufacturer_records = .{ .device = raw, .len = ad.manufacturer_record_count },
+        .service_data = .{ .device = raw, .len = ad.metadata.service_data_count },
+    };
+}
+
 pub const ALLBlueDevice = struct {
     id: [:0]const u8,
     name: ?[:0]const u8,
@@ -71,13 +95,7 @@ pub const ALLBlueDevice = struct {
             .name = optionalString(raw.name),
             .transport = transport,
             .detail = switch (transport) {
-                .ble => .{ .ble = .{
-                    .rssi = raw.rssi,
-                    .connectable = raw.connectable != 0,
-                    .manufacturer_company_id = raw.manufacturer_company_id,
-                    .manufacturer_data = if (raw.manufacturer_data_len == 0) &.{} else raw.manufacturer_data[0..raw.manufacturer_data_len],
-                    .service_uuids = strings,
-                } },
+                .ble => .{ .ble = borrowedBle(raw, strings) },
                 .classic => .{ .classic = .{
                     .rssi = raw.rssi,
                     .paired = raw.paired != 0,
@@ -110,6 +128,14 @@ pub const ALLBlueDevice = struct {
         switch (copy.detail) {
             .net => |*d| d.* = try d.clone(a),
             .ble => |*d| {
+                d.local_name = try copyOptional(a, d.local_name);
+                errdefer if (d.local_name) |value| a.free(value);
+                d.address = try copyOptional(a, d.address);
+                errdefer if (d.address) |value| a.free(value);
+                d.service_data = try d.service_data.clone(a);
+                errdefer d.service_data.deinit(a);
+                d.manufacturer_records = try d.manufacturer_records.clone(a);
+                errdefer d.manufacturer_records.deinit(a);
                 d.manufacturer_data = try a.dupe(u8, d.manufacturer_data);
                 errdefer a.free(d.manufacturer_data);
                 d.service_uuids = try copyStrings(a, d.service_uuids);
@@ -132,6 +158,10 @@ pub const ALLBlueDevice = struct {
         switch (self.detail) {
             .net => |d| d.deinit(a),
             .ble => |d| {
+                if (d.address) |value| a.free(value);
+                if (d.local_name) |value| a.free(value);
+                d.service_data.deinit(a);
+                d.manufacturer_records.deinit(a);
                 a.free(d.manufacturer_data);
                 freeStrings(a, d.service_uuids);
             },
