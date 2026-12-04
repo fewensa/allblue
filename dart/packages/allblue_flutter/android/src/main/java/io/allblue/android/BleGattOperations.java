@@ -1,5 +1,7 @@
 package io.allblue.android;
 
+import java.util.Locale;
+
 final class BleGattOperations {
     enum OpKind {
         REQUEST_MTU,
@@ -60,6 +62,14 @@ final class BleGattOperations {
         } catch (RuntimeException ignored) {
             // Best-effort close to avoid leaking Android's 32-client GATT pool.
         }
+    }
+
+    static String normalizeUuid(String uuid) {
+        return uuid.trim().toLowerCase(Locale.ROOT);
+    }
+
+    static String charKey(String serviceUuid, String charUuid) {
+        return serviceUuid + "/" + charUuid;
     }
 
     private BleGattOperations() {}
