@@ -285,9 +285,7 @@ impl Delegate {
                 Action::Read => p.readValueForCharacteristic(c),
                 Action::Notify(enabled) => p.setNotifyValue_forCharacteristic(enabled, c),
                 Action::Notification(value) => self.emit(Event::Data(i, value)),
-                Action::Complete(reply, value) => {
-                    let _ = reply.send(value);
-                }
+                Action::Complete(reply, value) => reply.complete(value),
                 Action::Subscription(result) => self.emit(Event::Subscription(result)),
             }
         }
