@@ -194,6 +194,19 @@ Future<void> openByTransport(Uint8List payload) async {
 | `open` | `Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint)` | Connects to a `BleEndpoint`, `ClassicEndpoint`, `UsbEndpoint`, or `SerialEndpoint`. |
 | `devices` | `Future<List<ALLBlueDevice>> devices({Transport transport = Transport.all, DeviceFilter? filter})` | Returns an immediate snapshot of connected, paired, or attached devices matching `filter`. |
 | `discover` | `Stream<ALLBlueDevice> discover({Transport transport = Transport.all, DeviceFilter? filter, int queueCapacity = 256})` | Streams live BLE/Classic scans and USB/Serial hotplug arrivals; canceling stops OS scans immediately. |
+| `isDiscovering` | `Future<bool> isDiscovering(Transport transport)` | Reads the current discovery activity. |
+| `watchDiscoveryState` | `Stream<bool> watchDiscoveryState({Transport transport = Transport.all})` | Emits the initial state and each transition. |
+
+```dart
+final state = ALLBlue.watchDiscoveryState(transport: Transport.net)
+    .listen((active) => print('Searching: $active'));
+try {
+  print(await ALLBlue.isDiscovering(Transport.net));
+} finally {
+  await state.cancel();
+}
+```
+
 | `registerRuntime` | `void registerRuntime(ALLBlueRuntime? runtime)` | Overrides the active `ALLBlueRuntime` (used for custom Web adapters or deterministic tests). |
 
 ### Unified `ALLBlueChannel` (11 Members)

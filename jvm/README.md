@@ -300,6 +300,20 @@ For Android USB Host OTG peripherals, `ALLBlueAndroid` also exposes `usbDevices(
 
 ---
 
+### Observe discovery activity
+
+Java and Android return an independently closeable subscription. The first
+callback reports the current state. Closing the observer leaves the search running.
+
+```java
+try (WatchSubscription state = ALLBlue.watchDiscoveryState(Transport.NET, System.out::println)) {
+    boolean searching = ALLBlue.isDiscovering(Transport.NET);
+}
+```
+
+With Kotlin, collect `ALLBlue.watchDiscoveryState(Transport.NET)` as a
+`Flow<Boolean>` or call `ALLBlue.isDiscovering(Transport.NET)` for a snapshot.
+
 ## API Reference Summary
 
 - **Entrypoints**: `io.allblue.java.ALLBlue` (Desktop Java), `io.allblue.android.ALLBlueAndroid` (Android), and `io.allblue.kotlin.ALLBlue` (Kotlin `suspend` + `Flow`), each exposing `open`, `devices`, and `discover`.
