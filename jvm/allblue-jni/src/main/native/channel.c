@@ -134,6 +134,20 @@ void CORE(checkTerminalError)(JNIEnv *env, jclass type, jlong token) {
     check(env, core.channel_terminal_error(HANDLE(channel, token)->handle), 0);
 }
 
+jint CORE(disconnectKind)(JNIEnv *env, jclass type, jlong token) {
+    allblue_channel_t *ch = HANDLE(channel, token)->handle;
+    if (!core.channel_disconnect_reason)
+        return core.channel_state(ch) == ALLBLUE_STATE_DISCONNECTED ? ALLBLUE_DISCONNECT_UNKNOWN : ALLBLUE_DISCONNECT_NONE;
+    int32_t kind = ALLBLUE_DISCONNECT_NONE;
+    check(env, core.channel_disconnect_reason(ch, &kind), 0);
+    return kind;
+}
+
+void CORE(checkDisconnectDiagnostic)(JNIEnv *env, jclass type, jlong token) {
+    if (core.channel_disconnect_diagnostic)
+        check(env, core.channel_disconnect_diagnostic(HANDLE(channel, token)->handle), 0);
+}
+
 jint CORE(state)(JNIEnv *env, jclass type, jlong token) {
     return core.channel_state(HANDLE(channel, token)->handle);
 }

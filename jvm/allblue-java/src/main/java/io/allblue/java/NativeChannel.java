@@ -13,8 +13,32 @@ final class NativeChannel implements ALLBlueChannel {
     private static final int WRITE = 0, READ = 1, EXACT = 2, TRY = 3;
     private final NativeResource handle;
 
+    private final Terminal terminal;
+
+    // Retained by the cleanup action independently of the channel owner.
+    private static final class Terminal {
+        DisconnectReason reason;
+
+        static DisconnectReason read(long token) {
+            int code = CoreNative.disconnectKind(token);
+            if (code == 0) return null;
+            DisconnectReason.Kind[] kinds = DisconnectReason.Kind.values();
+            DisconnectReason.Kind kind = code > 0 && code <= kinds.length ? kinds[code - 1] : DisconnectReason.Kind.UNKNOWN;
+            ALLBlueException diagnostic = null;
+            try { CoreNative.checkDisconnectDiagnostic(token); }
+            catch (NativeFailure error) { diagnostic = ALLBlueException.fromStatus(error.code, error.getMessage()); }
+            return new DisconnectReason(kind, diagnostic);
+        }
+
+        void close(long token) {
+            try { CoreNative.close(token); }
+            finally { reason = read(token); }
+        }
+    }
+
     NativeChannel(long token) {
-        handle = new NativeResource(token, CoreNative::close, CoreNative::free,
+        terminal = new Terminal();
+        handle = new NativeResource(token, terminal::close, CoreNative::free,
                 e -> ALLBlueException.fromStatus(e.code, e.getMessage()));
     }
 
@@ -51,7 +75,10 @@ final class NativeChannel implements ALLBlueChannel {
         return n == size ? array : Arrays.copyOf(array, n);
     }
 
-    @Override public ConnectionState state() { return ConnectionState.values()[handle.use(CoreNative::state)]; }
+    @Override public ConnectionState state() { return handle.inspect(h -> ConnectionState.values()[CoreNative.state(h)], () -> ConnectionState.DISCONNECTED); }
+    @Override public DisconnectReason disconnectReason() {
+        return handle.inspect(Terminal::read, () -> terminal.reason);
+    }
     @Override public int maxPacketSize() { return handle.use(CoreNative::maxPacketSize); }
 
     @Override public void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {

@@ -323,3 +323,22 @@ On Desktop JVM (`linux-{x86_64-gnu,aarch64-gnu,armv7-gnueabihf}`, `macos-univers
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Disconnect reason
+
+Java and Kotlin can inspect the first observed cause as soon as the state changes to disconnected.
+The reason is absent while connected and stays available after close. A native diagnostic, when present,
+contains the backend status and message.
+
+```java
+try (WatchSubscription events = channel.watchState(state -> {
+    if (state == ConnectionState.DISCONNECTED) showCause(channel.disconnectReason().kind());
+})) {
+    // Use the connection while listening for its terminal event.
+}
+```
+
+```kotlin
+channel.watchState().first { it == ConnectionState.DISCONNECTED }
+showCause(channel.disconnectReason!!.kind())
+```
