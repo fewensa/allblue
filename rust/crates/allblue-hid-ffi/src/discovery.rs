@@ -2,15 +2,15 @@ use crate::abi::*;
 use crate::boundary::{handle, invalid, output, status, Context};
 use crate::info::list;
 use crate::pump::{Pending, Pump};
-use allblue_hid::{ALLBlueHidDevice, ALLBlueHidInfo, HidDeviceWatcher, HidResult};
+use allblue_hid::{ALLBlueHidDevice, ALLBlueHidInfo, HidDeviceWatcher, HidError, HidResult};
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-pub struct Discovery(Pump);
+pub struct Discovery(Pump, Arc<Mutex<Option<HidError>>>);
 pub struct DeviceQueue {
     pump: Pump,
-    pending: Arc<Pending<ALLBlueHidInfo>>,
+    pending: Arc<Pending<HidResult<ALLBlueHidInfo>>>,
 }
 fn arrivals() -> HidResult<HidDeviceWatcher> {
     ALLBlueHidDevice::discover(None::<fn(&ALLBlueHidInfo) -> bool>)
@@ -31,9 +31,18 @@ pub unsafe extern "C" fn allblue_hid_discover(
         }
         let notify = on_device.ok_or_else(|| invalid("Missing device callback"))?;
         let ctx = Context(user_data);
-        let pump = Pump::spawn(arrivals()?, move |value, state| {
-            let Some(item) = value.and_then(|d| allblue_hid_info_t::owned(d).ok()) else {
+        let terminal = Arc::new(Mutex::new(None));
+        let errors = terminal.clone();
+        let pump = Pump::spawn(arrivals()?.into_results(), move |value, state| {
+            let Some(result) = value else {
                 return;
+            };
+            let item = match result.and_then(allblue_hid_info_t::owned) {
+                Ok(item) => item,
+                Err(error) => {
+                    *crate::pump::lock(&errors) = Some(error);
+                    return;
+                }
             };
             if filter.is_none_or(|f| f(&item, ctx.ptr()) != 0) && !state.stopped() {
                 notify(&item, ctx.ptr());
@@ -41,10 +50,25 @@ pub unsafe extern "C" fn allblue_hid_discover(
         })?;
         // SAFETY: publish ownership before enabling callbacks, including self-stop.
         unsafe {
-            output(out, Box::into_raw(Box::new(Discovery(pump.clone()))))?;
+            output(
+                out,
+                Box::into_raw(Box::new(Discovery(pump.clone(), terminal))),
+            )?;
         }
         pump.start();
         Ok(())
+    })
+}
+
+/// Return the terminal provider error, or OK while discovery is healthy.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_hid_discover_status(
+    p: *const allblue_hid_discoverer_t,
+) -> allblue_hid_status_t {
+    status(|| {
+        // SAFETY: caller keeps this discovery handle live during the query.
+        let scan = unsafe { handle(p)? };
+        crate::pump::lock(&scan.1).clone().map_or(Ok(()), Err)
     })
 }
 
@@ -77,7 +101,7 @@ pub unsafe extern "C" fn allblue_hid_discover_watcher_open(
         let pending = Pending::new(queue_capacity);
         let sink = pending.clone();
         let ctx = Context(user_data);
-        let pump = Pump::spawn(arrivals()?, move |item, _| {
+        let pump = Pump::spawn(arrivals()?.into_results(), move |item, _| {
             sink.push(item);
             if let Some(bell) = on_readable {
                 bell(ctx.ptr());
@@ -108,7 +132,7 @@ pub unsafe extern "C" fn allblue_hid_discover_watcher_try_next(
             output(out, ptr::null_mut())?;
             if let Some(item) = handle(p)?
                 .pending
-                .take(|d| allblue_hid_info_t::owned(d.clone()))?
+                .take(|d| d.clone().and_then(allblue_hid_info_t::owned))?
             {
                 output(out, list(vec![item]))?;
             }

@@ -54,6 +54,8 @@ internal sealed class OpenControl : SafeHandleZeroOrMinusOneIsInvalid
         return channel;
     }
 
+    internal void CheckRemaining(CancellationToken ct) => Errors.Check(Native.Remaining(this, out _), ct);
+
     internal void Cancel() => Native.CancelOpenControl(this);
     protected override bool ReleaseHandle()
     {
@@ -71,6 +73,9 @@ internal static unsafe partial class Native
     [LibraryImport("allblue", EntryPoint = "allblue_open_control_new")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int NewOpenControl(RetryOptions* retry, out nint control);
+    [LibraryImport("allblue", EntryPoint = "allblue_open_control_remaining")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int Remaining(OpenControl control, out uint milliseconds);
     [LibraryImport("allblue", EntryPoint = "allblue_open_control_cancel")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial void CancelOpenControl(OpenControl control);

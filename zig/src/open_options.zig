@@ -51,7 +51,7 @@ pub const OpenControl = struct {
     }
 };
 
-fn createControl(retry: ?OpenRetry, out: *?*c.allblue_open_control_t) c.allblue_status_t {
+pub fn createControl(retry: ?OpenRetry, out: *?*c.allblue_open_control_t) c.allblue_status_t {
     const options: ?c.allblue_open_retry_t = if (retry) |r| .{
         .struct_size = @sizeOf(c.allblue_open_retry_t),
         .max_attempts = r.max_attempts,

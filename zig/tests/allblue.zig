@@ -325,3 +325,7 @@ test "cancelled open control is terminal on the public open path" {
     const ep: sdk.Endpoint = .{ .tcp = .{ .host = "127.0.0.1", .port = 1 } };
     try t.expectError(error.Cancelled, sdk.ALLBlue.openWithOptions(ep, .{ .control = control, .interactive = true }));
 }
+
+test {
+    _ = @import("custom.zig");
+}

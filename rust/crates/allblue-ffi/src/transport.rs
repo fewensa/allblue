@@ -1,3 +1,4 @@
+mod access;
 mod open_control;
 use crate::abi::*;
 use crate::boundary::{invalid, output, status, versioned};
@@ -160,8 +161,29 @@ pub(crate) fn start(
     t: Transport,
     sink: Arc<dyn DiscoverySink>,
 ) -> Result<Box<dyn DiscoveryBackend>> {
+    start_with_access(t, sink, false)
+}
+
+pub(crate) fn start_with_access(
+    t: Transport,
+    sink: Arc<dyn DiscoverySink>,
+    interactive: bool,
+) -> Result<Box<dyn DiscoveryBackend>> {
     let mut sessions = Sessions(Vec::new());
     if let Err(e) = visit(t, |transport, h| {
+        let state = allblue_sdk::ALLBlue::access_with_control(
+            allblue_sdk::AccessRequest::discover(transport),
+            interactive,
+            &allblue_core::OpenControl::new(None)?,
+        )?
+        .status;
+        if t == Transport::All
+            && state != allblue_core::AccessStatus::Ready
+            && !(interactive && state == allblue_core::AccessStatus::RequiresOperation)
+        {
+            return Err(unsupported());
+        }
+        state.require(interactive)?;
         let destination: Arc<dyn DiscoverySink> = if t == Transport::All {
             Arc::new(TransportSink {
                 transport,

@@ -181,6 +181,25 @@ impl Drop for Scan {
     }
 }
 
+/// Claim the selected interface using an owned Android descriptor. The source
+/// UsbDeviceConnection remains live until open has duplicated its descriptor.
+pub fn open_device(
+    endpoint: &UsbEndpoint,
+    accept: impl Fn(u16, u16, &crate::backend::UsbInterface) -> bool,
+) -> Result<Device> {
+    let env = HOST.attach().map_err(io)?;
+    let name = env.string_arg(id(endpoint)?).map_err(io)?;
+    // SAFETY: method 2 takes String and returns a borrowed descriptor or error.
+    let Reply::Int(n) = (unsafe { env.invoke(2, &[name], Return::Int) }).map_err(io)? else {
+        return Err(io("Invalid USB open reply"));
+    };
+    let fd = checked(n)?;
+    let file = super::android_fd::duplicate_descriptor(fd);
+    // SAFETY: method 3 takes the FD retained by openSelected and returns void.
+    unsafe { env.invoke(3, &[sys::jvalue { i: fd }], Return::Void) }.map_err(io)?;
+    Device::open_file(file?, endpoint, &accept)
+}
+
 pub struct AndroidUsbBackend;
 impl UsbTransportBackend for AndroidUsbBackend {
     fn devices(&self) -> Result<Vec<ALLBlueDevice>> {
@@ -243,19 +262,8 @@ impl UsbTransportBackend for AndroidUsbBackend {
         endpoint: &UsbEndpoint,
         sink: Arc<dyn InboundSink>,
     ) -> Result<Arc<dyn UsbConnection>> {
-        let env = HOST.attach().map_err(io)?;
-        let name = env.string_arg(id(endpoint)?).map_err(io)?;
-        // SAFETY: method 2 takes String and returns a borrowed descriptor or error.
-        let Reply::Int(n) = (unsafe { env.invoke(2, &[name], Return::Int) }).map_err(io)? else {
-            return Err(io("Invalid USB open reply"));
-        };
-        let fd = checked(n)?;
-        let mut ep = endpoint.clone();
-        ep.android_fd = Some(fd);
-        let device = Device::open(&ep, |_, _, _| true);
-        // SAFETY: method 3 takes the FD retained by openSelected and returns void.
-        unsafe { env.invoke(3, &[sys::jvalue { i: fd }], Return::Void) }.map_err(io)?;
-        let (stream, _) = device?.start(sink.clone(), move |data| sink.push_data(data))?;
+        let device = open_device(endpoint, |_, _, _| true)?;
+        let (stream, _) = device.start(sink.clone(), move |data| sink.push_data(data))?;
         Ok(stream)
     }
 }

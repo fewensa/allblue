@@ -429,6 +429,26 @@ allblue_status_t allblue_device_ble_advertisement(const struct allblue_device_t 
 allblue_status_t allblue_device_ble_manufacturer_record(const struct allblue_device_t *device, size_t index, struct allblue_ble_manufacturer_record_t *out);
 
 void allblue_discovery_state_free(allblue_discovery_state_watcher_t *watcher);
+
+typedef struct allblue_prepared_write allblue_prepared_write_t;
+typedef void (*allblue_write_submitted_fn)(void *);
+typedef struct allblue_write_report_t {
+    uint32_t struct_size;
+    int32_t outcome;
+    int32_t confirmation;
+    allblue_status_t status;
+    size_t confirmed_bytes;
+    size_t submitted_unknown_bytes;
+    size_t unsubmitted_bytes;
+    uint8_t observes_submission;
+} allblue_write_report_t;
+allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *, allblue_prepared_write_t **);
+allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *, const uint8_t *, size_t,
+    int32_t, allblue_write_submitted_fn, void *, allblue_write_report_t *);
+void allblue_prepared_write_free(allblue_prepared_write_t *);
+allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *);
+allblue_status_t allblue_channel_disconnect_reason(const allblue_channel_t *, int32_t *);
+allblue_status_t allblue_channel_disconnect_diagnostic(const allblue_channel_t *);
 """)
 
 ffi.cdef("""

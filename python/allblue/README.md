@@ -361,3 +361,20 @@ On Linux, this command runs the public Python BLE tests against the private Blue
 cargo build --manifest-path rust/Cargo.toml -p allblue-ffi
 cargo run --manifest-path rust/Cargo.toml -p allblue-hwsim --example ble_sdk_fixture -- python -m pytest -q python/allblue/tests/test_ble.py
 ```
+
+Read `channel.disconnect_reason` after the disconnected state to get its stable
+`kind` and optional native diagnostic, including after `close()`.
+
+```python
+async with await allblue.open_async(endpoint) as channel:
+    pending = channel.write_report(command, on_submitted=mark_submitted)
+    # A UI action can now await channel.cancel_writes().
+    report = await pending
+    print(report.outcome, report.confirmed_bytes, report.unsubmitted_bytes)
+```
+
+The async channel admits the write when the method is called. Await or schedule
+the returned coroutine to execute it. The optional callback runs on the writing
+thread when the backend observes full submission. The report names the actual
+confirmation level. `submitted_unknown_bytes` is `None` if its count is
+unknown. Synchronous channels expose the same methods without `await`.

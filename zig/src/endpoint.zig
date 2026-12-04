@@ -153,6 +153,7 @@ pub const SerialEndpoint = struct {
 pub const Endpoint = union(enum) {
     tcp: @import("net.zig").TcpEndpoint,
     udp: @import("net.zig").UdpEndpoint,
+    custom: @import("custom.zig").Endpoint,
     ble: BleEndpoint,
     classic: ClassicEndpoint,
     usb: UsbEndpoint,
@@ -161,6 +162,7 @@ pub const Endpoint = union(enum) {
     pub fn open(self: Endpoint) errors.Error!Channel {
         var handle: ?*c.allblue_channel_t = null;
         const status = switch (self) {
+            .custom => |ep| ep.open(&handle),
             .tcp => |ep| ep.open(&handle),
             .udp => |ep| ep.open(&handle),
             .ble => |ep| blk: {
@@ -177,6 +179,6 @@ pub const Endpoint = union(enum) {
             .serial => |ep| ep.open_options.open(4, &ep.toNative(), &handle),
         };
         try errors.check(status);
-        return .{ .raw = handle.?, .has_ble = self == .ble };
+        return .{ .raw = handle.?, .has_ble = self == .ble or (self == .custom and self.custom.driver.gatt != null) };
     }
 };
