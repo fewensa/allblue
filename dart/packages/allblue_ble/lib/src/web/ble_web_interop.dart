@@ -10,7 +10,6 @@ import '../ble_transport.dart';
 import '../wasm/ble_wasm_abi.dart';
 import 'ble_web_driver.dart';
 
-part 'ble_web_chooser.dart';
 
 @JS('WebAssembly')
 external _JsWebAssembly get _webAssembly;
@@ -365,7 +364,7 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
 
   @override
   Future<BleWebGattAdapter> connect(BleEndpoint endpoint) async {
-    final device = await _chooseDevice(_requireBluetooth(), endpoint);
+    final device = _JsBluetoothDevice._(await browserOpenHandle(endpoint));
     final gatt = device.gatt;
     if (gatt == null) {
       throw const ALLBlueUnsupportedException(

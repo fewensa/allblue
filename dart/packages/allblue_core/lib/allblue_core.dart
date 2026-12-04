@@ -1,6 +1,7 @@
 /// Core Dart and Flutter runtime, models, and channel interfaces for ALLBlue.
 library;
 
+export 'src/access.dart';
 export 'src/allblue_api.dart';
 export 'src/channel.dart';
 export 'src/connection_state.dart';

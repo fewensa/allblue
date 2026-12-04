@@ -318,14 +318,6 @@ extension type _JsEvent._(JSObject _) implements JSObject {
   external JSObject? get target;
 }
 
-String _portId(_JsSerialPort port, int index) {
-  final info = port.getInfo();
-  final vid = info.usbVendorId;
-  final pid = info.usbProductId;
-  return 'webserial:${vid?.toRadixString(16) ?? '0'}:'
-      '${pid?.toRadixString(16) ?? '0'}:$index';
-}
-
 ALLBlueDevice _toSerialDevice(_JsSerialPort port, String id) {
   final info = port.getInfo();
   return ALLBlueDevice(
@@ -341,7 +333,6 @@ ALLBlueDevice _toSerialDevice(_JsSerialPort port, String id) {
 }
 
 final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
-  final Map<String, _JsSerialPort> _known = <String, _JsSerialPort>{};
 
   _JsSerial _requireSerial() {
     final serial = _navigator?.serial;
@@ -357,15 +348,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
   Future<List<ALLBlueDevice>> getPorts() async {
     final serial = _requireSerial();
     final list = (await serial.getPorts().toALLBlueFuture).toDart;
-    _known.clear();
-    final out = <ALLBlueDevice>[];
-    for (var i = 0; i < list.length; i++) {
-      final port = list[i];
-      final id = _portId(port, i);
-      _known[id] = port;
-      out.add(_toSerialDevice(port, id));
-    }
-    return out;
+    return [for (final port in list) _toSerialDevice(port, browserSerialId(port))];
   }
 
   @override
@@ -377,8 +360,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
       void onConnect(_JsEvent event) {
         final target = event.target as _JsSerialPort?;
         if (target != null && !controller.isClosed) {
-          final id = _portId(target, _known.length);
-          _known[id] = target;
+          final id = browserSerialId(target);
           controller.add(_toSerialDevice(target, id));
         }
       }
@@ -397,29 +379,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
 
   @override
   Future<SerialWebPortAdapter> openPort(SerialEndpoint endpoint) async {
-    var port = _known[endpoint.path];
-    if (port == null) {
-      await getPorts();
-      port = _known[endpoint.path];
-    }
-    if (port == null && _known.isNotEmpty) {
-      for (final candidate in _known.values) {
-        final info = candidate.getInfo();
-        if (endpoint.vid != null &&
-            endpoint.pid != null &&
-            info.usbVendorId == endpoint.vid &&
-            info.usbProductId == endpoint.pid) {
-          port = candidate;
-          break;
-        }
-      }
-    }
-    if (port == null) {
-      throw ALLBlueNotFoundException(
-        'Web Serial port not found: ${endpoint.path}',
-      );
-    }
-
+    final port = _JsSerialPort._(await browserOpenHandle(endpoint));
     final opts = JSObject();
     opts['baudRate'] = endpoint.baudRate.toJS;
     opts['dataBits'] = endpoint.dataBits.toJS;

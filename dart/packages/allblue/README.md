@@ -270,3 +270,32 @@ Browser hardware APIs (`navigator.bluetooth`, `navigator.usb`, `navigator.serial
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Browser device access
+
+Call the chooser directly from the Add Device button. Selection starts before
+the runtime loads WASM. The returned endpoint retains the chosen browser object
+and the template's channel options.
+
+```dart
+Future<void> onAddPrinterPressed() async {
+  final grant = await ALLBlue.requestAccess(AccessRequest.select(
+    const UsbEndpoint(vid: 0x0fe6, pid: 0x811e),
+  ));
+  if (grant.status != AccessStatus.ready) return;
+  final target = grant.endpoint!;
+  final channel = await ALLBlue.open(target, interactive: false);
+  try {
+    await channel.write(printBytes);
+  } finally {
+    await channel.close();
+  }
+}
+```
+
+Use `AccessRequest.select(const BleEndpoint(deviceId: ''))` for Web Bluetooth
+and `AccessRequest.select(const SerialEndpoint(path: '', baudRate: 115200))`
+for Web Serial. Before reconnecting, `ALLBlue.accessStatus(AccessRequest.open(target))`
+silently checks the current grant. A missing exact target returns
+`AccessStatus.unavailable`. Browsers require a secure context and a user
+gesture for first-time selection. Browser APIs do not expose Classic pairing.
