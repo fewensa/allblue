@@ -1,5 +1,5 @@
 import { grantedDevices, prepareWebAccess, requireReady } from "./access.js";
-import { AccessRequest, type AccessOptions, throwIfAborted } from "@allbluex/core";
+import { AccessRequest, openWithRetry, type OpenOptions, throwIfAborted } from "@allbluex/core";
 import {
   UnsupportedError,
   type ALLBlueDevice,
@@ -8,6 +8,7 @@ import {
   type Endpoint,
   type SignalOptions,
 } from "@allbluex/core";
+import { openSelected, retryable } from "./open-attempt.js";
 import type { WebALLBlueChannel } from "./web_channel.js";
 import { webBleState } from "./ble-state.js";
 import { advertisedDevice, openWebBle } from "./ble_web.js";
@@ -144,17 +145,29 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
   });
 }
 
-async function openEndpoint(target: Endpoint, options?: AccessOptions): Promise<WebALLBlueChannel> {
-  const endpoint = requireReady(await prepareWebAccess(AccessRequest.open(target),
-    options?.interactive ? "interactiveOpen" : "passiveOpen", options));
-  throwIfAborted(options?.signal);
+function openEndpoint(target: Endpoint, options: OpenOptions = {}): Promise<WebALLBlueChannel> {
+  return openWithRetry(options, async signal =>
+    requireReady(await prepareWebAccess(AccessRequest.open(target),
+      options.interactive ? "interactiveOpen" : "passiveOpen", signal ? { signal } : {})),
+    (endpoint, signal) => {
+      const ms = endpoint.transport === "ble" ? endpoint.connectTimeoutMs :
+        endpoint.transport === "usb" ? endpoint.openTimeoutMs : undefined;
+      const run = (scope?: AbortSignal) => openSelected(endpoint, scope, () => openPrepared(endpoint, scope));
+      if (ms === undefined) return run(signal);
+      return openWithRetry({ ...(signal && { signal }), retry: { maxAttempts: 1, delayMs: 0, timeoutMs: ms } },
+        async () => endpoint, (_, scope) => run(scope), () => false);
+    }, retryable);
+}
+
+async function openPrepared(endpoint: Endpoint, signal?: AbortSignal): Promise<WebALLBlueChannel> {
+  throwIfAborted(signal);
   switch (endpoint.transport) {
     case "ble":
-      return openWebBle(endpoint, endpoint.device as WebBluetoothDevice, options?.signal);
+      return openWebBle(endpoint, endpoint.device as WebBluetoothDevice, signal);
     case "usb":
-      return openWebUsb(endpoint, endpoint.device as WebUsbDevice, options?.signal);
+      return openWebUsb(endpoint, endpoint.device as WebUsbDevice, signal);
     case "serial":
-      return openWebSerial(endpoint, endpoint.port as WebSerialPort, options?.signal);
+      return openWebSerial(endpoint, endpoint.port as WebSerialPort, signal);
     case "net": throw new UnsupportedError("Raw network sockets are unavailable in browsers");
     case "classic":
       throw new UnsupportedError(
