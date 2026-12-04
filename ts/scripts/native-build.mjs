@@ -20,7 +20,7 @@ export function buildNative(pkg, directory = "build/native", options = []) {
   const nodeInclude = process.env.NODE_INCLUDE_DIR ?? resolve(dirname(process.execPath), "../include/node");
   execFileSync("cmake", ["-S", ".", "-B", directory, "-DCMAKE_BUILD_TYPE=Release",
     "-DALLBLUE_INCLUDE=" + include, "-DNODE_INCLUDE=" + nodeInclude, ...options], { stdio: "inherit" });
-  execFileSync("cmake", ["--build", directory, "--config", "Release", "--parallel", "4"], { stdio: "inherit" });
+  execFileSync("cmake", ["--build", directory, "--config", "Release", "--parallel", process.env.CMAKE_BUILD_PARALLEL_LEVEL || "4"], { stdio: "inherit" });
 }
 
 export function writeHashModule() {

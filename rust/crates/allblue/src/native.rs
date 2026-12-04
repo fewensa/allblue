@@ -52,7 +52,14 @@ fn classic() -> Result<Box<dyn allblue_classic::ClassicBackend>> {
     }
 }
 
-#[cfg(feature = "usb")]
+#[cfg(all(test, feature = "usb"))]
+#[path = "../tests/unit/usb_identity.rs"]
+mod usb_fixture;
+#[cfg(all(test, feature = "usb"))]
+pub(crate) use usb_fixture::open_usb;
+#[cfg(all(test, feature = "usb"))]
+use usb_fixture::usb;
+#[cfg(all(not(test), feature = "usb"))]
 fn usb() -> Result<&'static dyn allblue_usb::UsbTransportBackend> {
     #[cfg(windows)]
     {
@@ -101,7 +108,7 @@ pub(crate) fn open_ble(ep: crate::ble::BleEndpoint) -> Result<allblue_core::Chan
 pub(crate) fn open_classic(ep: crate::classic::ClassicEndpoint) -> Result<allblue_core::Channel> {
     crate::classic::ClassicDriver::open(classic()?.as_ref(), ep)
 }
-#[cfg(feature = "usb")]
+#[cfg(all(not(test), feature = "usb"))]
 pub(crate) use allblue_usb::open_usb;
 #[cfg(feature = "serial")]
 pub(crate) fn open_serial(ep: allblue_serial::SerialEndpoint) -> Result<allblue_core::Channel> {

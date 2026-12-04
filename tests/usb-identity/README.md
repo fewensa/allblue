@@ -1,0 +1,25 @@
+# Exact USB selector fixture
+
+On Linux, run `tests/usb-identity/run.sh <lane>` for each of `c`, `cpp`, `go`,
+`python`, `dart`, `node`, `jvm`, `zig`, and `dotnet`. Each lane opens two
+synthetic Windows PnP IDs through the public SDK. Both devices have the same VID,
+PID, and interface number. Each returns its own receipt byte. Closing A removes
+A. Reopening its retained endpoint must fail while B still accepts the same probe.
+Each process runs once with absent serials and once with a shared serial.
+
+The C fixture replaces USB enumeration and open at the ABI boundary. Channel I/O
+and lifecycle use the actual native library. Python runs sync and async clients,
+JVM runs Java and Kotlin, and C++ runs the RAII and exception-disabled clients.
+Set `DART`, `ZIG`, or `DOTNET` to select an installed toolchain.
+The Rust facade runs the equivalent scenario directly against its mock USB bus:
+
+```sh
+cd rust
+cargo test -p allblue --no-default-features --features usb,async --lib public_usb_selector_survives_open_and_detach
+```
+
+These tests verify SDK forwarding on the hosted fixture. Windows driver and
+physical-interface verification requires a Windows machine with two devices.
+Web uses WebUSB in `ts/packages/web/src/usb_web.ts`. MiniApp rejects USB open in
+`ts/packages/miniapp/test/runtime.test.mjs`. Swift has no shipped Windows USB
+asset. See issue #210 for the physical probe and retained-endpoint sequence.
