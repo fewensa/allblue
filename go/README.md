@@ -373,6 +373,17 @@ log.Printf("write=%s status=%x", profile.WriteUUID, status)
 
 `ch.BLE()` narrows a channel opened from a BLE endpoint. `ch.MTU()` returns separate ATT, platform, peer and effective limits. `ch.WatchMTU(ctx)` returns an unsupported error on backends without observable changes. A credit timeout stops the write by default. Set `IVTFallbackOnCreditTimeout` to send only the unsent suffix.
 
+To receive a terminal HID monitor error, use the result channel from `DiscoverWithErrors` after the arrival stream closes.
+
+```go
+devices, failures, err := hid.DiscoverWithErrors(ctx, nil)
+if err != nil { return err }
+for device := range devices {
+    fmt.Println(device.Path)
+}
+return <-failures
+```
+
 ### HID discovery activity
 
 A standalone HID state watcher sends the current state when it opens. Cancel its context to release it.
