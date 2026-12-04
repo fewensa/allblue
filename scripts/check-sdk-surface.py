@@ -87,6 +87,8 @@ def available(sdk, group, name, text):
             anchor = f"export class {cls} "
             indent = 2
         scope = text.partition(anchor)[2].split("\n}", 1)[0]
+        if group == "root" and re.search(rf"^ {{{indent}}}{name},?$", scope, re.M):
+            return True  # A shorthand property exports the function under its declared name.
         return re.search(rf"^ {{{indent}}}(?:static )?(?:async )?(?:get )?{name}[( :]", scope, re.M)
     return re.search(patterns[sdk], text, re.M)
 
