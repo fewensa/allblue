@@ -1,8 +1,8 @@
 #include "net_args.h"
 
-jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
+static jlong openTcp_impl(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
         jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
-        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
+        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle, jlong control, jboolean interactive) {
     REQUIRE_NET(env, open_tcp, 0);
     net_args args = {env, NULL};
     allblue_network_binding_t binding;
@@ -23,13 +23,25 @@ jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong t
     o.bind = net_bind(&args, &binding, name, index, local_ip, handle);
     channel *ch = NULL;
     if (!(*env)->ExceptionCheck(env)) ch = allocate(env, sizeof(*ch));
-    if (ch && !check(env, core.open_tcp(&o, &ch->handle), 0)) { free(ch); ch = NULL; }
+    if (ch && !check(env, open_endpoint(env, 5, &o, control, interactive, &ch->handle), 0)) { free(ch); ch = NULL; }
     net_done(&args);
     return TOKEN(ch);
 }
 
-jlong NET(openUdp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
-        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
+jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
+        jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
+        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
+    return openTcp_impl(env, type, host, port, timeout, no_delay, keepalive, idle, interval, retries, receive, send, capacity, overflow, name, index, local_ip, handle, 0, JNI_FALSE);
+}
+
+jlong NET(openTcpControlled)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
+        jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
+        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle, jlong control, jboolean interactive) {
+    return openTcp_impl(env, type, host, port, timeout, no_delay, keepalive, idle, interval, retries, receive, send, capacity, overflow, name, index, local_ip, handle, control, interactive);
+}
+
+static jlong openUdp_impl(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
+        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle, jlong control, jboolean interactive) {
     REQUIRE_NET(env, open_udp, 0);
     net_args args = {env, NULL};
     allblue_network_binding_t binding;
@@ -44,7 +56,17 @@ jlong NET(openUdp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint lo
     o.bind = net_bind(&args, &binding, name, index, local_ip, handle);
     channel *ch = NULL;
     if (!(*env)->ExceptionCheck(env)) ch = allocate(env, sizeof(*ch));
-    if (ch && !check(env, core.open_udp(&o, &ch->handle), 0)) { free(ch); ch = NULL; }
+    if (ch && !check(env, open_endpoint(env, 6, &o, control, interactive, &ch->handle), 0)) { free(ch); ch = NULL; }
     net_done(&args);
     return TOKEN(ch);
+}
+
+jlong NET(openUdp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
+        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
+    return openUdp_impl(env, type, host, port, local_port, broadcast, group, max_datagram, name, index, local_ip, handle, 0, JNI_FALSE);
+}
+
+jlong NET(openUdpControlled)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
+        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle, jlong control, jboolean interactive) {
+    return openUdp_impl(env, type, host, port, local_port, broadcast, group, max_datagram, name, index, local_ip, handle, control, interactive);
 }

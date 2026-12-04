@@ -23,6 +23,11 @@ export interface Binding {
   run(op: Op.BleProfile, handle: Handle, arg: null, aux: number): Promise<Omit<import("@allbluex/core").BleProfileInfo, "writeMode"> & {mode: number}>;
   bleNext<T>(token: Handle): T | null | undefined;
   bleStop(token: Handle): void;
+  openToken(retry: import("@allbluex/core").OpenRetry | null): Handle | undefined;
+  cancelOpen(token: Handle): void;
+  discoveryCurrent(transport: number): boolean;
+  discoveryObserve(transport: number, notify: (value: boolean | Error) => void): Handle;
+  discoveryStop(token: Handle): void;
   wifiToken(): Handle | undefined;
   wifiCancel(token: Handle): void;
   netInfo(handle: Handle): import("@allbluex/core").NetInfo;

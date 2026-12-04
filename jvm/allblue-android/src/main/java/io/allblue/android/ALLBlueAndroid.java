@@ -115,6 +115,22 @@ public final class ALLBlueAndroid {
         return CompletableFuture.supplyAsync(() -> open(endpoint), IO);
     }
 
+    public static ALLBlueChannel open(Endpoint endpoint, io.allblue.core.OpenRetry retry) {
+        return open(endpoint, false, retry);
+    }
+    public static ALLBlueChannel open(Endpoint endpoint, boolean interactive, io.allblue.core.OpenRetry retry) {
+        if (!(endpoint instanceof CustomEndpoint)) requireInitialized();
+        return io.allblue.java.ALLBlue.open(endpoint, interactive, retry);
+    }
+    public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint, io.allblue.core.OpenRetry retry) {
+        return openAsync(endpoint, false, retry);
+    }
+    public static CompletableFuture<ALLBlueChannel> openAsync(
+            Endpoint endpoint, boolean interactive, io.allblue.core.OpenRetry retry) {
+        if (!(endpoint instanceof CustomEndpoint)) requireInitialized();
+        return io.allblue.java.ALLBlue.openAsync(endpoint, interactive, retry);
+    }
+
     /** Returns a snapshot of available devices across all transports. */
     public static List<ALLBlueDevice> devices() {
         return devices(Transport.ALL, null);

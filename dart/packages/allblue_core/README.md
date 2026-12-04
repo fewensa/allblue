@@ -104,6 +104,39 @@ for the last packet of that write. Use `onSubmitted` for the whole-call
 submission milestone when the backend observes it, and await the report for the
 final result. Printer application completion requires a device-level response.
 
+### Caller-provided connections
+
+Implement `CustomDriver` on the isolate that owns the connection. Flutter,
+desktop Dart and Dart Web use the same public endpoint. A driver selects
+stream or datagram framing and exposes the host's write confirmation level.
+Use `sink.packet` to preserve a complete datagram, sender address or GATT
+notification source. Implement `CustomGattDriver` to expose `BleChannel`.
+
+```dart
+final channel = await ALLBlue.open(CustomEndpoint(driver: existingDriver));
+try {
+  await channel.write(command);
+} finally {
+  await channel.close();
+}
+```
+
+The default is borrowed. Closing the channel invalidates that attachment's
+sink, cancels pending operations and calls `detach(sink)`. The application can
+attach the driver again after cleanup. With `ownership: DriverOwnership.transferred`,
+ownership passes immediately before the first `attach`, after argument
+validation. ALLBlue detaches even after partial attach failure and calls
+`driver.close()` exactly once for a transferred driver. Borrowed drivers can
+signal a safe, transient acquisition failure with `TransientOpenFailure` when
+the caller supplies an open retry policy.
+
+During a write, drivers that observe submission call `operation.submitted()`
+at host submission and return the confirmed byte count. Drivers can await
+`operation.cancelled` to interrupt backpressure or a safely cancellable host
+operation. A driver with an opaque submission boundary sets
+`observesSubmission` to false. The [runnable UDP example](example/custom_udp.dart)
+adapts an existing Dart socket and sends one complete loopback datagram.
+
 ### 1. Entrypoint, Runtime & Unified Device Envelope
 
 ```dart
