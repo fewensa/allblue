@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
 
 /**
@@ -52,7 +54,16 @@ suspend fun ALLBlueHidDevice.writeOutputReportAsync(
     id: Byte,
     payload: ByteArray,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
-): Int = withContext(dispatcher) { writeOutputReport(id, payload) }
+): Int = writeOutputReportAsync(id, payload, dispatcher.asExecutor()).await()
+
+/** Reports progress for one HID output. Counts cover only [payload]. */
+suspend fun ALLBlueHidDevice.writeReportAsync(
+    id: Byte,
+    payload: ByteArray,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+    onSubmitted: (() -> Unit)? = null,
+): io.allblue.hid.HidWriteReport =
+    writeReportAsync(id, payload, onSubmitted?.let { Runnable(it) }, dispatcher.asExecutor()).await()
 
 /** Suspends while sending a HID feature report on [dispatcher]. */
 suspend fun ALLBlueHidDevice.sendFeatureReportAsync(
