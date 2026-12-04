@@ -300,6 +300,20 @@ For Android USB Host OTG peripherals, `ALLBlueAndroid` also exposes `usbDevices(
 
 ---
 
+### Observe discovery activity
+
+Java and Android return an independently closeable subscription. The first
+callback reports the current state. Closing the observer leaves the search running.
+
+```java
+try (WatchSubscription state = ALLBlue.watchDiscoveryState(Transport.NET, System.out::println)) {
+    boolean searching = ALLBlue.isDiscovering(Transport.NET);
+}
+```
+
+With Kotlin, collect `ALLBlue.watchDiscoveryState(Transport.NET)` as a
+`Flow<Boolean>` or call `ALLBlue.isDiscovering(Transport.NET)` for a snapshot.
+
 ## API Reference Summary
 
 - **Entrypoints**: `io.allblue.java.ALLBlue` (Desktop Java), `io.allblue.android.ALLBlueAndroid` (Android), and `io.allblue.kotlin.ALLBlue` (Kotlin `suspend` + `Flow`), each exposing `open`, `devices`, and `discover`.
@@ -342,3 +356,24 @@ try (WatchSubscription events = channel.watchState(state -> {
 channel.watchState().first { it == ConnectionState.DISCONNECTED }
 showCause(channel.disconnectReason!!.kind())
 ```
+
+### BLE advertisements
+
+For BLE discovery results, use `device.id()` or `device.toEndpoint()` to reopen a device.
+`device.name()` is its display name. `BleDetail.localName()` is the advertised name,
+and `address()` is present only when the OS reports an address.
+`manufacturerRecords()` preserves every raw frame in order, including repeated company IDs.
+`manufacturerData()` and `manufacturerCompanyId()` retain the legacy first-frame view.
+`serviceData()` maps service UUIDs to payloads and `txPowerDbm()` returns the signed
+advertised power or null. Kotlin callers can use the same detail methods on devices from the discovery flow.
+
+### Write progress and cancellation
+
+Java `channel.writeReport(payload, onSubmitted)` and Kotlin `channel.writeReport(payload) { ... }`
+return the confirmed prefix, the count submitted with unknown delivery (nullable), and the unsent suffix.
+The report carries the backend's confirmation level and any operational error.
+When supported, the submission callback runs once before the report returns.
+OS acceptance means the host accepted the bytes. A PSDK-style per-write last-packet wait
+(`sendDone`) concerns this write milestone; application-level acknowledgement requires a peer response.
+Call `channel.cancelWrites()` from another thread or coroutine to cut off active and queued native writes.
+Subsequent writes on the live channel can proceed.

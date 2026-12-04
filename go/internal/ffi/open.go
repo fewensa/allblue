@@ -84,6 +84,9 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 		}
 		run = func() C.allblue_status_t { return C.allblue_open_ble(&o, &raw) }
 	case classic.Endpoint:
+		if e.RFCOMMChannel > 30 {
+			return nil, model.ErrInvalidArg
+		}
 		capacity := e.ReadBufferCapacity
 		if capacity == 0 {
 			capacity = e.RingCapacity
@@ -92,6 +95,7 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			struct_size:        C.sizeof_allblue_classic_open_opts_t,
 			device_id:          s.get(e.DeviceID),
 			spp_uuid:           s.get(e.SPPUUID),
+			rfcomm_channel:     C.uint8_t(e.RFCOMMChannel),
 			overflow_policy:    C.size_t(e.OverflowPolicy),
 			mfi_protocol:       s.get(e.MFiProtocol),
 			connect_timeout_ms: C.uint32_t(timeout),

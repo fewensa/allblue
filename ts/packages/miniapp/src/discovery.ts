@@ -1,5 +1,6 @@
-import { UnsupportedError, type ALLBlueDevice, type DeviceDetail, type DeviceOptions } from "@allbluex/core";
+import { AccessRequest, UnsupportedError, type ALLBlueDevice, type DeviceDetail, type DeviceOptions } from "@allbluex/core";
 import { adapter, call, type MiniAppBleApi, type MiniAppConfig, type RawDevice } from "./host.js";
+import { requireMiniAppAccess } from "./access.js";
 import { activity, requireDiscovery } from "./discovery-state.js";
 import { readable } from "./streams.js";
 import { bounded } from "./wait.js";
@@ -40,7 +41,6 @@ function ble(options?: DeviceOptions) {
 }
 export async function devices(api: MiniAppBleApi, options?: DeviceOptions) {
   if (!ble(options)) return [];
-  await bounded(() => adapter(api), options?.signal);
   const [connected, known] = await bounded(() => Promise.all([
     api.getConnectedBluetoothDevices && call(api, "getConnectedBluetoothDevices", { services: [] }),
     api.getBluetoothDevices && call(api, "getBluetoothDevices", {}),
@@ -154,12 +154,17 @@ export function discover(api: MiniAppBleApi, config: MiniAppConfig, options?: De
         else sink.close();
       },
     };
+    const preparing = new AbortController();
     const abort = () => sub.end();
     cancel = () => {
+      preparing.abort();
       signal?.removeEventListener("abort", abort);
       return scanner.remove(sub);
     };
     signal?.addEventListener("abort", abort);
-    void scanner.add(sub);
+    void requireMiniAppAccess(api, AccessRequest.discover("ble"), options?.interactive, preparing.signal).then(
+      () => { if (!preparing.signal.aborted) void scanner.add(sub); },
+      error => { if (!preparing.signal.aborted) sub.end(error); },
+    );
   }, () => cancel());
 }

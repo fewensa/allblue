@@ -190,6 +190,45 @@ pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueBleBridge_nativeOnB
     manufacturer_ids: jintArray,
     manufacturer_data: jobjectArray,
 ) {
+    // SAFETY: The legacy callback supplies the same base fields and no additional metadata.
+    unsafe {
+        Java_io_allblue_android_ALLBlueBleBridge_nativeOnBleScanResultV2(
+            env,
+            _class,
+            scan_handle,
+            address,
+            name,
+            rssi,
+            connectable,
+            service_uuids,
+            manufacturer_ids,
+            manufacturer_data,
+            std::ptr::null_mut(),
+            i32::MIN,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueBleBridge_nativeOnBleScanResultV2(
+    env: Env,
+    _class: jclass,
+    scan_handle: jlong,
+    address: jstring,
+    name: jstring,
+    rssi: jint,
+    connectable: jboolean,
+    service_uuids: jobjectArray,
+    manufacturer_ids: jintArray,
+    manufacturer_data: jobjectArray,
+    local_name: jstring,
+    tx_power_dbm: jint,
+    service_data_uuids: jobjectArray,
+    service_data: jobjectArray,
+) {
     // SAFETY: The registered callback descriptor supplies the declared Java reference types.
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         let Some(state) = scan_registry().get(scan_handle as u64) else {
@@ -209,7 +248,20 @@ pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueBleBridge_nativeOnB
             .filter_map(|(id, bytes)| Some((id as u16, bytes?)))
             .collect();
         let clamped_rssi = rssi.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
-        let ad = build_advertisement(addr, dev_name, clamped_rssi, connectable, uuids, mfg);
+        let mut ad = build_advertisement(addr, dev_name, clamped_rssi, connectable, uuids, mfg);
+        if !local_name.is_null() {
+            ad.detail.local_name = env.string(local_name).ok();
+        }
+        ad.detail.tx_power_level = i16::try_from(tx_power_dbm).ok();
+        if !service_data_uuids.is_null() && !service_data.is_null() {
+            ad.detail.service_data = env
+                .strings(service_data_uuids)
+                .unwrap_or_default()
+                .into_iter()
+                .zip(env.packets(service_data).unwrap_or_default())
+                .filter_map(|(uuid, data)| Some((uuid, data?)))
+                .collect();
+        }
         state.on_result(ad);
     }));
 }

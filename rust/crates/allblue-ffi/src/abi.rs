@@ -66,6 +66,24 @@ pub struct allblue_ble_open_opts_t {
     pub ivt_fallback_on_credit_timeout: u8,
     pub write_stall_timeout_ms: u32,
     pub service_selection_order: usize,
+    pub profile_candidates: *const allblue_ble_profile_candidate_t,
+    pub profile_candidate_count: usize,
+    pub inter_chunk_delay_ms: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_ble_uuid_match_t {
+    pub kind: i32,
+    pub value: *const c_char,
+}
+
+#[repr(C)]
+pub struct allblue_ble_profile_candidate_t {
+    pub service: allblue_ble_uuid_match_t,
+    pub write: allblue_ble_uuid_match_t,
+    pub notify: allblue_ble_uuid_match_t,
+    pub flow: allblue_ble_uuid_match_t,
 }
 
 #[repr(C)]
@@ -194,6 +212,26 @@ v1_layout!(
     destroy,
     Option<extern "C" fn(*mut c_void)>
 );
+
+pub type allblue_ble_observer_t = crate::ble_capability::Observer;
+
+#[repr(C)]
+pub struct allblue_ble_mtu_t {
+    pub att_mtu: u32,
+    pub max_write_payload: u32,
+    pub peer_limit: u32,
+    pub effective_payload: u32,
+}
+
+#[repr(C)]
+pub struct allblue_ble_profile_info_t {
+    pub service_uuid: [c_char; 37],
+    pub write_uuid: [c_char; 37],
+    pub notify_uuid: [c_char; 37],
+    pub flow_uuid: [c_char; 37],
+    pub write_with_response: i32,
+    pub write_mode: i32,
+}
 
 #[repr(C)]
 pub struct allblue_ble_metadata_t {

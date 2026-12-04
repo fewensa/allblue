@@ -60,6 +60,15 @@ int main(void) {
     cfg.cancellation = NULL;
     cfg.security = ALLBLUE_WIFI_SECURITY_UNSUPPORTED;
     assert(allblue_wifi_connect(&cfg, NULL, NULL, &session) == ALLBLUE_ERR_UNSUPPORTED);
+    allblue_discovery_state_watcher_t *state = NULL;
+    int32_t event = -1;
+    assert(allblue_watch_discovery_state(ALLBLUE_TRANSPORT_ALL, &state) == ALLBLUE_OK);
+    assert(allblue_discovery_state_next(state, 1, &event) == ALLBLUE_OK && event == 0);
+    assert(allblue_discovery_state_next(state, 0, &event) == ALLBLUE_OK && event == -1);
+    allblue_discovery_state_stop(state);
+    assert(allblue_discovery_state_next(state, 1, &event) == ALLBLUE_OK && event == -1);
+    allblue_discovery_state_free(state);
+    assert(allblue_watch_discovery_state(-1, &state) == ALLBLUE_ERR_INVALID_ARG && state == NULL);
     peer_init();
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);

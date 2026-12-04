@@ -8,6 +8,9 @@ typedef struct {
     const char * (*last_error_message)(void);
     allblue_status_t (*channel_set_custom_flow)(allblue_channel_t *ch, const struct allblue_custom_flow_t *flow);
     allblue_status_t (*channel_write)(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode);
+    allblue_status_t (*channel_write_report_v2)(allblue_channel_t *, const uint8_t *, size_t, int32_t,
+                                                allblue_write_submitted_fn, void *, allblue_write_report_t *);
+    allblue_status_t (*channel_cancel_writes)(allblue_channel_t *);
     allblue_status_t (*channel_read)(allblue_channel_t *ch, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);
     allblue_status_t (*channel_read_exact)(allblue_channel_t *ch, uint8_t *buf, size_t len, uint32_t timeout_ms);
     allblue_status_t (*channel_try_read)(allblue_channel_t *ch, uint8_t *buf, size_t cap, size_t *out_read);
@@ -24,12 +27,20 @@ typedef struct {
     void (*custom_sink_notify_write_ready)(const allblue_custom_sink_t *p);
     void (*custom_sink_notify_state)(const allblue_custom_sink_t *p, int32_t state);
     void (*custom_sink_free)(allblue_custom_sink_t *p);
+    allblue_status_t (*device_ble_advertisement)(const allblue_device_t *, allblue_ble_advertisement_t *);
+    allblue_status_t (*device_ble_service_data)(const allblue_device_t *, size_t, allblue_ble_service_data_t *);
+    allblue_status_t (*device_ble_manufacturer_record)(const allblue_device_t *, size_t, allblue_ble_manufacturer_record_t *);
     void (*devices_free)(struct allblue_device_t *p, size_t count);
     allblue_status_t (*devices)(int32_t transport, allblue_device_filter_fn filter, void *user_data, struct allblue_device_t **out_devices, size_t *out_count);
     allblue_status_t (*discover)(int32_t transport, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
     allblue_status_t (*discover_watcher_open)(int32_t, size_t, allblue_doorbell_fn, void *, allblue_discover_watcher_t **);
     allblue_status_t (*discover_watcher_try_next)(allblue_discover_watcher_t *, allblue_device_t **);
     void (*discover_watcher_close)(allblue_discover_watcher_t *);
+    allblue_status_t (*is_discovering)(int32_t, uint8_t *);
+    allblue_status_t (*watch_discovery_state)(int32_t, allblue_discovery_state_watcher_t **);
+    allblue_status_t (*discovery_state_next)(const allblue_discovery_state_watcher_t *, uint8_t, int32_t *);
+    void (*discovery_state_stop)(const allblue_discovery_state_watcher_t *);
+    void (*discovery_state_free)(allblue_discovery_state_watcher_t *);
     void (*discover_stop)(allblue_discoverer_t *p);
     allblue_status_t (*open_ble)(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
     allblue_status_t (*open_classic)(const struct allblue_classic_open_opts_t *opts, allblue_channel_t **out_ch);

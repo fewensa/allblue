@@ -62,6 +62,9 @@ pub fn exercise(args: &[OsString]) -> Result<()> {
             invoke(args, kind, &settings)?;
         } else if create {
             provision(args, kind)?;
+            if kind == "spp" {
+                provision(args, "rfcomm")?;
+            }
         }
     }
     Ok(())
@@ -85,22 +88,26 @@ fn provision(args: &[OsString], kind: &str) -> Result<()> {
                 ],
             )
         }
-        "spp" => {
+        "spp" | "rfcomm" => {
             prerequisites()?;
             let bus = BluezBus::start(RadioMode::Dual)?;
-            let _profile = SppProfile::register(
-                &bus,
-                SPP_STANDARD_UUID,
-                SppRfcommTwin::new("ALLBlue", [0; 6], 9),
-            )?;
-            invoke(
-                args,
-                kind,
-                &[
-                    ("VHIL_SPP_ADDR", bus.peripheral_address()?),
-                    ("DBUS_SYSTEM_BUS_ADDRESS", bus.address().into()),
-                ],
-            )
+            // The direct-channel fixture does not advertise standard SPP. Dropping the
+            // endpoint's channel in any binding makes the default SDP lookup fail.
+            let (uuid, channel) = if kind == "rfcomm" {
+                ("e44a534a-5903-4f82-ac9d-23f908f3aa35", 17)
+            } else {
+                (SPP_STANDARD_UUID, 9)
+            };
+            let _profile =
+                SppProfile::register(&bus, uuid, SppRfcommTwin::new("ALLBlue", [0; 6], channel))?;
+            let mut settings = vec![
+                ("VHIL_SPP_ADDR", bus.peripheral_address()?),
+                ("DBUS_SYSTEM_BUS_ADDRESS", bus.address().into()),
+            ];
+            if kind == "rfcomm" {
+                settings.push(("VHIL_RFCOMM_CHANNEL", channel.to_string()));
+            }
+            invoke(args, "spp", &settings)
         }
         "usb" => {
             let mut twin = UsbPrinter0x07Twin::new("VHIL-USB");

@@ -103,7 +103,7 @@ func (f *fixture) finish() {
 	f.peer.free()
 }
 
-var variants = []string{"", "InvalidArg", "NotFound", "Permission", "Timeout", "Disconnected", "PacketTooBig", "Unsupported", "Busy", "Io", "Internal"}
+var variants = []string{"", "InvalidArg", "NotFound", "Permission", "Timeout", "Disconnected", "PacketTooBig", "Unsupported", "Busy", "Io", "Internal", "Cancelled"}
 var sentinels = []error{nil, ab.ErrInvalidArg, ab.ErrNotFound, ab.ErrPermission, ab.ErrTimeout, ab.ErrDisconnected, ab.ErrPacketTooBig, ab.ErrUnsupported, ab.ErrBusy}
 
 func (f *fixture) execute(op string, a []string) {
@@ -306,7 +306,9 @@ func (f *fixture) execute(op string, a []string) {
 			equal(errors.As(err, &native), true)
 			equal(native.Message != "", true)
 			equal(variants[-code], a[1])
-			if -code < len(sentinels) {
+			if code == int(ab.ErrorCodeCancelled) {
+				equal(errors.Is(err, context.Canceled), true)
+			} else if -code < len(sentinels) {
 				equal(errors.Is(err, sentinels[-code]), true)
 			}
 		}

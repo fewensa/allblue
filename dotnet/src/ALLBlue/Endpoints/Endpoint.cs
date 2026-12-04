@@ -25,6 +25,7 @@ public sealed record BleEndpoint(string DeviceId, BleProfile Profile = BleProfil
 public sealed record ClassicEndpoint(string DeviceId, string? SppUuid = null, string? MfiProtocol = null,
     bool Secure = true, TimeSpan ConnectTimeout = default) : Endpoint
 {
+    public byte? RfcommChannel { get; init; }
     public OverflowPolicy OverflowPolicy { get; init; }
     public nuint ReadBufferCapacity { get => RingCapacity; init => RingCapacity = value; }
 }

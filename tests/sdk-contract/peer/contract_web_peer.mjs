@@ -128,7 +128,7 @@ export class ContractWebPeer {
     });
   }
   miniAppHost({ flow = true } = {}) {
-    const host = {};
+    const host = { getSetting({ success }) { success({ authSetting: { "scope.bluetooth": true } }); } };
     for (const event of ["BLECharacteristicValueChange", "BLEConnectionStateChange", "BLEMTUChange",
                          "BluetoothDeviceFound"]) {
       const listeners = new Set();
