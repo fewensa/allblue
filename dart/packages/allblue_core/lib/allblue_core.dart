@@ -11,6 +11,7 @@ export 'src/exception.dart';
 export 'src/net.dart';
 export 'src/net_info.dart';
 export 'src/options.dart';
+export 'src/open_retry.dart' show OpenRetry, OpenCancelToken, HostOpenScope;
 export 'src/platform/ble_state_stub.dart'
     if (dart.library.ffi) 'src/native/ble_observer.dart'
     show nativeBleAdapterState, nativeBleAdapterChanges;
