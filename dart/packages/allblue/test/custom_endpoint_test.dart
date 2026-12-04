@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:allblue_core/allblue_core.dart';
+import 'package:allblue/allblue.dart';
 import 'package:test/test.dart';
 
 class _Driver implements CustomDriver {
