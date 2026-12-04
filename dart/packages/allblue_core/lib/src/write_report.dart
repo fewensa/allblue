@@ -98,7 +98,10 @@ final class WriteProgress {
   }
 
   void submitted() {
-    if (_finished || _signalled || !observesSubmission || _submitted != length) {
+    if (_finished ||
+        _signalled ||
+        !observesSubmission ||
+        _submitted != length) {
       return;
     }
     _signalled = true;
@@ -109,6 +112,10 @@ final class WriteProgress {
   void confirm(int count) {
     RangeError.checkValueInInterval(count, 0, _submitted - _confirmed);
     _confirmed += count;
+  }
+
+  void knownSubmission() {
+    _unknown = false;
   }
 
   void ambiguousSubmission() {
@@ -192,11 +199,14 @@ final class ChannelWriteQueue {
     return p._result.future;
   }
 
-  void cancel() {
+  void cancel() =>
+      stop(const ALLBlueCancelledException('Channel writes cancelled'));
+
+  void stop(ALLBlueException cause) {
     for (final p in _pending) {
       if (!p.isCancelled) {
         p._cancelled.complete();
-        p._finish(const ALLBlueCancelledException('Channel writes cancelled'));
+        p._finish(cause);
       }
     }
   }

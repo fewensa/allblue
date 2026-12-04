@@ -1,4 +1,5 @@
 import '../channel.dart';
+import '../custom_channel.dart';
 import '../device.dart';
 import '../endpoint.dart';
 import '../open_retry.dart';
@@ -34,13 +35,18 @@ final class NativeALLBlueRuntime implements ALLBlueRuntime, DiscoveryStateRuntim
     bool interactive = false,
     OpenRetry? retry,
     OpenCancelToken? cancelToken,
-  }) => withNativeOpenControl(retry, cancelToken, interactive, (request) => _open(endpoint, request));
+  }) {
+    if (endpoint is CustomEndpoint) return openCustomDriver(endpoint, retry: retry, cancelToken: cancelToken);
+    return withNativeOpenControl(retry, cancelToken, interactive, (request) => _open(endpoint, request));
+  }
 
   Future<ALLBlueChannel> _open(ALLBlueEndpoint endpoint, NativeOpenRequest request) async {
     // Ensure ABI handshake succeeds on the caller isolate before spawning work.
-    AllblueNativeLibrary.instance;
+    if (endpoint is! CustomEndpoint) AllblueNativeLibrary.instance;
 
     switch (endpoint) {
+      case CustomEndpoint():
+        return openCustomDriver(endpoint);
       case NetEndpoint():
         return FfiALLBlueChannel.fromAddress(await openNet(endpoint, request: request),
             tcp: endpoint is TcpEndpoint);
