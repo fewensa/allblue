@@ -1,4 +1,5 @@
 import asyncio
+import os
 import socket
 from contextlib import contextmanager
 from threading import Timer
@@ -22,6 +23,41 @@ def peer(udp):
         if not udp:
             sock.listen()
         yield sock, sock.getsockname()[1]
+
+
+@pytest.mark.skipif("ALLBLUE_HOTSPOT_TCP_PORT" not in os.environ, reason="requires scripts/test-hotspot-open.py")
+@pytest.mark.parametrize("asynchronous", [False, True], ids=["sync", "async"])
+def test_shared_hotspot(asynchronous):
+    wifi = ab.WifiHotspotConfig("Printer")
+    tcp = ab.TcpEndpoint(HOST, int(os.environ["ALLBLUE_HOTSPOT_TCP_PORT"]), wifi=wifi)
+    udp = ab.UdpEndpoint(HOST, int(os.environ["ALLBLUE_HOTSPOT_UDP_PORT"]), wifi=wifi)
+
+    async def exercise():
+        async with await ab.open_async(tcp, interactive=True) as stream:
+            async with await ab.open_async(udp) as datagrams:
+                await stream.write(b"T")
+                await stream.close()
+                await datagrams.write(b"U")
+
+    if asynchronous:
+        asyncio.run(exercise())
+    else:
+        with ab.open(tcp, interactive=True) as stream, ab.open(udp) as datagrams:
+            stream.write(b"T")
+            stream.close()
+            datagrams.write(b"U")
+
+
+def test_hotspot_and_binding_conflict():
+    wifi = ab.WifiHotspotConfig("Printer")
+    bind = ab.NetworkBinding(local_ip=HOST)
+    for ep in (ab.TcpEndpoint(HOST, 9100, bind=bind, wifi=wifi),
+               ab.UdpEndpoint(HOST, 9101, bind=bind, wifi=wifi)):
+        with pytest.raises(ab.InvalidArgError):
+            ab.open(ep)
+        with pytest.raises(ab.InvalidArgError):
+            asyncio.run(ab.open_async(ep))
+
 
 
 def reply(sock, udp):
