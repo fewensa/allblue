@@ -59,6 +59,8 @@ export interface UsbEndpoint extends BufferOptions {
   openTimeoutMs?: number;
 }
 export interface SerialEndpoint extends BufferOptions {
+  /** Exact Web Serial handle returned by browser selection or discovery. */
+  port?: unknown;
   transport: "serial";
   path?: string;
   baudRate?: number;

@@ -400,3 +400,72 @@ fn lossless_channel_broadcasts_ten_thousand_frames_with_a_stalled_watcher() -> R
     assert_eq!(state.try_next()?, Some(ConnectionState::Disconnected));
     Ok(())
 }
+
+#[test]
+fn first_disconnect_reason_is_visible_from_terminal_callback() -> Result<()> {
+    for local_first in [true, false] {
+        let ch = open(Default::default())?;
+        let observed = ch.clone();
+        let (tx, rx) = mpsc::channel();
+        ch.watch_state_with_callback(Box::new(move |state| {
+            if state == ConnectionState::Disconnected {
+                let _ = tx.send(observed.disconnect_reason());
+            }
+        }))?;
+        assert!(ch.disconnect_reason().is_none());
+        let lost = DisconnectReason::new(DisconnectKind::NetworkLost)
+            .with_error(Error::new(ErrorCode::Io, "network disappeared").with_os_error(7));
+        if local_first {
+            ch.close()?;
+        }
+        driver(&ch).sink.disconnect(lost);
+        ch.close()?;
+        let reason = rx
+            .recv_timeout(LIMIT)
+            .ok()
+            .flatten()
+            .ok_or_else(Error::timeout)?;
+        let expected = if local_first {
+            DisconnectKind::LocalClose
+        } else {
+            DisconnectKind::NetworkLost
+        };
+        assert_eq!(reason.kind, expected);
+        assert_eq!(ch.disconnect_reason().map(|r| r.kind), Some(expected));
+        assert_eq!(
+            reason.error.and_then(|e| e.os_error()),
+            if local_first { None } else { Some(7) }
+        );
+        assert!(rx.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn racing_close_and_loss_publish_one_matching_reason() -> Result<()> {
+    for _ in 0..32 {
+        let ch = open(Default::default())?;
+        let mut states = ch.watch_state();
+        let start = Barrier::new(2);
+        let sink = driver(&ch).sink.clone();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                start.wait();
+                sink.disconnect(DisconnectReason::new(DisconnectKind::DeviceRemoved));
+            });
+            start.wait();
+            ch.close()
+        })?;
+        let first = ch.disconnect_reason().map(|r| r.kind);
+        assert!(matches!(
+            first,
+            Some(DisconnectKind::LocalClose | DisconnectKind::DeviceRemoved)
+        ));
+        assert_eq!(states.next(), Some(ConnectionState::Disconnected));
+        assert_eq!(states.next(), None);
+        sink.disconnect(DisconnectReason::new(DisconnectKind::NetworkLost));
+        assert_eq!(ch.disconnect_reason().map(|r| r.kind), first);
+        assert_eq!(driver(&ch).closed.load(Ordering::Acquire), 1);
+    }
+    Ok(())
+}

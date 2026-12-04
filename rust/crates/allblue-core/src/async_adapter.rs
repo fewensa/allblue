@@ -118,6 +118,9 @@ impl AsyncChannel {
     pub fn state(&self) -> ConnectionState {
         self.0.state()
     }
+    pub fn disconnect_reason(&self) -> Option<crate::DisconnectReason> {
+        self.0.disconnect_reason()
+    }
     pub fn max_packet_size(&self) -> usize {
         self.0.max_packet_size()
     }

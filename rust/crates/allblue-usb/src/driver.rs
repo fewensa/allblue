@@ -46,6 +46,10 @@ pub fn open_usb(endpoint: UsbEndpoint) -> Result<Channel> {
         });
     }
     match endpoint.backend {
+        #[cfg(target_os = "android")]
+        UsbBackend::Auto => {
+            UsbChannelDriver::open(&crate::backend::android_host::AndroidUsbBackend, endpoint)
+        }
         UsbBackend::Libusb => UsbChannelDriver::open(&LibusbBackend, endpoint),
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         UsbBackend::WinUsb => UsbChannelDriver::open(&crate::backend::NativeUsbBackend, endpoint),

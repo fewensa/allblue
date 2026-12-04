@@ -1,3 +1,4 @@
+import type { AccessOptions } from "./access.js";
 import type { ALLBlueDevice, Transport } from "./device.js";
 import type { Endpoint } from "./endpoints.js";
 import type { CustomFlowConfig, WriteMode } from "./flow.js";
@@ -5,7 +6,7 @@ import type { CustomFlowConfig, WriteMode } from "./flow.js";
 export type ConnectionState = "connecting" | "connected" | "disconnecting" | "disconnected";
 export interface SignalOptions { signal?: AbortSignal }
 export interface ClassicDiscoveryOptions { includeCached?: boolean }
-export interface DeviceOptions extends SignalOptions {
+export interface DeviceOptions extends AccessOptions {
   transport?: Transport;
   classic?: ClassicDiscoveryOptions;
   net?: import("./net.js").NetDiscoveryOptions;
@@ -41,7 +42,7 @@ export interface ALLBlueChannel extends AsyncDisposable {
   [Symbol.asyncDispose](): Promise<void>;
 }
 export interface ALLBlueNamespace<Channel extends ALLBlueChannel = ALLBlueChannel, Target = Endpoint> {
-  open(endpoint: Target, options?: SignalOptions): Promise<Channel>;
+  open(endpoint: Target, options?: AccessOptions): Promise<Channel>;
   devices(options?: DeviceOptions): Promise<ALLBlueDevice[]>;
   discover(options?: DeviceOptions): ReadableStream<ALLBlueDevice>;
 }
