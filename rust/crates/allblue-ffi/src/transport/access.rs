@@ -10,6 +10,7 @@ use std::ffi::c_void;
 use std::ptr;
 
 mod owned;
+mod pairing_dialog;
 use owned::OwnedEndpoint;
 
 #[derive(Clone, Copy)]
@@ -30,7 +31,7 @@ pub struct allblue_open_options_t {
     pub control: *const allblue_open_control_t,
 }
 /// Kinds: 1 request PIN, 2 confirm (passkey -1 if absent), 3 display PIN.
-/// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), or -11 cancel.
+/// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), -4 timeout, or -11 cancel.
 /// All pointers are borrowed for this single callback only.
 pub type allblue_pairing_challenge_fn = Option<
     extern "C" fn(

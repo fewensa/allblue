@@ -52,6 +52,33 @@ void net_deliver(JNIEnv *env, jobject listener, const allblue_net_detail_t *d) {
     jlong nums[] = {d->port, d->protocol, d->bind.interface_index, (jlong)d->bind.network_handle};
     deliver(env, listener, fields, 6, nums, 4, d);
 }
+static void interface_row(const allblue_net_interface_t *row, void *ctx) {
+    net_sync *s = ctx;
+    const char *fields[] = {row->bind.interface_name, row->bind.local_ip};
+    jlong numbers[] = {row->bind.interface_index, (jlong)row->bind.network_handle, row->prefix_len, row->kind};
+    deliver(s->env, s->listener, fields, 2, numbers, 4, NULL);
+}
+
+void NET(interfaces)(JNIEnv *env, jclass type, jobject listener) {
+    if (!core.net_interfaces) {
+        throw_status(env, ALLBLUE_ERR_UNSUPPORTED, "Interface enumeration is unavailable");
+        return;
+    }
+    net_sync ctx = {env, listener};
+    int status = core.net_interfaces(interface_row, &ctx);
+    if (!(*env)->ExceptionCheck(env)) check(env, status, 0);
+}
+
+void net_finished(int32_t status, const char *diagnostic, void *ctx) {
+    subscription *sub = ctx;
+    callback_thread thread = {0};
+    if (!enter_callback_thread(&thread)) return;
+    JNIEnv *env = thread.env;
+    jbyteArray text = diagnostic ? bytes(env, diagnostic, strlen(diagnostic)) : NULL;
+    if (!(*env)->ExceptionCheck(env)) (*env)->CallVoidMethod(env, sub->events, net_complete, status, text);
+    (*env)->DeleteLocalRef(env, text);
+    leave_callback_thread(&thread);
+}
 static void radio_numbers(jlong *out, const allblue_wifi_radio_t *radio) {
     out[0] = radio && radio->has_rssi ? radio->rssi_dbm : INT_MIN;
     out[1] = radio ? radio->frequency_mhz : 0;

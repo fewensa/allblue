@@ -65,9 +65,9 @@ fn platform(
     endpoint: Option<&ClassicEndpoint>,
     interactive: bool,
     remaining: &dyn Fn() -> Result<Duration>,
-    _: Option<&dyn PairingHandler>,
+    handler: Option<&dyn PairingHandler>,
 ) -> Result<AccessStatus> {
-    if operation == AccessOperation::Select {
+    if operation == AccessOperation::Select || handler.is_some() {
         return Ok(AccessStatus::Unsupported);
     }
     let target = endpoint.filter(|ep| {

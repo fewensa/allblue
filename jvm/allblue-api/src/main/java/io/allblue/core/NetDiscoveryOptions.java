@@ -11,6 +11,7 @@ public final class NetDiscoveryOptions {
     private final String mdnsDestination;
 
     private final boolean deduplicateResponses;
+    private final boolean stopUdpOnFirstMatch;
 
     public NetDiscoveryOptions(NetworkBinding bind,
             List<UdpProbeSpec> udpProbes,
@@ -26,7 +27,14 @@ public final class NetDiscoveryOptions {
             List<TcpEndpoint> tcpCandidates,
             String mdnsDestination,
             boolean deduplicateResponses) {
+        this(bind, udpProbes, mdnsServiceTypes, tcpCandidates, mdnsDestination, deduplicateResponses, false);
+    }
+
+    public NetDiscoveryOptions(NetworkBinding bind, List<UdpProbeSpec> udpProbes,
+            List<String> mdnsServiceTypes, List<TcpEndpoint> tcpCandidates,
+            String mdnsDestination, boolean deduplicateResponses, boolean stopUdpOnFirstMatch) {
         this.deduplicateResponses = deduplicateResponses;
+        this.stopUdpOnFirstMatch = stopUdpOnFirstMatch;
 
         this.bind = bind;
         this.udpProbes = Collections.unmodifiableList(new ArrayList<>(udpProbes));
@@ -36,6 +44,7 @@ public final class NetDiscoveryOptions {
     }
 
     public boolean deduplicateResponses() { return deduplicateResponses; }
+    public boolean stopUdpOnFirstMatch() { return stopUdpOnFirstMatch; }
     public NetworkBinding bind() { return bind; }
     public List<UdpProbeSpec> udpProbes() { return udpProbes; }
     public List<String> mdnsServiceTypes() { return mdnsServiceTypes; }

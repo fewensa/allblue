@@ -64,6 +64,7 @@ impl PairingHandler for Handler {
                     .map_err(|_| invalid("Expected UTF-8 pairing PIN"))?;
                 Ok(PairingResponse::Pin(text.to_owned()))
             }
+            -4 => Err(Error::timeout()),
             -11 => Err(Error::new(
                 ErrorCode::Cancelled,
                 "Pairing challenge cancelled",

@@ -11,6 +11,8 @@ int prepare_access(napi_env env, Job *job, napi_value request) {
         return 0;
     }
     if (!prepare_open_control(env, job, request)) return 0;
+    napi_value dialog = property(env, request, "pairingDialog");
+    if (dialog && !retain_pairing_dialog(env, job, dialog)) return 0;
     if (operation == ALLBLUE_ACCESS_DISCOVER) {
         if (!number(env, property(env, request, "transport"), ALLBLUE_TRANSPORT_ALL,
                     ALLBLUE_TRANSPORT_NET, &transport)) return 0;
@@ -42,7 +44,9 @@ void execute_access(Job *job) {
         .endpoint = job->access_operation == ALLBLUE_ACCESS_DISCOVER ? NULL : &target,
         .control = job->open_control,
     };
-    job->status = evaluate(&request, &job->access_result);
+    job->status = job->pairing_dialog
+        ? api->allblue_request_access_with_pairing_dialog(&request, job->pairing_dialog, &job->access_result)
+        : evaluate(&request, &job->access_result);
 }
 
 napi_value access_value(napi_env env, Job *job) {

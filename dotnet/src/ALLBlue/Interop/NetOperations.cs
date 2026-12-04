@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AllBlue.Endpoints;
 using AllBlue.Internal;
+using AllBlue.Exceptions;
 
 namespace AllBlue.Interop;
 
@@ -45,6 +46,11 @@ internal sealed unsafe partial class OpenChannel
 
     internal SafeDiscovererHandle DiscoverNet(NetDiscoveryOptions request, NetEvents events)
     {
+        if ((request.StopUdpOnFirstMatch || request.UdpProbes.Any(p =>
+                p.StartAfter != TimeSpan.Zero ||
+                p.Target is UdpProbeTarget.DirectedBroadcast or UdpProbeTarget.HostSweep)) &&
+            !SupportsNetScheduling.Value)
+            throw new ALLBlueException(ErrorCode.Unsupported, "UDP probe scheduling is unavailable");
         var bind = Binding(request.Bind);
         var probes = request.UdpProbes.Select(p =>
         {
@@ -55,16 +61,23 @@ internal sealed unsafe partial class OpenChannel
                 ResponsePort = p.ResponsePort, Interval = Milliseconds(p.Interval), Payload = payload,
                 Length = (nuint)p.Payload.Length };
         }).ToArray();
+        var schedules = request.UdpProbes.Select(p => new ProbeSchedule {
+            StartAfter = Milliseconds(p.StartAfter), MaxHosts = p.MaxHosts
+        }).ToArray();
         var candidates = request.TcpCandidates.Select(c => new Candidate { Host = Utf8(c.Host), Port = c.Port }).ToArray();
         var services = request.MdnsServiceTypes.Select(Utf8).ToArray();
         fixed (ProbeOptions* pp = probes)
+        fixed (ProbeSchedule* schedule = schedules)
         fixed (Candidate* cp = candidates)
         fixed (nint* sp = services)
         {
             var options = new NetOptions { Size = (uint)sizeof(NetOptions), Bind = request.Bind == null ? null : &bind,
                 Probes = pp, ProbeCount = (nuint)probes.Length, Candidates = cp, CandidateCount = (nuint)candidates.Length,
                 Services = sp, ServiceCount = (nuint)services.Length, Destination = Utf8(request.MdnsDestination),
-                RepeatResponses = (byte)(request.DeduplicateResponses ? 0 : 1) };
+                RepeatResponses = (byte)(request.DeduplicateResponses ? 0 : 1),
+                Schedules = schedule, OnFinished = &NetEvents.Finished,
+                StopUdpOnFirstMatch = (byte)(request.StopUdpOnFirstMatch ? 1 : 0),
+                DeferUdpMatch = (byte)(request.StopUdpOnFirstMatch && request.Filter is not null ? 1 : 0) };
             var handle = new SafeDiscovererHandle(events);
             try
             {
@@ -75,6 +88,9 @@ internal sealed unsafe partial class OpenChannel
             catch { handle.Failed(); throw; }
         }
     }
+
+    private static readonly Lazy<bool> SupportsNetScheduling = new(() =>
+        global::ALLBlue.Resolver.NativeResolver.HasSymbol("allblue", "allblue_net_accept_udp"));
 }
 
 internal struct DiscoveredNetRecord
@@ -85,6 +101,20 @@ internal struct DiscoveredNetRecord
 
 internal sealed unsafe class NetEvents : EventQueue<DiscoveredNetRecord, ALLBlueDevice>
 {
+    internal volatile bool Ended;
+    internal int Status;
+    internal string? Diagnostic;
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    internal static void Finished(int status, nint diagnostic, nint context)
+    {
+        var events = (NetEvents)GCHandle.FromIntPtr(context).Target!;
+        events.Status = status;
+        events.Diagnostic = Marshal.PtrToStringUTF8(diagnostic);
+        events.Ended = true;
+        events.Ring();
+    }
+
     protected override void Store(ref DiscoveredNetRecord value, ref FieldWriter fields)
     {
         value.Instance = fields.Text(value.Instance);
