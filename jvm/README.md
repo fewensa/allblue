@@ -412,7 +412,7 @@ Java `channel.writeReport(payload, onSubmitted)` and Kotlin `channel.writeReport
 return the confirmed prefix, the count submitted with unknown delivery (nullable), and the unsent suffix.
 The report carries the backend's confirmation level and any operational error.
 When supported, the submission callback runs once before the report returns.
-OS acceptance means the host accepted the bytes. A PSDK-style per-write last-packet wait
+OS acceptance means the host accepted the bytes. A per-write last-packet wait
 (`sendDone`) concerns this write milestone; application-level acknowledgement requires a peer response.
 Call `channel.cancelWrites()` from another thread or coroutine to cut off active and queued native writes.
 Subsequent writes on the live channel can proceed.

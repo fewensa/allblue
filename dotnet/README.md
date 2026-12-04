@@ -271,7 +271,7 @@ supply its selected profile, and report MTU limits. The ordinary open result
 then exposes `channel.Ble`. Set `ObservesMtu` only if the driver can observe
 changes. [Vendor driver example](tests/ALLBlue.Tests/CustomEndpointTests.cs)
 
-A PSDK adapter can wait for its per-write last-packet `sendDone` before
+An application adapter can wait for its per-write last-packet `sendDone` before
 returning that packet's result. Signal `CustomWriteContext.Submitted()` at
 observed submission. Confirmation describes the level the transport can
 establish. Device application completion requires a protocol response.
