@@ -36,6 +36,21 @@ public final class ALLBlueHidDevice implements AutoCloseable {
         return Collections.unmodifiableList(result);
     }
 
+    public static boolean isDiscovering() { return call(HidNative::isDiscovering); }
+
+    public static HidSubscription watchDiscoveryState(Consumer<Boolean> listener) {
+        return watchDiscoveryState(listener, error -> {
+            Thread thread = Thread.currentThread();
+            thread.getUncaughtExceptionHandler().uncaughtException(thread, error);
+        });
+    }
+
+    public static HidSubscription watchDiscoveryState(Consumer<Boolean> listener, Consumer<Throwable> onError) {
+        Objects.requireNonNull(listener);
+        Objects.requireNonNull(onError);
+        return new HidDiscoveryState(call(HidNative::watchDiscoveryState), listener, onError);
+    }
+
     public static HidSubscription discover(Consumer<ALLBlueHidInfo> listener) {
         return discover(null, listener);
     }
@@ -47,7 +62,20 @@ public final class ALLBlueHidDevice implements AutoCloseable {
         long token = call(() -> HidNative.discover(new Events() {
             @Override public void device(DeviceRecord record) { delivery.offer(info(record)); }
         }));
-        return delivery.subscription(() -> HidNative.stop(token))::run;
+        return new HidSubscription() {
+            private long handle = token;
+            private synchronized void stop() {
+                if (handle != 0) {
+                    HidNative.stop(handle);
+                    handle = 0;
+                }
+            }
+            private final Runnable cancel = delivery.subscription(this::stop);
+            @Override public void cancel() { cancel.run(); }
+            @Override public synchronized void checkStatus() {
+                if (handle != 0) call(() -> { HidNative.discoveryStatus(handle); return null; });
+            }
+        };
     }
 
     public static ALLBlueHidDevice open(ALLBlueHidInfo info) { return open(info.id()); }

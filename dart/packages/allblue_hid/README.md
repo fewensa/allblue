@@ -14,7 +14,7 @@
 
 ---
 
-## WebHID discovery activity
+## HID discovery activity
 
 ```dart
 final state = ALLBlueHidDevice.watchDiscoveryState().listen(print);
@@ -27,7 +27,7 @@ try {
 ```
 
 The observer emits the current Boolean before subsequent changes. Overlapping
-searches share the browser's HID connect listener until the last cancellation.
+searches share the native hotplug monitor or the browser's HID connect listener until the last cancellation. A device snapshot leaves discovery state unchanged.
 
 ## Platform & Capability Support
 
