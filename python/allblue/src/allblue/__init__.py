@@ -36,6 +36,7 @@ from .channel import (
     Channel,
     Channel as ALLBlueChannel,
 )
+from .open_retry import OpenRetry
 from .discovery_state import DiscoveryStateWatcher, is_discovering, watch_discovery_state
 from .client import (
     ALLBlue,
@@ -191,6 +192,7 @@ __all__ = [
     "devices",
     "discover",
     "DiscoveryStateWatcher",
+    "OpenRetry",
     "is_discovering",
     "watch_discovery_state",
     "open",

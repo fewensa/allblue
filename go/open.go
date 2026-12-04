@@ -6,11 +6,8 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/fewensa/allblue/go/ble"
 	"github.com/fewensa/allblue/go/internal/ffi"
 	"github.com/fewensa/allblue/go/internal/model"
-	"github.com/fewensa/allblue/go/serial"
-	"github.com/fewensa/allblue/go/usb"
 )
 
 func milliseconds(d time.Duration) uint32 {
@@ -25,7 +22,7 @@ func milliseconds(d time.Duration) uint32 {
 }
 
 // Open returns when the endpoint opens or ctx ends. A late native open is closed automatically.
-func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
+func Open(ctx context.Context, ep Endpoint, options ...OpenOptions) (*Channel, error) {
 	if err := model.ContextError(ctx.Err()); err != nil {
 		return nil, err
 	}
@@ -42,26 +39,19 @@ func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
 			return nil, ErrInvalidArg
 		}
 	}
-	// Own all option values before a canceled caller can reuse them.
-	switch e := ep.(type) {
-	case ble.Endpoint:
-		if e.CustomFlow != nil {
-			flow := *e.CustomFlow
-			e.CustomFlow = &flow
-			ep = e
+	if len(options) > 1 {
+		return nil, ErrInvalidArg
+	}
+	var opt OpenOptions
+	if len(options) == 1 {
+		opt = options[0]
+	}
+	var retry *ffi.Retry
+	if r := opt.Retry; r != nil {
+		if err := r.validate(); err != nil {
+			return nil, err
 		}
-	case usb.Endpoint:
-		if e.AndroidFD != nil {
-			fd := *e.AndroidFD
-			e.AndroidFD = &fd
-			ep = e
-		}
-	case serial.Endpoint:
-		if e.AndroidFD != nil {
-			fd := *e.AndroidFD
-			e.AndroidFD = &fd
-			ep = e
-		}
+		retry = &ffi.Retry{MaxAttempts: uint32(r.MaxAttempts), DelayMS: milliseconds(r.Delay), TimeoutMS: milliseconds(r.Timeout)}
 	}
 	var ms uint32
 	if deadline, ok := ctx.Deadline(); ok {
@@ -69,37 +59,27 @@ func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
 		if ms == 0 {
 			return nil, model.ContextError(context.DeadlineExceeded)
 		}
-	}
-	type result struct {
-		raw *ffi.Channel
-		err error
-	}
-	opened := make(chan result)
-	go func() {
-		raw, err := ffi.Open(ep, ms)
-		select {
-		case opened <- result{raw, err}:
-		case <-ctx.Done():
-			if raw != nil {
-				raw.Close()
-				raw.Free()
-			}
+		if retry == nil {
+			retry = &ffi.Retry{MaxAttempts: 1, TimeoutMS: ms}
+		} else if ms < retry.TimeoutMS {
+			retry.TimeoutMS = ms
 		}
-	}()
-	select {
-	case <-ctx.Done():
-		return nil, model.ContextError(ctx.Err())
-	case r := <-opened:
-		if err := model.ContextError(ctx.Err()); err != nil {
-			if r.raw != nil {
-				r.raw.Close()
-				r.raw.Free()
-			}
-			return nil, err
-		}
-		if r.err != nil {
-			return nil, r.err
-		}
-		return newChannel(r.raw), nil
 	}
+	control, err := ffi.NewOpenControl(ctx, retry)
+	if err != nil {
+		return nil, err
+	}
+	defer control.Free()
+	raw, err := ffi.Open(ep, ms, control, opt.Interactive)
+	if ctxErr := model.ContextError(ctx.Err()); ctxErr != nil {
+		if raw != nil {
+			raw.Close()
+			raw.Free()
+		}
+		return nil, ctxErr
+	}
+	if err != nil {
+		return nil, err
+	}
+	return newChannel(raw), nil
 }

@@ -308,3 +308,24 @@ test "BLE options preserve size-versioned defaults, ordered selectors and limits
     defer other.close();
     try t.expect(other.asBle() == null);
 }
+
+test "bounded open validates its policy before using the target" {
+    const ep: sdk.Endpoint = .{ .tcp = .{
+        .host = "127.0.0.1",
+        .port = 1,
+        .open_options = .{ .retry = .{ .max_attempts = 0, .delay_ms = 0, .timeout_ms = 300 } },
+    } };
+    try t.expectError(error.InvalidArg, sdk.ALLBlue.open(ep));
+}
+
+test "cancelled open control is terminal on the public open path" {
+    const control = try sdk.OpenControl.init(.{ .max_attempts = 3, .delay_ms = 30, .timeout_ms = 3000 });
+    defer control.deinit();
+    control.cancel();
+    const ep: sdk.Endpoint = .{ .tcp = .{
+        .host = "127.0.0.1",
+        .port = 1,
+        .open_options = .{ .control = control },
+    } };
+    try t.expectError(error.Cancelled, sdk.ALLBlue.open(ep));
+}
