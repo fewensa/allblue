@@ -8,7 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
-import kotlin.test.assertFalse
+import org.junit.jupiter.api.Assertions.assertFalse
 
 class InteractiveDiscoveryTest {
     @Test fun cancelClosesInteractiveNativeScan() = runBlocking {
