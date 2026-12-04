@@ -18,6 +18,10 @@ pub(crate) fn discover(
 ) -> HidResult<HidDeviceWatcher> {
     Err(unsupported())
 }
-pub(crate) fn open(_: &ALLBlueHidInfo, _: Arc<Reports>) -> HidResult<ALLBlueHidDevice> {
+pub(crate) fn open(
+    _: &ALLBlueHidInfo,
+    _: Arc<Reports>,
+    _: &mut bool,
+) -> HidResult<ALLBlueHidDevice> {
     Err(unsupported())
 }

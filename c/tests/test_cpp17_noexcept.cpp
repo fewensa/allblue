@@ -81,6 +81,10 @@ int main() {
     activity.value().stop();
     ALLBlueHidInfo missing{};
     assert(!ALLBlueHidDevice::open_nothrow(missing).ok());
+    auto hid_control = HidOpenControl::create_nothrow(OpenRetry{2, std::chrono::milliseconds(1), std::chrono::seconds(2)});
+    assert(hid_control.ok() && hid_control.value().remaining_ms_nothrow().value() > 0);
+    hid_control.value().cancel();
+    assert(ALLBlueHidDevice::open_nothrow(missing, hid_control.value()).error().status == Status::Cancelled);
     assert(!ALLBlueHidDevice::open_custom_nothrow({}).ok());
     ALLBlueHidDevice empty;
     assert(!empty.cancel_writes_nothrow().ok());

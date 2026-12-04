@@ -33,13 +33,22 @@ impl Drop for Windows {
     }
 }
 
-pub(crate) fn open(device: &ALLBlueHidInfo, reports: Arc<Reports>) -> HidResult<ALLBlueHidDevice> {
+pub(crate) fn open(
+    device: &ALLBlueHidInfo,
+    reports: Arc<Reports>,
+    transient: &mut bool,
+) -> HidResult<ALLBlueHidDevice> {
     // Re-query native lengths: zero means an unsupported report type, one is a valid ID-only report.
     let c = hid::devices()?
         .into_iter()
         .find(|c| c.path == device.path)
         .ok_or_else(|| HidError::new(HidErrorCode::NotFound, "HID collection disappeared"))?;
-    let stream = Arc::new(Win32OverlappedStream::open(&c.path, true, true)?);
+    let stream = Arc::new(
+        Win32OverlappedStream::open(&c.path, true, true).inspect_err(|err| {
+            // CreateFileW returned ERROR_SHARING_VIOLATION before acquiring the handle.
+            *transient = err.os_code == Some(32);
+        })?,
+    );
     let stop = Arc::new(CancelToken::new()?);
     let n = c.lengths[0];
     let reader = if n > 0 {
