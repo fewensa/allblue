@@ -1,4 +1,4 @@
-import { ALLBlueError, DisconnectedError, IoError, NotFoundError, PermissionError, TimeoutError,
+import { ALLBlueError, CancelledError, DisconnectedError, IoError, NotFoundError, PermissionError, TimeoutError,
   UnsupportedError } from "@allbluex/core";
 
 import { invoke } from "./host-call.js";
@@ -27,6 +27,7 @@ export type Address = Device & { serviceId: string; characteristicId: string };
 export type ValueEvent = Address & { value: ArrayBuffer };
 export type AdapterAvailability = { available?: boolean; discovering?: boolean };
 type Results = {
+  getSetting: { authSetting?: Record<string, boolean> };
   getBluetoothAdapterState: AdapterAvailability;
   getConnectedBluetoothDevices: { devices: RawDevice[] };
   getBluetoothDevices: { devices: RawDevice[] };
@@ -35,6 +36,8 @@ type Results = {
   setBLEMTU: { mtu?: number };
 };
 type Params = {
+  getSetting: object;
+  authorize: { scope: "scope.bluetooth" };
   getBluetoothAdapterState: object;
   openBluetoothAdapter: object;
   startBluetoothDevicesDiscovery: { allowDuplicatesKey: boolean; interval: number; services: string[] };
@@ -86,13 +89,21 @@ export function host(config: MiniAppConfig): MiniAppApi {
 }
 
 const adapters = new WeakMap<MiniAppBleApi, Promise<unknown>>();
-function hostError(error: unknown, api: MiniAppBleApi) {
+// Code 10001 reports adapter unavailability. Some hosts expose the specific
+// radio or authorization state through a separate settings API.
+export class AdapterUnavailableError extends PermissionError {}
+
+function hostError(error: unknown, api: MiniAppBleApi, method: Method) {
   if (error instanceof ALLBlueError) return error;
   const info = error as { errCode?: number; errno?: number; errMsg?: string; message?: string } | null;
   const message = info?.errMsg ?? info?.message ?? String(error);
+  if (/auth(?:orize)?[ :_-]*(?:deny|denied)|permission denied/i.test(message)) return new PermissionError(message);
+  if (/fail cancel(?:led)?$/i.test(message)) return new CancelledError(message);
   switch (Number(info?.errCode ?? info?.errno)) {
     case 10000: adapters.delete(api); return new IoError(message);
-    case 10001: adapters.delete(api); return new PermissionError(message);
+    case 10001:
+      adapters.delete(api);
+      return method === "getBluetoothAdapterState" ? new AdapterUnavailableError(message) : new PermissionError(message);
     case 10003: return new IoError(message);
     case 10012: return new TimeoutError(message);
     case 10004: case 10005: return new NotFoundError(message);
@@ -104,7 +115,7 @@ export function call<K extends Method>(api: MiniAppBleApi, key: K, options: Para
   const method = api[key] as ((o: Options<K>) => unknown) | undefined;
   if (!method) return Promise.reject(new UnsupportedError(`BLE host does not implement ${key}`));
   return invoke<Result<K>>((success, fail) => method.call(api, { ...options, success, fail }),
-    error => hostError(error, api));
+    error => hostError(error, api, key));
 }
 export function adapter(api: MiniAppBleApi) {
   let opening = adapters.get(api);
