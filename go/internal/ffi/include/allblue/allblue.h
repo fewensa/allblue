@@ -449,8 +449,32 @@ allblue_status_t allblue_channel_set_custom_flow(allblue_channel_t *ch, const st
 
 allblue_status_t allblue_channel_write(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode);
 
+typedef enum allblue_write_outcome_t {
+    ALLBLUE_WRITE_SUCCESS = 0, ALLBLUE_WRITE_FAILURE = 1, ALLBLUE_WRITE_CANCELLED = 2,
+} allblue_write_outcome_t;
+typedef enum allblue_write_confirmation_t {
+    ALLBLUE_WRITE_DRIVER_ACCEPTED = 0, ALLBLUE_WRITE_OS_ACCEPTED = 1, ALLBLUE_WRITE_PEER_ACKNOWLEDGED = 2,
+} allblue_write_confirmation_t;
+typedef struct allblue_write_report_t {
+    uint32_t struct_size;
+    int32_t outcome;
+    int32_t confirmation;
+    allblue_status_t status;
+    size_t confirmed_bytes;
+    size_t submitted_unknown_bytes; /* SIZE_MAX when unobservable. */
+    size_t unsubmitted_bytes;       /* Suffix known never to have been submitted. */
+    uint8_t observes_submission;
+} allblue_write_report_t;
+typedef void (*allblue_write_submitted_fn)(void *user_data);
+
 // Writes the confirmed prefix length to out_written on success and failure.
 allblue_status_t allblue_channel_write_report(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode, size_t *out_written);
+// Initialize out->struct_size before calling. On OK, inspect out->status and outcome,
+// including operational failure or cancellation. Copy any diagnostic on this thread.
+// A submitted callback runs at most once during this call, after full payload submission.
+allblue_status_t allblue_channel_write_report_v2(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, allblue_write_report_t *out);
+allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *ch);
+
 
 // Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
 allblue_status_t allblue_channel_read(allblue_channel_t *ch, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);
