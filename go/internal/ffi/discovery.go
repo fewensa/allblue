@@ -80,10 +80,10 @@ func Devices(t model.Transport) ([]Device, error) {
 	return result, nil
 }
 
-func Discover(t model.Transport, fn func(Device)) (func(), error) {
+func Discover(t model.Transport, interactive bool, fn func(Device)) (func(), error) {
 	var p *C.allblue_discoverer_t
 	h := cgo.NewHandle(fn)
-	if err := call(func() C.allblue_status_t { return C.discover(C.int32_t(t), C.uintptr_t(h), &p) }); err != nil {
+	if err := call(func() C.allblue_status_t { return C.discover(C.int32_t(t), flag(interactive), C.uintptr_t(h), &p) }); err != nil {
 		h.Delete()
 		return nil, err
 	}

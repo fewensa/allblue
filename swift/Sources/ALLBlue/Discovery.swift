@@ -45,10 +45,10 @@ private final class Scan: @unchecked Sendable {
     }
 }
 
-func discovery(_ transport: Transport, _ filter: (@Sendable (ALLBlueDevice) -> Bool)?)
+func discovery(_ transport: Transport, _ filter: (@Sendable (ALLBlueDevice) -> Bool)?, interactive: Bool = false)
     -> AsyncThrowingStream<ALLBlueDevice, Error> {
     discovery(filter) { context, pointer in
-        try check(allblue_discover(transport.rawValue, nil, { raw, context in
+        try check(allblue_discover_with_options(transport.rawValue, interactive ? 1 : 0, nil, { raw, context in
             guard let raw, let value = ALLBlueDevice(raw.pointee) else { return }
             Unmanaged<CallbackBox<ALLBlueDevice>>.fromOpaque(context!).takeUnretainedValue().receive(value)
         }, context, &pointer))

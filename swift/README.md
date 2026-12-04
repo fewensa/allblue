@@ -351,3 +351,21 @@ try await channel.write(payload)
 ```
 
 Declare the protocol in `UISupportedExternalAccessoryProtocols` for the host app. Configure a direct RFCOMM endpoint with its own `rfcommChannel`.
+
+### Check and request access
+
+```swift
+let request = AccessRequest.open(endpoint)
+let passive = try await ALLBlue.accessStatus(request)
+showStatus(passive.status)
+
+// In the user's Authorize action.
+let prepared = try await ALLBlue.requestAccess(request)
+if prepared.status == .ready, let target = prepared.endpoint {
+    let channel = try await ALLBlue.open(target, interactive: false)
+    defer { channel.close() }
+    try await channel.write(payload)
+}
+```
+
+Use `.discover(transport)` for scan access and `.select(template)` for first-time selection. If the result is `.requiresOperation`, call `open(_:interactive:)` or `discover(transport:interactive:)` with interaction enabled on the user's next action.

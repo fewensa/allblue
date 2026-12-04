@@ -6,7 +6,7 @@ root=$(cd "$suite/../.." && pwd)
 cd "$root"
 lane=${1:?expected c, cpp, go, python, dart, node, jvm, zig, or dotnet}
 scenario=${2:-identity}
-if [[ $scenario != identity && !( $scenario == access && $lane =~ ^(c|go|zig)$ ) ]]; then
+if [[ $scenario != identity && !( $scenario == access && $lane =~ ^(c|dart|go|zig)$ ) ]]; then
     echo "Unknown USB test: $lane $scenario" >&2; exit 2
 fi
 tmp=$(mktemp -d)
@@ -63,7 +63,7 @@ case "$lane" in
     dart)
         cd dart
         "${DART:-dart}" pub get
-        repeat "${DART:-dart}" --packages=.dart_tool/package_config.json "$suite/identity.dart" ;;
+        repeat "${DART:-dart}" --packages=.dart_tool/package_config.json "$suite/$scenario.dart" ;;
     node)
         cd ts
         pnpm install --frozen-lockfile --ignore-scripts

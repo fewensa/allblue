@@ -255,6 +255,65 @@ impl BleConnection for AndroidBleConnection {
         Ok(packet.len())
     }
 
+    fn write_capabilities(&self, property: WritePropertyMode) -> allblue_core::WriteCapabilities {
+        allblue_core::WriteCapabilities {
+            confirmation: if property == WritePropertyMode::WithResponse {
+                allblue_core::WriteConfirmation::PeerAcknowledged
+            } else {
+                allblue_core::WriteConfirmation::OsAccepted
+            },
+            observes_submission: super::tracked_write::available(),
+            datagram: false,
+        }
+    }
+
+    fn write_tracked(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+        cancellation: &allblue_core::WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        cancellation.check()?;
+        if !super::tracked_write::available() {
+            return self.write(service, characteristic, property, packet);
+        }
+        super::tracked_write::write(
+            self.handle,
+            service,
+            characteristic,
+            property,
+            packet,
+            || cancellation.check(),
+            submitted,
+        )
+    }
+
+    fn controlled_write_mtu(&self) -> Option<usize> {
+        super::tracked_write::available().then(|| self.negotiated_mtu())
+    }
+
+    fn write_with_control(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+        control: &allblue_core::WriteControl,
+    ) -> Result<usize> {
+        super::tracked_write::write(
+            self.handle,
+            service,
+            characteristic,
+            property,
+            packet,
+            || control.check(),
+            &|| {},
+        )
+    }
+
     fn close(&self) -> Result<()> {
         if !self.closed.swap(true, Ordering::AcqRel) {
             session_registry().remove(self.handle);

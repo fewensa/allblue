@@ -12,7 +12,7 @@ internal sealed unsafe partial class OpenChannel
     private BindingOptions Binding(NetworkBinding? b) => new() { Name = Utf8(b?.InterfaceName),
         Index = b?.InterfaceIndex ?? 0, LocalIp = Utf8(b?.LocalIp), Handle = b?.NetworkHandle ?? 0 };
 
-    private nint OpenTcp(TcpEndpoint endpoint, OpenControl control, bool interactive, CancellationToken ct)
+    private T WithTcp<T>(TcpEndpoint endpoint, EndpointCall<T> apply)
     {
         var bind = Binding(endpoint.Bind);
         var keep = endpoint.Keepalive;
@@ -22,17 +22,17 @@ internal sealed unsafe partial class OpenChannel
             ReadCapacity = endpoint.ReadBufferCapacity, OverflowPolicy = (nuint)endpoint.OverflowPolicy,
             Retries = keep?.Retries ?? 0, Receive = endpoint.ReceiveBufferSize, Send = endpoint.SendBufferSize,
             Bind = endpoint.Bind == null ? null : &bind };
-        return control.Open(5, &options, interactive, ct);
+        return apply(5, &options);
     }
 
-    private nint OpenUdp(UdpEndpoint endpoint, OpenControl control, bool interactive, CancellationToken ct)
+    private T WithUdp<T>(UdpEndpoint endpoint, EndpointCall<T> apply)
     {
         var bind = Binding(endpoint.Bind);
         var options = new UdpOptions { Size = (uint)sizeof(UdpOptions), Host = Utf8(endpoint.RemoteHost),
             Port = endpoint.RemotePort, LocalPort = endpoint.LocalPort, MaxDatagram = endpoint.MaxDatagramSize,
             Broadcast = (byte)(endpoint.Broadcast ? 1 : 0), Group = Utf8(endpoint.MulticastGroup),
             Bind = endpoint.Bind == null ? null : &bind };
-        return control.Open(6, &options, interactive, ct);
+        return apply(6, &options);
     }
 
     internal SafeDiscovererHandle DiscoverNet(NetDiscoveryOptions request, NetEvents events)
