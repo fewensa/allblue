@@ -1,7 +1,7 @@
 import CALLBlue
 import Foundation
 
-public final class ALLBlueChannel: @unchecked Sendable {
+public class ALLBlueChannel: @unchecked Sendable {
     public let netInfo: NetInfo?
     let native: HandleSlot
     let subscriptions = Subscriptions()
@@ -157,7 +157,7 @@ public final class ALLBlueChannel: @unchecked Sendable {
     deinit { close() }
 }
 
-private func readBuffer(_ capacity: Int,
+func readBuffer(_ capacity: Int,
                         _ read: (UnsafeMutablePointer<UInt8>?, inout Int) -> allblue_status_t) throws -> Data {
     guard capacity >= 0 else { throw ALLBlueError.invalid("Negative buffer length") }
     var data = Data(count: capacity)

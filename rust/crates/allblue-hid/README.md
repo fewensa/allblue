@@ -173,3 +173,22 @@ fn test_custom_hid() -> HidResult<()> {
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Observe HID discovery
+
+```rust
+use allblue_hid::{ALLBlueHidDevice as Hid, ALLBlueHidInfo, HidResult};
+
+fn observe() -> HidResult<()> {
+    let mut activity = Hid::watch_discovery_state()?;
+    let current = activity.next();
+    let devices = Hid::discover(None::<fn(&ALLBlueHidInfo) -> bool>)?;
+    // The watcher yields changes after the current value.
+    // Other discovery subscribers keep using the same monitor.
+    drop(devices);
+    activity.stop();
+    Ok(())
+}
+```
+
+A snapshot leaves discovery activity unchanged. Use the discovery watcher's `into_results()` stream to receive a terminal provider error. Linux, macOS, Windows and Android have native HID arrival providers.

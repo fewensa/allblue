@@ -98,6 +98,31 @@ pub unsafe extern "C" fn allblue_discover(
     unsafe {
         discover(
             transport,
+            false,
+            None,
+            None,
+            filter,
+            on_device,
+            user_data,
+            out_discoverer,
+        )
+    }
+}
+/// Start discovery with optional user-initiated access preparation.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover_with_options(
+    transport: i32,
+    interactive: u8,
+    filter: allblue_device_filter_fn,
+    on_device: allblue_discover_fn,
+    user_data: *mut c_void,
+    out_discoverer: *mut *mut allblue_discoverer_t,
+) -> allblue_status_t {
+    // SAFETY: the owner retains callbacks and user_data until discovery stops.
+    unsafe {
+        discover(
+            transport,
+            interactive != 0,
             None,
             None,
             filter,
@@ -120,6 +145,7 @@ pub unsafe extern "C" fn allblue_discover_classic(
     unsafe {
         discover(
             2,
+            false,
             Some(include_cached != 0),
             complete,
             filter,
@@ -130,8 +156,10 @@ pub unsafe extern "C" fn allblue_discover_classic(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 unsafe fn discover(
     transport: i32,
+    interactive: bool,
     cached: Option<bool>,
     complete: allblue_doorbell_fn,
     filter: allblue_device_filter_fn,
@@ -152,8 +180,19 @@ unsafe fn discover(
             calls: Arc::default(),
         });
         let backend = match cached {
-            Some(cached) => transport::start_classic(receiver.clone(), cached),
-            None => transport::start(transport::selector(transport)?, receiver.clone()),
+            Some(cached) => {
+                let request =
+                    allblue_sdk::AccessRequest::discover(allblue_core::Transport::Classic);
+                allblue_sdk::ALLBlue::access_status(request)?
+                    .status
+                    .require(false)?;
+                transport::start_classic(receiver.clone(), cached)
+            }
+            None => transport::start_with_access(
+                transport::selector(transport)?,
+                receiver.clone(),
+                interactive,
+            ),
         }
         .inspect_err(|_| receiver.stop())?;
         // SAFETY: validated storage receives ownership of this session.

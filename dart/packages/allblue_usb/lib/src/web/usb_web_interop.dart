@@ -328,8 +328,7 @@ extension type _JsUsbInTransferResult._(JSObject _) implements JSObject {
 }
 
 ALLBlueDevice _toUsbDevice(_JsUsbDevice dev) {
-  final id = 'webusb:${dev.vendorId.toRadixString(16)}:'
-      '${dev.productId.toRadixString(16)}:${dev.serialNumber ?? ''}';
+  final id = browserUsbId(dev);
   return ALLBlueDevice(
     id: id,
     name: dev.productName,
@@ -387,25 +386,7 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
 
   @override
   Future<UsbWebDeviceAdapter> openDevice(UsbEndpoint endpoint) async {
-    final usb = _requireUsb();
-    final list = (await usb.getDevices().toALLBlueFuture).toDart;
-    _JsUsbDevice? match;
-    for (final dev in list) {
-      if (dev.vendorId == endpoint.vid &&
-          dev.productId == endpoint.pid &&
-          (endpoint.serialNumber == null ||
-              dev.serialNumber == endpoint.serialNumber)) {
-        match = dev;
-        break;
-      }
-    }
-    if (match == null) {
-      throw ALLBlueNotFoundException(
-        'WebUSB device not found (VID=0x${endpoint.vid.toRadixString(16)}, '
-        'PID=0x${endpoint.pid.toRadixString(16)})',
-      );
-    }
-    final device = match;
+    final device = _JsUsbDevice._(await browserOpenHandle(endpoint));
     return withSelectedWebDevice(device, () async {
       final openedHere = !device.opened;
       if (openedHere) {

@@ -6,7 +6,7 @@ import type { WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSe
 import { size } from "./ring.js";
 import { bounded, check } from "./wait.js";
 
-function call<K extends keyof WifiParams>(api: MiniAppWifiApi, key: K, params: WifiParams[K]) {
+export function call<K extends keyof WifiParams>(api: MiniAppWifiApi, key: K, params: WifiParams[K]) {
   const method = api[key] as ((options: WifiParams[K] & {
     success: (value: WifiResult) => void; fail: (error: unknown) => void;
   }) => unknown) | undefined;
@@ -38,7 +38,7 @@ class WifiManager {
   }
 }
 const managers = new WeakMap<MiniAppWifiApi, WifiManager>();
-function lease(api: MiniAppWifiApi) {
+export function lease(api: MiniAppWifiApi) {
   let manager = managers.get(api);
   if (!manager) { manager = new WifiManager(api); managers.set(api, manager); }
   return manager.acquire();
@@ -62,9 +62,10 @@ function info(raw: HostAccessPoint): WifiHotspotInfo {
   return { ...point(raw), binding: { bindWifi: true, ...(raw.BSSID && { bssid: raw.BSSID }) }, ...(raw.gatewayIp && { gatewayIp: raw.gatewayIp }),
     ...(raw.localIp && { localIp: raw.localIp }) };
 }
-async function current(api: MiniAppWifiApi, partialInfo?: boolean) {
+export async function current(api: MiniAppWifiApi, partialInfo?: boolean, requireInfo = false) {
   try {
     const response = await call(api, "getConnectedWifi", partialInfo === undefined ? {} : { partialInfo });
+    if (requireInfo && !response?.wifi?.SSID) throw new UnsupportedError("Host did not expose the connected Wi-Fi identity");
     return response.wifi ? info(response.wifi) : null;
   } catch (error) {
     if (error instanceof DisconnectedError) return null;

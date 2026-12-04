@@ -1,6 +1,6 @@
 #pragma once
 
-#include "watch.hpp"
+#include "ble.hpp"
 
 namespace allblue {
 class Channel {
@@ -21,6 +21,10 @@ class Channel {
         return result;
     }
 public:
+    std::optional<BleChannel> ble() const noexcept {
+        if (!handle_ || !handle_->is_ble) return {};
+        return BleChannel(handle_);
+    }
     Channel() = default;
     Channel(Channel&&) noexcept = default;
     Channel& operator=(Channel&& other) noexcept {
