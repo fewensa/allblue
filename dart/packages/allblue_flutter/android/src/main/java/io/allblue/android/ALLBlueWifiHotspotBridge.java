@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class ALLBlueWifiHotspotBridge {
     private ALLBlueWifiHotspotBridge() {}
     private static final AtomicInteger NEXT = new AtomicInteger();
-    private static final ConcurrentHashMap<Integer, ConnectivityManager.NetworkCallback> SESSIONS =
+    private static final ConcurrentHashMap<Integer, JoinCallback> SESSIONS =
         new ConcurrentHashMap<>();
 
     static boolean granted(String permission) {
@@ -72,26 +72,36 @@ public final class ALLBlueWifiHotspotBridge {
         return address == null || "02:00:00:00:00:00".equals(address) ? "" : address;
     }
     private static WifiInfo wifiInfo(Network n) {
-        WifiInfo info = null;
-        if (Build.VERSION.SDK_INT >= 29 && n != null) {
-            NetworkCapabilities caps = ALLBlueNetBridge.connectivity().getNetworkCapabilities(n);
+        if (n == null) return null;
+        ConnectivityManager cm = ALLBlueNetBridge.connectivity();
+        if (Build.VERSION.SDK_INT >= 29) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(n);
             if (caps != null && caps.getTransportInfo() instanceof WifiInfo)
-                info = (WifiInfo) caps.getTransportInfo();
+                return (WifiInfo) caps.getTransportInfo();
+            if (Build.VERSION.SDK_INT >= 31) return null;
         }
-        if (info == null) info = ALLBlueNetBridge.radio().getConnectionInfo();
-        return info;
+        // The legacy radio reports a global connection. Attribute it only when
+        // there is exactly one Wi-Fi network and it is the requested Network.
+        Network only = null;
+        for (Network candidate : cm.getAllNetworks()) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(candidate);
+            if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                if (only != null) return null;
+                only = candidate;
+            }
+        }
+        return n.equals(only) ? ALLBlueNetBridge.radio().getConnectionInfo() : null;
     }
-    static String ssid(Network n) {
-        WifiInfo info = wifiInfo(n);
+    static String ssid(Network network) { return ssid(wifiInfo(network)); }
+    private static String ssid(WifiInfo info) {
         String name = info == null ? null : info.getSSID();
         if (name == null || WifiManager.UNKNOWN_SSID.equals(name)) return "";
         return name.length() >= 2 && name.startsWith("\"") && name.endsWith("\"")
             ? name.substring(1, name.length() - 1) : name;
     }
-    private static String[] link(Network n, String name, boolean detailed) throws IOException {
-        String[] result = ALLBlueNetBridge.link(n, name);
+    private static String[] link(Network n, WifiInfo info, boolean detailed) throws IOException {
+        String[] result = ALLBlueNetBridge.link(n, ssid(info));
         if (!detailed || result.length == 1) return result;
-        WifiInfo info = wifiInfo(n);
         String[] extended = java.util.Arrays.copyOf(result, result.length + 3);
         extended[result.length] = info == null ? "" : bssid(info.getBSSID());
         extended[result.length + 1] = info == null || info.getRssi() == -127 ? "" : Integer.toString(info.getRssi());
@@ -103,10 +113,84 @@ public final class ALLBlueWifiHotspotBridge {
     private static String[] current(boolean detailed) {
         try {
             Network n = ALLBlueNetBridge.wifiNetwork();
-            return link(n, n == null ? "" : ssid(n), detailed);
+            return link(n, wifiInfo(n), detailed);
         } catch (SecurityException e) { return new String[]{"-3"}; }
         catch (IOException | RuntimeException e) { return new String[]{"-9"}; }
     }
+    /** Select a pre-existing association without requesting or releasing it. */
+    public static String[] matchingDetailed(String ssid, boolean prefix) {
+        try {
+            ConnectivityManager cm = ALLBlueNetBridge.connectivity();
+            for (Network n : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                WifiInfo radio = wifiInfo(n);
+                String actual = ssid(radio);
+                if (!actual.isEmpty() && (prefix ? actual.startsWith(ssid) : actual.equals(ssid))) {
+                    String[] result = link(n, radio, true);
+                    if (result.length > 1) return result;
+                }
+            }
+            return new String[]{"0"};
+        } catch (SecurityException e) { return new String[]{"-3"}; }
+        catch (IOException | RuntimeException e) { return new String[]{"-9"}; }
+    }
+
+    /** Observe a borrowed association by its Network handle. */
+    public static String[] selectedDetailed(long handle) {
+        if (Build.VERSION.SDK_INT < 23) return new String[]{"-7"};
+        try {
+            Network n = Network.fromNetworkHandle(handle);
+            NetworkCapabilities caps = ALLBlueNetBridge.connectivity().getNetworkCapabilities(n);
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                return new String[]{"-5"};
+            return link(n, wifiInfo(n), true);
+        } catch (SecurityException e) { return new String[]{"-3"}; }
+        catch (IOException | RuntimeException e) { return new String[]{"-9"}; }
+    }
+
+    /** One request, pinned to its first Network. Late callbacks cannot revive a lost lease. */
+    static final class JoinCallback extends ConnectivityManager.NetworkCallback {
+        final CountDownLatch ready = new CountDownLatch(1);
+        private Network selected;
+        private WifiInfo radio;
+        private boolean lost;
+
+        JoinCallback() {}
+        JoinCallback(int flags) { super(flags); }
+        @Override public synchronized void onAvailable(Network network) {
+            if (selected == null && !lost) selected = network;
+            ready.countDown();
+        }
+        @Override public synchronized void onCapabilitiesChanged(Network network, NetworkCapabilities caps) {
+            if (network.equals(selected) && !lost)
+                radio = caps.getTransportInfo() instanceof WifiInfo ? (WifiInfo) caps.getTransportInfo() : null;
+        }
+        @Override public synchronized void onLost(Network network) {
+            if (network.equals(selected)) lost = true;
+        }
+        @Override public synchronized void onUnavailable() {
+            if (selected == null) lost = true;
+            ready.countDown();
+        }
+        synchronized Network network() { return selected; }
+        synchronized boolean lost() { return lost; }
+        synchronized WifiInfo radio() { return radio; }
+    }
+
+    /** Recheck this request's selected Network, even if the default network changes. */
+    public static String[] sessionDetailed(int id) {
+        JoinCallback callback = SESSIONS.get(id);
+        if (callback == null || callback.lost()) return new String[]{"-5"};
+        try {
+            Network network = callback.network();
+            WifiInfo info = callback.radio();
+            String[] result = link(network, info != null ? info : wifiInfo(network), true);
+            return callback.lost() ? new String[]{"-5"} : result;
+        } catch (SecurityException e) { return new String[]{"-3"}; }
+        catch (IOException | RuntimeException e) { return new String[]{"-9"}; }
+    }
+
     public static String[] connect(String ssid, boolean prefix, String key, int security, long timeoutMs) {
         return connect(ssid, prefix, key, security, timeoutMs, false, null);
     }
@@ -118,12 +202,8 @@ public final class ALLBlueWifiHotspotBridge {
     static String[] connect(String ssid, boolean prefix, String key, int security, long timeoutMs, boolean detailed, Cancellation cancellation) {
         if (security < 0 || security > 2 || Build.VERSION.SDK_INT < 29) return new String[]{"-7"};
         ConnectivityManager cm = ALLBlueNetBridge.connectivity();
-        ArrayBlockingQueue<Network> available = new ArrayBlockingQueue<>(1);
-        CountDownLatch done = new CountDownLatch(1);
-        ConnectivityManager.NetworkCallback callback = new ConnectivityManager.NetworkCallback() {
-            @Override public void onAvailable(Network n) { available.offer(n); done.countDown(); }
-            @Override public void onUnavailable() { done.countDown(); }
-        };
+        JoinCallback callback = Build.VERSION.SDK_INT >= 31
+            ? new JoinCallback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO) : new JoinCallback();
         boolean release = false;
         try {
             if (!permitted(false)) return new String[]{"-3"};
@@ -140,22 +220,29 @@ public final class ALLBlueWifiHotspotBridge {
             release = true;
             long start = SystemClock.elapsedRealtime();
             long remaining = timeoutMs;
-            while (!done.await(cancellation == null ? remaining : Math.min(remaining, 25), TimeUnit.MILLISECONDS)) {
+            while (!callback.ready.await(cancellation == null ? remaining : Math.min(remaining, 25), TimeUnit.MILLISECONDS)) {
                 if (cancellation != null && cancellation.cancelled()) return new String[]{"-11"};
                 remaining = timeoutMs - (SystemClock.elapsedRealtime() - start);
                 if (remaining <= 0) return new String[]{"-4"};
             }
-            Network network = available.poll();
+            Network network = callback.network();
             if (network == null) return new String[]{"-2"};
             String[] info;
             do {
                 if (cancellation != null && cancellation.cancelled()) return new String[]{"-11"};
-                String actual = ssid(network);
-                info = link(network, actual.isEmpty() && !prefix ? ssid : actual, detailed);
-                if (info.length > 1) break;
+                if (callback.lost()) return new String[]{"-5"};
+                WifiInfo radio = callback.radio();
+                if (radio == null) radio = wifiInfo(network);
+                String actual = ssid(radio);
+                if (!actual.isEmpty() && !(prefix ? actual.startsWith(ssid) : actual.equals(ssid)))
+                    return new String[]{"-2"};
+                info = link(network, radio, detailed);
+                if (info.length > 1 && !actual.isEmpty()) break;
                 Thread.sleep(20);
             } while (SystemClock.elapsedRealtime() - start < timeoutMs);
+            if (callback.lost()) return new String[]{"-5"};
             if (info.length <= 1) return new String[]{"-4"};
+            if (info[1].isEmpty()) return new String[]{"-3"};
             int id = NEXT.incrementAndGet();
             SESSIONS.put(id, callback);
             release = false;
