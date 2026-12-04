@@ -1,21 +1,23 @@
 # Native Bluetooth compatibility probes
 
-Run these Rust probes from the **ALLBlue 0.2.5** integration checkout,
-which includes the opt-in controlled BLE read and WinRT watcher APIs.
+Run these Rust probes from the **ALLBlue v0.2.5** release tag, which
+includes the opt-in controlled BLE read and WinRT watcher APIs.
 Record `git rev-parse HEAD` for each run. Use stable Rust and the default native
 toolchain (Xcode Command Line Tools on macOS, MSVC Build Tools and Windows SDK
 on Windows).
 
 ```sh
-git fetch origin chore/prepare-allblue-0-2-5
-git switch --detach FETCH_HEAD
+git fetch origin refs/tags/v0.2.5:refs/tags/v0.2.5
+git switch --detach refs/tags/v0.2.5
 git rev-parse HEAD
 rustc -Vv
 cargo build --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml --bins
 ```
 
 The [hardware matrix](../README.md) remains the stream integrity and resource
-test. Its Python SDK driver does not expose the opt-in Rust operations below.
+test and includes Linux benches. The native timing commands below use macOS
+or Windows. The matrix's Python SDK driver does not expose these opt-in Rust
+operations.
 Record the source SHA, host OS build, adapter model/driver, peer revision,
 firmware SHA and trace source with each result. A successful command checks
 what the application can observe. Keep the independent native trace with the
@@ -56,7 +58,9 @@ copy the matching `id` string without the surrounding debug quotes. Use the ID
 from the host that will run the test. Pair only when required. Reconnect for
 each probe and capture both the peer console and central-side native or ATT
 trace. Cut off any stalled command using a bench watchdog (30 seconds per BLE
-probe). Run these commands from the repository root.
+probe). Run these commands from the repository root. After `ble-scan`, set
+`BLE_ID='exact id from ble-scan'` in the macOS shell or
+`$BLE_ID = 'exact id from ble-scan'` in PowerShell.
 
 ```sh
 cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- ble-scan
@@ -65,11 +69,15 @@ cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- ble-
 cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- ble-cancel "$BLE_ID"
 cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- ble-disconnect "$BLE_ID"
 cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- ble-backpressure "$BLE_ID"
+```
+
+On macOS, also run the subscribed-read probe.
+
+```sh
 cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- apple-notify "$BLE_ID"
 ```
 
-In PowerShell, assign the ID with `$BLE_ID = 'exact id from ble-scan'`.
-Run `apple-notify` on macOS. Save the central trace with the firmware
+Save the central trace with the firmware
 console log. Use an HCI/ATT capture (Apple PacketLogger on supported Mac
 setups, Windows Bluetooth Virtual Sniffer, or an external sniffer) and
 native callback timestamps where available. When correlating separate
