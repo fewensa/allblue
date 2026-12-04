@@ -5,7 +5,7 @@ mod host;
 #[cfg(target_os = "android")]
 pub use allblue_usb::backend::android_host::register as register_host;
 #[cfg(target_os = "android")]
-pub use host::{access, is_host_endpoint};
+pub use host::{access, access_with_control, is_host_endpoint};
 
 use super::usb_chips::{CdcAcm, Ch340, Cp210x, Ftdi};
 use crate::{OutputLine, SerialBackend, SerialEndpoint, SerialPortIo};

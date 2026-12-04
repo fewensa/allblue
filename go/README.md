@@ -373,6 +373,19 @@ log.Printf("write=%s status=%x", profile.WriteUUID, status)
 
 `ch.BLE()` narrows a channel opened from a BLE endpoint. `ch.MTU()` returns separate ATT, platform, peer and effective limits. `ch.WatchMTU(ctx)` returns an unsupported error on backends without observable changes. A credit timeout stops the write by default. Set `IVTFallbackOnCreditTimeout` to send only the unsent suffix.
 
+### HID discovery activity
+
+A standalone HID state watcher sends the current state when it opens. Cancel its context to release it.
+
+```go
+ctx, stop := context.WithCancel(context.Background())
+defer stop()
+states, err := hid.WatchDiscoveryState(ctx)
+if err != nil { return err }
+active := <-states
+fmt.Println(active)
+```
+
 ### Check and request access
 
 Use `AccessStatus` for background readiness checks. Gate `RequestAccess` or `Interactive: true` on a user action. `AccessRequiresOperation` means the OS can ask for consent only while performing the actual scan or open.

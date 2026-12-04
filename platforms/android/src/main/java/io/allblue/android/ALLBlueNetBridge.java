@@ -53,10 +53,38 @@ public final class ALLBlueNetBridge {
         }
         return new String[]{"0"};
     }
-    public static String[] interfaces() {
+    public static String[] interfaces() { return interfaces(false); }
+    public static String[] interfacesDetailed() { return interfaces(true); }
+
+    private static String kind(NetworkCapabilities caps) {
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return "tunnel";
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "wifi";
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return "ethernet";
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "cellular";
+        return "unknown";
+    }
+    private static String[] interfaces(boolean detailed) {
         try {
             ArrayList<String> rows = new ArrayList<>();
             rows.add("0");
+            java.util.Map<String, String[]> networks = new java.util.HashMap<>();
+            if (detailed) {
+                try {
+                    ConnectivityManager cm = connectivity();
+                    for (Network network : cm.getAllNetworks()) {
+                        LinkProperties link = cm.getLinkProperties(network);
+                        NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                        if (link != null && caps != null && link.getInterfaceName() != null) {
+                            String name = link.getInterfaceName();
+                            // Multiple network handles can refer to the same interface.
+                            // Refuse to claim either handle when the interface alone is ambiguous.
+                            String handle = Build.VERSION.SDK_INT >= 23 && !networks.containsKey(name)
+                                ? Long.toString(network.getNetworkHandle()) : "";
+                            networks.put(name, new String[]{kind(caps), handle});
+                        }
+                    }
+                } catch (SecurityException unavailable) { /* Interface addresses remain observable. */ }
+            }
             for (NetworkInterface iface : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                 if (!iface.isUp()) continue;
                 for (InterfaceAddress link : iface.getInterfaceAddresses()) {
@@ -67,6 +95,11 @@ public final class ALLBlueNetBridge {
                     rows.add(scope < 0 ? address : address.substring(0, scope));
                     rows.add(Short.toString(link.getNetworkPrefixLength()));
                     rows.add(link.getBroadcast() == null ? "" : link.getBroadcast().getHostAddress());
+                    if (detailed) {
+                        String[] metadata = networks.get(iface.getName());
+                        rows.add(iface.isLoopback() ? "loopback" : metadata == null ? "unknown" : metadata[0]);
+                        rows.add(metadata == null ? "" : metadata[1]);
+                    }
                 }
             }
             return rows.toArray(new String[0]);

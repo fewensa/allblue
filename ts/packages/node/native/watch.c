@@ -6,6 +6,7 @@ typedef struct {
     int32_t state;
     size_t length;
     allblue_device_t *device;
+    Advertisement *ad;
     Arena arena;
     allblue_net_detail_t *net;
     const char *service, *characteristic, *remote_ip, *source, *instance_name;
@@ -47,7 +48,10 @@ static void deliver(napi_env env, napi_value fn, void *ctx, void *data) {
             arg = net_value(env, e->net);
             set_text(env, arg, "serviceInstanceName", e->instance_name);
         } else if (e->kind == COMPLETE) napi_get_null(env, &arg);
-        else arg = device_value(env, e->device);
+        else {
+            arg = device_value(env, e->device);
+            set_advertisement(env, arg, e->ad);
+        }
         napi_get_undefined(env, &receiver);
         if (arg) napi_call_function(env, receiver, fn, 1, &arg, NULL);
     }
@@ -104,7 +108,11 @@ static void on_device(const allblue_device_t *device, void *ctx) {
     if (!e) return;
     e->kind = DISCOVER;
     e->device = copy_device(device);
-    if (e->device) post(ctx, e);
+    if (e->device) {
+        Watch *w = ctx;
+        e->ad = copy_advertisement(&e->arena, &w->api, device);
+        post(w, e);
+    }
     else free(e);
 }
 static void on_net(const allblue_net_detail_t *detail, void *ctx) {

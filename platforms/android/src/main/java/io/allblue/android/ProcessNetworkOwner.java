@@ -36,6 +36,11 @@ final class ProcessNetworkOwner<N> {
         if (target == null) return -1;
         N previous = host.current();
         if (active != null && !Objects.equals(previous, active.target)) retire(active, false);
+        if (active != null && (active.lost || active.leases.isEmpty())) {
+            int restored = retire(active, true);
+            if (restored < 0) return restored;
+            previous = host.current();
+        }
         if (active != null) {
             if (!active.target.equals(target)) return -8;
             if (host.available(target)) return lease(active);
@@ -65,6 +70,13 @@ final class ProcessNetworkOwner<N> {
         if (active.leases.size() == 1) return retire(active, true);
         active.leases.remove(id);
         return 0;
+    }
+
+    synchronized void abandon(int id) {
+        if (active == null || !active.leases.remove(id)) return;
+        // A finalizer cannot retry. Keep an empty generation if restoration fails
+        // so the loss callback or the next acquisition can finish restoring it.
+        if (active.leases.isEmpty()) retire(active, true);
     }
 
     private int retire(Active entry, boolean restore) {
