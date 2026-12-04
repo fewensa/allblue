@@ -18,9 +18,10 @@ void net_done(net_args *args);
 const allblue_network_binding_t *net_bind(net_args *args, allblue_network_binding_t *bind,
         jbyteArray name, jlong index, jbyteArray local_ip, jlong handle);
 
-extern jmethodID net_receive;
+extern jmethodID net_receive, net_complete;
 void net_deliver(JNIEnv *env, jobject listener, const allblue_net_detail_t *detail);
 void net_found(const allblue_net_detail_t *detail, void *ctx);
+void net_finished(int32_t status, const char *diagnostic, void *ctx);
 void net_info(const allblue_wifi_info_t *info, void *ctx);
 void net_point(const allblue_wifi_access_point_t *point, void *ctx);
 typedef struct { JNIEnv *env; jobject listener; } net_sync;

@@ -5,7 +5,9 @@ import io.allblue.core.endpoint.*;
 import io.allblue.jni.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 final class Net {
     private Net() {}
@@ -50,16 +52,29 @@ final class Net {
     }
 
     static WatchSubscription discover(NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {
+        return discover(options, null, listener, () -> {}, failure -> {
+            Thread current = Thread.currentThread();
+            current.getUncaughtExceptionHandler().uncaughtException(current, failure);
+        });
+    }
+
+    static WatchSubscription discover(NetDiscoveryOptions options, Predicate<ALLBlueDevice> filter,
+            Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
+        Objects.requireNonNull(listener);
+        Objects.requireNonNull(onComplete);
+        Objects.requireNonNull(onError);
         NetworkBinding b = binding(options.bind());
         int probes = options.udpProbes().size();
-        int[] fields = new int[Math.multiplyExact(probes, 4)];
+        int[] fields = new int[Math.multiplyExact(probes, 6)];
         byte[][] hosts = new byte[probes][], payloads = new byte[probes][];
         for (int i = 0; i < probes; ++i) {
             UdpProbeSpec p = options.udpProbes().get(i);
-            fields[4*i] = p.target().ordinal();
-            fields[4*i+1] = p.port();
-            fields[4*i+2] = p.responsePort();
-            fields[4*i+3] = (int)Desktop.millis(p.interval());
+            fields[6*i] = p.target().ordinal();
+            fields[6*i+1] = p.port();
+            fields[6*i+2] = p.responsePort();
+            fields[6*i+3] = (int)Desktop.millis(p.interval());
+            fields[6*i+4] = (int)Desktop.millis(p.startAfter());
+            fields[6*i+5] = p.maxHosts();
             hosts[i] = utf8(p.host());
             payloads[i] = p.payload();
         }
@@ -71,21 +86,102 @@ final class Net {
             ports[i] = candidate.port();
         }
         byte[][] services = options.mdnsServiceTypes().stream().map(Net::utf8).toArray(byte[][]::new);
-        Delivery<ALLBlueDevice> delivery = new Delivery<>(listener);
-        long token = Desktop.call(() -> NetNative.discover(utf8(b.interfaceName()), b.interfaceIndex(),
-                utf8(b.localIp()), b.networkHandle(), hosts, payloads, fields, services, targets, ports,
-                utf8(options.mdnsDestination()), options.deduplicateResponses(), (names, nums, response, keys, values) -> {
-                    NetworkBinding link = new NetworkBinding(text(names[3]), nums[2], text(names[4]), nums[3]);
-                    List<NetDetail.TxtRecord> records = new ArrayList<>();
-                    for (int i = 0; i < keys.length; ++i) records.add(new NetDetail.TxtRecord(text(keys[i]), values[i]));
-                    NetProtocol protocol = NetProtocol.values()[(int)nums[1]];
-                    NetDetail detail = new NetDetail(text(names[0]), (int)nums[0], protocol, link,
-                            text(names[1]), text(names[2]), records, response, text(names[5]));
-                    String scheme = protocol == NetProtocol.TCP ? "tcp://" : "udp://";
-                    delivery.offer(new ALLBlueDevice(scheme + detail.host() + ":" + detail.port(),
-                            detail.serviceInstanceName() == null || detail.serviceInstanceName().isEmpty()
-                                    ? detail.hostname() : detail.serviceInstanceName(), Transport.NET, detail));
-                }));
-        return delivery.subscription(() -> CoreNative.stop(token))::run;
+        DiscoveryDelivery delivery = new DiscoveryDelivery(filter, listener, onComplete, onError,
+                options.stopUdpOnFirstMatch() && filter != null);
+        try {
+            delivery.register(Desktop.call(() -> NetNative.discoverScheduled(utf8(b.interfaceName()), b.interfaceIndex(),
+                    utf8(b.localIp()), b.networkHandle(), hosts, payloads, fields, services, targets, ports,
+                    utf8(options.mdnsDestination()), options.deduplicateResponses(), options.stopUdpOnFirstMatch(),
+                    delivery.deferMatch, delivery)));
+        } catch (RuntimeException error) {
+            delivery.failStart(error);
+            throw error;
+        }
+        return delivery.stop::run;
+    }
+
+    private static ALLBlueDevice discovered(byte[][] names, long[] nums, byte[] response, byte[][] keys, byte[][] values) {
+        NetworkBinding link = new NetworkBinding(text(names[3]), nums[2], text(names[4]), nums[3]);
+        List<NetDetail.TxtRecord> records = new ArrayList<>();
+        for (int i = 0; i < keys.length; ++i) records.add(new NetDetail.TxtRecord(text(keys[i]), values[i]));
+        NetProtocol protocol = NetProtocol.values()[(int)nums[1]];
+        NetDetail detail = new NetDetail(text(names[0]), (int)nums[0], protocol, link,
+                text(names[1]), text(names[2]), records, response, text(names[5]));
+        String scheme = protocol == NetProtocol.TCP ? "tcp://" : "udp://";
+        return new ALLBlueDevice(scheme + detail.host() + ":" + detail.port(),
+                detail.serviceInstanceName() == null || detail.serviceInstanceName().isEmpty()
+                        ? detail.hostname() : detail.serviceInstanceName(), Transport.NET, detail);
+    }
+
+    private static final class DiscoveryDelivery implements NetNative.Listener {
+        private final Predicate<ALLBlueDevice> filter;
+        private final Consumer<ALLBlueDevice> listener;
+        private final Runnable onComplete;
+        private final Consumer<Throwable> onError;
+        private final boolean deferMatch;
+        private final Delivery<Runnable> events = new Delivery<>(Runnable::run);
+        private final CompletableFuture<Long> registration = new CompletableFuture<>();
+        private final Runnable stop;
+        private boolean stopped;
+        private boolean accepted;
+
+        DiscoveryDelivery(Predicate<ALLBlueDevice> filter, Consumer<ALLBlueDevice> listener,
+                Runnable onComplete, Consumer<Throwable> onError, boolean deferMatch) {
+            this.filter = filter;
+            this.listener = listener;
+            this.onComplete = onComplete;
+            this.onError = onError;
+            this.deferMatch = deferMatch;
+            this.stop = events.subscription(this::unregister);
+        }
+
+        void register(long token) { registration.complete(token); }
+
+        void failStart(RuntimeException error) {
+            registration.completeExceptionally(error);
+            events.stop();
+        }
+
+        private synchronized void unregister() {
+            if (!stopped) {
+                stopped = true;
+                CoreNative.stop(registration.join());
+            }
+        }
+
+        private synchronized boolean acknowledge() {
+            if (stopped) return false;
+            return Desktop.call(() -> {
+                NetNative.acceptUdp(registration.join());
+                return true;
+            });
+        }
+
+        @Override public void receive(byte[][] names, long[] nums, byte[] response, byte[][] keys, byte[][] values) {
+            ALLBlueDevice device = discovered(names, nums, response, keys, values);
+            events.offer(() -> {
+                NetDetail detail = (NetDetail)device.detail();
+                boolean probe = detail.protocol() == NetProtocol.UDP && detail.serviceType() == null;
+                try {
+                    if ((probe && accepted) || (filter != null && !filter.test(device))) return;
+                    if (probe && deferMatch) {
+                        if (!acknowledge()) return;
+                        accepted = true;
+                    }
+                    listener.accept(device);
+                } catch (RuntimeException error) {
+                    try { onError.accept(error); } finally { stop.run(); }
+                }
+            });
+        }
+
+        @Override public void finished(int status, byte[] diagnostic) {
+            events.offer(() -> {
+                try {
+                    if (status == 0) onComplete.run();
+                    else onError.accept(ALLBlueException.fromStatus(status, text(diagnostic)));
+                } finally { stop.run(); }
+            });
+        }
     }
 }
