@@ -19,10 +19,14 @@ public struct ALLBlueError: LocalizedError, CustomStringConvertible, Sendable {
 }
 
 func check(_ status: allblue_status_t) throws {
+    if let error = nativeError(status) { throw error }
+}
+
+func nativeError(_ status: allblue_status_t) -> ALLBlueError? {
     let value = Int32(status.rawValue)
-    guard value != 0 else { return }
+    guard value != 0 else { return nil }
     let message = allblue_last_error_message().map { String(cString: $0) }
-    throw ALLBlueError(code: .init(rawValue: value) ?? .internalError, message: message ?? "Native operation failed")
+    return ALLBlueError(code: .init(rawValue: value) ?? .internalError, message: message ?? "Native operation failed")
 }
 
 func milliseconds(_ seconds: TimeInterval) throws -> UInt32 {

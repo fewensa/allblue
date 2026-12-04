@@ -3,15 +3,26 @@ import 'dart:typed_data';
 enum NetProtocol { tcp, udp }
 
 final class NetworkBinding {
-  const NetworkBinding(
-      {this.interfaceName,
-      this.interfaceIndex,
-      this.localIp,
-      this.networkHandle});
+  const NetworkBinding({
+    this.interfaceName,
+    this.interfaceIndex,
+    this.localIp,
+    this.networkHandle,
+  });
   final String? interfaceName;
   final int? interfaceIndex;
   final String? localIp;
   final int? networkHandle;
+}
+
+enum NetInterfaceKind { unknown, wifi, ethernet, cellular, loopback, tunnel }
+
+/// One IPv4 address on an up network interface.
+final class NetInterface {
+  const NetInterface(this.bind, this.prefixLen, this.kind);
+  final NetworkBinding bind;
+  final int prefixLen;
+  final NetInterfaceKind kind;
 }
 
 final class TcpKeepalive {
@@ -24,51 +35,77 @@ final class TcpKeepalive {
   final int retries;
 }
 
-enum UdpProbeKind { subnetBroadcast, globalBroadcast, multicast, unicast }
+enum UdpProbeKind {
+  subnetBroadcast,
+  globalBroadcast,
+  multicast,
+  unicast,
+  directedBroadcast,
+  hostSweep,
+}
 
 final class UdpProbeTarget {
   const UdpProbeTarget.subnetBroadcast()
-      : kind = UdpProbeKind.subnetBroadcast,
-        host = null;
+    : kind = UdpProbeKind.subnetBroadcast,
+      host = null,
+      maxHosts = 0;
   const UdpProbeTarget.globalBroadcast()
-      : kind = UdpProbeKind.globalBroadcast,
-        host = null;
+    : kind = UdpProbeKind.globalBroadcast,
+      host = null,
+      maxHosts = 0;
   const UdpProbeTarget.multicast(String this.host)
-      : kind = UdpProbeKind.multicast;
-  const UdpProbeTarget.unicast(String this.host) : kind = UdpProbeKind.unicast;
+    : kind = UdpProbeKind.multicast,
+      maxHosts = 0;
+  const UdpProbeTarget.unicast(String this.host)
+    : kind = UdpProbeKind.unicast,
+      maxHosts = 0;
+  const UdpProbeTarget.directedBroadcast(String cidr)
+    : kind = UdpProbeKind.directedBroadcast,
+      host = cidr,
+      maxHosts = 0;
+  const UdpProbeTarget.hostSweep(String cidr, {required this.maxHosts})
+    : kind = UdpProbeKind.hostSweep,
+      host = cidr;
   final UdpProbeKind kind;
   final String? host;
+  final int maxHosts;
 }
 
 final class UdpProbeSpec {
-  const UdpProbeSpec(
-      {required this.target,
-      required this.port,
-      required this.payload,
-      this.interval = const Duration(seconds: 1),
-      this.responsePort,
-      this.localPort});
+  const UdpProbeSpec({
+    required this.target,
+    required this.port,
+    required this.payload,
+    this.interval = const Duration(seconds: 1),
+    this.startAfter = Duration.zero,
+    this.responsePort,
+    this.localPort,
+  });
   final UdpProbeTarget target;
   final int port;
   final Uint8List payload;
   final Duration interval;
+  final Duration startAfter;
   final int? responsePort;
   final int? localPort;
 }
 
 final class NetDiscoveryOptions {
-  const NetDiscoveryOptions(
-      {this.bind,
-      this.udpProbes = const [],
-      this.tcpCandidates = const [],
-      this.mdnsServiceTypes = const [],
-      this.mdnsDestination,
-      this.deduplicateResponses = true});
+  const NetDiscoveryOptions({
+    this.bind,
+    this.udpProbes = const [],
+    this.tcpCandidates = const [],
+    this.mdnsServiceTypes = const [],
+    this.mdnsDestination,
+    this.stopUdpOnFirstMatch = false,
+    this.deduplicateResponses = true,
+  });
   final NetworkBinding? bind;
   final List<UdpProbeSpec> udpProbes;
   final List<(String host, int port)> tcpCandidates;
   final List<String> mdnsServiceTypes;
   final String? mdnsDestination;
+  final bool stopUdpOnFirstMatch;
   final bool deduplicateResponses;
 }
 

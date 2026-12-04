@@ -41,18 +41,6 @@ func Discover(ctx context.Context, filter func(Info) bool) (<-chan Info, error) 
 	return events, err
 }
 
-func Open(d Info) (*Device, error) {
-	id := d.ID
-	if id == "" {
-		id = d.Path
-	}
-	raw, err := native.Open(id)
-	if err != nil {
-		return nil, err
-	}
-	return newDevice(raw), nil
-}
-
 func newDevice(raw *native.Device) *Device { return &Device{raw: raw, owner: lifetime.New()} }
 func (d *Device) WriteOutputReport(id byte, p []byte) (int, error) {
 	if !d.owner.Start() {
