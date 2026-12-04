@@ -21,3 +21,9 @@ abstract interface class ALLBlueRuntime {
     int queueCapacity = 256,
   });
 }
+
+/// Implemented by runtimes with an observable discovery lifecycle.
+abstract interface class DiscoveryStateRuntime {
+  Future<bool> isDiscovering(Transport transport);
+  Stream<bool> watchDiscoveryState(Transport transport);
+}

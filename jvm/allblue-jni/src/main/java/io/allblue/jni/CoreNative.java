@@ -12,6 +12,10 @@ public final class CoreNative {
     public static native long loopback();
     public static native void pushFlow(long channel, byte[] packet);
     public static native DeviceRecord[] devices(int transport);
+    public static native boolean isDiscovering(int transport);
+    public static native long watchDiscoveryState(int transport);
+    public static native int nextDiscoveryState(long watcher);
+    public static native void closeDiscoveryState(long watcher);
     public static native long openDiscovery(int transport);
     public static native DeviceRecord nextDevice(long watcher);
     public static native void closeDiscovery(long watcher);

@@ -1,6 +1,5 @@
 package io.allblue.java;
 
-import io.allblue.core.ALLBlueDevice;
 import io.allblue.core.ALLBlueException;
 import io.allblue.core.WatchSubscription;
 import java.util.concurrent.CountDownLatch;
@@ -9,8 +8,8 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 final class Discovery {
-    static WatchSubscription start(Supplier<ALLBlueDevice> next, Runnable release,
-            Consumer<ALLBlueDevice> listener, Runnable complete, Consumer<Throwable> error) {
+    static <T> WatchSubscription start(Supplier<T> next, Runnable release,
+            Consumer<T> listener, Runnable complete, Consumer<Throwable> error) {
         CountDownLatch cancelled = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(1);
         Thread worker = new Thread(() -> {
@@ -18,10 +17,10 @@ final class Discovery {
                 Throwable failure = null;
                 try {
                     while (cancelled.getCount() != 0) {
-                        ALLBlueDevice device;
-                        try { device = next.get(); }
+                        T event;
+                        try { event = next.get(); }
                         catch (ALLBlueException.Disconnected end) { break; }
-                        if (device != null) listener.accept(device);
+                        if (event != null) listener.accept(event);
                         else cancelled.await(25, TimeUnit.MILLISECONDS);
                     }
                 } catch (Throwable ex) {
