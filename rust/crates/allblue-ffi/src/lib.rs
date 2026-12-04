@@ -1,4 +1,5 @@
 mod abi;
+mod accessory;
 mod activity;
 #[cfg(target_os = "android")]
 mod android;

@@ -121,6 +121,7 @@ typedef allblue_conn_state_t allblue_state_t;
 args = "horizontal"
 
 [export.rename]
+"AccessoryObserver" = "allblue_accessory_watcher"
 "ActivityWatcher" = "allblue_discovery_state_watcher"
 "WifiCancellation" = "allblue_wifi_cancellation_t"
 "WifiSession" = "allblue_wifi_session_t"

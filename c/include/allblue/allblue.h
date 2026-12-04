@@ -110,6 +110,8 @@ typedef enum allblue_usb_zlp_t { ALLBLUE_USB_ZLP_IGNORE, ALLBLUE_USB_ZLP_EMIT_EM
 typedef allblue_conn_state_t allblue_state_t;
 
 
+typedef struct allblue_accessory_watcher allblue_accessory_watcher;
+
 typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher;
 
 typedef struct allblue_channel allblue_channel;
@@ -128,6 +130,26 @@ typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
 
 // Opaque owned radio association.
 typedef struct allblue_wifi_session_t allblue_wifi_session_t;
+
+typedef struct allblue_device_t {
+  uint32_t struct_size;
+  const char *id;
+  const char *name;
+  int32_t transport;
+  int16_t rssi;
+  uint8_t connectable;
+  uint8_t paired;
+  uint16_t vid;
+  uint16_t pid;
+  int32_t interface_number;
+  const char *serial_number;
+  const char *path;
+  const uint8_t *manufacturer_data;
+  size_t manufacturer_data_len;
+  uint16_t manufacturer_company_id;
+  const char *const *service_uuids;
+  size_t service_uuids_len;
+} allblue_device_t;
 
 typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher_t;
 
@@ -195,26 +217,6 @@ typedef struct allblue_custom_driver_vtable_t {
   allblue_status_t (*close)(void*);
   void (*destroy)(void*);
 } allblue_custom_driver_vtable_t;
-
-typedef struct allblue_device_t {
-  uint32_t struct_size;
-  const char *id;
-  const char *name;
-  int32_t transport;
-  int16_t rssi;
-  uint8_t connectable;
-  uint8_t paired;
-  uint16_t vid;
-  uint16_t pid;
-  int32_t interface_number;
-  const char *serial_number;
-  const char *path;
-  const uint8_t *manufacturer_data;
-  size_t manufacturer_data_len;
-  uint16_t manufacturer_company_id;
-  const char *const *service_uuids;
-  size_t service_uuids_len;
-} allblue_device_t;
 
 typedef struct allblue_ble_metadata_t {
   const char *local_name;
@@ -502,6 +504,22 @@ typedef struct allblue_wifi_config_t {
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+// Call off the main thread. A successful picker requires refreshing connected devices.
+allblue_status_t allblue_classic_show_accessory_picker(uint32_t timeout_ms);
+
+// Register for subsequent ExternalAccessory attachment and removal events.
+allblue_status_t allblue_classic_watch_accessories(struct allblue_accessory_watcher **out);
+
+// Poll (wait=0) or block. Empty or stopped returns a null device. Free a returned
+// device using allblue_devices_free(device, 1). Attached=0 identifies a removal.
+allblue_status_t allblue_classic_accessory_next(const struct allblue_accessory_watcher *observer, uint8_t wait, uint8_t *attached, struct allblue_device_t **device);
+
+// Unregister and wake a reader; the handle remains owned by the caller.
+void allblue_classic_accessory_stop(const struct allblue_accessory_watcher *observer);
+
+// Free once all concurrent calls have returned.
+void allblue_classic_accessory_free(struct allblue_accessory_watcher *observer);
 
 allblue_status_t allblue_is_discovering(int32_t transport, uint8_t *out);
 
