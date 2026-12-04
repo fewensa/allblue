@@ -32,6 +32,16 @@ HID report I/O uses the standalone companion.
 
 ---
 
+## Bounded open
+
+```swift
+let retry = OpenRetry(maxAttempts: 2, delay: 0.3, timeout: 8)
+let channel = try await ALLBlue.open(endpoint, retry: retry)
+defer { channel.close() }
+```
+
+Durations are seconds. The timeout covers preparation and retry waits. Pass `interactive: true` to allow a user-driven access request.
+
 ## Discovery activity
 
 ```swift
@@ -298,3 +308,14 @@ Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LI
 For TCP, `channel.netInfo` retains the socket’s observed local and remote IP,
 port, and IPv6 scope after close. Missing fields are nil. Other channels have
 a nil snapshot.
+
+### HID discovery activity
+
+The standalone HID stream yields the current state first. Cancellation wakes a task waiting for the next change.
+
+```swift
+let active = try ALLBlueHidDevice.isDiscovering()
+for try await state in ALLBlueHidDevice.watchDiscoveryState() {
+    updateIndicator(state)
+}
+```

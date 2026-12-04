@@ -1,5 +1,5 @@
 use super::bus::{self, Props, DEVICE, MANAGER, PROPERTIES};
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result};
+use allblue_core::{DisconnectKind, DisconnectReason, Error, ErrorCode, InboundSink, Result};
 use allblue_pal::unix::WakePipe;
 use dbus::{Message, Path};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -81,7 +81,7 @@ impl Link {
         }
     }
 
-    pub fn end(&self, notify: bool) {
+    pub fn end(&self, reason: Option<DisconnectReason>) {
         let sink = {
             let mut state = lock(&self.status);
             state.dead = true;
@@ -89,10 +89,8 @@ impl Link {
             state.sink.take()
         };
         let _ = self.wake.wake();
-        if notify {
-            if let Some(sink) = sink {
-                sink.notify_state_changed(ConnectionState::Disconnected);
-            }
+        if let (Some(sink), Some(reason)) = (sink, reason) {
+            sink.disconnect(reason);
         }
     }
 
@@ -101,16 +99,21 @@ impl Link {
     }
 
     pub fn signal(&self, path: &str, message: Result<Message>) {
-        let Ok(message) = message else {
-            self.end(true);
-            return;
+        let message = match message {
+            Ok(message) => message,
+            Err(error) => {
+                self.end(Some(
+                    DisconnectReason::new(DisconnectKind::TransportError).with_error(error),
+                ));
+                return;
+            }
         };
 
         match (message.interface().as_deref(), message.member().as_deref()) {
             (Some(MANAGER), Some("InterfacesRemoved")) => {
                 if let Ok((removed, names)) = message.read2::<Path<'_>, Vec<String>>() {
                     if &*removed == path && names.iter().any(|n| n == DEVICE) {
-                        self.end(true)
+                        self.end(Some(DisconnectReason::new(DisconnectKind::DeviceRemoved)))
                     }
                 }
             }
@@ -148,7 +151,9 @@ impl Link {
                     .and_then(allblue_pal::bluez::Property::flag)
                     == Some(false)
                 {
-                    self.end(true);
+                    self.end(Some(DisconnectReason::new(
+                        DisconnectKind::BluetoothLinkLost,
+                    )));
                 } else if props.contains_key("ServicesResolved")
                     || invalid.iter().any(|n| n == "ServicesResolved")
                 {

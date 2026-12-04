@@ -22,7 +22,7 @@ private final class Peer {
     let fd: Int32
     let port: UInt16
 
-    init(_ kind: Int32) throws {
+    init(_ kind: Int32, listening: Bool = true) throws {
         let socketFd = try checked(socket(AF_INET, kind, 0))
         do {
             var timeout = timeval(tv_sec: 4, tv_usec: 0)
@@ -37,7 +37,7 @@ private final class Peer {
                     try checked(getsockname(socketFd, p, &size))
                 }
             }
-            if kind == stream { try checked(listen(socketFd, 1)) }
+            if kind == stream && listening { try checked(listen(socketFd, 1)) }
             fd = socketFd
             port = UInt16(bigEndian: address.sin_port)
         } catch { _ = close(socketFd); throw error }
@@ -123,6 +123,27 @@ final class NetTests: XCTestCase, @unchecked Sendable {
             _ = try await task.value
             XCTFail("Expected task cancellation")
         } catch is CancellationError {}
+    }
+
+    func testBoundedOpen() async throws {
+        let peer = try Peer(stream, listening: false)
+        let endpoint = TcpEndpoint(host: local, port: peer.port)
+        do {
+            _ = try await ALLBlue.open(endpoint, retry: OpenRetry(maxAttempts: 4, delay: 3, timeout: 0.1))
+            XCTFail("Expected deadline")
+        } catch let error as ALLBlueError { XCTAssertEqual(error.code, .timeout) }
+        let retry = OpenRetry(maxAttempts: 30, delay: 0.025, timeout: 3)
+        let opening = Task { try await ALLBlue.open(endpoint, retry: retry) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        try checked(listen(peer.fd, 1))
+        let channel = try await opening.value
+        defer { channel.close() }
+        let client = try checked(accept(peer.fd, nil, nil))
+        defer { _ = close(client) }
+        try await channel.write(Data([42]))
+        var byte: UInt8 = 0
+        XCTAssertEqual(try checked(recv(client, &byte, 1, 0)), 1)
+        XCTAssertEqual(byte, 42)
     }
 
     func testTcpDuplex() async throws {

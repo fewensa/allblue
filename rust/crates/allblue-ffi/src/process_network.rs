@@ -32,6 +32,34 @@ pub unsafe extern "C" fn allblue_process_network_acquire(
     })
 }
 
+/// Share a confirmed Wi-Fi association and acquire its process-wide route.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_process_network_acquire_wifi(
+    config: *const crate::net_abi::allblue_wifi_config_t,
+    interactive: u8,
+    out: *mut *mut ProcessLease,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: the caller supplies writable handle storage and borrows config for this call.
+        unsafe {
+            output(out, std::ptr::null_mut())?;
+            let config = versioned(config)?;
+            #[cfg(feature = "net")]
+            {
+                let wifi = crate::wifi::config(config)?;
+                let lease =
+                    allblue_net::ProcessNetworkBinding::acquire_wifi(wifi, interactive != 0)?;
+                output(out, Box::into_raw(Box::new(ProcessLease { lease })))
+            }
+            #[cfg(not(feature = "net"))]
+            {
+                let _ = (config, interactive);
+                Err(crate::net::unavailable())
+            }
+        }
+    })
+}
+
 /// Release an owned lease. On success it is consumed; on error it remains owned and can be retried.
 /// Null is accepted.
 #[no_mangle]
@@ -48,4 +76,14 @@ pub unsafe extern "C" fn allblue_process_network_release(
         }
         Ok(())
     })
+}
+
+/// Consume an owned handle on destruction, with best-effort route restoration.
+/// Use release for an explicit, retryable close. Null is accepted.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_process_network_free(handle: *mut ProcessLease) {
+    if !handle.is_null() {
+        // SAFETY: the finalizer transfers sole ownership of a live handle.
+        drop(unsafe { Box::from_raw(handle) });
+    }
 }

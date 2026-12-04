@@ -6,7 +6,9 @@ mod fixture;
 use allblue_ble::{
     backend::LinuxBluezBackend, Advertisement, BleBackend, ScanSink, Uuid, WritePropertyMode,
 };
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink};
+use allblue_core::{
+    ConnectionState, DisconnectKind, DisconnectReason, Error, ErrorCode, InboundSink,
+};
 use fixture::{Device, Fixture, TestResult, ADDRESS, DEVICE};
 use rustix::net::{recv, send, RecvFlags, SendFlags};
 use std::sync::{atomic::Ordering, mpsc, Arc};
@@ -142,7 +144,7 @@ fn fallback_keeps_first_notification_and_selects_write_type() -> TestResult {
 
 struct Sink {
     ready: mpsc::Sender<()>,
-    lost: mpsc::Sender<()>,
+    lost: mpsc::Sender<DisconnectKind>,
 }
 impl InboundSink for Sink {
     fn push_data(&self, _: &[u8]) {}
@@ -150,10 +152,9 @@ impl InboundSink for Sink {
     fn notify_write_ready(&self) {
         let _ = self.ready.send(());
     }
-    fn notify_state_changed(&self, state: ConnectionState) {
-        if state == ConnectionState::Disconnected {
-            let _ = self.lost.send(());
-        }
+    fn notify_state_changed(&self, _: ConnectionState) {}
+    fn disconnect(&self, reason: DisconnectReason) {
+        let _ = self.lost.send(reason.kind);
     }
     fn report_error(&self, _: Error) {}
 }
@@ -231,7 +232,10 @@ fn acquired_sockets_preserve_packets_and_wake_on_space_and_disconnect() -> TestR
         Err(mpsc::RecvTimeoutError::Timeout)
     ));
     f.property(DEVICE, "org.bluez.Device1", "Connected", Value::from(false))?;
-    lost_rx.recv_timeout(WAIT)?;
+    assert_eq!(
+        lost_rx.recv_timeout(WAIT)?,
+        DisconnectKind::BluetoothLinkLost
+    );
     assert_eq!(
         result
             .recv_timeout(WAIT)?
@@ -391,4 +395,100 @@ fn classic_inquiry_ends_after_live_spp_sighting() -> TestResult {
         }
         std::thread::yield_now();
     }
+}
+
+#[test]
+fn targeted_prepared_writes_keep_the_queue_cutoff_and_selected_confirmation() -> TestResult {
+    use allblue_ble::{BleChannelDriver, BleEndpoint, BleProfile, BleWriteRequest, CustomProfile};
+    use allblue_core::{WriteConfirmation, WriteMode, WriteOutcome};
+    use std::sync::atomic::AtomicUsize;
+
+    let fixture = Fixture::new(false)?;
+    let mut ep = BleEndpoint::new(ADDRESS);
+    ep.profile = BleProfile::Custom;
+    ep.custom_profile = Some(CustomProfile {
+        service_uuid: SERVICE,
+        write_uuid: CHAR,
+        notify_uuid: Some(CHAR),
+        flow_uuid: None,
+        write_property: WritePropertyMode::WithoutResponse,
+    });
+    ep.channel.override_chunk_size = Some(2);
+    ep.channel.inter_chunk_delay = Duration::from_secs(2);
+    let channel = BleChannelDriver::open(&fixture.backend, ep)?;
+    let command = BleWriteRequest {
+        characteristic_uuid: Some(CHAR),
+        with_response: Some(false),
+        mode: WriteMode::Chunked,
+    };
+    let request = BleWriteRequest {
+        with_response: Some(true),
+        ..command
+    };
+    let stalled = channel.prepare_write();
+    let active = channel.prepare_write();
+    let operation = std::thread::spawn(move || {
+        BleChannelDriver::write_prepared(
+            active,
+            b"abcd",
+            command,
+            Some(&|| panic!("unsent suffix")),
+        )
+    });
+    let deadline = std::time::Instant::now() + WAIT;
+    while fixture
+        .state
+        .writes
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_empty()
+    {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    channel.cancel_writes();
+    let result = operation.join().map_err(|_| "active writer panicked")??;
+    assert_eq!(result.outcome, WriteOutcome::Cancelled);
+    assert_eq!((result.confirmed_bytes, result.unsubmitted_bytes), (2, 2));
+    let stale = BleChannelDriver::write_prepared(stalled, b"X", request, None)?;
+    assert_eq!(stale.outcome, WriteOutcome::Cancelled);
+    assert_eq!((stale.confirmed_bytes, stale.unsubmitted_bytes), (0, 1));
+    let submissions = AtomicUsize::new(0);
+    for (target, observed, level) in [
+        (request, false, WriteConfirmation::PeerAcknowledged),
+        (command, true, WriteConfirmation::OsAccepted),
+    ] {
+        let fresh = BleChannelDriver::write_prepared(
+            channel.prepare_write(),
+            b"ok",
+            target,
+            Some(&|| {
+                submissions.fetch_add(1, Ordering::SeqCst);
+            }),
+        )?;
+        assert_eq!(fresh.outcome, WriteOutcome::Success);
+        assert_eq!(
+            (
+                fresh.confirmed_bytes,
+                fresh.confirmation,
+                fresh.observes_submission
+            ),
+            (2, level, observed)
+        );
+    }
+    assert_eq!(submissions.into_inner(), 1);
+    let writes = fixture
+        .state
+        .writes
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    assert_eq!(
+        *writes,
+        [
+            ("command".into(), b"ab".to_vec()),
+            ("request".into(), b"ok".to_vec()),
+            ("command".into(), b"ok".to_vec())
+        ]
+    );
+    Ok(())
 }

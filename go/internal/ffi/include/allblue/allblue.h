@@ -408,7 +408,8 @@ typedef struct allblue_udp_endpoint_t {
 } allblue_udp_endpoint_t;
 
 typedef struct allblue_udp_probe_t {
-  // 0 = directed broadcast, 1 = global broadcast, 2 = multicast, 3 = unicast.
+  // 0 = interface broadcast, 1 = global broadcast, 2 = multicast, 3 = unicast,
+  // 4 = directed broadcast, 5 = host sweep. For 4 and 5, host is an explicit IPv4 CIDR.
   int32_t target;
   const char *host;
   uint16_t port;
@@ -423,6 +424,16 @@ typedef struct allblue_net_candidate_t {
   uint16_t port;
 } allblue_net_candidate_t;
 
+typedef struct allblue_udp_schedule_t {
+  uint32_t start_after_ms;
+  // Required for target 5, in the range 1 through 254.
+  uint16_t max_hosts;
+} allblue_udp_schedule_t;
+
+typedef uint8_t (*allblue_net_filter_fn)(const struct allblue_net_detail_t*, void*);
+
+typedef void (*allblue_net_finished_fn)(int32_t, const char*, void*);
+
 typedef struct allblue_net_discovery_options_t {
   uint32_t struct_size;
   const struct allblue_network_binding_t *bind;
@@ -436,9 +447,28 @@ typedef struct allblue_net_discovery_options_t {
   const char *mdns_destination;
   // Zero deduplicates responses. Set to one to receive identical UDP beacons.
   uint8_t repeat_responses;
+  // Optional parallel array with udp_probe_count entries. Legacy probe stride stays unchanged.
+  const struct allblue_udp_schedule_t *udp_schedules;
+  // Called before on_device. Only accepted UDP probes affect stop-on-first-match.
+  allblue_net_filter_fn filter;
+  // Natural completion (status 0) or observed asynchronous error. Message borrowed during callback.
+  allblue_net_finished_fn on_finished;
+  uint8_t stop_udp_on_first_match;
+  // Set when the language filters later, then call allblue_net_accept_udp after a match.
+  uint8_t defer_udp_match;
 } allblue_net_discovery_options_t;
 
 typedef void (*allblue_net_device_fn)(const struct allblue_net_detail_t*, void*);
+
+// One up IPv4 interface address; multiple addresses on one interface yield multiple rows.
+typedef struct allblue_net_interface_t {
+  struct allblue_network_binding_t bind;
+  uint8_t prefix_len;
+  // 0 unknown, 1 Wi-Fi, 2 Ethernet, 3 cellular, 4 loopback, 5 tunnel.
+  int32_t kind;
+} allblue_net_interface_t;
+
+typedef void (*allblue_net_interface_fn)(const struct allblue_net_interface_t*, void*);
 
 typedef struct allblue_ble_uuid_match_t {
   int32_t kind;
@@ -538,6 +568,11 @@ typedef struct allblue_open_options_t {
   const struct allblue_open_control_t *control;
 } allblue_open_options_t;
 
+// Kinds: 1 request PIN, 2 confirm (passkey -1 if absent), 3 display PIN.
+// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), or -11 cancel.
+// All pointers are borrowed for this single callback only.
+typedef int32_t (*allblue_pairing_challenge_fn)(int32_t kind, const char *device_id, const char *display_pin, int32_t passkey_or_minus_one, char *pin_out, size_t pin_capacity, void *user_data);
+
 typedef struct allblue_access_request_t {
   uint32_t struct_size;
   int32_t operation;
@@ -545,6 +580,9 @@ typedef struct allblue_access_request_t {
   int32_t transport;
   const struct allblue_endpoint_t *endpoint;
   const struct allblue_open_control_t *control;
+  // Optional per-request handler, used only for interactive Classic pairing.
+  allblue_pairing_challenge_fn challenge;
+  void *user_data;
 } allblue_access_request_t;
 
 typedef struct allblue_open_retry_t {
@@ -689,6 +727,11 @@ allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *ch, allb
 // allblue_channel_write_report_v2. Free the ticket after execution.
 allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *prepared, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
 
+// Execute a prepared channel ticket on a characteristic in the selected BLE service.
+// response is -1 for automatic, 0 for without response, or 1 for with response.
+// Initialize out->struct_size and free the one-use ticket after the call.
+allblue_status_t allblue_ble_prepared_write_report(const allblue_prepared_write_t *prepared, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
 void allblue_prepared_write_free(allblue_prepared_write_t *ticket);
 
 allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *ch);
@@ -798,12 +841,26 @@ allblue_status_t allblue_open_udp(const struct allblue_udp_endpoint_t *opts, all
 // Release the resulting scan with allblue_discover_stop.
 allblue_status_t allblue_discover_net(const struct allblue_net_discovery_options_t *opts, allblue_net_device_fn on_device, void *user_data, allblue_discoverer_t **out);
 
+// Stop this discovery's pending UDP probes after its asynchronous consumer accepted a reply.
+// The caller must retain the discoverer for the duration of this call.
+allblue_status_t allblue_net_accept_udp(const allblue_discoverer_t *scan);
+
+// Enumerate active IPv4 addresses synchronously. Each row is borrowed during its callback.
+allblue_status_t allblue_net_interfaces(allblue_net_interface_fn notify, void *ctx);
+
 // On success the caller owns one lease. Release once after concurrent uses finish.
 allblue_status_t allblue_process_network_acquire(const struct allblue_network_binding_t *selected, struct allblue_process_network_lease_t **out);
+
+// Share a confirmed Wi-Fi association and acquire its process-wide route.
+allblue_status_t allblue_process_network_acquire_wifi(const struct allblue_wifi_config_t *config, uint8_t interactive, struct allblue_process_network_lease_t **out);
 
 // Release an owned lease. On success it is consumed; on error it remains owned and can be retried.
 // Null is accepted.
 allblue_status_t allblue_process_network_release(struct allblue_process_network_lease_t *handle);
+
+// Consume an owned handle on destruction, with best-effort route restoration.
+// Use release for an explicit, retryable close. Null is accepted.
+void allblue_process_network_free(struct allblue_process_network_lease_t *handle);
 
 allblue_status_t allblue_open_ble(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
 

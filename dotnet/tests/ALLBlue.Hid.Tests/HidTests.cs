@@ -13,6 +13,9 @@ internal sealed unsafe class Loopback
     private readonly byte[] feature = new byte[256];
     private int featureLength;
     internal int Destroyed;
+    internal bool ShortWrite, FailWrite;
+    internal ManualResetEventSlim? Entered, Resume;
+    internal int OutputCalls;
 
     internal Loopback()
     {
@@ -28,8 +31,13 @@ internal sealed unsafe class Loopback
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Write(nint ctx, byte id, byte* bytes, nuint n, nuint* written)
     {
-        *written = n;
-        return Native.Push(Self(ctx).sink, id, bytes, n);
+        var self = Self(ctx);
+        Interlocked.Increment(ref self.OutputCalls);
+        self.Entered?.Set();
+        if (self.Resume is { } resume && !resume.Wait(TimeSpan.FromSeconds(5))) return -4;
+        if (self.FailWrite) { *written = n > 0 ? 1u : 0u; return -9; }
+        *written = self.ShortWrite && n > 0 ? n - 1 : n;
+        return Native.Push(self.sink, id, bytes, *written);
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Send(nint ctx, byte id, byte* bytes, nuint n)
@@ -60,7 +68,7 @@ internal sealed unsafe class Loopback
     }
 }
 
-public class HidTests
+public partial class HidTests
 {
     [Fact]
     public async Task ClearDiscardsQueuedInput()

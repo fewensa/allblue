@@ -11,6 +11,7 @@ import '../hid_info.dart';
 import 'hid_bindings.dart';
 import 'hid_library_loader.dart';
 import 'hid_marshal.dart';
+import 'hid_output.dart';
 import 'worker_start.dart';
 
 /// Result envelope sent back from a background HID worker Isolate.
@@ -84,6 +85,11 @@ final class HidIoWorker {
       port.close();
       rethrow;
     }
+  }
+
+  Future<Object?> reportOutput(List<Object> cmd) async {
+    await _ensureStarted();
+    return _dispatch(cmd);
   }
 
   Future<int> writeOutputReport(
@@ -260,6 +266,7 @@ List<Object?> _executeHidCommand(List<Object> cmd) {
   final lib = AllblueHidNativeLibrary.instance;
   final bindings = lib.bindings;
   final op = cmd[0] as String;
+  if (op == 'report') return executeOutput(cmd);
   final dev = Pointer<AllblueHidDevice>.fromAddress(cmd[1] as int);
 
   if (op == 'writeOutput') {

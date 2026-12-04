@@ -206,6 +206,18 @@ impl BleConnection for GattConnection {
         self.link.revision().is_ok() && writer.is_none_or(|w| w.ready(&self.link))
     }
 
+    fn write_capabilities(&self, property: WritePropertyMode) -> allblue_core::WriteCapabilities {
+        allblue_core::WriteCapabilities {
+            confirmation: if property == WritePropertyMode::WithResponse {
+                allblue_core::WriteConfirmation::PeerAcknowledged
+            } else {
+                allblue_core::WriteConfirmation::OsAccepted
+            },
+            observes_submission: property == WritePropertyMode::WithoutResponse,
+            datagram: false,
+        }
+    }
+
     fn write(
         &self,
         service: Uuid,
@@ -213,6 +225,26 @@ impl BleConnection for GattConnection {
         property: WritePropertyMode,
         packet: &[u8],
     ) -> Result<usize> {
+        self.write_tracked(
+            service,
+            characteristic,
+            property,
+            packet,
+            &Default::default(),
+            &|| {},
+        )
+    }
+
+    fn write_tracked(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+        cancel: &allblue_core::WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        cancel.check()?;
         self.link.revision()?;
         let path = self.table.path(service, characteristic)?;
         let mode = if property == WritePropertyMode::WithResponse {
@@ -240,7 +272,11 @@ impl BleConnection for GattConnection {
             handles.active_writer.clone_from(&writer);
             drop(handles);
             if let Some(writer) = writer {
-                return writer.write(&self.link, packet);
+                let n = writer.write(&self.link, packet, cancel)?;
+                if n == packet.len() {
+                    submitted();
+                }
+                return Ok(n);
             }
         } else {
             // BlueZ locks WriteValue for as long as this client owns an acquired socket.
@@ -257,9 +293,14 @@ impl BleConnection for GattConnection {
                 writer.release();
             }
         }
+        cancel.check()?;
         let options = Options::Write(mode);
         self.bus
-            .call::<_, ()>(path, CHARACTERISTIC, "WriteValue", (packet, options))?;
+            .call::<_, ()>(path, CHARACTERISTIC, "WriteValue", (packet, options))
+            .map_err(|error| error.with_delivery_unknown())?;
+        if mode == "command" {
+            submitted();
+        }
         Ok(packet.len())
     }
 
@@ -267,7 +308,7 @@ impl BleConnection for GattConnection {
         if self.closed.swap(true, Ordering::AcqRel) {
             return Ok(());
         }
-        self.link.end(false);
+        self.link.end(None);
         let handles = std::mem::take(&mut *lock(&self.handles));
         drop(handles.writers);
         drop(handles.active_writer);

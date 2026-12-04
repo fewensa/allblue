@@ -1,6 +1,8 @@
 //! Ownership and interruptible I/O primitives for native transports.
 #![allow(unsafe_code)]
 
+#[cfg(target_os = "android")]
+pub mod android_access;
 #[cfg(target_os = "macos")]
 pub mod apple;
 #[cfg(all(target_os = "linux", feature = "dbus"))]

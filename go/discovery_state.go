@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/fewensa/allblue/go/internal/ffi"
+	"github.com/fewensa/allblue/go/internal/lifetime"
 	"github.com/fewensa/allblue/go/internal/model"
 )
 
@@ -19,31 +20,5 @@ func WatchDiscoveryState(ctx context.Context, t Transport) (<-chan bool, error) 
 	if err != nil {
 		return nil, err
 	}
-	states := make(chan bool)
-	stopped := make(chan struct{})
-	unregister := context.AfterFunc(ctx, func() {
-		watch.Stop()
-		close(stopped)
-	})
-	go func() {
-		defer close(states)
-		defer func() {
-			if !unregister() {
-				<-stopped
-			}
-			watch.Free()
-		}()
-		for ctx.Err() == nil {
-			state, ok := watch.Next()
-			if !ok {
-				return
-			}
-			select {
-			case states <- state:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	return states, nil
+	return lifetime.DiscoveryStates(ctx, watch), nil
 }

@@ -13,7 +13,8 @@ from .discovery_state import is_discovering, watch_discovery_state
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
                         BleManufacturerRecord, BleProfileCandidate, DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
 from .errors import check
-from .net import open_tcp, open_udp
+from .net import _open_tcp, _open_udp
+from .open_retry import OpenRetry, _OpenControl
 from .net_types import TcpEndpoint, UdpEndpoint
 from .types import ClassicDiscoveryOptions, Transport
 from .watcher import DeviceWatcher, _Inbox
@@ -89,6 +90,48 @@ def _discovered(item: Any, ctx: Any) -> None:
     ffi.from_handle(ctx).push(_device(item))
 
 
+def _open(endpoint: Endpoint, control: _OpenControl, interactive: bool) -> Channel:
+    if isinstance(endpoint, TcpEndpoint):
+        return _open_tcp(endpoint, control, interactive)
+    if isinstance(endpoint, UdpEndpoint):
+        return _open_udp(endpoint, control, interactive)
+    transports = {BleEndpoint: ("ble", 1), ClassicEndpoint: ("classic", 2),
+                  UsbEndpoint: ("usb", 3), SerialEndpoint: ("serial", 4)}
+    kind, wire_kind = transports[type(endpoint)]
+    opts = ffi.new(f"allblue_{kind}_open_opts_t *")
+    opts.struct_size = ffi.sizeof(opts[0])
+    strings: list[Any] = []
+    flow_pins: tuple[Any, ...] = ()
+    for field in fields(endpoint):
+        key = field.name
+        value = getattr(endpoint, key)
+        if value is None:
+            continue
+        if key == "profile_candidates":
+            _candidates(opts, value, strings)
+            continue
+        if key == "custom_flow":
+            flow_pins = _flow(value)
+            value = flow_pins[0]
+        elif isinstance(value, str):
+            if "\0" in value:
+                raise ValueError(f"NUL in {key}")
+            value = ffi.new("char[]", value.encode("utf-8"))
+            strings.append(value)
+        elif key == "read_buffer_capacity":
+            key = "ring_capacity"
+        elif key in ("open_timeout", "connect_timeout", "write_stall_timeout", "inter_chunk_delay"):
+            key += "_ms"
+            value = _milliseconds(value)
+        elif key in ("configuration_value", "alternate_setting"):
+            setattr(opts, "has_" + key, 1)
+        elif key == "detach_kernel_driver":
+            value = 1 if value else -1
+        setattr(opts, key, value)
+    channel_cls = BleChannel if isinstance(endpoint, BleEndpoint) else Channel
+    return channel_cls(control.open(wire_kind, opts, interactive), flow_pins)
+
+
 class ALLBlue:
     ble = ble
     is_discovering = staticmethod(is_discovering)
@@ -96,67 +139,32 @@ class ALLBlue:
 
     @staticmethod
     @overload
-    def open(endpoint: BleEndpoint) -> BleChannel: ...
+    def open(endpoint: BleEndpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> BleChannel: ...
 
     @staticmethod
     @overload
-    def open(endpoint: Endpoint) -> Channel: ...
+    def open(endpoint: Endpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> Channel: ...
 
     @staticmethod
-    def open(endpoint: Endpoint) -> Channel:
-        if isinstance(endpoint, TcpEndpoint):
-            return open_tcp(endpoint)
-        if isinstance(endpoint, UdpEndpoint):
-            return open_udp(endpoint)
-        transports = {BleEndpoint: "ble", ClassicEndpoint: "classic",
-                      UsbEndpoint: "usb", SerialEndpoint: "serial"}
-        kind = transports[type(endpoint)]
-        opts = ffi.new(f"allblue_{kind}_open_opts_t *")
-        opts.struct_size = ffi.sizeof(opts[0])
-        strings: list[Any] = []
-        flow_pins: tuple[Any, ...] = ()
-        for field in fields(endpoint):
-            key = field.name
-            value = getattr(endpoint, key)
-            if value is None:
-                continue
-            if key == "profile_candidates":
-                _candidates(opts, value, strings)
-                continue
-            if key == "custom_flow":
-                flow_pins = _flow(value)
-                value = flow_pins[0]
-            elif isinstance(value, str):
-                if "\0" in value:
-                    raise ValueError(f"NUL in {key}")
-                value = ffi.new("char[]", value.encode("utf-8"))
-                strings.append(value)
-            elif key == "read_buffer_capacity":
-                key = "ring_capacity"
-            elif key in ("open_timeout", "connect_timeout", "write_stall_timeout", "inter_chunk_delay"):
-                key += "_ms"
-                value = _milliseconds(value)
-            elif key in ("configuration_value", "alternate_setting"):
-                setattr(opts, "has_" + key, 1)
-            elif key == "detach_kernel_driver":
-                value = 1 if value else -1
-            setattr(opts, key, value)
-        out = ffi.new("allblue_channel_t **")
-        check(getattr(native(), "allblue_open_" + kind)(opts, out))
-        channel_cls = BleChannel if isinstance(endpoint, BleEndpoint) else Channel
-        return channel_cls(out[0], flow_pins)
+    def open(endpoint: Endpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> Channel:
+        return _open(endpoint, _OpenControl(retry), interactive)
 
     @staticmethod
     @overload
-    async def open_async(endpoint: BleEndpoint) -> AsyncBleChannel: ...
+    async def open_async(endpoint: BleEndpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> AsyncBleChannel: ...
 
     @staticmethod
     @overload
-    async def open_async(endpoint: Endpoint) -> AsyncChannel: ...
+    async def open_async(endpoint: Endpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> AsyncChannel: ...
 
     @staticmethod
-    async def open_async(endpoint: Endpoint) -> AsyncChannel:
-        return await open_cancellable(lambda: ALLBlue.open(endpoint))
+    async def open_async(endpoint: Endpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> AsyncChannel:
+        control = _OpenControl(retry)
+        try:
+            return await open_cancellable(lambda: _open(endpoint, control, interactive))
+        except asyncio.CancelledError:
+            control.cancel()
+            raise
 
     @staticmethod
     def devices(transport: Transport = Transport.ALL,

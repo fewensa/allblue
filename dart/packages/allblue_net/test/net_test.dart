@@ -103,7 +103,12 @@ void main() {
         .timeout(timeout);
     final first = Uint8List.fromList([0, 255]);
     final second = Uint8List.fromList([5]);
-    await channel.write(first);
+    var submitted = false;
+    final report =
+        await channel.writeReport(first, onSubmitted: () => submitted = true);
+    expect(submitted, isTrue);
+    expect([report.outcome, report.confirmation, report.confirmedBytes],
+        [WriteOutcome.success, WriteConfirmation.osAccepted, first.length]);
     await channel.write(second);
     expect(await packets, [first, second]);
   });

@@ -15,10 +15,12 @@ abstract interface class UsbWebFrameDriver {
 }
 
 /// Unified 11-member [ALLBlueChannel] for WebUSB backed by `allblue_wasm.wasm`.
-final class UsbWasmChannel implements DisconnectReasonChannel {
+final class UsbWasmChannel
+    implements DisconnectReasonChannel, WriteReportingChannel {
   UsbWasmChannel({
     required UsbWasmAbi wasm,
     required UsbWebFrameDriver driver,
+    this.trackedDriver,
     int ringCapacity = 0,
     WriteMode writeMode = WriteMode.chunked,
   })  : _wasm = wasm,
@@ -51,7 +53,8 @@ final class UsbWasmChannel implements DisconnectReasonChannel {
 
   bool _closed = false;
   Future<void>? _closeFuture;
-  Future<void> _writeTail = Future<void>.value();
+  final FrameWriteDriver? trackedDriver;
+  final _writes = ChannelWriteQueue();
 
   final List<Completer<void>> _readWaiters = <Completer<void>>[];
   final List<Completer<void>> _writeWaiters = <Completer<void>>[];
@@ -142,17 +145,33 @@ final class UsbWasmChannel implements DisconnectReasonChannel {
     Uint8List data, {
     WriteMode mode = WriteMode.defaultMode,
   }) {
-    final next = _writeTail.then((_) => _writeSerialized(data, mode));
-    _writeTail = next.catchError((Object _) {});
-    return next;
+    return writeReport(data, mode: mode).then((r) => r.throwIfFailed());
   }
 
-  Future<void> _writeSerialized(Uint8List data, WriteMode mode) async {
+  @override
+  Future<WriteReport> writeReport(Uint8List data,
+          {WriteMode mode = WriteMode.defaultMode,
+          void Function()? onSubmitted}) =>
+      _writes.run(data, (bytes, p) => _writeSerialized(bytes, mode, p),
+          confirmation:
+              trackedDriver?.confirmation ?? WriteConfirmation.driverAccepted,
+          observesSubmission: trackedDriver != null,
+          onSubmitted: onSubmitted);
+
+  @override
+  Future<void> cancelWrites() async {
+    _writes.cancel();
+    _wakeAll(_writeWaiters);
+  }
+
+  Future<void> _writeSerialized(
+      Uint8List data, WriteMode mode, WriteProgress progress) async {
     _requireOpen();
     var offset = 0;
     final slotPtr = _wasm.allblueWasmAlloc(8);
     try {
       while (true) {
+        progress.check();
         if (_closed || _engine == 0) {
           throw const ALLBlueDisconnectedException('USB channel is closed');
         }
@@ -186,7 +205,7 @@ final class UsbWasmChannel implements DisconnectReasonChannel {
           final slice =
               Uint8List.fromList(Uint8List.sublistView(data, start, end));
           try {
-            await _driver.transferOut(slice);
+            await progress.sendFrame(slice, trackedDriver, _driver.transferOut);
           } on Object {
             if (!_closed && _engine != 0) {
               _wasm.allblueWasmRefundWriteCredit(_engine);

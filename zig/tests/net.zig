@@ -16,12 +16,16 @@ const Peer = struct {
     port: u16,
 
     fn init(udp: bool) !Peer {
+        return bind(udp, true);
+    }
+
+    fn bind(udp: bool, listening: bool) !Peer {
         const fd = try posix.socket(posix.AF.INET, if (udp) posix.SOCK.DGRAM else posix.SOCK.STREAM, 0);
         const socket = std.net.Stream{ .handle = fd };
         errdefer socket.close();
         var addr = try std.net.Address.parseIp4(host, 0);
         try posix.bind(fd, &addr.any, addr.getOsSockLen());
-        if (!udp) try posix.listen(fd, 1);
+        if (!udp and listening) try posix.listen(fd, 1);
         var len = addr.getOsSockLen();
         try posix.getsockname(fd, &addr.any, &len);
         return .{ .socket = socket, .port = addr.getPort() };
@@ -46,6 +50,30 @@ test "TCP and UDP reject competing hotspot and explicit routes" {
         .{ .tcp = .{ .host = host, .port = 9100, .bind = bind, .wifi = wifi } },
         .{ .udp = .{ .remote_host = host, .remote_port = 9101, .bind = bind, .wifi = wifi } },
     }) |endpoint| try t.expectError(error.InvalidArg, sdk.open(endpoint));
+}
+
+test "TCP retry stays within one timeout and wakes on cancellation" {
+    const peer = try Peer.bind(false, false);
+    defer peer.socket.close();
+    var ep: sdk.TcpEndpoint = .{ .host = host, .port = peer.port, .open_options = .{
+        .retry = .{ .max_attempts = 4, .delay_ms = 3000, .timeout_ms = 100 },
+    } };
+    try t.expectError(error.Timeout, sdk.ALLBlue.open(.{ .tcp = ep }));
+
+    const control = try sdk.OpenControl.init(.{ .max_attempts = 4, .delay_ms = 3000, .timeout_ms = 6000 });
+    defer control.deinit();
+    const cancel = struct {
+        fn afterDelay(token: sdk.OpenControl) void {
+            std.Thread.sleep(100 * std.time.ns_per_ms);
+            token.cancel();
+        }
+    };
+    ep.open_options = .{ .control = control };
+    const thread = try std.Thread.spawn(.{}, cancel.afterDelay, .{control});
+    defer thread.join();
+    var elapsed = try std.time.Timer.start();
+    try t.expectError(error.Cancelled, sdk.ALLBlue.open(.{ .tcp = ep }));
+    try t.expect(elapsed.read() < 2 * std.time.ns_per_s);
 }
 
 test "TCP channel exchanges a byte stream on an ephemeral port" {

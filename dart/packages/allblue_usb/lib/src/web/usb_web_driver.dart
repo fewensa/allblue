@@ -50,6 +50,8 @@ final class UsbWebDriver implements ALLBlueRuntime {
         },
       ),
       ringCapacity: endpoint.ringCapacity,
+      trackedDriver:
+          adapter is FrameWriteDriver ? adapter as FrameWriteDriver : null,
     );
 
     inSub = adapter.bulkInStream.listen(channel.pushInboundData);

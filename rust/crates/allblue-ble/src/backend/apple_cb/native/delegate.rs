@@ -147,7 +147,7 @@ define_class!(
             ))));
         }
         #[unsafe(method(centralManager:didDisconnectPeripheral:error:))]
-        fn lost(&self, _: &CBCentralManager, p: &CBPeripheral, _: Option<&NSError>) {
+        fn lost(&self, _: &CBCentralManager, p: &CBPeripheral, error: Option<&NSError>) {
             if !self
                 .ivars()
                 .peripheral
@@ -158,7 +158,18 @@ define_class!(
                 return;
             }
 
-            self.emit(Event::Disconnected);
+            let diagnostic = error.map(|e| {
+                Error::new(
+                    ErrorCode::Disconnected,
+                    format!(
+                        "Bluetooth link lost ({} {}): {}",
+                        e.domain(),
+                        e.code(),
+                        e.localizedDescription()
+                    ),
+                )
+            });
+            self.emit(Event::Disconnected(diagnostic));
         }
     }
     // SAFETY: These signatures implement CBPeripheralDelegate on the same manager queue.
@@ -357,7 +368,9 @@ impl Delegate {
     pub(super) fn emit(&self, event: Event) {
         match &event {
             Event::Power(Err(error)) => self.close_operations(error),
-            Event::Disconnected => self.close_operations(&Error::disconnected()),
+            Event::Disconnected(error) => {
+                self.close_operations(error.as_ref().unwrap_or(&Error::disconnected()))
+            }
             Event::Resetting if self.ivars().peripheral.borrow().is_some() => {
                 self.close_operations(&Error::disconnected());
             }
