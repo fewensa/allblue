@@ -6,6 +6,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, IntoRawHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use windows_sys::Win32::{
     Foundation::{
@@ -80,6 +81,18 @@ pub unsafe fn wait_overlapped_or_cancel(
     cancel: &CancelToken,
     timeout: Option<Duration>,
 ) -> Result<usize, PalError> {
+    // SAFETY: this wrapper forwards the same submitted operation and its lifetime contract.
+    unsafe { wait_for_transfer(handle, overlapped, event, cancel, timeout, None) }
+}
+
+unsafe fn wait_for_transfer(
+    handle: BorrowedHandle<'_>,
+    overlapped: *mut OVERLAPPED,
+    event: &OverlappedEvent,
+    cancel: &CancelToken,
+    timeout: Option<Duration>,
+    write_cancel: Option<&AtomicBool>,
+) -> Result<usize, PalError> {
     let handles = [
         event.as_handle().as_raw_handle(),
         cancel.0.as_handle().as_raw_handle(),
@@ -90,6 +103,17 @@ pub unsafe fn wait_overlapped_or_cancel(
             let ns = limit.saturating_sub(start.elapsed()).as_nanos();
             ns.div_ceil(1_000_000).min(u128::from(INFINITE - 1)) as u32
         });
+        let ms = if let Some(flag) = write_cancel {
+            if flag.load(Ordering::Acquire) {
+                break Some(PalError {
+                    os_code: Some(ERROR_OPERATION_ABORTED as i32),
+                    context: "output write cancelled",
+                });
+            }
+            ms.min(25)
+        } else {
+            ms
+        };
         // SAFETY: the array contains two live, distinct kernel events borrowed for this call.
         let status = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), FALSE, ms) };
         match status {
@@ -100,7 +124,7 @@ pub unsafe fn wait_overlapped_or_cancel(
                     context: "operation cancelled",
                 })
             }
-            WAIT_TIMEOUT if timeout.is_some_and(|limit| start.elapsed() < limit) => continue,
+            WAIT_TIMEOUT if timeout.is_none_or(|limit| start.elapsed() < limit) => continue,
             WAIT_TIMEOUT => {
                 break Some(PalError {
                     os_code: Some(ERROR_TIMEOUT as i32),
@@ -174,7 +198,7 @@ impl Win32OverlappedStream {
         cancel: &CancelToken,
         timeout: Option<Duration>,
     ) -> Result<usize, PalError> {
-        self.transfer(cancel, timeout, |handle, op| {
+        self.transfer(cancel, timeout, None, |handle, op| {
             // SAFETY: buf is exclusively borrowed until transfer drains this operation.
             unsafe {
                 ReadFile(
@@ -194,7 +218,30 @@ impl Win32OverlappedStream {
         cancel: &CancelToken,
         timeout: Option<Duration>,
     ) -> Result<usize, PalError> {
-        self.transfer(cancel, timeout, |handle, op| {
+        self.write_inner(buf, cancel, timeout, None)
+    }
+
+    /// Submit a single output, then drain the same OVERLAPPED if the write cutoff
+    /// or device shutdown interrupts it. The device-wide token is never signalled here.
+    pub fn write_tracked(
+        &self,
+        buf: &[u8],
+        cancel: &CancelToken,
+        timeout: Option<Duration>,
+        write_cancel: &AtomicBool,
+        on_submitted: &mut dyn FnMut(),
+    ) -> Result<usize, PalError> {
+        self.write_inner(buf, cancel, timeout, Some((write_cancel, on_submitted)))
+    }
+
+    fn write_inner(
+        &self,
+        buf: &[u8],
+        cancel: &CancelToken,
+        timeout: Option<Duration>,
+        tracked: Option<(&AtomicBool, &mut dyn FnMut())>,
+    ) -> Result<usize, PalError> {
+        self.transfer(cancel, timeout, tracked, |handle, op| {
             // SAFETY: buf stays readable and immutably borrowed until transfer completes.
             unsafe {
                 WriteFile(
@@ -212,6 +259,7 @@ impl Win32OverlappedStream {
         &self,
         cancel: &CancelToken,
         timeout: Option<Duration>,
+        tracked: Option<(&AtomicBool, &mut dyn FnMut())>,
         submit: impl FnOnce(BorrowedHandle<'_>, *mut OVERLAPPED) -> i32,
     ) -> Result<usize, PalError> {
         let event = OverlappedEvent::new()?;
@@ -220,14 +268,36 @@ impl Win32OverlappedStream {
         op.hEvent = event.as_handle().as_raw_handle();
         let pointer = std::ptr::addr_of_mut!(op);
         let handle = self.0.as_handle();
+        if tracked
+            .as_ref()
+            .is_some_and(|(flag, _)| flag.load(Ordering::Acquire))
+        {
+            return Err(PalError {
+                os_code: Some(ERROR_OPERATION_ABORTED as i32),
+                context: "output write cancelled",
+            });
+        }
         if submit(handle, pointer) == FALSE {
             let error = io::Error::last_os_error();
             if error.raw_os_error() != Some(ERROR_IO_PENDING as i32) {
                 return Err(PalError::from_io("submit overlapped operation", error));
             }
         }
+        let flag = if let Some((flag, notify)) = tracked {
+            // A callback can unwind. Drain the OS operation before unwinding past its buffer.
+            if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(notify)) {
+                // SAFETY: the zero timeout cancels and drains this still-live operation.
+                let _ = unsafe {
+                    wait_for_transfer(handle, pointer, &event, cancel, Some(Duration::ZERO), None)
+                };
+                std::panic::resume_unwind(panic);
+            }
+            Some(flag)
+        } else {
+            None
+        };
         // SAFETY: the submitted record stays at the same stack address and its event
         // is private. The enclosing read/write retains the buffer until this returns.
-        unsafe { wait_overlapped_or_cancel(handle, pointer, &event, cancel, timeout) }
+        unsafe { wait_for_transfer(handle, pointer, &event, cancel, timeout, flag) }
     }
 }

@@ -92,7 +92,29 @@ fn kernel_report_round_trip_and_unplug() -> Result<(), Box<dyn std::error::Error
     let report = watcher.next().ok_or("watcher ended early")?;
     assert_eq!(report.report_id, 1);
     assert_eq!(*report.payload, bytes);
-    assert_eq!(device.write_output_report(1, &[0x42; 32])?, 32);
+    let delayed = device.prepare_output_write();
+    device.cancel_writes();
+    let cancelled = delayed.execute(1, &[0x11; 32], None);
+    assert_eq!(
+        cancelled.error.map(|e| e.code),
+        Some(HidErrorCode::Cancelled)
+    );
+    assert_eq!(cancelled.unsubmitted_bytes, 32);
+    let notifications = std::sync::atomic::AtomicUsize::new(0);
+    let report = device.write_output_report_with(
+        1,
+        &[0x42; 32],
+        Some(&|| {
+            notifications.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }),
+    );
+    assert!(report.error.is_none());
+    assert_eq!(
+        report.confirmation,
+        allblue_hid::HidWriteConfirmation::OsAccepted
+    );
+    assert_eq!(report.confirmed_bytes, 32);
+    assert_eq!(notifications.into_inner(), 1);
     let output = next_event(&file, 6)?;
     assert_eq!(output[0], 1);
     assert_eq!(output[1..33], [0x42; 32]);
