@@ -10,7 +10,7 @@ import 'net_open.dart';
 import 'net_structs.dart';
 
 export 'classic_discovery.dart' show discoverClassic;
-export 'net_discovery.dart' show discoverNet;
+export 'net_discovery.dart' show discoverNet, nativeNetInterfaces;
 
 typedef _Point = Void Function(Pointer<NativeWifiPoint>, Pointer<Void>);
 typedef _Info = Void Function(Pointer<NativeWifiInfo>, Pointer<Void>);
