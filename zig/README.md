@@ -443,6 +443,19 @@ method on UDP returns `error.Unsupported`, and after close it returns
 
 A HID arrival subscription exposes `try subscription.checkStatus()` to retrieve a terminal provider error before cancelling the subscription.
 
+### Bounded HID open
+
+```zig
+var device = try hid.ALLBlueHidDevice.openWithRetry(info, .{
+    .max_attempts = 2, .delay_ms = 100, .timeout_ms = 2000,
+});
+defer device.close();
+```
+
+The timeout covers device lookup, attempts, and delays. Use `openWithControl`
+with a standalone `hid.OpenControl` to cancel from another thread. Release the
+control once all calls that borrow it return. `open(info)` makes one attempt.
+
 ### HID discovery activity
 
 The standalone HID watcher supports blocking and polling reads. Stop it to wake a reader and release it after the reader returns.

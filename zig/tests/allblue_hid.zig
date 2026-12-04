@@ -116,6 +116,23 @@ test "native HID snapshot and missing device error" {
     try t.expectError(error.NotFound, hid.ALLBlueHidDevice.open(empty));
 }
 
+test "bounded HID open validates retry and honors deadline and cancellation" {
+    const missing = std.mem.zeroInit(hid.ALLBlueHidInfo, .{ .id = "" });
+    const retry: hid.OpenRetry = .{ .max_attempts = 2, .delay_ms = 100, .timeout_ms = 1000 };
+    try t.expectError(error.NotFound, hid.ALLBlueHidDevice.openWithRetry(missing, retry));
+    try t.expectError(error.InvalidArg, hid.OpenControl.init(.{ .max_attempts = 0, .delay_ms = 0, .timeout_ms = 1 }));
+
+    const cancelled = try hid.OpenControl.init(retry);
+    defer cancelled.deinit();
+    cancelled.cancel();
+    try t.expectError(error.Cancelled, hid.ALLBlueHidDevice.openWithControl(missing, cancelled));
+
+    const expired = try hid.OpenControl.init(.{ .max_attempts = 2, .delay_ms = 100, .timeout_ms = 1 });
+    defer expired.deinit();
+    std.Thread.sleep(10 * std.time.ns_per_ms);
+    try t.expectError(error.Timeout, hid.ALLBlueHidDevice.openWithControl(missing, expired));
+}
+
 test "single HID output report preserves ID, short count and unknown delivery" {
     var driver = Driver{};
     var device = try driver.open();

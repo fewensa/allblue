@@ -330,6 +330,12 @@ For TCP, `channel.netInfo` retains the socket’s observed local and remote IP,
 port, and IPv6 scope after close. Missing fields are nil. Other channels have
 a nil snapshot.
 
+### Bounded HID open
+
+Use `ALLBlueHidDevice.open(info, retry: HidOpenRetry(maxAttempts: 2, delay: 0.1, timeout: 2))`
+for a bounded open. The timeout covers device lookup, attempts, and delays.
+Task cancellation wakes a pending controlled open. Omit `retry` for one attempt.
+
 ### HID discovery activity
 
 The standalone HID stream yields the current state first. Cancellation wakes a task waiting for the next change.
