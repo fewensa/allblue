@@ -11,6 +11,10 @@ public final class CoreNative {
                                    int credits, int mtu);
     public static native long openControlled(int transport, byte[][] text, int[] options, Events flow,
                                    int credits, int mtu, long control, boolean interactive);
+    public static native long discoveryAccess(int transport, long control, boolean interactive);
+    public static native long endpointAccess(int transport, byte[][] text, int[] options,
+                                              long control, boolean interactive, int operation);
+    public static native AccessRecord consumeAccess(long result, int expectedKind);
     public static native long openControl(long attempts, long delayMs, long timeoutMs);
     public static native long openRemaining(long control);
     public static native void cancelOpen(long control);

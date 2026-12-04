@@ -4,6 +4,11 @@
 #include <allblue/allblue.h>
 
 typedef struct {
+    allblue_status_t (*request_access)(const allblue_access_request_t *, allblue_access_result_t **);
+    allblue_status_t (*access_status)(const allblue_access_request_t *, allblue_access_result_t **);
+    int32_t (*access_result_status)(const allblue_access_result_t *);
+    const allblue_endpoint_t *(*access_result_endpoint)(const allblue_access_result_t *);
+    void (*access_result_free)(allblue_access_result_t *);
     allblue_status_t (*open_with_options)(const allblue_endpoint_t *, const allblue_open_options_t *, allblue_channel_t **);
     allblue_status_t (*open_control_new)(const allblue_open_retry_t *, allblue_open_control_t **);
     allblue_status_t (*open_control_remaining)(const allblue_open_control_t *, uint32_t *);

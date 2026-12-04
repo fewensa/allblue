@@ -36,12 +36,19 @@ class NetTest {
         String port = System.getenv("ALLBLUE_HOTSPOT_TCP_PORT");
         org.junit.jupiter.api.Assumptions.assumeTrue(port != null, "requires scripts/test-hotspot-open.py");
         WifiHotspotConfig wifi = new WifiHotspotConfig("Printer", SsidMatch.EXACT, null, WifiSecurity.OPEN, true, TIME);
-        try (ALLBlueChannel tcp = ALLBlue.open(TcpEndpoint.builder(LOCAL, Integer.parseInt(port)).wifi(wifi).build(), true, null);
-             ALLBlueChannel udp = ALLBlue.open(UdpEndpoint.builder(LOCAL,
-                     Integer.parseInt(System.getenv("ALLBLUE_HOTSPOT_UDP_PORT"))).wifi(wifi).build())) {
-            tcp.write(new byte[]{'T'});
-            tcp.close();
-            udp.write(new byte[]{'U'});
+        TcpEndpoint tcpTarget = TcpEndpoint.builder(LOCAL, Integer.parseInt(port)).wifi(wifi).build();
+        UdpEndpoint udpTarget = UdpEndpoint.builder(LOCAL,
+                Integer.parseInt(System.getenv("ALLBLUE_HOTSPOT_UDP_PORT"))).wifi(wifi).build();
+        assertEquals(AccessStatus.REQUIRES_OPERATION, ALLBlue.accessStatus(AccessRequest.open(tcpTarget)).status());
+        try (ALLBlueChannel tcp = ALLBlue.open(tcpTarget, true, null)) {
+            AccessResult access = ALLBlue.requestAccess(AccessRequest.open(udpTarget));
+            assertEquals(AccessStatus.READY, access.status());
+            assertSame(udpTarget, access.endpoint());
+            try (ALLBlueChannel udp = ALLBlue.open(access.endpoint(), false, null)) {
+                tcp.write(new byte[]{'T'});
+                tcp.close();
+                udp.write(new byte[]{'U'});
+            }
         }
     }
 

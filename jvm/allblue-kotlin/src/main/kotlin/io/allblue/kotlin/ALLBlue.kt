@@ -1,5 +1,7 @@
 package io.allblue.kotlin
 
+import io.allblue.core.AccessRequest
+import io.allblue.core.AccessResult
 import io.allblue.core.ALLBlueChannel
 import io.allblue.core.ALLBlueDevice
 import io.allblue.core.Transport
@@ -58,6 +60,20 @@ object ALLBlue {
         backend = JavaBackend
         ioDispatcher = Dispatchers.IO
     }
+
+    suspend fun accessStatus(request: AccessRequest): AccessResult =
+        awaitAccess(io.allblue.java.ALLBlue.accessStatusAsync(request))
+
+    suspend fun requestAccess(request: AccessRequest): AccessResult =
+        awaitAccess(io.allblue.java.ALLBlue.requestAccessAsync(request))
+
+    private suspend fun awaitAccess(future: java.util.concurrent.CompletableFuture<AccessResult>): AccessResult =
+        kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { future.cancel(false) }
+            future.whenComplete { result, error ->
+                continuation.resumeWith(if (error == null) Result.success(result) else Result.failure(error))
+            }
+        }
 
     /**
      * Opens a connected byte-stream channel on [ioDispatcher].
