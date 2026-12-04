@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.withContext
 
 /**
@@ -44,15 +46,14 @@ class CoroutinesALLBlueChannel(
         get() = raw.maxPacketSize()
 
     suspend fun writeReport(data: ByteArray, mode: WriteMode = WriteMode.DEFAULT,
-                            onSubmitted: (() -> Unit)? = null): WriteReport = withContext(dispatcher) {
-        raw.writeReport(data, mode, onSubmitted?.let { Runnable(it) })
-    }
+                            onSubmitted: (() -> Unit)? = null): WriteReport =
+        raw.writeReportAsync(data, mode, onSubmitted?.let { Runnable(it) }, dispatcher.asExecutor()).await()
 
     fun cancelWrites() = raw.cancelWrites()
 
     /** Writes [data] using [mode]. */
     suspend fun write(data: ByteArray, mode: WriteMode = WriteMode.DEFAULT) {
-        withContext(dispatcher) { raw.write(data, mode) }
+        write(ByteBuffer.wrap(data), mode)
     }
 
     suspend fun write(data: ByteArray, withResponse: Boolean?, characteristicUuid: String? = null,
@@ -67,7 +68,7 @@ class CoroutinesALLBlueChannel(
         length: Int,
         mode: WriteMode = WriteMode.DEFAULT,
     ) {
-        withContext(dispatcher) { raw.write(data, offset, length, mode) }
+        write(ByteBuffer.wrap(data, offset, length), mode)
     }
 
     /**
@@ -75,7 +76,7 @@ class CoroutinesALLBlueChannel(
      * Direct buffers automatically take the zero-copy JNI fast path.
      */
     suspend fun write(buffer: ByteBuffer, mode: WriteMode = WriteMode.DEFAULT) {
-        withContext(dispatcher) { raw.write(buffer, mode) }
+        raw.writeAsync(buffer, mode, dispatcher.asExecutor()).await()
     }
 
     /** Reads up to [maxBytes] bytes within [timeout]. */
