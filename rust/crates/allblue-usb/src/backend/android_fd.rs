@@ -114,18 +114,18 @@ impl Device {
         endpoint: &UsbEndpoint,
         accept: impl Fn(u16, u16, &crate::backend::UsbInterface) -> bool,
     ) -> Result<Self> {
-        Self::open_matching(endpoint, &accept)
-    }
-
-    fn open_matching(
-        endpoint: &UsbEndpoint,
-        accept: &dyn Fn(u16, u16, &crate::backend::UsbInterface) -> bool,
-    ) -> Result<Self> {
         let raw = endpoint
             .android_fd
             .filter(|n| *n >= 0)
             .ok_or_else(|| Error::new(ErrorCode::InvalidArg, "Missing USB descriptor"))?;
-        let file = duplicate_descriptor(raw)?;
+        Self::open_file(duplicate_descriptor(raw)?, endpoint, &accept)
+    }
+
+    pub(super) fn open_file(
+        file: File,
+        endpoint: &UsbEndpoint,
+        accept: &dyn Fn(u16, u16, &crate::backend::UsbInterface) -> bool,
+    ) -> Result<Self> {
         let meta = file.metadata().map_err(io_error)?;
         if !meta.file_type().is_char_device() || libc::major(meta.rdev() as _) != 189 {
             return Err(Error::new(
