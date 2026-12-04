@@ -276,3 +276,35 @@ test "discovery watch follows a network probe through stop" {
     watch.stop();
     try t.expectEqual(@as(?bool, null), try watch.next(true));
 }
+
+test "BLE options preserve size-versioned defaults, ordered selectors and limits" {
+    var ep = sdk.BleEndpoint{ .device_id = "selected" };
+    const defaults = ep.toNative();
+    try t.expectEqual(@as(u16, 0), defaults.preferred_mtu);
+    try t.expectEqual(@as(u32, 0), defaults.write_stall_timeout_ms);
+    try t.expectEqual(@as(u8, 0), defaults.ivt_fallback_on_credit_timeout);
+    try t.expectEqual(@as(u32, 0), defaults.inter_chunk_delay_ms);
+    try t.expect(defaults.profile_candidates == null);
+    ep.preferred_mtu = 247;
+    ep.write_stall_timeout_ms = 3000;
+    ep.ivt_fallback_on_credit_timeout = true;
+    ep.inter_chunk_delay_ms = 8;
+    ep.profile_candidates = &.{
+        .{ .service = sdk.BleUuidMatch.exact("ff00"), .write = sdk.BleUuidMatch.exact("ff02") },
+        .{ .service = sdk.BleUuidMatch.prefix("0000fff0-"), .write = sdk.BleUuidMatch.pattern("0000fff1-*") },
+    };
+    const native = ep.toNative();
+    try t.expectEqual(@as(u16, 247), native.preferred_mtu);
+    try t.expectEqual(@as(u32, 3000), native.write_stall_timeout_ms);
+    try t.expectEqual(@as(u8, 1), native.ivt_fallback_on_credit_timeout);
+    try t.expectEqual(@as(u32, 8), native.inter_chunk_delay_ms);
+    try t.expectEqual(@as(usize, 2), native.profile_candidate_count);
+    try t.expectEqualStrings("ff00", std.mem.span(native.profile_candidates[0].service.value));
+    try t.expectEqual(@as(i32, 2), native.profile_candidates[1].write.kind);
+    ep.preferred_mtu = 22;
+    try t.expectError(error.InvalidArg, sdk.open(.{ .ble = ep }));
+    var driver = Driver{};
+    var other = try driver.open();
+    defer other.close();
+    try t.expect(other.asBle() == null);
+}
