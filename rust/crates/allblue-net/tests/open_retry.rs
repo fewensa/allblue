@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // Test fixtures fail immediately on unexpected thread, socket or channel errors.
 use allblue_core::{OpenControl, OpenRetry, Result};
 use allblue_net::{TcpChannelDriver, TcpEndpoint};
 use socket2::{Domain, Socket, Type};
