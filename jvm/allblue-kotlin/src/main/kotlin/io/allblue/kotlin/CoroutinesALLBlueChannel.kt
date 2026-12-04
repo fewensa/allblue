@@ -28,7 +28,7 @@ import kotlinx.coroutines.withContext
  * Kotlin Coroutines and Flow facade over [ALLBlueChannel] with 100% symmetric
  * [ByteArray], slice `(ByteArray, Int, Int)`, and [ByteBuffer] suspend overloads.
  */
-class CoroutinesALLBlueChannel(
+open class CoroutinesALLBlueChannel(
     val raw: ALLBlueChannel,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {

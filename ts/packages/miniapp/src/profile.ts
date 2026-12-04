@@ -1,10 +1,7 @@
-import { InvalidArgumentError, NotFoundError, type BleEndpoint } from "@allbluex/core";
+import { canonicalBleUuid, selectBleCandidate, InvalidArgumentError, NotFoundError, type BleEndpoint } from "@allbluex/core";
 import { call, type MiniAppBleApi, type Characteristic } from "./host.js";
 
-export function uuid(value: string) {
-  const lower = value.toLowerCase().replace(/^0x/, "");
-  return /^[\da-f]{4}$/.test(lower) ? `0000${lower}-0000-1000-8000-00805f9b34fb` : lower;
-}
+export const uuid = canonicalBleUuid;
 export const notifies = (c: Characteristic) => c.properties.notify || c.properties.indicate;
 export const noResponse = (c: Characteristic) => c.properties.writeWithoutResponse || c.properties.writeNoResponse;
 const writable = (c: Characteristic) => c.properties.write || noResponse(c);
@@ -15,6 +12,7 @@ export interface Handles {
   input: Characteristic | undefined;
   flow: Characteristic | undefined;
   ivt: boolean;
+  withResponse?: boolean;
 }
 type Profile = "ivt-ff00" | "fsc-uart" | "custom";
 function select(serviceId: string, chars: Characteristic[], mode: Profile, ep: BleEndpoint): Handles | undefined {
@@ -27,8 +25,9 @@ function select(serviceId: string, chars: Characteristic[], mode: Profile, ep: B
     input = find(ep.notifyUuid ?? "ff01");
     flow = find(ep.flowUuid ?? "ff03");
   } else if (mode === "fsc-uart") {
-    write = ep.writeUuid ? find(ep.writeUuid) : find("fff2") ?? find("fff3");
-    input = ep.notifyUuid ? find(ep.notifyUuid) : find("fff1") ?? find("fff3");
+    const preferred = ["fff1", "fff2", "fff3", "fff4"].map(find).filter((c): c is Characteristic => !!c);
+    write = ep.writeUuid ? find(ep.writeUuid) : preferred.find(writable);
+    input = ep.notifyUuid ? find(ep.notifyUuid) : preferred.find(notifies);
   } else {
     write = ep.writeUuid ? find(ep.writeUuid) : chars.find(writable);
     input = ep.notifyUuid ? find(ep.notifyUuid) : chars.find(c => c !== flow && notifies(c));
@@ -43,6 +42,13 @@ export async function resolveProfile(api: MiniAppBleApi, deviceId: string, ep: B
   const profile = ep.profile ?? "auto";
   if (profile === "custom" && !ep.serviceUuid) throw new InvalidArgumentError("Missing custom serviceUuid");
   const { services } = await guard(() => call(api, "getBLEDeviceServices", { deviceId }));
+  if (profile === "auto" && !ep.serviceUuid && ep.profileCandidates?.length) {
+    const result = await selectBleCandidate(ep.profileCandidates, services.map(s => ({
+      uuid: s.uuid, characteristics: async () => (await guard(() => call(api, "getBLEDeviceCharacteristics",
+        { deviceId, serviceId: s.uuid }))).characteristics,
+    })), ep.writeWithResponse);
+    return { ...result, ivt: uuid(result.serviceId) === uuid("ff00") && !!result.flow && uuid(result.flow.uuid) === uuid("ff03") };
+  }
   const candidates = services.filter(s => !ep.serviceUuid || uuid(ep.serviceUuid) === uuid(s.uuid));
   const cache = new Map<string, Characteristic[]>();
   const modes: Profile[] = profile === "auto" ? ["ivt-ff00", "fsc-uart", "custom"] : [profile];

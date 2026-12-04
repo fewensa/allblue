@@ -9,11 +9,13 @@ export function compare(actual, expected) {
 // Both Web SDKs resolve the IVT profile themselves when FF03 is absent.
 export function bluetoothHost(peer) {
   const write = Object.assign(new EventTarget(), {
+    uuid: "0000ff02-0000-1000-8000-00805f9b34fb",
     properties: { write: true, writeWithoutResponse: true },
     writeValueWithoutResponse: b => peer.sendPacket(new Uint8Array(b)),
     writeValueWithResponse: b => peer.sendPacket(new Uint8Array(b)),
   });
   const notify = Object.assign(new EventTarget(), {
+    uuid: "0000ff01-0000-1000-8000-00805f9b34fb",
     properties: { notify: true },
     async startNotifications() { return this; },
     async stopNotifications() { return this; },

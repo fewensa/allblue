@@ -171,7 +171,7 @@ pub(crate) fn scan(
 ) -> Result<Box<dyn DiscoveryBackend>> {
     static SCANS: std::sync::LazyLock<allblue_core::DiscoverySessions> =
         std::sync::LazyLock::new(Default::default);
-    SCANS.subscribe(kind, true, sink, |sink| start_scan(kind, sink))
+    SCANS.subscribe(kind, true, sink, move |sink| start_scan(kind, sink))
 }
 fn start_scan(kind: Transport, sink: Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>> {
     match kind {

@@ -165,7 +165,7 @@ const devices = await ble.devices();
 
 Android requests an ATT MTU between 23 and 512 and tracks subsequent MTU events. Each write fits the link payload (`ATT_MTU - 3`). Auto selection probes FF00, FFF0, then any writable characteristic. For IVT, FF03 notifications supply credits and a peer packet limit before FF01 data notifications start. Without FF03 the channel uses chunked writes.
 
-Use `watch().getReader()` for BLE byte monitoring. Network channels also expose `watchPackets()` to retain incoming packet boundaries while `readExact()` consumes the ring buffer. `clearReadBuffer()` discards only buffered reads. Older hosts have a built-in reader/writer fallback. Explicit `close()` works on hosts without async disposal.
+Use `watch().getReader()` for BLE byte monitoring. Network channels also expose `watchPackets()` to retain incoming packet boundaries while `readExact()` consumes the ring buffer. `clearReadBuffer()` discards only buffered reads. BLE, TCP and UDP keep receiving while a watcher is the only consumer. The bounded pull buffer retains the latest bytes. Each watcher has its own queue: when full, it keeps its queued events and drops new events until its reader makes room. A paused watcher does not delay other subscribers. Older hosts have a built-in reader/writer fallback. Explicit `close()` works on hosts without async disposal.
 
 ---
 
@@ -253,6 +253,8 @@ A read matches the host device, service and characteristic. A service can be omi
 On Android, the host MTU response or change event supplies the ATT MTU. The snapshot reports ATT MTU, its write payload limit, the IVT peer announcement, and the sender's effective chunk size separately. A host without observable MTU changes raises `UnsupportedError` on `watchMtu()`. Cancel the reader when finished.
 
 A positive stall timeout bounds each wait for a new credit. With `ivtFallbackOnCreditTimeout: true`, credit starvation switches the remaining bytes of that write to chunked mode. A host submission failure ends the write. Host submission success does not measure peripheral delivery.
+
+For ordered profile selection, pass `profileCandidates` with `BleUuidMatch.exact`, `prefix`, or `pattern` selectors for the service and its characteristics. Prefixes and globs match lowercase canonical UUIDs. The resolver checks each candidate's write and notification properties before accepting it. Ambiguous matches raise `InvalidArgumentError`. Explicit profile configuration takes precedence. Call `await channel.profileInfo()` for the selected UUIDs and mode. Set `interChunkDelayMs` to pace successive chunks within one write.
 
 ### Bluetooth access and device selection
 

@@ -202,3 +202,28 @@ test("passthrough preserves a caller's slice and empty write, including per-writ
   assert.deepEqual(writes.map(w => w.writeType), ["writeNoResponse", undefined, "write", "writeNoResponse"]);
   assert.ok(!Object.hasOwn(writes[1], "writeType"));
 });
+
+test("watch-only BLE drains past the pull ring and bounds a slow subscriber independently", async t => {
+  const f = fixture();
+  const ch = await open(f, { ringCapacity: 32 });
+  t.after(() => ch.close());
+  const fast = ch.watch({ queueCapacity: 2 }).getReader();
+  const slow = ch.watch({ queueCapacity: 2 }).getReader();
+  for (let frame = 0; frame < 128; frame++) {
+    const data = Uint8Array.from({ length: 16 }, (_, i) => (frame + i) & 255);
+    f.packet("FF01", data);
+    assert.deepEqual((await fast.read()).value, data);
+  }
+  const tail = Uint8Array.from({ length: 32 }, (_, i) => 126 + (i >= 16 ? 1 : 0) + i % 16);
+  assert.deepEqual(await ch.tryRead(256), tail);
+  await ch.clearReadBuffer();
+  for (let frame = 0; frame < 2; frame++) {
+    assert.deepEqual((await slow.read()).value, Uint8Array.from({ length: 16 }, (_, i) => frame + i));
+  }
+  f.packet("FF01", [255]);
+  assert.deepEqual((await slow.read()).value, Uint8Array.of(255));
+  await fast.cancel();
+  await slow.cancel();
+  await ch.close();
+  assert.equal(f.listeners.get("BLECharacteristicValueChange").size, 0);
+});

@@ -50,6 +50,18 @@ class ALLBlueBleBridgeTest {
     }
 
     @Test
+    void passiveStateDistinguishesUninitializedDeniedAndMissingAdapter() {
+        ALLBlueAndroidHost.setSdkIntForTesting(33);
+        assertEquals(0, ALLBlueBleBridge.adapterState());
+        ALLBlueAndroidHost.initialize(new StubApp(Set.of(), null));
+        assertEquals(3, ALLBlueBleBridge.adapterState());
+        ALLBlueAndroidHost.resetForTesting();
+        ALLBlueAndroidHost.setSdkIntForTesting(33);
+        ALLBlueAndroidHost.initialize(new StubApp(Set.of(ALLBlueAndroidHost.PERMISSION_BLUETOOTH_CONNECT), null));
+        assertEquals(4, ALLBlueBleBridge.adapterState());
+    }
+
+    @Test
     void manufacturerFramesPreserveRepeatedCompanyIdsAndIgnoreTruncatedTail() {
         // tests/sdk-contract/fixtures/ble-advertisement.json, encoded as BLE AD structures.
         byte[] raw = {7, -1, 76, 0, 2, 21, 0, -1,

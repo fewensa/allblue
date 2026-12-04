@@ -31,6 +31,7 @@ pub use allblue_core::{
     PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher,
     WatcherOptions, WriteMode,
 };
+pub use allblue_core::{CustomDriver, CustomEndpoint, DriverOwnership};
 pub use allblue_core::{
     WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
 };

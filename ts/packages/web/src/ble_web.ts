@@ -1,3 +1,5 @@
+import { withBleCapability } from "./ble-capability.js";
+import { canonicalBleUuid, selectBleCandidate } from "@allbluex/core";
 import { connectError } from "./open-attempt.js";
 import {
   throwIfAborted,
@@ -169,6 +171,20 @@ async function resolveBleHandles(
   endpoint: BleEndpoint,
 ): Promise<ResolvedBleHandles> {
   const profile = endpoint.profile ?? "auto";
+  if (profile === "auto" && !endpoint.serviceUuid && endpoint.profileCandidates?.length) {
+    if (!server.getPrimaryServices) throw new UnsupportedError("GATT service enumeration unavailable");
+    const services = await server.getPrimaryServices();
+    const h = await selectBleCandidate(endpoint.profileCandidates, services.map(service => ({
+      uuid: service.uuid, characteristics: async () => {
+        if (!service.getCharacteristics) throw new UnsupportedError("GATT characteristic enumeration unavailable");
+        return service.getCharacteristics();
+      },
+    })), endpoint.writeWithResponse);
+    const ivt = canonicalBleUuid(h.serviceId) === IVT_SERVICE_UUID && h.flow && canonicalBleUuid(h.flow.uuid) === IVT_FLOW_UUID;
+    return { serviceUuid: h.serviceId, writeChar: h.write, notifyChar: h.input, flowChar: h.flow,
+      defaultWriteMode: endpoint.writeMode && endpoint.writeMode !== "default" ? endpoint.writeMode : ivt ? "ivt-ff03" : "chunked",
+      initialMaxPacketSize: endpoint.overrideChunkSize ?? 20 };
+  }
   if (profile === "custom") {
     return resolveCustomService(server, endpoint);
   }
@@ -220,27 +236,39 @@ class WebBleAdapter implements WebTransportAdapter {
   private onNotifyEvent: ((event: Event) => void) | undefined;
   private onDisconnectEvent: (() => void) | undefined;
   private closed = false;
+  readonly lifetime = new AbortController();
+  peerLimit?: number;
+  readonly writeTiming: BleEndpoint;
 
   constructor(
     private readonly device: WebBluetoothDevice,
     private readonly handles: ResolvedBleHandles,
     endpoint: BleEndpoint,
   ) {
+    this.writeTiming = endpoint;
     this.initialMaxPacketSize = handles.initialMaxPacketSize;
     this.defaultWriteMode = handles.defaultWriteMode;
     this.overrideChunkSize = endpoint.overrideChunkSize;
     const props = handles.writeChar.properties;
     if (endpoint.writeWithResponse !== undefined) {
       this.useWriteWithResponse = endpoint.writeWithResponse;
-    } else if (props && props.writeWithoutResponse === false && props.write) {
+    } else if (props && !props.writeWithoutResponse && props.write) {
       this.useWriteWithResponse = true;
     } else {
       this.useWriteWithResponse = false;
     }
   }
 
+  profileInfo() {
+    const h = this.handles;
+    return { serviceUuid: canonicalBleUuid(h.serviceUuid), writeUuid: canonicalBleUuid(h.writeChar.uuid),
+      ...(h.notifyChar && { notifyUuid: canonicalBleUuid(h.notifyChar.uuid) }),
+      ...(h.flowChar && { flowUuid: canonicalBleUuid(h.flowChar.uuid) }),
+      writeWithResponse: this.useWriteWithResponse, writeMode: this.defaultWriteMode };
+  }
   async start(callbacks: WebTransportCallbacks): Promise<void> {
     this.onDisconnectEvent = () => {
+      this.lifetime.abort();
       callbacks.onDisconnected();
     };
     this.device.addEventListener("gattserverdisconnected", this.onDisconnectEvent);
@@ -250,7 +278,9 @@ class WebBleAdapter implements WebTransportAdapter {
       this.onFlowEvent = event => {
         const target = event.target as WebBluetoothCharacteristic | null;
         if (target?.value && target.value.byteLength > 0) {
-          callbacks.onFlowControl(copyBuffer(target.value));
+          const bytes = copyBuffer(target.value);
+          if (bytes[0] === 2 && bytes.length >= 3 && (bytes[1] || bytes[2])) this.peerLimit = bytes[1] | bytes[2] << 8;
+          callbacks.onFlowControl(bytes);
         }
       };
       this.handles.flowChar.addEventListener("characteristicvaluechanged", this.onFlowEvent);
@@ -305,6 +335,7 @@ class WebBleAdapter implements WebTransportAdapter {
       return;
     }
     this.closed = true;
+    this.lifetime.abort();
     if (this.onFlowEvent && this.handles.flowChar) {
       this.handles.flowChar.removeEventListener("characteristicvaluechanged", this.onFlowEvent);
       await this.handles.flowChar.stopNotifications().catch(() => {});
@@ -324,6 +355,9 @@ class WebBleAdapter implements WebTransportAdapter {
 
 export function bleChooserOptions(endpoint: BleEndpoint) {
   const optionalServices = new Set<string>([IVT_SERVICE_UUID, FSC_SERVICE_UUID]);
+  for (const id of endpoint.optionalServices ?? []) optionalServices.add(canonicalBleUuid(id));
+  const candidateIds = endpoint.profileCandidates?.filter(c => c.service.kind === "exact").map(c => canonicalBleUuid(c.service.value)) ?? [];
+  for (const id of candidateIds) optionalServices.add(id);
   if (endpoint.serviceUuid) {
     optionalServices.add(normalizeUuid(endpoint.serviceUuid));
   }
@@ -337,7 +371,9 @@ export function bleChooserOptions(endpoint: BleEndpoint) {
   } else if (endpoint.serviceUuid) {
     filters.push({ services: [normalizeUuid(endpoint.serviceUuid)] });
   } else {
-    filters.push({ services: [IVT_SERVICE_UUID] }, { services: [FSC_SERVICE_UUID] });
+    for (const id of new Set([IVT_SERVICE_UUID, FSC_SERVICE_UUID, ...candidateIds, ...(endpoint.optionalServices ?? []).map(canonicalBleUuid)])) {
+      filters.push({ services: [id] });
+    }
   }
 
   return {
@@ -353,6 +389,12 @@ export async function openWebBle(
 ): Promise<WebALLBlueChannel> {
   if (!device.gatt) {
     throw new UnsupportedError("Selected Web Bluetooth device does not expose GATT");
+  }
+  for (const value of [endpoint.interChunkDelayMs, endpoint.writeStallTimeoutMs]) {
+    if (value !== undefined && (!Number.isSafeInteger(value) || value < 0 || value > 2147483647)) throw new InvalidArgumentError("Invalid BLE write timing");
+  }
+  if (endpoint.preferredMtu !== undefined && (!Number.isInteger(endpoint.preferredMtu) || endpoint.preferredMtu < 23 || endpoint.preferredMtu > 517)) {
+    throw new InvalidArgumentError("preferredMtu must be an ATT MTU between 23 and 517");
   }
   let server: WebBluetoothGattServer;
   try {
@@ -385,7 +427,8 @@ export async function openWebBle(
   if (endpoint.customFlow !== undefined) createOpts.customFlow = endpoint.customFlow;
 
   try {
-    return await WebALLBlueChannel.create(adapter, createOpts);
+    const channel = await WebALLBlueChannel.create(adapter, createOpts);
+    return withBleCapability(channel, server, adapter.lifetime.signal, adapter.profileInfo(), () => adapter.peerLimit, endpoint.overrideChunkSize);
   } catch (error) {
     await adapter.close().catch(() => {});
     throw mapWebError(error, "Failed to initialize Web Bluetooth channel");
