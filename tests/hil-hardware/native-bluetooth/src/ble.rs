@@ -236,7 +236,7 @@ fn backpressure(channel: &Channel) -> Result {
 }
 
 fn apple_notify(channel: &Channel) -> Result {
-    use allblue_ble::BleReadPolicy;
+    use allblue_ble::{BleReadControl, BleReadMatcher};
 
     let origin = Instant::now();
     let service = Uuid::assigned(0xff00);
@@ -244,66 +244,86 @@ fn apple_notify(channel: &Channel) -> Result {
     let driver = channel
         .driver_as::<BleChannelDriver>()
         .ok_or("BLE driver missing")?;
-    let untagged = driver.begin_read(service, notify, BleReadPolicy::PreserveNotifications);
-    if !matches!(untagged, Err(e) if e.code() == ErrorCode::Unsupported) {
-        return Err("Expected Unsupported for a subscribed read with no discriminator".into());
-    }
-
-    write(channel, b"N0", None, BUDGET, origin).1?;
-    let begin = || {
+    let matcher = BleReadMatcher::new(0, b"R".to_vec(), Some(2))?;
+    let begin = |label, control: &BleReadControl, matcher| {
         println!(
-            "read_attempt t_ms={} utc_ms={}",
+            "read_attempt label={label} t_ms={} utc_ms={}",
             origin.elapsed().as_millis(),
             crate::utc_ms()
         );
-        driver.begin_read(
-            service,
-            notify,
-            BleReadPolicy::MatchResponsePrefix(b"R".to_vec()),
-        )
+        driver.begin_read_with_control(service, notify, matcher, control)
     };
-    let read_deadline = Instant::now() + Duration::from_secs(1);
-    let read = begin()?;
+    let untagged = BleReadControl::new(Instant::now() + WAIT);
+    let outcome = begin("untagged", &untagged, None).and_then(|op| op.wait(WAIT));
+    expect_read_error(outcome, ErrorCode::Unsupported)?;
+
+    write(channel, b"N0", None, BUDGET, origin).1?;
+    let control = BleReadControl::new(Instant::now() + Duration::from_secs(1));
+    let read = begin("R1", &control, Some(matcher.clone()))?;
     if read.wait(Duration::from_millis(50))?.is_some() {
         return Err("Read completed in the first 50 ms slice".into());
     }
     echo(channel, b"N0N1")?;
-    if read
-        .wait(read_deadline.saturating_duration_since(Instant::now()))?
-        .as_deref()
-        != Some(b"R1")
-        || Instant::now() > read_deadline
-    {
+    if read.wait(WAIT)?.as_deref() != Some(b"R1") {
         return Err("Expected tagged R1 on the same read handle".into());
     }
     println!("read_reply value=R1 utc_ms={}", crate::utc_ms());
     write(channel, b"N2", None, BUDGET, origin).1?;
     echo(channel, b"N2")?;
 
-    let abandoned = begin()?;
-    if abandoned.wait(BUDGET)?.is_some() {
-        return Err("The held R2 read should remain pending at its deadline".into());
+    for (reply, note, cancel) in [("R2", b"N3", false), ("R3", b"N4", true)] {
+        let start = Instant::now();
+        let control = BleReadControl::new(start + if cancel { WAIT } else { BUDGET });
+        let read = begin(reply, &control, Some(matcher.clone()))?;
+        let expected = if cancel {
+            echo(channel, note)?;
+            println!("read_cancel label={reply} utc_ms={}", crate::utc_ms());
+            control.cancel();
+            ErrorCode::Cancelled
+        } else {
+            ErrorCode::Timeout
+        };
+        let observed_from = if cancel { Instant::now() } else { start };
+        expect_read_error(read.wait(MARGIN), expected)?;
+        if observed_from.elapsed() > MARGIN {
+            return Err(format!("{reply} exceeded the termination observation bound").into());
+        }
+        let fresh = BleReadControl::new(Instant::now() + BUDGET);
+        let busy =
+            begin("busy-probe", &fresh, Some(matcher.clone())).and_then(|op| op.wait(MARGIN));
+        expect_read_error(busy, ErrorCode::Busy)?;
+        if !cancel {
+            echo(channel, note)?;
+        }
+        // The independently captured reply establishes when the old slot drained.
+        thread::sleep(Duration::from_millis(1200));
+        expect_read_error(read.wait(Duration::ZERO), expected)?;
+        quiet(channel)?;
     }
-    drop(abandoned);
-    if !matches!(begin(), Err(e) if e.code() == ErrorCode::Busy) {
-        return Err("Expected the abandoned read to retain its slot until R2 drains".into());
+
+    let fresh = BleReadControl::new(Instant::now() + WAIT);
+    let read = begin("R4", &fresh, Some(matcher.clone()))?;
+    if read.wait(WAIT)?.as_deref() != Some(b"R4") {
+        return Err("Expected only the fresh R4 reply after the old slots drained".into());
     }
-    echo(channel, b"N3")?;
-    // The documented slot drains the abandoned response before a fresh read.
-    thread::sleep(Duration::from_millis(1200));
-    quiet(channel)?;
-    let fresh = begin()?;
-    if fresh.wait(WAIT)?.as_deref() != Some(b"R3") {
-        return Err("Expected fresh R3 after the abandoned read drained".into());
-    }
-    echo(channel, b"N4")?;
+    echo(channel, b"N5")?;
     quiet(channel)?;
 
-    let pending = begin()?;
-    echo(channel, b"N5")?;
+    let control = BleReadControl::new(Instant::now() + WAIT);
+    let pending = begin("R5", &control, Some(matcher))?;
+    echo(channel, b"N6")?;
     channel.close()?;
-    if !matches!(pending.wait(MARGIN), Err(e) if e.code() == ErrorCode::Disconnected) {
-        return Err("Pending read did not report disconnection".into());
+    expect_read_error(pending.wait(MARGIN), ErrorCode::Disconnected)
+}
+
+fn expect_read_error(
+    outcome: allblue_core::Result<Option<Vec<u8>>>,
+    expected: ErrorCode,
+) -> Result {
+    if matches!(&outcome, Err(error) if error.code() == expected) {
+        println!("read_result code={expected:?} utc_ms={}", crate::utc_ms());
+        Ok(())
+    } else {
+        Err(format!("Expected read result {expected:?}, got {outcome:?}").into())
     }
-    Ok(())
 }

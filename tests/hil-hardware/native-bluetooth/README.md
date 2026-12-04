@@ -1,14 +1,13 @@
 # Native Bluetooth compatibility probes
 
-Run these Rust probes from the [handoff PR](https://github.com/fewensa/allblue/pulls?q=is%3Apr+head%3Afix%2Fbluetooth-ci-handoff)
-checkout. The baseline uses ALLBlue **0.2.4** from source. To test later backend
-changes, use a checkout containing those changes and this harness. Record
-`git rev-parse HEAD` for each run. Use stable Rust and the default native
+Run these Rust probes from the **ALLBlue 0.2.5** integration checkout,
+which includes the opt-in controlled BLE read and WinRT watcher APIs.
+Record `git rev-parse HEAD` for each run. Use stable Rust and the default native
 toolchain (Xcode Command Line Tools on macOS, MSVC Build Tools and Windows SDK
 on Windows).
 
 ```sh
-git fetch origin fix/bluetooth-ci-handoff
+git fetch origin chore/prepare-allblue-0-2-5
 git switch --detach FETCH_HEAD
 git rev-parse HEAD
 rustc -Vv
@@ -40,6 +39,7 @@ fence, and timeline window tests with these commands.
 ```powershell
 cargo test --manifest-path rust/Cargo.toml -p allblue-ble --lib windows_winrt::wait::tests
 cargo test --manifest-path rust/Cargo.toml -p allblue-classic --lib windows_rfcomm
+cargo test --manifest-path rust/Cargo.toml -p allblue-classic --lib backend::windows_discovery
 cargo test --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml --bin windows_classic_probe
 ```
 
@@ -107,16 +107,20 @@ clocks, record the shared event used for alignment and the timing uncertainty.
   If the trace never shows backpressure, adjust the bench's link pacing and
   repeat. Report a trial without observed pressure as inconclusive. The
   separate `peer starvation` control tests IVT protocol credits.
-- **Apple notifications and prefix.** In an exclusively owned CoreBluetooth
-  connection, `PreserveNotifications` should return Unsupported on subscribed
-  FF01 without issuing a read. The fixture uses disjoint `N` notification and
-  `R` read-response prefixes. Check the first ATT Read Request, N1 while the
+- **Apple notifications and controlled reads.** In an exclusively owned
+  CoreBluetooth connection, `begin_read_with_control` with no matcher should
+  return `Unsupported` on subscribed FF01 without issuing a read. The fixture
+  uses a two-byte reply starting with `R` and notifications starting with `N`.
+  Check the first ATT Read Request, N1 while the
   request is pending, R1 after a 50 ms empty wait slice and before 1 s, and N2
   afterward. The application consumes N0, N1 and N2 once in order, and R1 only
   from the read handle. Confirm there were no FF01 CCCD disable/enable writes
-  between subscription and the last notification. The probe also abandons a
-  held R2, checks Busy until that reply drains, checks fresh R3, and closes
-  during a fourth read.
+  between subscription and the last notification. The probe waits through R2's
+  250 ms operation deadline, cancels R3 after its in-flight notification,
+  checks `Busy` until each identifiable late reply drains, and checks that
+  each old handle retains `Timeout` or `Cancelled`. The next read must return
+  only R4. Close during R5 should return `Disconnected`. Confirm the actual
+  native request and late reply in the trace for each interrupted read.
   Record compatibility only for protocols that guarantee the same prefix
   separation. The untagged case remains explicitly unsupported.
 
@@ -132,7 +136,22 @@ pairing, unpairing and name changes. Run these commands in PowerShell.
 cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- classic-live $SavedId paired
 cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- classic-live $SavedId unpaired
 cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- classic-identity $SavedId $PeerMac
+cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- classic-watch $SavedId paired initial
+cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- classic-watch $SavedId unpaired initial
+cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- classic-watch $SavedId paired changes
 ```
+
+The opt-in `classic-watch` uses the 750 ms WinRT watcher and records exact
+IDs, pairing, provenance, callback entry, and application delivery time.
+`initial` includes the initial inventory. `changes` suppresses it, so arrange
+a name or pairing change to exercise the subsequent event path. Missing that
+change within the short window leaves this trial inconclusive. Keep a quiet
+cached control peer and compare its events with the trace. Inspect `Added`,
+`Updated`, and `Removed` for stable IDs across pairing and name changes.
+The host checks callback delivery before cutoff and no further callbacks
+after `stop()`. Initial inventory and later changes can both describe cached
+devices. The incremental API supplies neither SPP service validation nor
+strict fresh inquiry provenance.
 
 Use a single enabled Classic radio so both programs and the trace refer to
 the same controller. The bundled `windows_classic_probe` captures the radio,
@@ -174,7 +193,7 @@ result.
 Run the identity check even if live-only returns Unsupported. It requires
 byte-for-byte echo by both saved ID and legacy MAC and checks the paired
 snapshot's ID. Report connection evidence separately if the snapshot check
-fails. Windows Classic live-only in 0.2.4 returns `Unsupported`, and the default
+fails. The strict live-only `classic-live` probe returns `Unsupported`, and the default
 paired snapshot uses MAC IDs. Record these baseline observations separately
 from the saved-ID and MAC RFCOMM echoes. A radio-in-range or WinRT callback
 by itself cannot prove a fresh inquiry response.

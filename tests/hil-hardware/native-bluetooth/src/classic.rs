@@ -1,10 +1,15 @@
 use crate::Result;
 use allblue_classic::{
-    backend::NativeBackend, config::parse_address, devices, discover_with_options,
-    ClassicChannelDriver, ClassicDiscoveryOptions, ClassicEndpoint, DeviceFilter,
+    backend::{
+        windows_rfcomm::{WindowsClassicDiscoveryOptions, WindowsClassicEvent},
+        NativeBackend,
+    },
+    config::parse_address,
+    devices, discover_with_options, ClassicChannelDriver, ClassicDiscoveryOptions, ClassicEndpoint,
+    DeviceFilter,
 };
 use allblue_core::{DeviceDetail, ErrorCode, WriteMode};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -71,6 +76,73 @@ pub fn live(saved_id: &str, pairing: &str) -> Result {
         return Err(
             "No matching live sighting with the saved ID and pairing state before 750 ms".into(),
         );
+    }
+    Ok(())
+}
+
+pub fn watch(saved_id: &str, pairing: &str, phase: &str) -> Result {
+    validate_id(saved_id)?;
+    let paired = match pairing {
+        "paired" => true,
+        "unpaired" => false,
+        _ => return Err("Pairing must be paired or unpaired".into()),
+    };
+    let include_initial = match phase {
+        "initial" => true,
+        "changes" => false,
+        _ => return Err("Phase must be initial or changes".into()),
+    };
+    let (sender, events) = mpsc::channel();
+    let start = Instant::now();
+    let cutoff = start + WINDOW;
+    let mut options = WindowsClassicDiscoveryOptions::new(cutoff);
+    options.include_initial = include_initial;
+    options.paired_only = paired;
+    println!(
+        "watch_start window_ms=750 pairing={pairing} phase={phase} utc_ms={}",
+        crate::utc_ms()
+    );
+    let scan = NativeBackend.start_incremental_discovery(options, move |event| {
+        let _ = sender.send((Instant::now(), event));
+    })?;
+    thread::sleep(cutoff.saturating_duration_since(Instant::now()));
+    scan.stop();
+    println!("watch_stop t_us={}", start.elapsed().as_micros());
+    let mut matched = false;
+    for (delivered, event) in events.try_iter() {
+        if delivered >= cutoff {
+            return Err("WinRT callback was delivered at or after the cutoff".into());
+        }
+        let event = event?;
+        println!(
+            "watch_event delivered_us={} event={event:?}",
+            (delivered - start).as_micros()
+        );
+        match event {
+            WindowsClassicEvent::Added(observation) | WindowsClassicEvent::Updated(observation) => {
+                let received = observation.received_at;
+                let device = observation.device;
+                println!(
+                    "watch_record received_us={} delivered_us={} id={:?} paired={} provenance={:?}",
+                    received.saturating_duration_since(start).as_micros(),
+                    (delivered - start).as_micros(),
+                    device.id,
+                    device.detail.paired,
+                    observation.provenance
+                );
+                if received >= cutoff || (paired && !device.detail.paired) {
+                    return Err("WinRT record violated the cutoff or pairing filter".into());
+                }
+                matched |= device.id == saved_id && device.detail.paired == paired;
+            }
+            _ => {}
+        }
+    }
+    if events.recv_timeout(Duration::from_millis(1350)).is_ok() {
+        return Err("WinRT callback arrived after stop returned".into());
+    }
+    if !matched {
+        return Err("No matching WinRT watcher record before 750 ms".into());
     }
     Ok(())
 }

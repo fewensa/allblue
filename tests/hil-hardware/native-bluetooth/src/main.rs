@@ -15,6 +15,7 @@ ble-disconnect <ble-id>
 ble-backpressure <ble-id>
 apple-notify <ble-id>
 classic-live <saved-winrt-id> <paired|unpaired>
+classic-watch <saved-winrt-id> <paired|unpaired> <initial|changes>
 classic-identity <saved-winrt-id> <peer-mac>";
 
 fn utc_ms() -> u128 {
@@ -42,6 +43,10 @@ fn run(args: &[String]) -> Result {
         }
         #[cfg(windows)]
         [probe, id, pairing] if probe == "classic-live" => classic::live(id, pairing),
+        #[cfg(windows)]
+        [probe, id, pairing, phase] if probe == "classic-watch" => {
+            classic::watch(id, pairing, phase)
+        }
         #[cfg(windows)]
         [probe, id, mac] if probe == "classic-identity" => classic::identity(id, mac),
         _ => Err("Invalid probe, arguments, or operating system; see --help".into()),
