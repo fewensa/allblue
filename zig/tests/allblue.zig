@@ -310,6 +310,7 @@ test "BLE options preserve size-versioned defaults, ordered selectors and limits
 }
 
 test "MFi capability comes from the native host" {
+    if (std.process.hasEnvVarConstant("ALLBLUE_MFI_FIXTURE")) return error.SkipZigTest;
     const os = @import("builtin").os.tag;
     if (os != .ios) {
         try t.expectError(error.Unsupported, sdk.ALLBlueClassic.showAccessoryPicker(60_000));
@@ -397,4 +398,38 @@ test "access owns prepared Linux descriptor" {
     result.deinit();
     result_owned = false;
     try t.expectEqual(linux.E.BADF, linux.E.init(linux.fcntl(target.android_fd, 1, 0)));
+}
+
+test "MFi fixture selects and opens the exact accessory" {
+    if (!std.process.hasEnvVarConstant("ALLBLUE_MFI_FIXTURE")) return error.SkipZigTest;
+    try t.expectError(error.Cancelled, sdk.ALLBlueClassic.showAccessoryPicker(3_000));
+    {
+        const watch = try sdk.ALLBlueClassic.watchAccessories();
+        defer watch.deinit();
+        defer watch.stop();
+        try sdk.ALLBlueClassic.showAccessoryPicker(3_000);
+        for ([_]bool{ true, false }) |attached| {
+            const event = (try watch.next(t.allocator, true)).?;
+            defer event.deinit(t.allocator);
+            try t.expectEqual(attached, event.attached);
+            try t.expectEqualStrings("73", event.device.id);
+            try t.expectEqualStrings("com.example.meter", std.mem.span(event.device.detail.classic.service_uuids[0]));
+        }
+        const devices = try sdk.ALLBlue.devices(t.allocator, .classic, null);
+        defer sdk.ALLBlue.freeDevices(t.allocator, devices);
+        try t.expectEqual(@as(usize, 1), devices.len);
+        try t.expectEqualStrings("73", devices[0].id);
+        var channel = try sdk.ALLBlue.openWithOptions(.{ .classic = .{
+            .device_id = devices[0].id,
+            .mfi_protocol = "com.example.meter",
+        } }, .{ .interactive = false });
+        defer channel.close();
+        try channel.write("A", .default);
+        var echo: [1]u8 = undefined;
+        try channel.readExact(&echo, 2_000);
+        try t.expectEqualStrings("A", &echo);
+    }
+    const reopened = try sdk.ALLBlueClassic.watchAccessories();
+    defer reopened.deinit();
+    reopened.stop();
 }
