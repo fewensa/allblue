@@ -3,16 +3,48 @@
 
 static void on_submitted(void *ctx) { ++*(int *)ctx; }
 
+/* The result owns every input string and nested binding after the request returns. */
+static void access_open(uint16_t port, allblue_channel_t **out) {
+    char host[] = "127.0.0.1";
+    char local_ip[] = "127.0.0.1";
+    allblue_network_binding_t binding = {0};
+    binding.local_ip = local_ip;
+    allblue_tcp_endpoint_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.host = host;
+    opts.port = port;
+    opts.bind = &binding;
+    allblue_endpoint_t endpoint = {sizeof(endpoint), 5, &opts};
+    allblue_access_request_t request = {sizeof(request), ALLBLUE_ACCESS_OPEN, 0, &endpoint, NULL};
+    allblue_access_result_t *prepared = NULL;
+    assert(allblue_access_status(&request, &prepared) == ALLBLUE_OK);
+    assert(allblue_access_result_status(prepared) == ALLBLUE_ACCESS_READY);
+    allblue_access_result_free(prepared);
+    assert(allblue_request_access(&request, &prepared) == ALLBLUE_OK);
+    assert(allblue_access_result_status(prepared) == ALLBLUE_ACCESS_READY);
+    const allblue_endpoint_t *target = allblue_access_result_endpoint(prepared);
+    assert(target && target->kind == 5);
+    host[0] = local_ip[0] = '9';
+    allblue_open_options_t open = {sizeof(open), 0, NULL};
+    assert(allblue_open_with_options(target, &open, out) == ALLBLUE_OK);
+    allblue_access_result_free(prepared);
+    allblue_open_control_t *control = NULL;
+    assert(allblue_open_control_new(NULL, &control) == ALLBLUE_OK);
+    allblue_open_control_cancel(control);
+    request.control = control;
+    assert(allblue_request_access(&request, &prepared) == ALLBLUE_OK);
+    assert(allblue_access_result_status(prepared) == ALLBLUE_ACCESS_CANCELLED);
+    assert(allblue_access_result_endpoint(prepared) == NULL);
+    allblue_access_result_free(prepared);
+    allblue_open_control_free(control);
+}
+
 static void exchange(int type) {
     uint16_t port;
     peer_fd peer = peer_open(type, &port);
     allblue_channel_t *channel = NULL;
     if (type == SOCK_STREAM) {
-        allblue_tcp_endpoint_t ep = {0};
-        ep.struct_size = sizeof(ep);
-        ep.host = "127.0.0.1";
-        ep.port = port;
-        assert(allblue_open_tcp(&ep, &channel) == ALLBLUE_OK);
+        access_open(port, &channel);
     } else {
         allblue_udp_endpoint_t ep = {0};
         ep.struct_size = sizeof(ep);
