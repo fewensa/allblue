@@ -23,6 +23,14 @@ subprocess.run(["cc", "-shared", "-fPIC", "-std=c11", "-Wall", "-Wextra", "-Werr
 subprocess.run([jvm / "gradlew", "--max-workers=2", "--no-daemon", "-PallbluePublishing",
                 "-p", here, "installDist"], check=True)
 classpath = str(here / "build/install/sdk-contract-jvm/lib/*")
+# Load the BLE fixture in its own JVM so the production loader and callback lifetimes are exercised.
+provider = out / "jvm-ble-provider"
+provider.mkdir()
+subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared",
+                "-I", repo / "c/include", here / "ble_provider.c", (lib / ("liballblue" + suffix)).resolve(),
+                f"-Wl,-rpath,{lib}", "-o", provider / ("liballblue_ffi" + suffix)], check=True)
+subprocess.run(["java", "-Xcheck:jni", "-Dallblue.lib.dir=" + str(provider), "-cp", classpath,
+                "contract.BleFixtureKt"], check=True)
 command = ["java", "-Dcontract.bridge=" + str(bridge), "-cp", classpath, "contract.Runner"]
 for mode in ("jvm-java", "jvm-kotlin"):
     path = out / mode

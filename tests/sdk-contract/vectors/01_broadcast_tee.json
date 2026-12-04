@@ -1,6 +1,12 @@
 {
   "suite": "broadcast_tee",
   "cases": [
+    {"id": "watch_only_beyond_pull_capacity", "steps": [
+      {"op":"open_channel","ring_capacity":1024,"write_mode":"chunked","max_packet_size":64},
+      {"op":"watch_open","id":0},
+      {"op":"assert_watch_burst","id":0,"length":8192},
+      {"op":"watch_close","id":0}
+    ]},
     {"id": "watch_and_read", "steps": [
       {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
       {"op":"watch_open","id":0},

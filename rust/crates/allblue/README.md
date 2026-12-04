@@ -126,6 +126,11 @@ When `Transport::All` is passed to `devices` or `discover`, `allblue` queries ev
 
 ---
 
+## Externally managed connections
+
+Implement `CustomDriver` on your byte driver. Open it with `ALLBlue::open(CustomEndpoint::new(driver.clone()))`.
+Use the supplied `InboundSink` for received bytes, complete datagrams, or a witnessed terminal event. Remove that attachment's sink in `detach`. A borrowed close leaves the external connection available. Set `with_ownership(DriverOwnership::Transferred)` to close it on detach, including a failed attach. Ownership starts when attach is attempted.
+
 ## Usage Examples
 
 ### Snapshot Discovery, `to_endpoint()`, and Broadcast-Tee
@@ -280,3 +285,11 @@ The watcher delivers its current Boolean first. Compatible simultaneous scans
 share one backend until their last result subscription stops. Observing activity
 and reading device snapshots do not start discovery. `Transport::All` observes
 activity across the enabled selectors, including configured network probes.
+
+
+A caller-managed GATT connection can implement `RawBleCapability` and return
+`Some(self)` from `RawDriver::ble_capability`. Open the same borrowed
+`CustomEndpoint`, then use `channel.ble()` for characteristic reads, resolved
+profile, MTU and observable changes. This also works in builds without a
+native BLE backend. The [vendor adapter test](tests/external_gatt.rs) uses
+only the public Rust SDK.

@@ -50,6 +50,25 @@ class ChannelFlowTest {
     }
 
     @Test
+    fun writeIsAdmittedBeforeDispatcherRuns() = kotlinx.coroutines.runBlocking {
+        val tasks = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+        val dispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { tasks.add(block) }
+        }
+        TestLoopback.open().use { raw ->
+            val ch = raw.asCoroutines(dispatcher)
+            val queued = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ch.writeReport(byteArrayOf(1)) }
+            ch.cancelWrites()
+            val later = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ch.write(byteArrayOf(2)) }
+            tasks.remove().run()
+            tasks.remove().run()
+            assertEquals(io.allblue.core.WriteReport.Outcome.CANCELLED, queued.await().outcome())
+            later.await()
+            assertArrayEquals(byteArrayOf(2), raw.readExact(1, java.time.Duration.ofSeconds(2)))
+        }
+    }
+
+    @Test
     fun writeReportRetainsBackendCapabilities() = runTest {
         TestLoopback.open().asCoroutines().use { ch ->
             ch.cancelWrites()
@@ -348,7 +367,7 @@ class ChannelFlowTest {
         assertEquals("PRT-Alpha", discovered[0].name())
         assertEquals(1, stopCount.get())
 
-        val ep = bleEndpoint("AA:BB:CC:DD:EE:01") {
+        val ep: Endpoint = bleEndpoint("AA:BB:CC:DD:EE:01") {
             profile = BleProfile.IVT_FF00
             writeMode = WriteMode.IVT_FF03
             connectTimeout = 5.seconds

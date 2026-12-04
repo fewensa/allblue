@@ -1,9 +1,9 @@
 import { DisconnectedError, PacketTooBigError, UnsupportedError, TimeoutError, type BleChannel, type BleMtu, type GattReadOptions, type BleEndpoint,
-  type ConnectionState, type CustomFlowConfig, type ReadOptions, type SignalOptions, type WatchOptions,
+  type ConnectionState, type DisconnectReason, type CustomFlowConfig, type ReadOptions, type SignalOptions, type WatchOptions,
   type WriteMode, type WriteOptions } from "@allbluex/core";
 import { GattReads, readTarget } from "./gatt-read.js";
 import { call, type MiniAppBleApi, type ValueEvent } from "./host.js";
-import { notifies, uuid, type Handles } from "./profile.js";
+import { noResponse, notifies, uuid, type Handles } from "./profile.js";
 import { Ring, size } from "./ring.js";
 import { router } from "./router.js";
 import { Broadcast, writable } from "./streams.js";
@@ -20,6 +20,8 @@ type Balance = { credits: number; mtu: number | undefined };
 
 export class MiniAppBleChannel implements BleChannel {
   private status: ConnectionState = "connected";
+  private terminal: DisconnectReason | undefined;
+  get disconnectReason() { return this.status === "disconnected" ? this.terminal : undefined; }
   get state() { return this.status; }
   private ring: Ring;
   private data = new Broadcast<Uint8Array>();
@@ -72,6 +74,15 @@ export class MiniAppBleChannel implements BleChannel {
       effectivePayload: this.maxPacketSize,
     };
   }
+  async profileInfo() {
+    this.connected();
+    const h = this.handles;
+    return { serviceUuid: uuid(h.serviceId), writeUuid: uuid(h.write.uuid),
+      ...(h.input && notifies(h.input) && { notifyUuid: uuid(h.input.uuid) }),
+      ...(h.flow && { flowUuid: uuid(h.flow.uuid) }),
+      writeWithResponse: this.ep.writeType === "write" || (this.ep.writeType !== "writeNoResponse"
+        && (h.withResponse ?? this.ep.writeWithResponse ?? !noResponse(h.write))), writeMode: this.mode() };
+  }
   async mtu() { this.connected(); return this.snapshot(); }
   watchMtu({ signal }: SignalOptions = {}) {
     this.connected();
@@ -114,7 +125,10 @@ export class MiniAppBleChannel implements BleChannel {
           const decision = custom.config.parsePacket(packet);
           custom.credits = Math.max(0, custom.credits + (decision.creditDelta ?? 0));
           if (decision.newMtu && Number.isSafeInteger(decision.newMtu) && decision.newMtu > 0) custom.mtu = decision.newMtu;
-        } catch { void this.close().catch(() => {}); }
+        } catch (error) {
+          this.terminal ??= Object.freeze({ kind: "transportError", message: String(error) });
+          void this.close().catch(() => {});
+        }
       }
       this.permits.wake();
     }
@@ -148,7 +162,8 @@ export class MiniAppBleChannel implements BleChannel {
   private async writePacket(chunk: Uint8Array, requested?: MiniAppWriteType) {
     const value = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength && chunk.buffer instanceof ArrayBuffer
       ? chunk.buffer : chunk.slice().buffer;
-    const writeType = requested ?? (this.ep.writeWithResponse === false ? "writeNoResponse" : "omit");
+    const withResponse = this.handles.withResponse ?? this.ep.writeWithResponse;
+    const writeType = requested ?? (withResponse === undefined ? "omit" : withResponse ? "write" : "writeNoResponse");
     await call(this.api, "writeBLECharacteristicValue", {
       ...this.address(this.handles.write.uuid), value, ...(writeType !== "omit" && { writeType }),
     });
@@ -180,6 +195,14 @@ export class MiniAppBleChannel implements BleChannel {
         await this.writePacket(chunk, writeType);
       } catch (error) { if (balance) balance.credits++; throw error; }
       offset += chunk.length;
+      if (offset < bytes.length && this.ep.interChunkDelayMs) {
+        const due = Date.now() + this.ep.interChunkDelayMs;
+        while (Date.now() < due) {
+          this.connected();
+          try { await this.permits.wait(signal, due); }
+          catch (error) { check(signal); if (!(error instanceof TimeoutError)) throw error; }
+        }
+      }
       deadline = Date.now() + stallMs;
     }
   }
@@ -235,6 +258,7 @@ export class MiniAppBleChannel implements BleChannel {
   }
   disconnected() {
     if (this.status === "disconnected") return;
+    this.terminal ??= Object.freeze({ kind: "bluetoothLinkLost" });
     this.status = "disconnected";
     router(this.api).release(this.deviceId);
     this.states.send(this.status);
@@ -248,6 +272,7 @@ export class MiniAppBleChannel implements BleChannel {
   close(): Promise<void> {
     if (this.closing) return this.closing;
     if (this.state === "disconnected") return Promise.resolve();
+    this.terminal ??= Object.freeze({ kind: "localClose" });
     this.status = "disconnecting";
     this.gatt.close();
     this.states.send(this.status);

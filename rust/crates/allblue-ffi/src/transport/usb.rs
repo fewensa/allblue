@@ -32,7 +32,7 @@ fn optional_byte(n: i32) -> Result<Option<u8>> {
     }
 }
 
-pub(super) unsafe fn open(opts: allblue_usb_open_opts_t) -> Result<ChannelHandle> {
+pub(super) unsafe fn endpoint(opts: allblue_usb_open_opts_t) -> Result<UsbEndpoint> {
     let mut ep = UsbEndpoint::default_for(opts.vid, opts.pid);
     // SAFETY: a non-null serial number is borrowed and terminated for the open call.
     ep.serial_number = unsafe { string(opts.serial_number)? };
@@ -65,5 +65,11 @@ pub(super) unsafe fn open(opts: allblue_usb_open_opts_t) -> Result<ChannelHandle
         ep.open_timeout = Duration::from_millis(opts.open_timeout_ms.into());
     }
     ep.channel.ring_capacity = capacity(opts.ring_capacity);
+    Ok(ep)
+}
+
+pub(super) unsafe fn open(opts: allblue_usb_open_opts_t) -> Result<ChannelHandle> {
+    // SAFETY: the caller keeps option pointers live through parsing.
+    let ep = unsafe { endpoint(opts)? };
     allblue_usb::open_usb(ep).map(ChannelHandle::new)
 }

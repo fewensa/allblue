@@ -20,6 +20,10 @@ abstract interface class BleWebGattFlowSupport implements BleWebGattAdapter {
   bool get hasFlowCharacteristic;
 }
 
+abstract interface class BleWebAdvertisementSource {
+  Stream<ALLBlueDevice> watchAdvertisements();
+}
+
 /// Host adapter representing `navigator.bluetooth` device lookup & GATT open.
 abstract interface class BleWebHostAdapter {
   Future<List<ALLBlueDevice>> getDevices();
@@ -41,6 +45,11 @@ final class BleWebDriver implements ALLBlueRuntime {
         'BleWebDriver only handles BleEndpoint, got ${endpoint.runtimeType}',
       );
     }
+    endpoint.validateBleOptions();
+    if (endpoint.preferredMtu != null) {
+      throw const ALLBlueUnsupportedException(
+          'Web Bluetooth provides no ATT MTU request');
+    }
     final adapter = await host.connect(endpoint);
     late final StreamSubscription<Uint8List> dataSub;
     late final StreamSubscription<Uint8List> flowSub;
@@ -59,11 +68,20 @@ final class BleWebDriver implements ALLBlueRuntime {
       wasm: wasm,
       driver: frameDriver,
       ringCapacity: endpoint.ringCapacity,
+      gatt: adapter is BleWebGattOperations
+          ? adapter as BleWebGattOperations
+          : null,
+      interChunkDelay: endpoint.interChunkDelay,
+      writeStallTimeout: endpoint.writeStallTimeout,
+      ivtFallbackOnCreditTimeout: endpoint.ivtFallbackOnCreditTimeout,
       writeMode: endpoint.writeMode == WriteMode.ivtFf03 &&
               adapter is BleWebGattFlowSupport &&
               !adapter.hasFlowCharacteristic
           ? WriteMode.chunked
-          : endpoint.writeMode,
+          : endpoint.writeMode == WriteMode.defaultMode &&
+                  adapter is BleWebGattOperations
+              ? (adapter as BleWebGattOperations).profile.writeMode
+              : endpoint.writeMode,
       overrideChunkSize: endpoint.overrideChunkSize,
       initialCustomFlow: endpoint.customFlow,
     );
@@ -97,11 +115,18 @@ final class BleWebDriver implements ALLBlueRuntime {
     Transport transport = Transport.all,
     DeviceFilter? filter,
     int queueCapacity = 256,
-  }) async* {
-    final snapshot = await devices(transport: transport, filter: filter);
-    for (final dev in snapshot) {
-      yield dev;
+  }) {
+    if (transport != Transport.all && transport != Transport.ble) {
+      return const Stream.empty();
     }
+    final source = host;
+    if (source is BleWebAdvertisementSource) {
+      final stream =
+          (source as BleWebAdvertisementSource).watchAdvertisements();
+      return filter == null ? stream : stream.where(filter);
+    }
+    return Stream.fromFuture(devices(transport: transport, filter: filter))
+        .expand((rows) => rows);
   }
 }
 

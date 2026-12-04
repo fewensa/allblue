@@ -1,14 +1,15 @@
 import 'dart:ffi';
-import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
 import '../device.dart';
 import '../transport.dart';
 import 'bindings.dart';
+import 'ble_advertisement.dart';
 
 /// Marshals a borrowed C `allblue_device_t` struct into an immutable Dart value.
-ALLBlueDevice marshalNativeDevice(AllblueDeviceNative native) {
+ALLBlueDevice marshalNativeDevice(Pointer<AllblueDeviceNative> device) {
+  final native = device.ref;
   final id = native.id == nullptr ? '' : native.id.toDartString();
   final name = native.name == nullptr ? null : native.name.toDartString();
   final transport = Transport.fromCode(native.transport);
@@ -20,20 +21,7 @@ ALLBlueDevice marshalNativeDevice(AllblueDeviceNative native) {
   final DeviceDetail detail;
   switch (transport) {
     case Transport.ble:
-      final manufacturerData = <(int, Uint8List)>[];
-      if (native.manufacturerData != nullptr &&
-          native.manufacturerDataLen > 0) {
-        final copy = Uint8List.fromList(
-          native.manufacturerData.asTypedList(native.manufacturerDataLen),
-        );
-        manufacturerData.add((native.manufacturerCompanyId, copy));
-      }
-      detail = BleDetail(
-        rssi: native.rssi,
-        connectable: native.connectable != 0,
-        serviceUuids: uuids,
-        manufacturerData: List.unmodifiable(manufacturerData),
-      );
+      detail = readBleAdvertisement(device, uuids);
     case Transport.classic:
       final sppUuids = <String>[];
       final mfiProtocols = <String>[];

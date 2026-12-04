@@ -2,6 +2,7 @@
 library;
 
 export 'src/allblue_api.dart';
+export 'src/ble_channel.dart';
 export 'src/channel.dart';
 export 'src/connection_state.dart';
 export 'src/device.dart';
@@ -11,6 +12,9 @@ export 'src/net.dart';
 export 'src/net_info.dart';
 export 'src/options.dart';
 export 'src/open_retry.dart' show OpenRetry, OpenCancelToken, HostOpenScope;
+export 'src/platform/ble_state_stub.dart'
+    if (dart.library.ffi) 'src/native/ble_observer.dart'
+    show nativeBleAdapterState, nativeBleAdapterChanges;
 export 'src/platform/custom_loopback_stub.dart'
     if (dart.library.ffi) 'src/native/custom_loopback.dart'
     show CustomLoopbackChannel;

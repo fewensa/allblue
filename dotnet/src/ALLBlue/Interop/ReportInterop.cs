@@ -43,7 +43,7 @@ internal static unsafe class ReportInterop
         catch (Exception ex) { submission.Error = ex; }
     }
 
-    internal static WriteReport Write(SafeChannelHandle channel, ReadOnlySpan<byte> bytes, Action? callback, WriteMode mode)
+    internal static WriteReport Write(SafeChannelHandle channel, ReadOnlySpan<byte> bytes, Action? callback, WriteMode mode, PreparedWrite? ticket = null)
     {
         var state = callback == null ? null : new Submission(callback);
         GCHandle pin = state == null ? default : GCHandle.Alloc(state);
@@ -51,8 +51,13 @@ internal static unsafe class ReportInterop
         {
             var report = new ReportInfo { Size = (uint)sizeof(ReportInfo) };
             fixed (byte* data = bytes)
-                Errors.Check(Native.Report(channel, data, (nuint)bytes.Length, mode,
-                    state == null ? null : &Submitted, GCHandle.ToIntPtr(pin), ref report));
+            {
+                delegate* unmanaged[Cdecl]<nint, void> submitted = state == null ? null : &Submitted;
+                int status = ticket == null
+                    ? Native.Report(channel, data, (nuint)bytes.Length, mode, submitted, GCHandle.ToIntPtr(pin), ref report)
+                    : Native.PreparedReport(ticket, data, (nuint)bytes.Length, mode, submitted, GCHandle.ToIntPtr(pin), ref report);
+                Errors.Check(status);
+            }
             return new(report.Outcome, report.Confirmation, report.Confirmed,
                 report.SubmittedUnknown == nuint.MaxValue ? null : report.SubmittedUnknown,
                 report.Unsubmitted, report.ObservesSubmission != 0,

@@ -4,6 +4,13 @@ import type { Endpoint } from "./endpoints.js";
 import type { CustomFlowConfig, WriteMode } from "./flow.js";
 
 export type ConnectionState = "connecting" | "connected" | "disconnecting" | "disconnected";
+export type DisconnectKind = "localClose" | "deviceRemoved" | "bluetoothLinkLost" | "networkLost"
+  | "peerClosed" | "transportError" | "unknown";
+export interface DisconnectReason {
+  readonly kind: DisconnectKind;
+  readonly status?: number;
+  readonly message?: string;
+}
 export interface SignalOptions { signal?: AbortSignal }
 export interface ClassicDiscoveryOptions { includeCached?: boolean }
 export interface DeviceOptions extends AccessOptions {
@@ -27,6 +34,7 @@ export interface Packet {
 }
 export interface ALLBlueChannel extends AsyncDisposable {
   readonly state: ConnectionState;
+  readonly disconnectReason?: DisconnectReason | undefined;
   readonly maxPacketSize: number;
   readonly writable: WritableStream<Uint8Array>;
   write(data: Uint8Array, options?: WriteOptions): Promise<void>;

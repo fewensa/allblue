@@ -1,27 +1,27 @@
 namespace AllBlue;
 
 // An async iterator cannot be disposed while MoveNextAsync is outstanding.
-internal sealed class StateWatch(ALLBlueChannel channel, CancellationToken token)
-    : IAsyncEnumerable<ConnectionState>
+internal sealed class CancellableWatch<T>(Func<CancellationToken, IAsyncEnumerable<T>> watch, CancellationToken token)
+    : IAsyncEnumerable<T>
 {
-    public IAsyncEnumerator<ConnectionState> GetAsyncEnumerator(CancellationToken cancellationToken = default)
-        => new Enumerator(channel, token, cancellationToken);
+    public IAsyncEnumerator<T> GetAsyncEnumerator(CancellationToken cancellationToken = default)
+        => new Enumerator(watch, token, cancellationToken);
 
-    private sealed class Enumerator : IAsyncEnumerator<ConnectionState>
+    private sealed class Enumerator : IAsyncEnumerator<T>
     {
         private readonly object gate = new();
         private readonly CancellationTokenSource stop;
-        private readonly IAsyncEnumerator<ConnectionState> inner;
+        private readonly IAsyncEnumerator<T> inner;
         private Task<bool> pending = Task.FromResult(false);
         private Task? disposing;
 
-        internal Enumerator(ALLBlueChannel channel, CancellationToken first, CancellationToken second)
+        internal Enumerator(Func<CancellationToken, IAsyncEnumerable<T>> watch, CancellationToken first, CancellationToken second)
         {
             stop = CancellationTokenSource.CreateLinkedTokenSource(first, second);
-            inner = channel.StateChanges(stop.Token).GetAsyncEnumerator();
+            inner = watch(stop.Token).GetAsyncEnumerator();
         }
 
-        public ConnectionState Current => inner.Current;
+        public T Current => inner.Current;
         public ValueTask<bool> MoveNextAsync()
         {
             lock (gate)

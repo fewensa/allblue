@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:ffi/ffi.dart';
 
 import '../endpoint.dart';
+import '../exception.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
 import 'worker_isolate.dart';
@@ -13,6 +14,12 @@ Future<int> runOpenBle(
   BleEndpoint endpoint, {
   int? customFlowParseAddress,
 }) async {
+  endpoint.validateBleOptions();
+  final preferredMtu = endpoint.preferredMtu ?? 0;
+  final stallMs = endpoint.writeStallTimeout?.inMilliseconds ?? 0;
+  final fallback = endpoint.ivtFallbackOnCreditTimeout;
+  final candidates = List<BleProfileCandidate>.of(endpoint.profileCandidates);
+  final delayMs = endpoint.interChunkDelay.inMilliseconds;
   final deviceId = endpoint.deviceId;
   final profile = endpoint.profile.code;
   final order = endpoint.serviceSelectionOrder.index;
@@ -61,7 +68,37 @@ Future<int> runOpenBle(
           )
           ..userData = nullptr;
       }
+      Pointer<NativeBleCandidate> rows = nullptr;
+      if (candidates.isNotEmpty || delayMs != 0) {
+        if (!lib.library.providesSymbol('allblue_ble_profile_info')) {
+          throw const ALLBlueUnsupportedException(
+              'Native library lacks BLE profile selection and pacing');
+        }
+      }
+      if (candidates.isNotEmpty) {
+        rows = calloc<NativeBleCandidate>(candidates.length);
+        allocated.add(rows);
+        void selector(NativeBleUuidMatch out, BleUuidMatch? value) {
+          if (value == null) return;
+          out.kind = value.kind.index;
+          out.value = allocStr(value.value);
+        }
+
+        for (var i = 0; i < candidates.length; i++) {
+          final c = candidates[i];
+          selector(rows[i].service, c.service);
+          selector(rows[i].write, c.write);
+          selector(rows[i].notify, c.notify);
+          selector(rows[i].flow, c.flow);
+        }
+      }
       opts.ref
+        ..preferredMtu = preferredMtu
+        ..writeStallTimeout = stallMs
+        ..ivtFallback = fallback ? 1 : 0
+        ..candidates = rows
+        ..candidateCount = candidates.length
+        ..interChunkDelayMs = delayMs
         ..structSize = sizeOf<AllblueBleOpenOpts>()
         ..deviceId = allocStr(deviceId)
         ..serviceSelectionOrder = order

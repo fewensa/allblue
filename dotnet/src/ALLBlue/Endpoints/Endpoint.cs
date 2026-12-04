@@ -19,6 +19,11 @@ public sealed record BleEndpoint(string DeviceId, BleProfile Profile = BleProfil
     string? FlowUuid = null, bool? WriteWithResponse = null, WriteMode WriteMode = WriteMode.Default,
     nuint OverrideChunkSize = 0, CustomFlowConfig? CustomFlow = null, TimeSpan ConnectTimeout = default) : Endpoint
 {
+    public ushort? PreferredMtu { get; init; }
+    public TimeSpan WriteStallTimeout { get; init; }
+    public bool IvtFallbackOnCreditTimeout { get; init; }
+    public IReadOnlyList<BleProfileCandidate> ProfileCandidates { get; init; } = [];
+    public TimeSpan InterChunkDelay { get; init; }
     public BleServiceSelectionOrder ServiceSelectionOrder { get; init; }
 }
 
