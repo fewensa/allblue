@@ -7,12 +7,17 @@
 
 namespace allblue {
 enum class Transport { All, Ble, Classic, Usb, Serial, Net };
+struct BleManufacturerRecord { uint16_t company_id; std::vector<uint8_t> data; };
 struct BleDetail {
     int16_t rssi;
     bool connectable;
     uint16_t manufacturer_company_id;
     std::vector<uint8_t> manufacturer_data;
     std::vector<std::string> service_uuids;
+    std::optional<std::string> local_name{}, address{};
+    std::optional<int16_t> tx_power_dbm{};
+    std::unordered_map<std::string, std::vector<uint8_t>> service_data{};
+    std::vector<BleManufacturerRecord> manufacturer_records{};
 };
 struct ClassicDetail { int16_t rssi; bool paired; std::vector<std::string> service_uuids; };
 using UsbInterfaceDescriptor = allblue_usb_interface_t;
@@ -85,6 +90,27 @@ inline ALLBlueDevice device_from_native(const allblue_device_t& raw) {
         BleDetail ble{raw.rssi, raw.connectable != 0, raw.manufacturer_company_id, {}, std::move(services)};
         if (raw.manufacturer_data_len)
             ble.manufacturer_data.assign(raw.manufacturer_data, raw.manufacturer_data + raw.manufacturer_data_len);
+        allblue_ble_advertisement_t ad{};
+        if (allblue_device_ble_advertisement(&raw, &ad) == ALLBLUE_OK) {
+            ble.local_name = optional_string(ad.metadata.local_name);
+            ble.address = optional_string(ad.address);
+            if (ad.metadata.has_tx_power_level) ble.tx_power_dbm = ad.metadata.tx_power_level;
+            for (size_t i = 0; i < ad.metadata.service_data_count; ++i) {
+                allblue_ble_service_data_t entry{};
+                if (allblue_device_ble_service_data(&raw, i, &entry) == ALLBLUE_OK) {
+                    auto& bytes = ble.service_data[std::string(entry.uuid, entry.uuid_len)];
+                    if (entry.data_len) bytes.assign(entry.data, entry.data + entry.data_len);
+                }
+            }
+            for (size_t i = 0; i < ad.manufacturer_record_count; ++i) {
+                allblue_ble_manufacturer_record_t r{};
+                if (allblue_device_ble_manufacturer_record(&raw, i, &r) == ALLBLUE_OK) {
+                    BleManufacturerRecord record{r.company_id, {}};
+                    if (r.data_len) record.data.assign(r.data, r.data + r.data_len);
+                    ble.manufacturer_records.push_back(std::move(record));
+                }
+            }
+        }
         d.detail = std::move(ble);
     }
     return d;
@@ -116,6 +142,8 @@ public:
             auto h = std::make_shared<detail::ChannelHandle>();
             auto result = std::visit([&](auto& endpoint) { return endpoint.open(&h->raw, h->flow); }, ep);
             if (!result.ok()) return result.error();
+            const auto* custom = std::get_if<CustomEndpoint>(&ep);
+            h->is_ble = std::holds_alternative<BleEndpoint>(ep) || (custom && custom->has_ble());
             return Channel(std::move(h));
         });
     }

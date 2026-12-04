@@ -16,18 +16,46 @@ inline const char* borrowed(const std::string& value) {
 }
 }
 
+struct BleUuidMatch {
+    enum class Kind { Exact, Prefix, Pattern };
+    Kind kind;
+    std::string value;
+    static BleUuidMatch exact(std::string v) { return {Kind::Exact, std::move(v)}; }
+    static BleUuidMatch prefix(std::string v) { return {Kind::Prefix, std::move(v)}; }
+    static BleUuidMatch pattern(std::string v) { return {Kind::Pattern, std::move(v)}; }
+};
+struct BleProfileCandidate {
+    BleUuidMatch service, write;
+    std::optional<BleUuidMatch> notify{}, flow{};
+};
+
 class BleEndpoint {
     friend class ALLBlue;
     std::string id_, service_, write_, notify_, flow_uuid_;
     std::optional<CustomFlowConfig> flow_;
     allblue_ble_open_opts_t opts_{};
-    detail::Milliseconds timeout_{0};
+    detail::Milliseconds timeout_{0}, stall_{0}, delay_{0};
+    std::vector<BleProfileCandidate> candidates_;
 
     Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>& flow) const {
         auto opts = opts_;
         opts.struct_size = sizeof(opts);
         if (!detail::valid_timeout(timeout_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid open timeout");
         opts.connect_timeout_ms = static_cast<uint32_t>(timeout_.count());
+        if (!detail::valid_timeout(stall_) || !detail::valid_timeout(delay_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid BLE write timing");
+        opts.write_stall_timeout_ms = static_cast<uint32_t>(stall_.count());
+        opts.inter_chunk_delay_ms = static_cast<uint32_t>(delay_.count());
+        std::vector<allblue_ble_profile_candidate_t> candidates;
+        auto native = [](const BleUuidMatch& s) { return allblue_ble_uuid_match_t{static_cast<int32_t>(s.kind), s.value.c_str()}; };
+        for (const auto& c : candidates_) {
+            if (c.service.value.find('\0') != std::string::npos || c.write.value.find('\0') != std::string::npos ||
+                (c.notify && c.notify->value.find('\0') != std::string::npos) || (c.flow && c.flow->value.find('\0') != std::string::npos))
+                return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Embedded NUL in UUID selector");
+            candidates.push_back({native(c.service), native(c.write), c.notify ? native(*c.notify) : allblue_ble_uuid_match_t{},
+                c.flow ? native(*c.flow) : allblue_ble_uuid_match_t{}});
+        }
+        opts.profile_candidates = candidates.data();
+        opts.profile_candidate_count = candidates.size();
         opts.device_id = id_.c_str();
         opts.service_uuid = detail::borrowed(service_);
         opts.write_uuid = detail::borrowed(write_);
@@ -42,6 +70,10 @@ class BleEndpoint {
     }
 public:
     explicit BleEndpoint(std::string id) : id_(std::move(id)) { opts_.write_with_response = -1; }
+    BleEndpoint& profile_candidates(std::vector<BleProfileCandidate> value) { candidates_ = std::move(value); return *this; }
+    BleEndpoint& inter_chunk_delay(detail::Milliseconds value) { delay_ = value; return *this; }
+    BleEndpoint& write_stall_timeout(detail::Milliseconds value) { stall_ = value; return *this; }
+    BleEndpoint& ivt_fallback_on_credit_timeout(bool value) { opts_.ivt_fallback_on_credit_timeout = value; return *this; }
     BleEndpoint& preferred_mtu(uint16_t mtu) { opts_.preferred_mtu = mtu; return *this; }
     BleEndpoint& service_selection_order(BleServiceSelectionOrder order) { opts_.service_selection_order = static_cast<size_t>(order); return *this; }
     BleEndpoint& profile(BleProfile value) { opts_.profile = static_cast<int32_t>(value); return *this; }
@@ -175,6 +207,10 @@ class CustomEndpoint {
     size_t capacity_;
     WriteMode mode_;
     DriverOwnership ownership_;
+    bool has_ble() const noexcept {
+        auto* v2 = std::get_if<allblue_custom_driver_v2_t>(&table_);
+        return v2 && v2->gatt;
+    }
     Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
         if (const auto* legacy = std::get_if<allblue_custom_driver_vtable_t>(&table_))
             return detail::checked(allblue_open_custom(legacy, capacity_, static_cast<int32_t>(mode_), out));
