@@ -347,12 +347,38 @@ fn written(count: usize, expected: usize) -> HidResult<usize> {
 }
 
 impl Transport for Linux {
+    fn output_capabilities(&self) -> crate::HidOutputCapabilities {
+        crate::HidOutputCapabilities {
+            confirmation: crate::HidWriteConfirmation::OsAccepted,
+            observes_submission: true,
+        }
+    }
+
     fn output(&self, id: u8, data: &[u8]) -> HidResult<usize> {
         let raw = frame(self.layout.numbered, id, data, self.layout.max_bytes[1])?;
         let n = (&*self.file)
             .write(&raw)
             .map_err(|e| device_error(e.into()))?;
         written(n, raw.len())
+    }
+    fn output_tracked(
+        &self,
+        id: u8,
+        data: &[u8],
+        op: &mut crate::HidOutputControl<'_>,
+    ) -> HidResult<usize> {
+        let raw = frame(self.layout.numbered, id, data, self.layout.max_bytes[1])?;
+        op.attempting()?;
+        let n = (&*self.file)
+            .write(&raw)
+            .map_err(|e| device_error(e.into()))?;
+        if n == raw.len() {
+            op.submitted();
+        }
+        if n == 0 {
+            return Err(HidError::new(HidErrorCode::Io, "Empty HID output transfer"));
+        }
+        Ok(n - 1)
     }
     fn send_feature(&self, id: u8, data: &[u8]) -> HidResult<()> {
         let mut raw = frame(self.layout.numbered, id, data, self.layout.max_bytes[2])?;

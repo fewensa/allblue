@@ -17,6 +17,22 @@ pub struct allblue_hid_custom_vtable_t {
     pub get_feature: Option<extern "C" fn(*mut c_void, u8, *mut u8, usize, *mut usize) -> i32>,
     pub destroy: Option<extern "C" fn(*mut c_void)>,
 }
+pub type allblue_hid_prepared_write_t = crate::output::PreparedHidWrite;
+pub type allblue_hid_submitted_fn = Option<extern "C" fn(*mut c_void)>;
+
+#[repr(C)]
+pub struct allblue_hid_write_report_t {
+    pub struct_size: u32,
+    pub outcome: i32,
+    pub confirmation: i32,
+    pub status: allblue_hid_status_t,
+    pub confirmed_bytes: usize,
+    /// SIZE_MAX when the number submitted with uncertain delivery is unobservable.
+    pub submitted_unknown_bytes: usize,
+    pub unsubmitted_bytes: usize,
+    pub observes_submission: u8,
+}
+
 pub type allblue_hid_device_t = crate::device::Device;
 pub type allblue_hid_watcher_t = crate::watch::ReportQueue;
 pub type allblue_hid_watch_report_fn = Option<extern "C" fn(u8, *const u8, usize, *mut c_void)>;

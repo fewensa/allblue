@@ -5,6 +5,10 @@ mod device;
 mod discovery;
 pub use discovery::HidDiscoveryStateWatcher;
 mod info;
+mod output;
+pub use output::{
+    HidOutputCapabilities, HidOutputControl, HidPreparedWrite, HidWriteConfirmation, HidWriteReport,
+};
 mod report_queue;
 mod watcher;
 

@@ -1,3 +1,4 @@
+pub const DiscoveryStateWatcher = @import("discovery_state.zig").DiscoveryStateWatcher;
 pub const ALLBlueHidDevice = @import("device.zig").ALLBlueHidDevice;
 pub const ALLBlueHidInfo = @import("device.zig").ALLBlueHidInfo;
 pub const HidWatchSubscription = @import("device.zig").HidWatchSubscription;
