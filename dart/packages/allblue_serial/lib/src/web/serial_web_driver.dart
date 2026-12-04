@@ -50,6 +50,8 @@ final class SerialWebDriver implements ALLBlueRuntime {
         },
       ),
       ringCapacity: endpoint.ringCapacity,
+      trackedDriver:
+          adapter is FrameWriteDriver ? adapter as FrameWriteDriver : null,
     );
 
     readSub = adapter.readableChunks.listen(channel.pushInboundData);
