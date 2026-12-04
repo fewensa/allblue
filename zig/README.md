@@ -430,6 +430,8 @@ values. Keep that value to read it after closing the channel. Calling the
 method on UDP returns `error.Unsupported`, and after close it returns
 `error.Disconnected`.
 
+A HID arrival subscription exposes `try subscription.checkStatus()` to retrieve a terminal provider error before cancelling the subscription.
+
 ### HID discovery activity
 
 The standalone HID watcher supports blocking and polling reads. Stop it to wake a reader and release it after the reader returns.

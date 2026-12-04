@@ -93,6 +93,13 @@ pub const ALLBlueHidInfo = struct {
 
 pub const DiscoverSubscription = struct {
     raw: ?*c.allblue_hid_discoverer_t,
+
+    /// Reports a terminal provider failure. Call before cancellation on the subscription's owner.
+    pub fn checkStatus(self: DiscoverSubscription) Error!void {
+        const handle = self.raw orelse return error.Cancelled;
+        try check(c.allblue_hid_discover_status(handle));
+    }
+
     pub fn cancel(self: *DiscoverSubscription) void {
         const handle = self.raw orelse return;
         self.raw = null;

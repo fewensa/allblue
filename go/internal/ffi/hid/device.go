@@ -80,16 +80,6 @@ func Devices() ([]Info, error) {
 	return out, nil
 }
 
-func Discover(fn func(Info)) (func(), error) {
-	h := cgo.NewHandle(fn)
-	var p *C.allblue_hid_discoverer_t
-	if err := call(func() C.int32_t { return C.discover(C.uintptr_t(h), &p) }); err != nil {
-		h.Delete()
-		return nil, err
-	}
-	return func() { C.allblue_hid_discover_stop(p); h.Delete() }, nil
-}
-
 func Open(id string) (*Device, error) {
 	if id == "" || strings.ContainsRune(id, 0) {
 		return nil, model.ErrInvalidArg
