@@ -40,6 +40,7 @@ pub struct allblue_tcp_endpoint_t {
     pub bind: *const allblue_network_binding_t,
     pub read_buffer_capacity: usize,
     pub overflow_policy: usize,
+    pub wifi: *const allblue_wifi_config_t,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -52,6 +53,7 @@ pub struct allblue_udp_endpoint_t {
     pub broadcast: u8,
     pub multicast_group: *const c_char,
     pub bind: *const allblue_network_binding_t,
+    pub wifi: *const allblue_wifi_config_t,
 }
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -138,19 +140,14 @@ pub type allblue_wifi_scan_fn =
     Option<extern "C" fn(*const allblue_wifi_access_point_t, *mut c_void)>;
 pub type allblue_wifi_info_fn = Option<extern "C" fn(*const allblue_wifi_info_t, *mut c_void)>;
 
-macro_rules! versioned_option {
-    ($t:ty) => {
-        // SAFETY: the C layout starts with size; every field permits a zero bit pattern.
-        unsafe impl Versioned for $t {
-            const V1_SIZE: usize = size_of::<Self>();
-        }
-    };
-}
 // SAFETY: v1 ended at the binding pointer.
 unsafe impl Versioned for allblue_tcp_endpoint_t {
     const V1_SIZE: usize = std::mem::offset_of!(Self, read_buffer_capacity);
 }
-versioned_option!(allblue_udp_endpoint_t);
+// SAFETY: v1 ended at the binding pointer; absent trailing options are zero-filled.
+unsafe impl Versioned for allblue_udp_endpoint_t {
+    const V1_SIZE: usize = std::mem::offset_of!(Self, wifi);
+}
 // SAFETY: v1 ended immediately after the destination pointer. Missing fields are zero.
 unsafe impl Versioned for allblue_net_discovery_options_t {
     const V1_SIZE: usize = std::mem::offset_of!(Self, repeat_responses);

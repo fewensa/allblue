@@ -1,4 +1,5 @@
 export interface MiniAppHostApi {
+  canIUse?(feature: string): boolean;
   getDeviceInfo?(): { platform?: string };
   getSystemInfoSync?(): { platform?: string };
 }
@@ -16,16 +17,19 @@ export interface HostSocket {
   offClose?(listener: () => void): void;
   close(): void;
 }
-export interface TcpSocket extends HostSocket {
+export interface WifiSocketBinding {
   bindWifi?(options: { BSSID: string }): void | PromiseLike<void>;
   onBindWifi?(listener: () => void): void;
   offBindWifi?(listener: () => void): void;
+}
+export interface TcpSocket extends HostSocket, WifiSocketBinding {
   onConnect(listener: () => void): void;
   offConnect?(listener: () => void): void;
   connect(options: { address: string; port: number; bindWifi?: boolean; timeout?: number }): void | PromiseLike<void>;
   write(data: ArrayBuffer): void;
 }
-export interface UdpSocket extends HostSocket {
+/** Optional Wi-Fi binding is an adapter capability. Standard wx UDP sockets only bind a port. */
+export interface UdpSocket extends HostSocket, WifiSocketBinding {
   bind(port?: number): number;
   setBroadcast?(enabled: boolean): void;
   send(options: { address: string; port: number; message: ArrayBuffer }): void;
@@ -67,6 +71,8 @@ type WifiCalls = {
   }) => unknown;
 };
 export interface MiniAppWifiApi extends MiniAppHostApi, WifiCalls {
+  onWifiConnected?(listener: (event: WifiResult) => void): void;
+  offWifiConnected?(listener: (event: WifiResult) => void): void;
   onGetWifiList?(listener: (event: WifiList) => void): void;
   offGetWifiList?(listener: (event: WifiList) => void): void;
 }

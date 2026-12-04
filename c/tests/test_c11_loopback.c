@@ -61,7 +61,10 @@ static void external_driver(int32_t ownership, int fail_attach) {
     assert(d.detached == 1 && d.closed == (size_t)(ownership == ALLBLUE_DRIVER_TRANSFERRED) && d.destroyed == 1);
 }
 
+#include "ble_fixture.h"
+
 int main(void) {
+    test_ble_fixture();
     custom_gatt();
     struct loopback_driver d = {0};
     allblue_custom_driver_vtable_t table = loopback_table(&d);

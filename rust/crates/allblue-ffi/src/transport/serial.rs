@@ -5,16 +5,21 @@ use allblue_serial::{
     StopBits,
 };
 
-fn desktop() -> Result<&'static dyn SerialBackend> {
+fn platform_backend() -> Result<&'static dyn SerialBackend> {
     #[cfg(windows)]
     {
         Ok(&allblue_serial::backend::WindowsComBackend)
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
     {
         Ok(&allblue_serial::backend::UnixTermiosBackend)
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android"
+    )))]
     {
         Err(unsupported())
     }
@@ -22,7 +27,7 @@ fn desktop() -> Result<&'static dyn SerialBackend> {
 
 pub(super) const HOOKS: Hooks = Hooks {
     snapshot: || allblue_serial::devices(None),
-    start: |sink| desktop()?.watch_ports(sink),
+    start: |sink| platform_backend()?.watch_ports(sink),
 };
 
 pub(super) unsafe fn endpoint(opts: allblue_serial_open_opts_t) -> Result<SerialEndpoint> {
@@ -73,6 +78,6 @@ pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHan
         if ep.android_fd.is_some() {
             return Err(unsupported());
         }
-        SerialChannelDriver::open(desktop()?, ep).map(ChannelHandle::new)
+        SerialChannelDriver::open(platform_backend()?, ep).map(ChannelHandle::new)
     }
 }

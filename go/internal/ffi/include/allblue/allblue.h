@@ -363,6 +363,19 @@ typedef struct allblue_net_detail_t {
   size_t raw_probe_length;
 } allblue_net_detail_t;
 
+typedef struct allblue_wifi_config_t {
+  uint32_t struct_size;
+  const char *ssid;
+  uint8_t match_prefix;
+  // A zero-initialized configuration requests a temporary association.
+  uint8_t persistent;
+  // An allblue_wifi_security_t value. Unsupported networks cannot be joined.
+  int32_t security;
+  const char *passphrase;
+  uint32_t timeout_ms;
+  const struct allblue_wifi_cancellation_t *cancellation;
+} allblue_wifi_config_t;
+
 typedef struct allblue_tcp_endpoint_t {
   uint32_t struct_size;
   const char *host;
@@ -379,6 +392,7 @@ typedef struct allblue_tcp_endpoint_t {
   const struct allblue_network_binding_t *bind;
   size_t read_buffer_capacity;
   size_t overflow_policy;
+  const struct allblue_wifi_config_t *wifi;
 } allblue_tcp_endpoint_t;
 
 typedef struct allblue_udp_endpoint_t {
@@ -390,6 +404,7 @@ typedef struct allblue_udp_endpoint_t {
   uint8_t broadcast;
   const char *multicast_group;
   const struct allblue_network_binding_t *bind;
+  const struct allblue_wifi_config_t *wifi;
 } allblue_udp_endpoint_t;
 
 typedef struct allblue_udp_probe_t {
@@ -591,19 +606,6 @@ typedef struct allblue_wifi_info_t {
 typedef void (*allblue_wifi_scan_fn)(const struct allblue_wifi_access_point_t*, void*);
 
 typedef void (*allblue_wifi_info_fn)(const struct allblue_wifi_info_t*, void*);
-
-typedef struct allblue_wifi_config_t {
-  uint32_t struct_size;
-  const char *ssid;
-  uint8_t match_prefix;
-  // A zero-initialized configuration requests a temporary association.
-  uint8_t persistent;
-  // An allblue_wifi_security_t value. Unsupported networks cannot be joined.
-  int32_t security;
-  const char *passphrase;
-  uint32_t timeout_ms;
-  const struct allblue_wifi_cancellation_t *cancellation;
-} allblue_wifi_config_t;
 
 #ifdef __cplusplus
 extern "C" {

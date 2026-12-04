@@ -119,6 +119,11 @@ pub(crate) fn bound_socket(
         #[cfg(windows)]
         if b.interface_index.is_some() || b.interface_name.is_some() {
             let interface = crate::discovery::interfaces::selected(b, addr.is_ipv4())?;
+            let index = interface
+                .binding
+                .interface_index
+                .ok_or(invalid("Missing interface index"))?;
+            select_windows_interface(&s, index, addr.is_ipv4())?;
             local = interface.binding.local_ip;
         }
     }
@@ -137,6 +142,34 @@ pub(crate) fn bound_socket(
     s.set_nonblocking(true)?;
     Ok(s)
 }
+#[cfg(windows)]
+fn select_windows_interface(socket: &Socket, index: u32, v4: bool) -> io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{
+        setsockopt, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, IP_UNICAST_IF, SOCKET_ERROR,
+    };
+    // Winsock takes the IPv4 interface index in network byte order and the IPv6 index in host byte order.
+    let (level, option, value) = if v4 {
+        (IPPROTO_IP, IP_UNICAST_IF, index.to_be())
+    } else {
+        (IPPROTO_IPV6, IPV6_UNICAST_IF, index)
+    };
+    // SAFETY: socket owns a live SOCKET and the DWORD remains readable for the call.
+    if unsafe {
+        setsockopt(
+            socket.as_raw_socket() as _,
+            level,
+            option,
+            std::ptr::from_ref(&value).cast(),
+            size_of::<u32>() as _,
+        )
+    } == SOCKET_ERROR
+    {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 pub(crate) fn tcp(ep: &TcpEndpoint) -> io::Result<Socket> {
     let start = Instant::now();
     let mut last = invalid("No matching TCP address");

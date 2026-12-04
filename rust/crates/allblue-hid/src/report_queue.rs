@@ -37,7 +37,7 @@ impl<T> Queue<T> {
         })
     }
 
-    fn enqueue(&self, item: T) -> Option<Waker> {
+    pub(crate) fn enqueue(&self, item: T) -> Option<Waker> {
         let waker = {
             let mut s = lock(&self.state);
             if s.terminal.is_some() {
@@ -66,8 +66,17 @@ impl<T> Queue<T> {
         }
     }
 
+    pub(crate) fn stop(&self) {
+        self.finish(HidError::disconnected(), true);
+    }
     pub(crate) fn close(&self, err: HidError) {
+        self.finish(err, false);
+    }
+    fn finish(&self, err: HidError, discard: bool) {
         let mut s = lock(&self.state);
+        if discard {
+            s.items.clear();
+        }
         s.terminal.get_or_insert(err);
         let waker = s.waker.take();
         drop(s);
@@ -114,6 +123,10 @@ impl<T> Queue<T> {
             .terminal
             .clone()
             .unwrap_or_else(|| HidError::new(HidErrorCode::Timeout, "HID read timed out")))
+    }
+
+    pub(crate) fn terminal_error(&self) -> Option<HidError> {
+        lock(&self.state).terminal.clone()
     }
 
     pub(crate) fn poll(&self, cx: &Context<'_>) -> Poll<Option<T>> {
