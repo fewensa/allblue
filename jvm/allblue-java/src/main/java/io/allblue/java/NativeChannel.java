@@ -118,10 +118,19 @@ class NativeChannel implements ALLBlueChannel {
     private WriteReport progress(long ticket, byte[] data, ByteBuffer direct, int offset, int length,
                                  WriteMode mode, Runnable onSubmitted) {
         Objects.requireNonNull(mode);
+        return progress(length, onSubmitted, (h, submitted, fields) ->
+                CoreNative.writeProgress(h, ticket, data, direct, offset, length, mode.code(), submitted, fields));
+    }
+
+    private interface ReportCall {
+        byte[] run(long channel, Events submitted, long[] fields);
+    }
+
+    private WriteReport progress(int length, Runnable onSubmitted, ReportCall call) {
         Submitted submitted = onSubmitted == null ? null : new Submitted(onSubmitted);
         WriteReport report = handle.inspect(h -> {
             long[] fields = new long[7];
-            byte[] message = CoreNative.writeProgress(h, ticket, data, direct, offset, length, mode.code(), submitted, fields);
+            byte[] message = call.run(h, submitted, fields);
             ALLBlueException error = fields[2] == 0 ? null : ALLBlueException.fromStatus((int)fields[2],
                     message == null ? "Write failed" : new String(message, java.nio.charset.StandardCharsets.UTF_8));
             return new WriteReport(WriteReport.Outcome.values()[(int)fields[0]],
@@ -131,6 +140,31 @@ class NativeChannel implements ALLBlueChannel {
                 0, 0L, length, false, new ALLBlueException.Disconnected("Channel closed")));
         if (submitted != null && submitted.delivery != null) submitted.delivery.join();
         return report;
+    }
+
+    private WriteReport targeted(long ticket, byte[] data, WriteMode mode, Boolean response, String uuid,
+                                 Runnable onSubmitted) {
+        Objects.requireNonNull(mode);
+        return progress(data.length, onSubmitted, (h, submitted, fields) -> CoreNative.targetedWriteProgress(h,
+                ticket, data, Net.utf8(uuid), response == null ? -1 : (response ? 1 : 0), mode.code(), submitted, fields));
+    }
+
+    @Override public WriteReport writeReport(byte[] data, WriteMode mode, Boolean response, String uuid,
+                                             Runnable onSubmitted) {
+        return targeted(0, data, mode, response, uuid, onSubmitted);
+    }
+    @Override public CompletableFuture<WriteReport> writeReportAsync(byte[] data, WriteMode mode, Boolean response,
+            String uuid, Runnable onSubmitted, Executor executor) {
+        return enqueue(executor, ticket -> targeted(ticket, data, mode, response, uuid, onSubmitted));
+    }
+    @Override public CompletableFuture<Void> writeAsync(byte[] data, WriteMode mode, Boolean response, String uuid,
+                                                        Executor executor) {
+        if (!CoreNative.supportsTargetedReports()) return ALLBlueChannel.super.writeAsync(data, mode, response, uuid, executor);
+        return enqueue(executor, ticket -> {
+            WriteReport result = targeted(ticket, data, mode, response, uuid, null);
+            if (result.error() != null) throw result.error();
+            return null;
+        });
     }
 
     @Override public void cancelWrites() {

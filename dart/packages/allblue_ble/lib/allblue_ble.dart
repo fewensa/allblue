@@ -25,6 +25,7 @@ export 'package:allblue_core/allblue_core.dart'
         BleUuidMatchKind,
         BleProfileCandidate,
         BleCharacteristicWriting,
+        BleCharacteristicReports,
         BleServiceSelectionOrder,
         BleProfile,
         ConnectionState,

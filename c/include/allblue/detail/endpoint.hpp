@@ -37,7 +37,7 @@ class BleEndpoint {
     detail::Milliseconds timeout_{0}, stall_{0}, delay_{0};
     std::vector<BleProfileCandidate> candidates_;
 
-    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>& flow) const {
+    Result<void> with_options(std::unique_ptr<detail::FlowBox>& flow, const detail::EndpointOperation& operation) const {
         auto opts = opts_;
         opts.struct_size = sizeof(opts);
         if (!detail::valid_timeout(timeout_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid open timeout");
@@ -66,7 +66,7 @@ class BleEndpoint {
             flow = std::make_unique<detail::FlowBox>(*flow_);
             opts.custom_flow = &flow->native;
         }
-        return detail::checked(allblue_open_ble(&opts, out));
+        return operation({sizeof(allblue_endpoint_t), 1, &opts});
     }
 public:
     explicit BleEndpoint(std::string id) : id_(std::move(id)) { opts_.write_with_response = -1; }
@@ -98,7 +98,7 @@ class ClassicEndpoint {
     allblue_classic_open_opts_t opts_{};
     detail::Milliseconds timeout_{0};
 
-    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+    Result<void> with_options(std::unique_ptr<detail::FlowBox>&, const detail::EndpointOperation& operation) const {
         auto opts = opts_;
         opts.struct_size = sizeof(opts);
         if (!detail::valid_timeout(timeout_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid open timeout");
@@ -106,7 +106,7 @@ class ClassicEndpoint {
         opts.device_id = id_.c_str();
         opts.spp_uuid = detail::borrowed(uuid_);
         opts.mfi_protocol = detail::borrowed(protocol_);
-        return detail::checked(allblue_open_classic(&opts, out));
+        return operation({sizeof(allblue_endpoint_t), 2, &opts});
     }
 public:
     explicit ClassicEndpoint(std::string id) : id_(std::move(id)) { opts_.secure = 1; }
@@ -130,14 +130,14 @@ class UsbEndpoint {
     allblue_usb_open_opts_t opts_{};
     detail::Milliseconds timeout_{0};
 
-    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+    Result<void> with_options(std::unique_ptr<detail::FlowBox>&, const detail::EndpointOperation& operation) const {
         auto opts = opts_;
         opts.struct_size = sizeof(opts);
         if (!detail::valid_timeout(timeout_)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid open timeout");
         opts.open_timeout_ms = static_cast<uint32_t>(timeout_.count());
         opts.device_id = detail::borrowed(id_);
         opts.serial_number = detail::borrowed(serial_);
-        return detail::checked(allblue_open_usb(&opts, out));
+        return operation({sizeof(allblue_endpoint_t), 3, &opts});
     }
 public:
     UsbEndpoint(uint16_t vid, uint16_t pid) {
@@ -176,11 +176,11 @@ class SerialEndpoint {
     std::string path_;
     allblue_serial_open_opts_t opts_{};
 
-    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+    Result<void> with_options(std::unique_ptr<detail::FlowBox>&, const detail::EndpointOperation& operation) const {
         auto opts = opts_;
         opts.struct_size = sizeof(opts);
         opts.path = path_.c_str();
-        return detail::checked(allblue_open_serial(&opts, out));
+        return operation({sizeof(allblue_endpoint_t), 4, &opts});
     }
 public:
     explicit SerialEndpoint(std::string path, uint32_t baud = 115200) : path_(std::move(path)) {

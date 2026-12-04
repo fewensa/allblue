@@ -203,3 +203,29 @@ iOS restricts Bluetooth Classic byte streams to Apple MFi-certified hardware via
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### MFi commissioning
+
+Declare the protocol in `UISupportedExternalAccessoryProtocols`. Subscribe before
+opening the iOS picker. Native macOS also supports accessory observations.
+
+```dart
+final updates = ALLBlueClassic.watchAccessories().listen((event) {
+  updateAccessory(event.device.id, event.attached);
+});
+try {
+  await ALLBlueClassic.showAccessoryPicker();
+  final devices = await ALLBlueClassic.devices();
+  final peer = devices.singleWhere((device) => device.id == selectedId);
+  final channel = await ALLBlueClassic.open(
+    ClassicEndpoint(deviceId: peer.id, mfiProtocol: declaredMfiProtocol),
+  );
+  try {
+    await channel.write(payload);
+  } finally {
+    await channel.close();
+  }
+} finally {
+  await updates.cancel();
+}
+```

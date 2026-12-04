@@ -152,6 +152,26 @@ impl BleConnection for Connection {
     fn is_write_ready(&self) -> bool {
         self.session.state.ready.load(Ordering::Acquire)
     }
+    fn write_capabilities(&self, property: WritePropertyMode) -> allblue_core::WriteCapabilities {
+        crate::write_interrupt::capabilities(property)
+    }
+    fn write_tracked(
+        &self,
+        s: Uuid,
+        c: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+        cancellation: &allblue_core::WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        self.session.central.write_tracked(
+            self.handle(s, c)?,
+            property == WritePropertyMode::WithResponse,
+            packet,
+            cancellation,
+            submitted,
+        )
+    }
     fn controlled_write_mtu(&self) -> Option<usize> {
         Some(self.mtu.load(Ordering::Acquire))
     }

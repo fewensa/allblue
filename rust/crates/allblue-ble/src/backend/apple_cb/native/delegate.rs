@@ -336,6 +336,7 @@ impl Delegate {
             unsafe {
                 peripheral.writeValue_forCharacteristic_type(&payload, &characteristic, kind)
             };
+            write.completion.handed_off();
             if !write.response {
                 write.completion.finish(Ok(write.data.len()));
             }

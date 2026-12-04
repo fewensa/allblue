@@ -118,14 +118,14 @@ impl BleBackend for AndroidJniBackend {
             native::connect(handle, &normalized, preferred.unwrap_or(517).clamp(23, 517))
         {
             session_registry().remove(handle);
-            state.close(err.clone());
+            state.fail(err.clone());
             return Err(err);
         }
         let services = match state.wait(Some(deadline), |p| p.connected.take()) {
             Ok(services) => services,
             Err(err) => {
                 session_registry().remove(handle);
-                state.close(err.clone());
+                state.fail(err.clone());
                 native::close_connection(handle);
                 return Err(err);
             }
@@ -258,7 +258,10 @@ impl BleConnection for AndroidBleConnection {
     fn close(&self) -> Result<()> {
         if !self.closed.swap(true, Ordering::AcqRel) {
             session_registry().remove(self.handle);
-            self.state.close(disconnected());
+            self.state.close(
+                disconnected(),
+                allblue_core::DisconnectReason::new(allblue_core::DisconnectKind::LocalClose),
+            );
             native::close_connection(self.handle);
         }
         Ok(())
