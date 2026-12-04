@@ -429,4 +429,10 @@ allblue_status_t allblue_device_ble_advertisement(const struct allblue_device_t 
 allblue_status_t allblue_device_ble_manufacturer_record(const struct allblue_device_t *device, size_t index, struct allblue_ble_manufacturer_record_t *out);
 
 void allblue_discovery_state_free(allblue_discovery_state_watcher_t *watcher);
+struct allblue_accessory_watcher;
+allblue_status_t allblue_classic_show_accessory_picker(uint32_t timeout_ms);
+allblue_status_t allblue_classic_watch_accessories(struct allblue_accessory_watcher **out);
+allblue_status_t allblue_classic_accessory_next(const struct allblue_accessory_watcher *, uint8_t wait, uint8_t *attached, allblue_device_t **device);
+void allblue_classic_accessory_stop(const struct allblue_accessory_watcher *);
+void allblue_classic_accessory_free(struct allblue_accessory_watcher *);
 """)

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fewensa/allblue/go/ble"
+	"github.com/fewensa/allblue/go/classic"
 	"github.com/fewensa/allblue/go/internal/ffi"
 	"github.com/fewensa/allblue/go/internal/model"
 	"github.com/fewensa/allblue/go/serial"
@@ -50,6 +51,8 @@ func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
 			e.CustomFlow = &flow
 			ep = e
 		}
+	case classic.Endpoint:
+		ep = model.ClassicOptions(e)
 	case usb.Endpoint:
 		if e.AndroidFD != nil {
 			fd := *e.AndroidFD

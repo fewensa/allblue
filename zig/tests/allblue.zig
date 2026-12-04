@@ -308,3 +308,13 @@ test "BLE options preserve size-versioned defaults, ordered selectors and limits
     defer other.close();
     try t.expect(other.asBle() == null);
 }
+
+test "MFi capability comes from the native host" {
+    const os = @import("builtin").os.tag;
+    if (os != .ios) {
+        try t.expectError(error.Unsupported, sdk.ALLBlueClassic.showAccessoryPicker(60_000));
+    }
+    if (os != .ios and os != .macos) {
+        try t.expectError(error.Unsupported, sdk.ALLBlueClassic.watchAccessories());
+    }
+}

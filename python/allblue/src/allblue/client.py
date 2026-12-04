@@ -6,7 +6,7 @@ from typing import Any, Callable, overload
 
 from ._cdefs import ffi
 from ._loader import native
-from . import ble
+from . import ble, classic
 from .ble import AsyncBleChannel, BleChannel
 from .channel import AsyncChannel, Channel, open_cancellable, _flow, _milliseconds
 from .discovery_state import is_discovering, watch_discovery_state
@@ -91,6 +91,7 @@ def _discovered(item: Any, ctx: Any) -> None:
 
 class ALLBlue:
     ble = ble
+    classic = classic
     is_discovering = staticmethod(is_discovering)
     watch_discovery_state = staticmethod(watch_discovery_state)
 
