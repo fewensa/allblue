@@ -42,6 +42,26 @@ final class _FakeUsbDeviceAdapter
   }
 }
 
+final class _TrackedUsbDevice extends _FakeUsbDeviceAdapter
+    implements FrameWriteDriver {
+  _TrackedUsbDevice() : super(maxPacketSize: 2);
+
+  @override
+  WriteConfirmation get confirmation => WriteConfirmation.osAccepted;
+
+  int frames = 0;
+  @override
+  Future<int> sendTrackedFrame(
+      Uint8List bytes, void Function() submitted) async {
+    submitted();
+    await transferOut(bytes);
+    if (++frames == 2) {
+      throw const FrameWriteFailure(1, ALLBlueIoException('partial transfer'));
+    }
+    return bytes.length;
+  }
+}
+
 final class _FakeUsbHost implements UsbWebHostAdapter {
   _FakeUsbHost(this._devices, this._adapter);
 
@@ -64,6 +84,31 @@ final class _FakeUsbHost implements UsbWebHostAdapter {
 }
 
 void main() {
+  test('write reports the confirmed prefix and final frame submission',
+      () async {
+    final adapter = _TrackedUsbDevice();
+    final host = _FakeUsbHost([], adapter);
+    addTearDown(host.close);
+    final driver = UsbWebDriver(wasm: UsbInMemoryWasmAbi(), host: host);
+    final channel = await driver.open(const UsbEndpoint(vid: 1, pid: 2));
+    addTearDown(channel.close);
+    final events = <String>[];
+    final result = await channel.writeReport(Uint8List(4),
+        onSubmitted: () => events.add('submitted'));
+    events.add('final');
+    expect(events, ['submitted', 'final']);
+    expect([
+      result.outcome,
+      result.confirmedBytes,
+      result.submittedUnknownBytes,
+      result.unsubmittedBytes
+    ], [
+      WriteOutcome.failure,
+      3,
+      1,
+      0
+    ]);
+  });
   test(
       'device removal is visible in the first terminal event and survives close',
       () async {

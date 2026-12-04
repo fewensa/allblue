@@ -9,6 +9,12 @@ public final class CoreNative {
 
     public static native long open(int transport, byte[][] text, int[] options, Events flow,
                                    int credits, int mtu);
+    public static native long openControlled(int transport, byte[][] text, int[] options, Events flow,
+                                   int credits, int mtu, long control, boolean interactive);
+    public static native long openControl(long attempts, long delayMs, long timeoutMs);
+    public static native long openRemaining(long control);
+    public static native void cancelOpen(long control);
+    public static native void freeOpen(long control);
     public static native long loopback();
     public static native void pushFlow(long channel, byte[] packet);
     public static native long usbWatchHotplug();
@@ -27,6 +33,9 @@ public final class CoreNative {
     public static native int transfer(long channel, int operation, byte[] array, ByteBuffer direct,
                                       int offset, int length, long timeout, int mode);
     public static native void writeCharacteristic(long channel, byte[] data, byte[] uuid, int response, int mode);
+    public static native boolean supportsTargetedReports();
+    public static native byte[] targetedWriteProgress(long channel, long ticket, byte[] payload, byte[] uuid,
+                                                      int response, int mode, Events submitted, long[] fields);
     public static native long prepareWrite(long channel);
     public static native void freePrepared(long ticket);
     public static native byte[] writeProgress(long channel, long ticket, byte[] payload, ByteBuffer direct,

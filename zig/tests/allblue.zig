@@ -309,6 +309,16 @@ test "BLE options preserve size-versioned defaults, ordered selectors and limits
     try t.expect(other.asBle() == null);
 }
 
+test "MFi capability comes from the native host" {
+    const os = @import("builtin").os.tag;
+    if (os != .ios) {
+        try t.expectError(error.Unsupported, sdk.ALLBlueClassic.showAccessoryPicker(60_000));
+    }
+    if (os != .ios and os != .macos) {
+        try t.expectError(error.Unsupported, sdk.ALLBlueClassic.watchAccessories());
+    }
+}
+
 test "bounded open validates its policy before using the target" {
     const ep: sdk.Endpoint = .{ .tcp = .{
         .host = "127.0.0.1",

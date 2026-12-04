@@ -8,7 +8,7 @@ from typing import Any, Callable, overload
 from ._cdefs import ffi
 from ._loader import native
 from .access import access_status, access_status_async, request_access, request_access_async
-from . import ble
+from . import ble, classic
 from .ble import AsyncBleChannel, BleChannel
 from .channel import AsyncChannel, Channel, open_cancellable, _flow, _milliseconds
 from .discovery_state import is_discovering, watch_discovery_state
@@ -147,6 +147,7 @@ class ALLBlue:
     access_status_async = staticmethod(access_status_async)
     request_access = staticmethod(request_access)
     request_access_async = staticmethod(request_access_async)
+    classic = classic
     is_discovering = staticmethod(is_discovering)
     watch_discovery_state = staticmethod(watch_discovery_state)
 

@@ -131,18 +131,18 @@ fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) A
         .open, .select => |ep| ep,
         .pair => |ep| .{ .classic = ep },
     };
+    var raw_request = std.mem.zeroes(c.allblue_access_request_t);
+    raw_request.struct_size = @sizeOf(c.allblue_access_request_t);
+    raw_request.operation = switch (request) {
+        .discover => 1,
+        .open => 2,
+        .select => 3,
+        .pair => 4,
+    };
+    raw_request.transport = if (request == .discover) @intFromEnum(request.discover) else 0;
+    raw_request.control = if (options.control) |control| control.raw else null;
     const call: Call = .{
-        .request = .{
-            .struct_size = @sizeOf(c.allblue_access_request_t),
-            .operation = switch (request) {
-                .discover => 1,
-                .open => 2,
-                .select => 3,
-                .pair => 4,
-            },
-            .transport = if (request == .discover) @intFromEnum(request.discover) else 0,
-            .control = if (options.control) |control| control.raw else null,
-        },
+        .request = raw_request,
         .interactive = interactive,
         .kind = &kind,
         .result = &raw,

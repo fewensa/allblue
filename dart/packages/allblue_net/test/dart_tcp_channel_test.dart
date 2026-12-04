@@ -46,7 +46,12 @@ void main() {
     expect(channel.socket.setOption(SocketOption.tcpNoDelay, true), isTrue);
     final tapped = channel.watch().first.timeout(wait);
     final read = channel.readExact(3, timeout: wait);
-    await channel.write(Uint8List.fromList([1, 2]));
+    var submitted = false;
+    final report = await channel.writeReport(Uint8List.fromList([1, 2]),
+        onSubmitted: () => submitted = true);
+    expect(submitted, isTrue);
+    expect([report.confirmation, report.confirmedBytes, report.outcome],
+        [WriteConfirmation.osAccepted, 2, WriteOutcome.success]);
     expect(await peer.first.timeout(wait), [1, 2]);
     peer.add([3, 4, 5]);
     await peer.flush();

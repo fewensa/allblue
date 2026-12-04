@@ -2,7 +2,7 @@ from .access import (
     AccessOperation, AccessRequest, AccessResult, AccessStatus,
     access_status, access_status_async, request_access, request_access_async,
 )
-from . import ble
+from . import ble, classic
 from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
 from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
 from .net_types import (
@@ -119,6 +119,7 @@ __all__ = [
     "AccessOperation", "AccessRequest", "AccessResult", "AccessStatus",
     "access_status", "access_status_async", "request_access", "request_access_async",
     "DisconnectKind", "DisconnectReason", "WriteConfirmation", "WriteOutcome", "WriteReport",
+    "classic",
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",

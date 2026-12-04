@@ -103,6 +103,20 @@ HidInputReport reply = await hid.ReadInputReportAsync(maxBytes: 64, TimeSpan.Fro
 Console.WriteLine($"Report 0x{reply.ReportId:X2} ({reply.Data.Length} bytes)");
 ```
 
+Use an output report when a cancellation or short write needs byte counts.
+
+```csharp
+var result = await hid.WriteReportAsync(0x01, payload, onSubmitted: ShowSubmitted);
+Console.WriteLine($"{result.Outcome}: {result.ConfirmedBytes} payload bytes at {result.Confirmation}");
+```
+
+A cancellation handler can call `hid.CancelWrites()` while the write is pending.
+It covers output writes already admitted on this device. Input, feature and
+later output reports remain independent. Counts exclude the report ID and
+platform padding. A null `SubmittedUnknownBytes` means the backend cannot
+measure how many bytes reached submission. Check `ObservesSubmission` to see
+whether a whole-report submission callback is possible.
+
 ### Live Hotplug Discovery & Continuous `WatchInputReportsAsync`
 
 ```csharp

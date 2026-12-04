@@ -22,14 +22,18 @@ internal static unsafe partial class Native
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial void DevicesFree(HidInfo* list, nuint count);
 
-    [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_discover")]
+    [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_discover_watcher_open")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial int Discover(nint filter, delegate* unmanaged[Cdecl]<HidInfo*, nint, void> notify,
-        nint context, out nint discoverer);
+    internal static partial int DiscoveryWatcherOpen(nuint capacity, delegate* unmanaged[Cdecl]<nint, void> notify,
+        nint context, out nint watcher);
 
-    [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_discover_stop")]
+    [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_discover_watcher_try_next")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial void DiscoverStop(nint discoverer);
+    internal static partial int DiscoveryWatcherNext(SafeDiscovererHandle watcher, out HidInfo* info);
+
+    [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_discover_watcher_close")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial void DiscoveryWatcherClose(nint watcher);
 
     [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_open", StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -54,10 +58,6 @@ internal static unsafe partial class Native
     [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_free")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial void Free(nint device);
-
-    [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_write_output_report")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial int Write(SafeHidHandle device, byte id, byte* bytes, nuint length, out nuint written);
 
     [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_read_input_report")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

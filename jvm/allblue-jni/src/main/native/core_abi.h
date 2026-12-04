@@ -4,6 +4,11 @@
 #include <allblue/allblue.h>
 
 typedef struct {
+    allblue_status_t (*open_with_options)(const allblue_endpoint_t *, const allblue_open_options_t *, allblue_channel_t **);
+    allblue_status_t (*open_control_new)(const allblue_open_retry_t *, allblue_open_control_t **);
+    allblue_status_t (*open_control_remaining)(const allblue_open_control_t *, uint32_t *);
+    void (*open_control_cancel)(const allblue_open_control_t *);
+    void (*open_control_free)(allblue_open_control_t *);
     uint32_t (*abi_version)(void);
     const char * (*last_error_message)(void);
     allblue_status_t (*channel_set_custom_flow)(allblue_channel_t *ch, const struct allblue_custom_flow_t *flow);
@@ -76,6 +81,8 @@ typedef struct {
     allblue_status_t (*wifi_session_close)(allblue_wifi_session_t *);
     allblue_status_t (*channel_watch_packet_details)(allblue_channel_t *ch, allblue_packet_detail_fn cb, void *user_data, uint64_t *out_watch_id);
     allblue_status_t (*channel_terminal_error)(const allblue_channel_t *ch);
+    allblue_status_t (*ble_prepared_write_report)(const allblue_prepared_write_t *, const char *, int32_t, int32_t,
+            const uint8_t *, size_t, allblue_write_submitted_fn, void *, allblue_write_report_t *);
     allblue_status_t (*ble_write_characteristic)(allblue_channel_t *ch, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len);
     allblue_status_t (*discover_classic)(uint8_t include_cached, allblue_doorbell_fn complete, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
     const char *(*net_service_instance_name)(const struct allblue_net_detail_t *detail);

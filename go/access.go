@@ -8,6 +8,7 @@ import (
 
 	"github.com/fewensa/allblue/go/classic"
 	"github.com/fewensa/allblue/go/internal/ffi"
+	"github.com/fewensa/allblue/go/internal/model"
 )
 
 type AccessOperation int32
@@ -112,6 +113,9 @@ func evaluateAccess(ctx context.Context, request AccessRequest, interactive bool
 		if err != nil {
 			return AccessResult{}, err
 		}
+		if value, ok := ep.(classic.Endpoint); ok {
+			ep = model.ClassicOptions(value)
+		}
 		request.Endpoint = ep
 	}
 	var retry *ffi.Retry
@@ -128,6 +132,9 @@ func evaluateAccess(ctx context.Context, request AccessRequest, interactive bool
 	}
 	defer control.Free()
 	outcome, err := ffi.EvaluateAccess(int32(request.Operation), request.Transport, request.Endpoint, control, interactive)
+	if target, ok := outcome.Endpoint.(model.ClassicOptions); ok {
+		outcome.Endpoint = classic.Endpoint(target)
+	}
 	result := AccessResult{Status: AccessState(outcome.State), Endpoint: outcome.Endpoint, descriptor: outcome.Descriptor}
 	if state := accessContextState(ctx); state != AccessReady {
 		_ = result.Close()

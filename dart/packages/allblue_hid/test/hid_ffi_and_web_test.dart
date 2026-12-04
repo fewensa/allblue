@@ -98,6 +98,32 @@ void main() {
   });
 
   group('Native liballblue_hid FFI loopback (allblue_hid_open_custom)', () {
+    test('prepared output preserves the admitted cutoff and report selector',
+        () async {
+      final dev = await CustomHidLoopbackDevice.open();
+      addTearDown(dev.close);
+      var submitted = 0;
+      final writes = List.generate(
+          2,
+          (i) =>
+              dev.writeReport(i, Uint8List(4), onSubmitted: () => submitted++));
+      await dev.cancelWrites();
+      final reports = await Future.wait(writes);
+      for (final r in reports) {
+        expect([r.outcome, r.confirmedBytes, r.unsubmittedBytes],
+            [HidWriteOutcome.cancelled, 0, 4]);
+        expect(r.confirmation, HidWriteConfirmation.driverAccepted);
+        expect(r.observesSubmission, isFalse);
+      }
+      final fresh = await dev.writeReport(42, Uint8List.fromList([42, 9]),
+          onSubmitted: () => submitted++);
+      expect(fresh.outcome, HidWriteOutcome.success);
+      expect(fresh.confirmedBytes, 2);
+      expect(dev.recordedOutputs.last.$1, 42);
+      expect(dev.recordedOutputs.last.$2, [42, 9]);
+      expect(submitted, 0);
+    });
+
     test(
         'enforces Report ID 0 (unnumbered) vs Report ID 2 (numbered) across '
         'output, input, feature, and Broadcast-Tee watchInputReports',

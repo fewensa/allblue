@@ -41,6 +41,27 @@ HID report I/O uses the standalone companion.
 | Direct access to a single low-level OS backend trait (`BleBackend`, `UsbTransportBackend`, etc.) | [`allblue-ble`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-ble), [`allblue-classic`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-classic), [`allblue-usb`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-usb), [`allblue-serial`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-serial) |
 | Discrete `[report_id + payload]` HID Input, Output, and Feature reports | [`allblue-hid`](https://github.com/fewensa/allblue/tree/main/rust/crates/allblue-hid) *(standalone companion crate)* |
 
+### Android app permissions from Rust or C
+
+Package the ALLBlue Android host classes from `platforms/android`. In your
+application's `onCreate`, call `ALLBlueAndroidHost.initialize(this)` and
+`System.loadLibrary("allblue")`. When your activity becomes the foreground host,
+call `ALLBlueAndroidHost.setCurrentActivity(this)`. Clear it with
+`setCurrentActivity(null)` when that activity detaches. Flutter performs host
+registration through its plugin.
+
+Declare the permissions used by your transports in the application's manifest.
+On Android 12 and later, BLE scan requires `BLUETOOTH_SCAN`, connecting requires
+`BLUETOOTH_CONNECT`, and Classic discovery uses both. On Android 6–11,
+declare legacy Bluetooth permissions and fine location for discovery.
+
+From a worker thread, use `ALLBlue::access_status(AccessRequest::open(endpoint))`
+or C's `allblue_access_status` for a silent check. On a user action, invoke
+`request_access` or `allblue_request_access` on a worker thread. The registered
+activity displays the system permission dialog. A ready result supplies the
+endpoint for a subsequent noninteractive open. Activity detachment cancels its
+pending requests.
+
 ### Safety & Runtime Guarantees
 
 - **`#![forbid(unsafe_code)]`** at the crate root, with `clippy::unwrap_used = "deny"` and `clippy::expect_used = "deny"`.

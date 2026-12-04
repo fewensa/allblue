@@ -43,7 +43,6 @@ import (
 	"os"
 	"unsafe"
 
-	"github.com/fewensa/allblue/go/classic"
 	"github.com/fewensa/allblue/go/internal/model"
 	"github.com/fewensa/allblue/go/serial"
 	"github.com/fewensa/allblue/go/usb"
@@ -100,7 +99,7 @@ func resolveAccess(ep model.Endpoint, opts unsafe.Pointer) (model.Endpoint, *os.
 	case model.BleEndpoint:
 		target.DeviceID = C.GoString((*C.allblue_ble_open_opts_t)(opts).device_id)
 		return target, nil, nil
-	case classic.Endpoint:
+	case model.ClassicOptions:
 		raw := (*C.allblue_classic_open_opts_t)(opts)
 		target.DeviceID, target.MFiProtocol = C.GoString(raw.device_id), C.GoString(raw.mfi_protocol)
 		return target, nil, nil

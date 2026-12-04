@@ -169,6 +169,11 @@ type Pool = Mutex<Weak<Association>>;
 static RADIO: Pool = Mutex::new(Weak::new());
 
 fn join(cfg: WifiHotspotConfig, interactive: bool) -> Result<WifiHotspotSession> {
+    #[cfg(target_os = "android")]
+    if let Some(session) = platform::borrow(&cfg.ssid)? {
+        return Ok(session);
+    }
+    #[cfg(not(target_os = "android"))]
     if let Some(info) = platform::matching(&cfg.ssid)? {
         return Ok(WifiHotspotSession::new(info, || Ok(())));
     }

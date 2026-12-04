@@ -7,6 +7,7 @@ const Driver = struct {
     closes: usize = 0,
     detaches: usize = 0,
     fail_attach: bool = false,
+    attach_delay_ns: u64 = 0,
     cancel_on_attach: ?sdk.OpenControl = null,
     fail_write: bool = false,
     reads: usize = 0,
@@ -20,6 +21,7 @@ const Driver = struct {
     fn attach(ctx: *anyopaque, sink: *sdk.CustomSink) sdk.Error!void {
         const d = from(ctx);
         d.sink = sink;
+        if (d.attach_delay_ns != 0) std.Thread.sleep(d.attach_delay_ns);
         if (d.cancel_on_attach) |control| control.cancel();
         if (d.fail_attach) return error.Busy;
     }
@@ -228,6 +230,19 @@ test "cancel during custom attach disposes late handle and preserves ownership" 
         try t.expectError(error.Cancelled, sdk.open(.{ .custom = ep }));
         try t.expect(driver.sink == null);
         try t.expectError(error.Cancelled, sdk.open(.{ .custom = ep }));
+        try t.expectEqual(@as(usize, 1), driver.detaches);
+        try t.expectEqual(@as(usize, @intFromBool(ownership == .transferred)), driver.closes);
+    }
+}
+
+test "an expired custom attach cleans up its late channel exactly once" {
+    for ([_]sdk.DriverOwnership{ .borrowed, .transferred }) |ownership| {
+        var driver = Driver{ .attach_delay_ns = 150 * std.time.ns_per_ms };
+        var ep = driver.endpoint();
+        ep.ownership = ownership;
+        ep.open_options = .{ .retry = .{ .max_attempts = 3, .delay_ms = 0, .timeout_ms = 100 } };
+        try t.expectError(error.Timeout, sdk.open(.{ .custom = ep }));
+        try t.expect(driver.sink == null);
         try t.expectEqual(@as(usize, 1), driver.detaches);
         try t.expectEqual(@as(usize, @intFromBool(ownership == .transferred)), driver.closes);
     }

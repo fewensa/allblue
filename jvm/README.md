@@ -320,6 +320,25 @@ For Android USB Host OTG peripherals, `ALLBlueAndroid` also exposes `usbDevices(
 
 ---
 
+### Bound an open operation
+
+```java
+OpenRetry retry = new OpenRetry(2, Duration.ofMillis(300), Duration.ofSeconds(8));
+try (ALLBlueChannel channel = ALLBlue.open(endpoint, false, retry)) {
+    channel.write(payload);
+}
+```
+
+```kotlin
+val retry = OpenRetry(2, Duration.ofMillis(300), Duration.ofSeconds(8))
+ALLBlue.open(endpoint, interactive = false, retry = retry).use { it.write(payload) }
+```
+
+Use `java.time.Duration` in both examples. The native dispatcher applies a single
+deadline to access, connection attempts and waits. Cancelling the Java future or
+Kotlin coroutine cancels a pending open. A concrete custom driver is attached
+once. If attach finishes after cancellation or timeout, its channel is closed.
+
 ### Observe discovery activity
 
 Java and Android return an independently closeable subscription. The first
@@ -395,6 +414,10 @@ The report carries the backend's confirmation level and any operational error.
 When supported, the submission callback runs once before the report returns.
 OS acceptance means the host accepted the bytes. A PSDK-style per-write last-packet wait
 (`sendDone`) concerns this write milestone; application-level acknowledgement requires a peer response.
+
+For a targeted BLE write, Java accepts `channel.writeReport(payload, mode, withResponse, characteristicUuid, onSubmitted)`.
+Kotlin accepts `channel.writeReport(payload, withResponse = true, characteristicUuid = uuid)`.
+An asynchronous targeted write reserves its cancellation ticket before executor or dispatcher scheduling.
 Call `channel.cancelWrites()` from another thread or coroutine to cut off active and queued native writes.
 Subsequent writes on the live channel can proceed.
 
@@ -439,3 +462,19 @@ Java and Kotlin TCP channels expose `channel.netInfo()`. It retains the
 observed local and remote IP, port, and IPv6 scope after close. Missing fields,
 non-TCP channels, and older libraries without the native query return null
 for the respective field or snapshot.
+
+### Standalone HID discovery state
+
+Java observers receive the current state when they subscribe. Closing the last
+discovery subscription releases the shared native monitor.
+
+```java
+try (HidSubscription state = ALLBlueHidDevice.watchDiscoveryState(System.out::println);
+     HidSubscription search = ALLBlueHidDevice.discover(info -> System.out.println(info.id()))) {
+    boolean searching = ALLBlueHidDevice.isDiscovering();
+    search.checkStatus(); // Throws on a terminal provider error.
+}
+```
+
+Kotlin collectors can use `ALLBlueHid.watchDiscoveryState()` and read a snapshot
+with `ALLBlueHid.isDiscovering()`. Cancelling a collector releases its observer.

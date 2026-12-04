@@ -1,6 +1,6 @@
 use crate::{Error, ErrorCode, Result};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
 /// What a successful packet return establishes. None of these levels promises
 /// that the peer application has acted on the message.
@@ -22,11 +22,15 @@ pub struct WriteCapabilities {
 
 /// Shared by writes admitted between two calls to cancel_writes().
 #[derive(Clone, Debug, Default)]
-pub struct WriteCancellation(Arc<AtomicBool>);
+pub struct WriteCancellation(Arc<OnceLock<Instant>>);
 
 impl WriteCancellation {
     pub fn check(&self) -> Result<()> {
-        if self.0.load(Ordering::Acquire) {
+        self.check_at(Instant::now())
+    }
+
+    pub fn check_at(&self, at: Instant) -> Result<()> {
+        if self.0.get().is_some_and(|t| *t <= at) {
             Err(Error::cancelled("Channel writes cancelled"))
         } else {
             Ok(())
@@ -34,7 +38,7 @@ impl WriteCancellation {
     }
 
     pub(crate) fn cancel(&self) {
-        self.0.store(true, Ordering::Release);
+        self.0.get_or_init(Instant::now);
     }
 }
 
@@ -54,7 +58,29 @@ impl crate::Channel {
     }
 }
 
+pub type TrackedPacketWriter<'a> =
+    dyn Fn(&[u8], &WriteCancellation, &(dyn Fn() + Sync)) -> Result<usize> + 'a;
+
 impl PreparedWrite {
+    /// Use a transport-selected target while preserving this admission and all channel pacing.
+    pub fn execute_using(
+        self,
+        data: &[u8],
+        mode: crate::WriteMode,
+        capabilities: WriteCapabilities,
+        send: &TrackedPacketWriter<'_>,
+        submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> WriteReport {
+        self.channel.shared().perform_write(
+            data,
+            mode,
+            self.cancellation,
+            None,
+            Some(crate::channel::PacketOverride::Tracked(capabilities, send)),
+            submitted,
+        )
+    }
+
     pub fn channel(&self) -> &crate::Channel {
         &self.channel
     }

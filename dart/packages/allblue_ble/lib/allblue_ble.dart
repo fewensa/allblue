@@ -4,6 +4,10 @@ library;
 export 'package:allblue_core/allblue_core.dart'
     show
         ALLBlueChannel,
+        ChannelWriteReporting,
+        WriteOutcome,
+        WriteReport,
+        WriteConfirmation,
         ChannelDisconnectReason,
         DisconnectKind,
         DisconnectReason,
@@ -21,6 +25,7 @@ export 'package:allblue_core/allblue_core.dart'
         BleUuidMatchKind,
         BleProfileCandidate,
         BleCharacteristicWriting,
+        BleCharacteristicReports,
         BleServiceSelectionOrder,
         BleProfile,
         ConnectionState,
