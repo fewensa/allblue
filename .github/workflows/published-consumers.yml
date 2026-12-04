@@ -12,7 +12,47 @@ permissions:
   contents: read
 
 jobs:
+  ble-fixture:
+    name: Prepare tagged BLE simulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      enabled: ${{ steps.version.outputs.enabled }}
+    steps:
+      - id: version
+        env:
+          SDK_VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'PYTHON' >> "$GITHUB_OUTPUT"
+          import os, re
+          version = os.environ["SDK_VERSION"]
+          if not re.fullmatch(r"(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2}", version):
+              raise SystemExit("Expected a release version X.Y.Z")
+          enabled = tuple(map(int, version.split("."))) >= (0, 2, 6)
+          print("enabled=" + str(enabled).lower())
+          PYTHON
+      - uses: actions/checkout@v7
+        if: steps.version.outputs.enabled == 'true'
+        with:
+          ref: refs/tags/v${{ inputs.version }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.version.outputs.enabled == 'true'
+      - name: Build simulator from the consumer's matching tag
+        if: steps.version.outputs.enabled == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev libudev-dev libusb-1.0-0-dev
+          cargo build --jobs 2 --manifest-path rust/Cargo.toml -p allblue-hwsim --example ble_sdk_fixture
+          mkdir ble-fixture
+          cp rust/target/debug/examples/ble_sdk_fixture ble-fixture/
+          strip ble-fixture/ble_sdk_fixture
+          git rev-parse HEAD > ble-fixture/tag-commit
+      - uses: actions/upload-artifact@v7
+        if: steps.version.outputs.enabled == 'true'
+        with: {name: ble-fixture, path: ble-fixture, if-no-files-found: error}
   consumer:
+    needs: [ble-fixture]
     name: Published ${{ matrix.lane }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -56,6 +96,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev xvfb xauth
           git clone --quiet --depth 1 --branch 3.47.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - uses: actions/download-artifact@v8
+        if: needs.ble-fixture.outputs.enabled == 'true' && contains(fromJSON('["rust", "dart", "c_cpp", "go", "python", "ts-node"]'), matrix.lane)
+        with:
+          name: ble-fixture
+          path: ${{ runner.temp }}/ble-fixture
+      - name: Enable the tagged simulator
+        if: needs.ble-fixture.outputs.enabled == 'true' && contains(fromJSON('["rust", "dart", "c_cpp", "go", "python", "ts-node"]'), matrix.lane)
+        run: |
+          chmod +x "$RUNNER_TEMP/ble-fixture/ble_sdk_fixture"
+          echo "ALLBLUE_BLE_FIXTURE=$RUNNER_TEMP/ble-fixture/ble_sdk_fixture" >> "$GITHUB_ENV"
       - name: Install private BlueZ fixture dependencies
         if: matrix.lane == 'jvm' || matrix.lane == 'dotnet' || matrix.lane == 'zig'
         run: |

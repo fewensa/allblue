@@ -24,7 +24,9 @@ FLUTTER_DEVICE=linux xvfb-run -a bash tests/published-consumer/run.sh 0.2.5 dart
 | `dotnet` | Exact NuGet dependency with its bundled runtime asset. The consumer uses asynchronous open, write, read and disposal. |
 | `swift` | Exact SwiftPM distribution mirror tag and binary XCFramework, exercised on macOS. |
 
-Starting with 0.2.6, the JVM, .NET and Zig consumers also run the matching tag’s public BLE clients against a private BlueZ D-Bus service. The provider checks the long read, paced chunks and exact IVT delivery. Each receipt records the fixture commit and the callers that passed.
+Starting with 0.2.6, Rust sync/async, C/C++, Flutter on Linux, Go, Python sync/async and Node also run BLE clients against the installed package and the tagged Linux Bluetooth simulator. For a local replay, the consumer builds the simulator with two Cargo jobs.
+
+The JVM, .NET and Zig consumers also run the matching tag’s public BLE clients against a private BlueZ D-Bus service. The provider checks the long read, paced chunks and exact IVT delivery. Each receipt records the fixture commit and the callers that passed.
 
 The native checks use a loopback TCP peer that verifies byte 0x41 and returns 0x42. The consumer must read the reply and close. A receipt records the host, fixture and hashes of the relevant installed artifacts. The Rust receipt hashes the executable built from the resolved crates. MiniApp records mocked host behavior.
 

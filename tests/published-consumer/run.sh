@@ -146,9 +146,9 @@ EOF
   *) echo "Unknown consumer lane: $lane" >&2; exit 2 ;;
 esac
 # The paired GATT/IVT consumers first ship in 0.2.6. Older tags can still replay TCP.
-if [[ "$lane" == dotnet || "$lane" == jvm || "$lane" == zig ]]; then
+if [[ "$lane" =~ ^(rust|dart|c_cpp|go|python|ts-node|dotnet|jvm|zig)$ ]]; then
     if python3 -c 'import sys; sys.exit(tuple(map(int, sys.argv[1].split("."))) < (0, 2, 6))' "$VERSION"; then
-        if [[ "$lane" == zig ]]; then
+        if [[ "$lane" == zig || "$lane" == c_cpp ]]; then
             source_tag="$PWD/tagged"
         else
             # Keep tagged SDK projects outside the .NET consumer's recursive source glob.

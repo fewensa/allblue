@@ -44,11 +44,16 @@ def main():
                "arch": platform.machine(), "transport": transport, "fixture": fixture,
                "result": result, "artifact_sha256": assets}
     if Path("ble-fixture-commit").is_file():
+        managed_fixture = lane in {"dotnet", "jvm", "zig"}
         receipt["ble"] = {
-            "fixture": "private Linux BlueZ D-Bus service",
+            "fixture": "private Linux BlueZ D-Bus service" if managed_fixture else "tagged Linux ble_sdk_fixture",
             "tag_commit": Path("ble-fixture-commit").read_text().strip(),
-            "callers": {"dotnet": ["C#"], "jvm": ["Java", "Kotlin"], "zig": ["Zig"]}[lane],
-            "checks": ["512-byte characteristic read", "paced 42-byte write", "exact IVT payloads"],
+            "callers": {"dotnet": ["C#"], "jvm": ["Java", "Kotlin"], "zig": ["Zig"],
+                        "rust": ["Rust sync", "Rust async"], "dart": ["Flutter Linux"],
+                        "c_cpp": ["C11", "C++17 RAII", "C++17 no-throw"], "go": ["Go"],
+                        "python": ["Python sync", "Python async"], "ts-node": ["Node"]}[lane],
+            "checks": (["512-byte characteristic read", "paced 42-byte write", "exact IVT payloads"]
+                       if managed_fixture else ["adapter state", "GATT read", "IVT flow control"]),
         }
     if lane == "dart":
         receipt["device"] = os.environ["FLUTTER_DEVICE"]
