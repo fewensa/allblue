@@ -230,7 +230,7 @@ func TestNetBoundFallbacks(t *testing.T) {
 			Target: cfg.HostSweep, Host: "127.0.0.1/32", Port: port, Payload: []byte("query"),
 			IntervalMS: 100, StartAfterMS: []uint32{0, 100, 800}[i], MaxHosts: 1})
 	}
-	devices, err := cfg.Discover(ctx, opts)
+	devices, err := cfg.DiscoverWithOptions(ctx, opts, ab.DiscoverOptions{Interactive: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ public class NetDiscoveryTests
         using var late = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
         var options = new NetDiscoveryOptions {
-            Bind = link.Binding, StopUdpOnFirstMatch = true,
+            Bind = link.Binding, StopUdpOnFirstMatch = true, Interactive = true,
             Filter = device => device.Detail is NetDetail d && d.RawProbeResponse.AsSpan().SequenceEqual("valid"u8),
             UdpProbes = [Probe(first, 0), Probe(second, 100), Probe(late, 800)],
         };

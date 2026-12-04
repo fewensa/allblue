@@ -61,6 +61,10 @@ const (
 )
 
 func DiscoverNet(ctx context.Context, opts NetDiscoveryOptions) (<-chan ALLBlueDevice, error) {
+	return DiscoverNetWithOptions(ctx, opts, DiscoverOptions{})
+}
+
+func DiscoverNetWithOptions(ctx context.Context, opts NetDiscoveryOptions, access DiscoverOptions) (<-chan ALLBlueDevice, error) {
 	var acknowledge func()
 	matched := false
 	accept := func(d ALLBlueDevice) bool {
@@ -80,7 +84,7 @@ func DiscoverNet(ctx context.Context, opts NetDiscoveryOptions) (<-chan ALLBlueD
 		return true
 	}
 	return lifetime.DiscoverUntil(ctx, accept, func(emit func(ALLBlueDevice), done func()) (func(), error) {
-		ack, stop, err := ffi.DiscoverNet(opts, func(d ffi.Device) { emit(ALLBlueDevice(d)) }, done)
+		ack, stop, err := ffi.DiscoverNet(opts, access.Interactive, func(d ffi.Device) { emit(ALLBlueDevice(d)) }, done)
 		acknowledge = ack
 		return stop, err
 	})

@@ -83,4 +83,8 @@ func Discover(ctx context.Context, options NetDiscoveryOptions) (<-chan allblue.
 	return allblue.DiscoverNet(ctx, options)
 }
 
+func DiscoverWithOptions(ctx context.Context, options NetDiscoveryOptions, access allblue.DiscoverOptions) (<-chan allblue.ALLBlueDevice, error) {
+	return allblue.DiscoverNetWithOptions(ctx, options, access)
+}
+
 func WifiBandFromFrequencyMHz(mhz uint32) WifiBand { return allblue.WifiBandFromFrequencyMHz(mhz) }

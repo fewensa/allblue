@@ -7,18 +7,31 @@ import io.allblue.jni.CoreNative;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 final class AccessOperation {
     private AccessOperation() {}
 
     static AccessResult run(AccessRequest request, boolean interactive, long control) {
+        if (interactive && Objects.requireNonNull(request).pairingHandler() != null) {
+            try { return ManagedPairing.submit(request).join(); }
+            catch (CompletionException failure) {
+                if (failure.getCause() instanceof RuntimeException) throw (RuntimeException)failure.getCause();
+                if (failure.getCause() instanceof Error) throw (Error)failure.getCause();
+                throw failure;
+            }
+        }
+        return evaluate(request, interactive, control, 0);
+    }
+
+    static AccessResult evaluate(AccessRequest request, boolean interactive, long control, long dialog) {
         Endpoint endpoint = Objects.requireNonNull(request).endpoint();
         if (endpoint instanceof CustomEndpoint) return custom(request);
         try {
             return Desktop.call(() -> {
                 long receipt = endpoint == null
                         ? CoreNative.discoveryAccess(request.transport().code(), control, interactive)
-                        : Desktop.endpointOperation(endpoint, control, interactive, request.operation().code());
+                        : Desktop.endpointOperation(endpoint, control, interactive, request.operation().code(), dialog);
                 int kind = endpoint == null ? 0 : endpoint instanceof UdpEndpoint ? 6 : endpoint.transport().code();
                 AccessRecord nativeResult = CoreNative.consumeAccess(receipt, kind);
                 AccessStatus status = AccessStatus.fromCode(nativeResult.status);
@@ -30,6 +43,8 @@ final class AccessOperation {
     }
 
     static CompletableFuture<AccessResult> submit(AccessRequest request, boolean interactive) {
+        if (interactive && Objects.requireNonNull(request).pairingHandler() != null)
+            return ManagedPairing.submit(request);
         if (Objects.requireNonNull(request).endpoint() instanceof CustomEndpoint)
             return CompletableFuture.completedFuture(custom(request));
         final OpenOperation operation;

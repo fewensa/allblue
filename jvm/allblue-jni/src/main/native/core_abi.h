@@ -6,6 +6,14 @@
 typedef struct {
     allblue_status_t (*discover_watcher_open_with_access)(int32_t, size_t, uint8_t,
             const allblue_open_control_t *, allblue_doorbell_fn, void *, allblue_discover_watcher_t **);
+    int32_t (*request_access_with_pairing_dialog)(const allblue_access_request_t *,
+            const allblue_pairing_dialog_t *, allblue_access_result_t **);
+    int32_t (*pairing_dialog_new)(uint32_t, allblue_pairing_dialog_t **);
+    int32_t (*pairing_dialog_take)(const allblue_pairing_dialog_t *, allblue_pairing_prompt_t **);
+    int32_t (*pairing_dialog_reply)(const allblue_pairing_dialog_t *, uint64_t, int32_t, const char *);
+    void (*pairing_prompt_free)(allblue_pairing_prompt_t *);
+    void (*pairing_dialog_cancel)(const allblue_pairing_dialog_t *);
+    void (*pairing_dialog_free)(allblue_pairing_dialog_t *);
     allblue_status_t (*request_access)(const allblue_access_request_t *, allblue_access_result_t **);
     allblue_status_t (*access_status)(const allblue_access_request_t *, allblue_access_result_t **);
     int32_t (*access_result_status)(const allblue_access_result_t *);
@@ -88,6 +96,8 @@ typedef struct {
     allblue_status_t (*wifi_session_close)(allblue_wifi_session_t *);
     allblue_status_t (*net_interfaces)(allblue_net_interface_fn, void *);
     allblue_status_t (*net_accept_udp)(const allblue_discoverer_t *);
+    allblue_status_t (*discover_net_with_access)(const allblue_net_discovery_options_t *, uint8_t,
+            const struct allblue_open_control_t *, allblue_net_device_fn, void *, allblue_discoverer_t **);
     allblue_status_t (*process_network_acquire)(const allblue_network_binding_t *, struct allblue_process_network_lease_t **);
     allblue_status_t (*process_network_acquire_wifi)(const allblue_wifi_config_t *, uint8_t, struct allblue_process_network_lease_t **);
     allblue_status_t (*process_network_release)(struct allblue_process_network_lease_t *);

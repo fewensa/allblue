@@ -24,7 +24,15 @@ public enum ALLBlue {
 
     public static func discover(_ options: NetDiscoveryOptions, filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil)
         -> AsyncThrowingStream<ALLBlueDevice, Error> {
-        discovery(filter, filterInBackend: true) { try options.start($0, &$1, filtering: filter != nil) }
+        discover(options, interactive: false, filter: filter)
+    }
+
+    public static func discover(_ options: NetDiscoveryOptions, interactive: Bool,
+                                filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil)
+        -> AsyncThrowingStream<ALLBlueDevice, Error> {
+        discovery(filter, filterInBackend: true) {
+            try options.start($0, &$1, filtering: filter != nil, interactive: interactive)
+        }
     }
 
     public static func devices(transport: Transport = .all, filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil)

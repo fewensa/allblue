@@ -42,6 +42,7 @@ allblue_status_t open_endpoint(JNIEnv *env, int32_t kind, const void *options, j
         jboolean interactive, allblue_channel_t **out);
 jlong endpoint_operation(JNIEnv *env, int32_t kind, const void *options, jlong control,
         jboolean interactive, jint operation, channel *ch);
+jlong pair_classic(JNIEnv *env, const allblue_classic_open_opts_t *options, jlong dialog);
 void raise_java(JNIEnv *env, const char *type, const char *message);
 void *allocate(JNIEnv *env, size_t count);
 void throw_status(JNIEnv *env, int status, const char *message);

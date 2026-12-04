@@ -12,8 +12,12 @@ static char *element(net_args *args, jobjectArray array, jsize i, int text, size
 static jlong discover(JNIEnv *env, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
         jobjectArray hosts, jobjectArray payloads, jintArray fields, jobjectArray services,
         jobjectArray candidates, jintArray ports, jbyteArray destination, jboolean deduplicate,
-        jsize stride, jboolean stop_udp, jboolean defer_match, jobject listener) {
+        jsize stride, jboolean stop_udp, jboolean defer_match, int access, jobject listener) {
     REQUIRE_NET(env, discover_net, 0);
+    if (access > 0 && !core.discover_net_with_access) {
+        throw_status(env, ALLBLUE_ERR_UNSUPPORTED, "Configured network access is unavailable");
+        return 0;
+    }
     if (!hosts || !payloads || !fields || !services || !candidates || !ports) {
         raise_java(env, "java/lang/NullPointerException", "Missing discovery arrays");
         return 0;
@@ -79,7 +83,10 @@ static jlong discover(JNIEnv *env, jbyteArray name, jlong index, jbyteArray loca
     if (!(*env)->ExceptionCheck(env)) sub = subscribe(env, listener);
     if (sub) {
         allblue_discoverer_t *scan = NULL;
-        if (check(env, core.discover_net(&o, net_found, sub, &scan), 0)) sub->discoverer = scan;
+        int status = access >= 0 && core.discover_net_with_access
+            ? core.discover_net_with_access(&o, (uint8_t)access, NULL, net_found, sub, &scan)
+            : core.discover_net(&o, net_found, sub, &scan);
+        if (check(env, status, 0)) sub->discoverer = scan;
         else { release(env, sub); sub = NULL; }
     }
     net_done(&args);
@@ -90,7 +97,7 @@ jlong NET(discover)(JNIEnv *env, jclass type, jbyteArray name, jlong index, jbyt
         jobjectArray hosts, jobjectArray payloads, jintArray fields, jobjectArray services,
         jobjectArray candidates, jintArray ports, jbyteArray destination, jboolean deduplicate, jobject listener) {
     return discover(env, name, index, local_ip, handle, hosts, payloads, fields, services, candidates, ports,
-            destination, deduplicate, 4, 0, 0, listener);
+            destination, deduplicate, 4, 0, 0, -1, listener);
 }
 
 jlong NET(discoverScheduled)(JNIEnv *env, jclass type, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
@@ -98,7 +105,15 @@ jlong NET(discoverScheduled)(JNIEnv *env, jclass type, jbyteArray name, jlong in
         jobjectArray candidates, jintArray ports, jbyteArray destination, jboolean deduplicate,
         jboolean stop_udp, jboolean defer_match, jobject listener) {
     return discover(env, name, index, local_ip, handle, hosts, payloads, fields, services, candidates, ports,
-            destination, deduplicate, 6, stop_udp, defer_match, listener);
+            destination, deduplicate, 6, stop_udp, defer_match, -1, listener);
+}
+
+jlong NET(discoverWithAccess)(JNIEnv *env, jclass type, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
+        jobjectArray hosts, jobjectArray payloads, jintArray fields, jobjectArray services,
+        jobjectArray candidates, jintArray ports, jbyteArray destination, jboolean deduplicate,
+        jboolean stop_udp, jboolean defer_match, jboolean interactive, jobject listener) {
+    return discover(env, name, index, local_ip, handle, hosts, payloads, fields, services, candidates, ports,
+            destination, deduplicate, 6, stop_udp, defer_match, interactive, listener);
 }
 
 void NET(acceptUdp)(JNIEnv *env, jclass type, jlong token) {

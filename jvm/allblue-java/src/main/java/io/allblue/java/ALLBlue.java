@@ -109,7 +109,12 @@ public final class ALLBlue {
 
     public static WatchSubscription discover(NetDiscoveryOptions options, Predicate<ALLBlueDevice> filter,
             Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
-        try { return Net.discover(options, filter, listener, onComplete, onError); }
+        return discover(options, false, filter, listener, onComplete, onError);
+    }
+
+    public static WatchSubscription discover(NetDiscoveryOptions options, boolean interactive, Predicate<ALLBlueDevice> filter,
+            Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
+        try { return Net.discover(options, interactive, filter, listener, onComplete, onError); }
         catch (RuntimeException error) { onError.accept(error); return () -> {}; }
     }
 

@@ -6,7 +6,7 @@ static allblue_custom_flow_t flow_config(subscription *s, jint credits, jint mtu
 }
 
 static jlong open_impl(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
-                 jobject parser, jint credits, jint mtu, jlong control, jboolean interactive, jint operation) {
+                 jobject parser, jint credits, jint mtu, jlong control, jboolean interactive, jint operation, jlong dialog) {
     channel *ch = allocate(env, sizeof(*ch));
     if (!ch) return 0;
     jlong result = 0;
@@ -44,7 +44,8 @@ static jlong open_impl(JNIEnv *env, jclass type, jint transport, jobjectArray te
             allblue_classic_open_opts_t opts = {
                 .struct_size=sizeof(opts), .device_id=s[0], .spp_uuid=s[1], .mfi_protocol=s[2],
                 .rfcomm_channel=(uint8_t)n[2], .overflow_policy=(size_t)n[1], .secure=(uint8_t)n[0], .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
-            result = endpoint_operation(env, 2, &opts, control, interactive, operation, ch);
+            result = dialog ? pair_classic(env, &opts, dialog)
+                : endpoint_operation(env, 2, &opts, control, interactive, operation, ch);
             break;
         }
         case ALLBLUE_TRANSPORT_USB: {
@@ -77,17 +78,22 @@ done:
 
 jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
                  jobject parser, jint credits, jint mtu) {
-    return open_impl(env, type, transport, text, options, parser, credits, mtu, 0, JNI_FALSE, 0);
+    return open_impl(env, type, transport, text, options, parser, credits, mtu, 0, JNI_FALSE, 0, 0);
 }
 
 jlong CORE(openControlled)(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
                  jobject parser, jint credits, jint mtu, jlong control, jboolean interactive) {
-    return open_impl(env, type, transport, text, options, parser, credits, mtu, control, interactive, 0);
+    return open_impl(env, type, transport, text, options, parser, credits, mtu, control, interactive, 0, 0);
 }
 
 jlong CORE(endpointAccess)(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
                  jlong control, jboolean interactive, jint operation) {
-    return open_impl(env, type, transport, text, options, NULL, 0, 0, control, interactive, operation);
+    return open_impl(env, type, transport, text, options, NULL, 0, 0, control, interactive, operation, 0);
+}
+
+jlong CORE(classicPairing)(JNIEnv *env, jclass type, jobjectArray text, jintArray options, jlong dialog) {
+    return open_impl(env, type, ALLBLUE_TRANSPORT_CLASSIC, text, options, NULL, 0, 0,
+            0, JNI_TRUE, ALLBLUE_ACCESS_PAIR, dialog);
 }
 
 jint CORE(transfer)(JNIEnv *env, jclass type, jlong token, jint op, jbyteArray array, jobject direct,

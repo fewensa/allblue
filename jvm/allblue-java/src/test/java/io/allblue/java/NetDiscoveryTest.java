@@ -24,7 +24,7 @@ class NetDiscoveryTest {
                     Collections.emptyList(), Collections.emptyList(), null, true, true);
             List<ALLBlueDevice> results = new ArrayList<>();
             CompletableFuture<Void> done = new CompletableFuture<>();
-            try (WatchSubscription scan = ALLBlue.discover(options,
+            try (WatchSubscription scan = ALLBlue.discover(options, true,
                     device -> Arrays.equals(((NetDetail)device.detail()).rawProbeResponse(), VALID),
                     results::add, () -> done.complete(null), done::completeExceptionally)) {
                 reply(first, new byte[]{2});

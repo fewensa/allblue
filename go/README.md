@@ -405,6 +405,11 @@ return <-failures
 
 ### Standalone HID open retry
 
+`device.WriteReport(reportID, payload, onSubmitted)` returns output progress even
+when the write fails. Byte counts exclude the report ID and any platform padding.
+`device.CancelWrites()` cuts off admitted output while reads and feature
+reports stay available.
+
 Use `hid.OpenContext(ctx, selected, hid.OpenRetry{MaxAttempts: 2, Delay: 100 * time.Millisecond, Timeout: 2 * time.Second})`
 to bound acquisition of the selected collection. `hid.Open(selected)` makes a
 single attempt. An Android host can use `hid.OpenAndroidFD` after authorizing

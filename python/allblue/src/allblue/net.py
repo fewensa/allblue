@@ -111,8 +111,12 @@ async def async_interfaces() -> tuple[NetInterface, ...]:
 
 
 def discover_net(options: NetDiscoveryOptions,
-                 filter: Callable[[ALLBlueDevice], bool] | None = None) -> DeviceWatcher:
+                 filter: Callable[[ALLBlueDevice], bool] | None = None, *,
+                 interactive: bool = False) -> DeviceWatcher:
     lib = abi.library()
+    start = getattr(lib, "allblue_discover_net_with_access", None)
+    if start is None and interactive:
+        raise UnsupportedError("The loaded native library cannot authorize network discovery")
     needs_schedule = options.stop_udp_on_first_match or any(
         p.target >= 4 or p.start_after != 0 for p in options.udp_probes)
     if needs_schedule and not hasattr(lib, "allblue_net_accept_udp"):
@@ -155,7 +159,10 @@ def discover_net(options: NetDiscoveryOptions,
 
     callback = abi.Found(found)
     out = C.c_void_p()
-    check(lib.allblue_discover_net(C.byref(opts), callback, None, C.byref(out)))
+    if start is None:
+        check(lib.allblue_discover_net(C.byref(opts), callback, None, C.byref(out)))
+    else:
+        check(start(C.byref(opts), interactive, None, callback, None, C.byref(out)))
     guard = Lock()
     stopped = matched = False
 
@@ -190,5 +197,6 @@ async def async_open_udp(ep: UdpEndpoint) -> AsyncChannel:
 
 
 async def async_discover_net(options: NetDiscoveryOptions,
-                             filter: Callable[[ALLBlueDevice], bool] | None = None) -> DeviceWatcher:
-    return await asyncio.to_thread(discover_net, options, filter)
+                             filter: Callable[[ALLBlueDevice], bool] | None = None, *,
+                             interactive: bool = False) -> DeviceWatcher:
+    return await asyncio.to_thread(discover_net, options, filter, interactive=interactive)
