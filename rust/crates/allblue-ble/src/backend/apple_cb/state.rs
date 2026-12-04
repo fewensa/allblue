@@ -3,7 +3,7 @@
 use super::manufacturer::split_manufacturer;
 use super::native::{Event, Peripheral, Service};
 use crate::{Advertisement, BleDetail, NotificationHandler, ScanSink, Uuid};
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result};
+use allblue_core::{DisconnectKind, DisconnectReason, Error, ErrorCode, InboundSink, Result};
 use std::{
     collections::HashMap,
     sync::{
@@ -123,7 +123,7 @@ impl State {
     fn deliver(&self, f: impl FnOnce() + Send + 'static) {
         let _ = self.delivery.send(Box::new(f));
     }
-    pub fn close(&self, error: Error) {
+    pub fn close(&self, error: Error, reason: DisconnectReason) {
         let mut p = lock(&self.pending);
         if p.closed.is_some() {
             return;
@@ -131,7 +131,7 @@ impl State {
         p.closed = Some(error.clone());
         p.handlers.clear();
         if let Some(s) = p.sink.take() {
-            self.deliver(move || s.notify_state_changed(ConnectionState::Disconnected));
+            self.deliver(move || s.disconnect(reason));
         }
         if let Some(s) = p.scan.take() {
             self.deliver(move || s.report_error(error));
@@ -140,8 +140,16 @@ impl State {
     }
     pub fn event(&self, event: Event) {
         match event {
-            Event::Power(Err(e)) => return self.close(e),
-            Event::Disconnected => return self.close(disconnected()),
+            Event::Power(Err(e)) => {
+                let reason =
+                    DisconnectReason::new(DisconnectKind::TransportError).with_error(e.clone());
+                return self.close(e, reason);
+            }
+            Event::Disconnected(error) => {
+                let mut reason = DisconnectReason::new(DisconnectKind::BluetoothLinkLost);
+                reason.error = error.clone();
+                return self.close(error.unwrap_or_else(disconnected), reason);
+            }
             _ => {}
         }
         let mut p = lock(&self.pending);
@@ -153,7 +161,11 @@ impl State {
             Event::Resetting => {
                 if p.powered {
                     drop(p);
-                    self.close(disconnected());
+                    let error = Error::new(ErrorCode::Disconnected, "Bluetooth controller reset");
+                    self.close(
+                        error.clone(),
+                        DisconnectReason::new(DisconnectKind::TransportError).with_error(error),
+                    );
                 }
                 return;
             }
@@ -184,7 +196,7 @@ impl State {
                     self.deliver(move || s.report_error(e));
                 }
             }
-            Event::Power(Err(_)) | Event::Disconnected => unreachable!(),
+            Event::Power(Err(_)) | Event::Disconnected(_) => unreachable!(),
         }
         self.changed.notify_all();
     }
