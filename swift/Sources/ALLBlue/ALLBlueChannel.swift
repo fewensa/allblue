@@ -2,6 +2,7 @@ import CALLBlue
 import Foundation
 
 public final class ALLBlueChannel: @unchecked Sendable {
+    public let netInfo: NetInfo?
     let native: HandleSlot
     let subscriptions = Subscriptions()
     private let lock = NSLock()
@@ -12,7 +13,8 @@ public final class ALLBlueChannel: @unchecked Sendable {
     private var replacing = false
     private var closed = false
 
-    init(_ pointer: OpaquePointer, parser: Unmanaged<FlowBox>? = nil) {
+    init(_ pointer: OpaquePointer, parser: Unmanaged<FlowBox>? = nil, netInfo: NetInfo? = nil) {
+        self.netInfo = netInfo
         native = HandleSlot(pointer)
         self.parser = parser
     }

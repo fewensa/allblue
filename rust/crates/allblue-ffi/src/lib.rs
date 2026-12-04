@@ -1,4 +1,5 @@
 mod abi;
+mod accessory;
 mod activity;
 #[cfg(target_os = "android")]
 mod android;
@@ -14,6 +15,7 @@ mod net;
 mod net_abi;
 mod process_network;
 mod transport;
+mod usb_hotplug;
 mod watch;
 mod wifi;
 

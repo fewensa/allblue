@@ -4,6 +4,17 @@ import java.time.Duration;
 
 class Identity {
     public static void main(String[] args) {
+        try (var watcher = io.allblue.java.UsbHotplugWatcher.watch()) {
+            for (var kind : io.allblue.java.UsbHotplugWatcher.Kind.values()) {
+                var event = watcher.next(Duration.ZERO);
+                if (event == null || event.kind != kind || !event.device.id().equals("attachment-a"))
+                    throw new AssertionError("Wrong USB event");
+                var usb = (UsbDetail)event.device.detail();
+                if (!usb.deviceName().equals("/dev/bus/usb/001/004") || usb.interfaces().get(0).number != 4 ||
+                    (usb.serialNumber() == null) != (kind == io.allblue.java.UsbHotplugWatcher.Kind.ATTACHED))
+                    throw new AssertionError("Wrong USB metadata");
+            }
+        }
         var devices = ALLBlue.devices(Transport.USB);
         for (String tag : new String[] {"A", "B"}) {
             var ep = devices.stream().filter(d -> d.id().contains("&" + tag.repeat(3) + "&"))

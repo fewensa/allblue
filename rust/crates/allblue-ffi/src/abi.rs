@@ -295,6 +295,18 @@ v1_layout!(
     Option<extern "C" fn(*mut c_void)>
 );
 
+pub type allblue_usb_hotplug_t = crate::usb_hotplug::UsbHotplugHandle;
+
+#[repr(C)]
+pub struct allblue_usb_interface_t {
+    pub number: u8,
+    pub alternate_setting: u8,
+    pub class_code: u8,
+    pub subclass_code: u8,
+    pub protocol_code: u8,
+    pub endpoint_count: u8,
+}
+
 pub type allblue_ble_observer_t = crate::ble_capability::Observer;
 
 #[repr(C)]

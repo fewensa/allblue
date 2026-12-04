@@ -373,6 +373,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
         serial.removeEventListener('connect', listener!);
         listener = null;
       }
+      unawaited(controller.close());
     };
     return controller.stream;
   }
@@ -393,10 +394,19 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
         (endpoint.flowControl == SerialFlowControl.rtsCts ? 'hardware' : 'none')
             .toJS;
 
-    await port.open(opts).toALLBlueFuture;
-    final adapter = _BrowserSerialPortAdapter(port);
-    adapter.startReadLoop();
-    return adapter;
+    final selected = port;
+    return withSelectedWebDevice(selected, () async {
+      await acquireWebDevice(() => selected.open(opts));
+      try {
+        HostOpenScope.current?.check();
+        final adapter = _BrowserSerialPortAdapter(selected);
+        adapter.startReadLoop();
+        return adapter;
+      } catch (_) {
+        await selected.close().toALLBlueFuture;
+        rethrow;
+      }
+    });
   }
 }
 

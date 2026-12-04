@@ -196,7 +196,7 @@ fn radio(b: &WLAN_BSS_ENTRY) -> WifiRadioInfo {
 fn ssid(s: &DOT11_SSID) -> Option<String> {
     String::from_utf8(s.ucSSID.get(..s.uSSIDLength as usize)?.to_vec()).ok()
 }
-fn link(g: &GUID, ssid: String) -> Result<WifiHotspotInfo> {
+fn interface_index(g: &GUID) -> Result<u32> {
     let mut index = 0;
     // SAFETY: the OS initializes the LUID and index from the enumerated GUID.
     unsafe {
@@ -204,10 +204,13 @@ fn link(g: &GUID, ssid: String) -> Result<WifiHotspotInfo> {
         check(ConvertInterfaceGuidToLuid(g, &mut luid))?;
         check(ConvertInterfaceLuidToIndex(&luid, &mut index))?;
     }
+    Ok(index)
+}
+fn link(g: &GUID, ssid: String) -> Result<WifiHotspotInfo> {
     info(
         ssid,
         NetworkBinding {
-            interface_index: Some(index),
+            interface_index: Some(interface_index(g)?),
             ..Default::default()
         },
     )
@@ -221,10 +224,27 @@ pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
     }
     Ok(list)
 }
+pub(super) fn matching(ssid: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
+    find_current(None, Some(ssid))
+}
+pub(super) fn selected(link: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
+    find_current(link.binding.interface_index, None)
+}
 pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
+    find_current(None, None)
+}
+fn find_current(index: Option<u32>, ssid: Option<&SsidMatch>) -> Result<Option<WifiHotspotInfo>> {
     let c = client()?;
     for iface in c.interfaces()? {
+        if let Some(index) = index {
+            if index != interface_index(&iface.InterfaceGuid)? {
+                continue;
+            }
+        }
         if let Some((s, radio)) = c.associated(&iface.InterfaceGuid)? {
+            if ssid.is_some_and(|pattern| !pattern.matches(&s)) {
+                continue;
+            }
             return link(&iface.InterfaceGuid, s).map(|mut link| {
                 link.radio = radio;
                 Some(link)
@@ -309,10 +329,14 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         }
         if let Some((_, radio)) = c.associated(&g)?.filter(|(s, _)| s == &ssid) {
             if let Ok(mut details) = link(&g, ssid.clone()) {
+                let joined_bssid = radio.bssid.clone();
                 details.radio = radio;
                 return Ok(WifiHotspotSession::new(details, move || {
                     let c = client()?;
-                    if cfg.join_once && c.associated(&g)?.is_some_and(|(s, _)| s == ssid) {
+                    if cfg.join_once
+                        && c.associated(&g)?
+                            .is_some_and(|(s, radio)| s == ssid && radio.bssid == joined_bssid)
+                    {
                         // SAFETY: this GUID identifies the temporary association we created.
                         let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
                     }
