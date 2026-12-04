@@ -44,6 +44,7 @@ pub const ClassicEndpoint = struct {
     read_buffer_capacity: ?usize = null,
     device_id: [:0]const u8,
     spp_uuid: ?[:0]const u8 = null,
+    rfcomm_channel: ?u8 = null,
     mfi_protocol: ?[:0]const u8 = null,
     secure: bool = true,
     connect_timeout_ms: u32 = 0,
@@ -54,6 +55,7 @@ pub const ClassicEndpoint = struct {
             .struct_size = @sizeOf(c.allblue_classic_open_opts_t),
             .overflow_policy = @intFromEnum(self.overflow_policy),
             .device_id = self.device_id.ptr,
+            .rfcomm_channel = self.rfcomm_channel orelse 0,
             .spp_uuid = if (self.spp_uuid) |s| s.ptr else null,
             .mfi_protocol = if (self.mfi_protocol) |s| s.ptr else null,
             .secure = @intFromBool(self.secure),
@@ -147,7 +149,12 @@ pub const Endpoint = union(enum) {
             .tcp => |ep| ep.open(&handle),
             .udp => |ep| ep.open(&handle),
             .ble => |ep| c.allblue_open_ble(&ep.toNative(), &handle),
-            .classic => |ep| c.allblue_open_classic(&ep.toNative(), &handle),
+            .classic => |ep| blk: {
+                if (ep.rfcomm_channel) |channel| {
+                    if (channel < 1 or channel > 30) return error.InvalidArg;
+                }
+                break :blk c.allblue_open_classic(&ep.toNative(), &handle);
+            },
             .usb => |ep| c.allblue_open_usb(&ep.toNative(), &handle),
             .serial => |ep| c.allblue_open_serial(&ep.toNative(), &handle),
         };

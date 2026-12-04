@@ -30,6 +30,21 @@
 
 HID report I/O uses the standalone companion.
 
+## Discovery activity
+
+```python
+with allblue.watch_discovery_state(allblue.Transport.NET) as states:
+    for active in states:
+        show_discovering(active)
+
+# In an async task
+async with allblue.watch_discovery_state(allblue.Transport.NET) as states:
+    async for active in states:
+        show_discovering(active)
+```
+
+The first value is the current state. Exit the context to close the watcher. Call `allblue.is_discovering()` for an aggregate snapshot.
+
 ## Network channels and discovery
 
 Use `with open_tcp(TcpEndpoint(host, port)) as channel` or

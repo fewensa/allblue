@@ -38,6 +38,12 @@ impl ClassicEndpoint {
     pub fn direct_channel(&self) -> Result<Option<u8>> {
         match self.rfcomm_channel {
             None | Some(0) => Ok(None),
+            Some(1..=30) if self.mfi_protocol.is_some() || self.spp_uuid != SPP_STANDARD_UUID => {
+                Err(Error::new(
+                    ErrorCode::InvalidArg,
+                    "Direct RFCOMM channel conflicts with MFi protocol or custom service UUID",
+                ))
+            }
             Some(1..=30) => Ok(self.rfcomm_channel),
             _ => Err(Error::new(
                 ErrorCode::InvalidArg,

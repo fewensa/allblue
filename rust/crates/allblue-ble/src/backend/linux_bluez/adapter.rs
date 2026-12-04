@@ -31,6 +31,38 @@ impl LinuxBluezBackend {
 }
 
 impl BleBackend for LinuxBluezBackend {
+    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+        use crate::BleAdapterState::*;
+        let result = self
+            .bus(Duration::from_secs(2))
+            .and_then(|b| bus::objects(&b));
+        let objects = match result {
+            Ok(objects) => objects,
+            Err(e) => {
+                return Ok(match e.code() {
+                    ErrorCode::Permission => Unauthorized,
+                    ErrorCode::Unsupported => Unsupported,
+                    _ => Unknown,
+                })
+            }
+        };
+        let mut result = Unsupported;
+        for props in objects
+            .values()
+            .filter_map(|interfaces| interfaces.get(bus::ADAPTER))
+        {
+            match props
+                .get("Powered")
+                .and_then(allblue_pal::bluez::Property::flag)
+            {
+                Some(true) => return Ok(On),
+                Some(false) if result != Unknown => result = Off,
+                None => result = Unknown,
+                _ => {}
+            }
+        }
+        Ok(result)
+    }
     fn devices(&self) -> Result<Vec<Advertisement>> {
         let objects = bus::objects(&self.bus(Duration::from_secs(10))?)?;
         let adapter = objects::adapter(&objects)?;

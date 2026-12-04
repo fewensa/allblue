@@ -77,7 +77,8 @@ def available(sdk, group, name, text):
         return ": Stream" in text and "protected override void Dispose(bool disposing)" in text
     if sdk.startswith("ts-"):
         if group == "root":
-            anchor = "function namespace(" if sdk == "ts-miniapp" else "export const ALLBlue:"
+            anchor = {"ts-miniapp": "function namespace(", "ts-node": "export const ALLBlue:",
+                      "ts-web": "export const ALLBlue ="}[sdk]
             indent = 4 if sdk == "ts-miniapp" else 2
         else:
             classes = {"ts-node": "NodeALLBlueChannel", "ts-web": "WebALLBlueChannel",

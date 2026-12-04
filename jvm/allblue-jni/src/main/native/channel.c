@@ -43,7 +43,7 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
         case ALLBLUE_TRANSPORT_CLASSIC: {
             allblue_classic_open_opts_t opts = {
                 .struct_size=sizeof(opts), .device_id=s[0], .spp_uuid=s[1], .mfi_protocol=s[2],
-                .overflow_policy=(size_t)n[1], .secure=(uint8_t)n[0], .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
+                .rfcomm_channel=(uint8_t)n[2], .overflow_policy=(size_t)n[1], .secure=(uint8_t)n[0], .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
             status = core.open_classic(&opts, &ch->handle);
             break;
         }

@@ -145,3 +145,56 @@ fn explicit_channel_range_and_sdp_defaults() -> allblue_core::Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn direct_channel_rejects_incompatible_selectors() {
+    let mut ep = ClassicEndpoint::new("scanner").with_rfcomm_channel(17);
+    ep.mfi_protocol = Some("com.example.scanner".into());
+    assert!(matches!(ep.direct_channel(), Err(e) if e.code() == ErrorCode::InvalidArg));
+    ep.mfi_protocol = None;
+    ep.spp_uuid = allblue_classic::Uuid::from_u128(42);
+    assert!(matches!(ep.direct_channel(), Err(e) if e.code() == ErrorCode::InvalidArg));
+}
+
+#[test]
+fn normal_open_passes_the_selected_channel_to_the_backend() -> Result<()> {
+    struct Peer {
+        expected: Option<u8>,
+        stream: MockBackend,
+    }
+    impl allblue_classic::ClassicBackend for Peer {
+        fn devices(&self) -> Result<Vec<ClassicDevice>> {
+            self.stream.devices()
+        }
+        fn start_scan(
+            &self,
+            sink: Arc<dyn allblue_classic::discovery::ScanSink>,
+        ) -> Result<Box<dyn allblue_core::DiscoveryBackend>> {
+            self.stream.start_scan(sink)
+        }
+        fn connect(
+            &self,
+            target: &ClassicEndpoint,
+        ) -> Result<Arc<dyn allblue_classic::ClassicConnection>> {
+            assert_eq!(target.device_id, "scanner");
+            assert_eq!(target.direct_channel()?, self.expected);
+            self.stream.connect(target)
+        }
+    }
+
+    for expected in [None, Some(1), Some(17), Some(30)] {
+        let peer = Peer {
+            expected,
+            stream: MockBackend::default(),
+        };
+        let mut ep = ClassicEndpoint::new("scanner");
+        ep.rfcomm_channel = expected;
+        let channel = ClassicChannelDriver::open(&peer, ep)?;
+        channel.write(b"scan", WriteMode::Default)?;
+        let mut reply = [0; 4];
+        channel.read_exact(&mut reply, Duration::from_secs(2))?;
+        assert_eq!(&reply, b"scan");
+        channel.close()?;
+    }
+    Ok(())
+}

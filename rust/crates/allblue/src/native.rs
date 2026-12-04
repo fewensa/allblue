@@ -169,6 +169,11 @@ pub(crate) fn scan(
     kind: Transport,
     sink: Arc<dyn DiscoverySink>,
 ) -> Result<Box<dyn DiscoveryBackend>> {
+    static SCANS: std::sync::LazyLock<allblue_core::DiscoverySessions> =
+        std::sync::LazyLock::new(Default::default);
+    SCANS.subscribe(kind, true, sink, move |sink| start_scan(kind, sink))
+}
+fn start_scan(kind: Transport, sink: Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>> {
     match kind {
         #[cfg(feature = "ble")]
         Transport::Ble => ble()?.start_scan(Arc::new(RadioSink(sink))),

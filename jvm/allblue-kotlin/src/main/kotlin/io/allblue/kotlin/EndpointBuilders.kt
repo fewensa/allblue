@@ -64,6 +64,7 @@ fun bleEndpoint(deviceId: String, block: BleEndpointDsl.() -> Unit = {}): BleEnd
 /** DSL builder for [ClassicEndpoint]. */
 class ClassicEndpointDsl internal constructor(private val deviceId: String) {
     var sppUuid: String? = null
+    var rfcommChannel: Int? = null
     var mfiProtocol: String? = null
     var secure: Boolean = true
     var connectTimeout: Duration = Duration.ZERO
@@ -71,6 +72,7 @@ class ClassicEndpointDsl internal constructor(private val deviceId: String) {
 
     internal fun build(): ClassicEndpoint = ClassicEndpoint.builder(deviceId)
         .sppUuid(sppUuid)
+        .rfcommChannel(rfcommChannel)
         .mfiProtocol(mfiProtocol)
         .secure(secure)
         .connectTimeout(connectTimeout.toJavaDuration())

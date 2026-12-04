@@ -6,6 +6,22 @@ import 'package:test/test.dart';
 
 void main() {
   group('CustomLoopbackChannel (allblue_open_custom FFI)', () {
+    test('local close publishes its stable cause before freeing the handle',
+        () async {
+      final ALLBlueChannel channel = await CustomLoopbackChannel.open();
+      expect(channel.disconnectReason, isNull);
+      final causes = channel
+          .watchState()
+          .where((state) => state == ConnectionState.disconnected)
+          .map((_) => channel.disconnectReason!.kind)
+          .toList();
+      await channel.close();
+      await channel.close();
+      expect(await causes.timeout(const Duration(seconds: 3)),
+          [DisconnectKind.localClose]);
+      expect(channel.disconnectReason!.kind, DisconnectKind.localClose);
+    });
+
     test(
         'tagged packets preserve flow ordering while both byte paths exclude control frames',
         () async {

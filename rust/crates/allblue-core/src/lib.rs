@@ -1,7 +1,11 @@
 #![forbid(unsafe_code)]
 
+mod activity;
 #[cfg(feature = "async")]
 mod async_adapter;
+mod discovery_capabilities;
+mod discovery_sessions;
+pub use discovery_capabilities::DiscoveryCapabilities;
 mod channel;
 mod chunker;
 mod custom_driver;
@@ -15,6 +19,7 @@ mod watcher;
 mod write_control;
 mod write_report;
 
+pub use activity::{is_discovering, DiscoveryLease, DiscoveryStateWatcher};
 #[cfg(feature = "async")]
 pub use async_adapter::AsyncChannel;
 pub use channel::{Channel, ChannelConfig};
@@ -24,6 +29,7 @@ pub use device::{
     ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, NetDetail, NetProtocol, SerialDetail,
     Transport, UsbDetail,
 };
+pub use discovery_sessions::DiscoverySessions;
 pub use driver::{spawn_worker, DiscoveryBackend, DiscoverySink, InboundSink, RawDriver};
 pub use error::{Error, ErrorCode, Result};
 pub use flow_control::{
@@ -37,5 +43,6 @@ pub use watcher::{
 };
 pub use write_control::WriteControl;
 pub use write_report::{
-    WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
+    PreparedWrite, WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome,
+    WriteReport,
 };

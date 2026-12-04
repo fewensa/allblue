@@ -5,6 +5,12 @@
 )]
 
 pub mod backend;
+mod observation;
+pub use observation::BleObserver;
+mod capability;
+pub use capability::{adapter_state, watch_adapter_state, BleAdapterState, BleChannel, BleMtu};
+mod candidates;
+pub use candidates::{BleProfileCandidate, BleUuidMatch};
 pub mod config;
 pub mod discovery;
 pub mod driver;

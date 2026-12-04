@@ -196,6 +196,9 @@ test "all endpoint descriptors carry native sizes and sentinels" {
     try t.expectEqualStrings("peripheral", std.mem.span(ble.device_id));
     const classic = (sdk.ClassicEndpoint{ .device_id = "paired" }).toNative();
     try t.expectEqual(@sizeOf(c.allblue_classic_open_opts_t), classic.struct_size);
+    try t.expectEqual(@as(u8, 0), classic.rfcomm_channel);
+    const direct = (sdk.ClassicEndpoint{ .device_id = "paired", .rfcomm_channel = 17 }).toNative();
+    try t.expectEqual(@as(u8, 17), direct.rfcomm_channel);
     const usb = (sdk.UsbEndpoint{ .vid = 2, .pid = 3 }).toNative();
     try t.expectEqual(@sizeOf(c.allblue_usb_open_opts_t), usb.struct_size);
     try t.expectEqual(@as(i32, -1), usb.android_fd);
@@ -251,4 +254,25 @@ test "disconnect observer reads the first driver cause through close" {
     try t.expectEqual(@as(usize, 1), observer.terminal_events);
     try t.expectEqual(sdk.DisconnectKind.device_removed, observer.reason.?.kind);
     try t.expectEqual(observer.reason, try channel.disconnectReason());
+}
+
+test "discovery watch follows a network probe through stop" {
+    const watch = try sdk.ALLBlue.watchDiscoveryState(.net);
+    defer watch.deinit();
+    try t.expectEqual(@as(?bool, false), try watch.next(false));
+    try t.expectEqual(@as(?bool, null), try watch.next(false));
+    const callback = struct {
+        fn receive(_: *u8, _: sdk.ALLBlueDevice) void {}
+    };
+    var ctx: u8 = 0;
+    var scan = try sdk.ALLBlue.discoverNet(t.allocator, .{
+        .udp_probes = &.{.{ .target = .{ .unicast = "127.0.0.1" }, .port = 9, .payload = "test" }},
+    }, &ctx, callback.receive);
+    defer scan.cancel();
+    try t.expect(try sdk.ALLBlue.isDiscovering(.net));
+    try t.expectEqual(@as(?bool, true), try watch.next(false));
+    scan.cancel();
+    try t.expectEqual(@as(?bool, false), try watch.next(false));
+    watch.stop();
+    try t.expectEqual(@as(?bool, null), try watch.next(true));
 }

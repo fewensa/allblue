@@ -87,6 +87,15 @@ internal unsafe ref struct FieldWriter(byte* destination)
         return (nint)Bytes((byte*)input, (nuint)text.Length + 1);
     }
 
+    internal T* Reserve<T>(nuint count) where T : unmanaged
+    {
+        if (count == 0) return null;
+        Length = (Length + sizeof(nint) - 1) & ~(sizeof(nint) - 1L);
+        var result = destination == null ? null : (T*)(destination + Length);
+        Length += checked((long)count * sizeof(T));
+        return result;
+    }
+
     internal T* Array<T>(T* input, nuint count) where T : unmanaged
     {
         Length = (Length + sizeof(nint) - 1) & ~(sizeof(nint) - 1L);

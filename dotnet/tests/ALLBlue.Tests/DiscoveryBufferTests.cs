@@ -22,7 +22,7 @@ public unsafe class DiscoveryBufferTests
             for (int i = 0; i < 600; i++)
             {
                 data[0] = (byte)i;
-                events.Publish(raw);
+                events.Publish(new DiscoveryRecord { Device = raw });
             }
             id[0] = service[0] = data[0] = 0;
         }

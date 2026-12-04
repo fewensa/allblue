@@ -50,6 +50,9 @@ impl Drop for Session {
 }
 
 impl BleBackend for AppleCbBackend {
+    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+        Ok(super::native::passive_state())
+    }
     fn devices(&self) -> Result<Vec<Advertisement>> {
         let session = Session::new(None, None)?;
         Ok(session

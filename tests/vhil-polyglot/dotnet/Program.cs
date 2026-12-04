@@ -26,7 +26,9 @@ static async Task Bus(string kind) {
     }
     Endpoint endpoint = kind switch {
         "ble" => new BleEndpoint(Env("VHIL_BLE_ADDR")),
-        "spp" => new ClassicEndpoint(Env("VHIL_SPP_ADDR"), Secure: false),
+        "spp" => new ClassicEndpoint(Env("VHIL_SPP_ADDR"), Secure: false) {
+            RfcommChannel = Environment.GetEnvironmentVariable("VHIL_RFCOMM_CHANNEL") is string n ? byte.Parse(n) : null
+        },
         "usb" => new UsbEndpoint(Id("VHIL_USB_VID"), Id("VHIL_USB_PID")),
         _ => throw new ArgumentException(kind)
     };

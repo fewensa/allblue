@@ -386,13 +386,10 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
       listener = onConnect.toJS;
       serial.addEventListener('connect', listener!);
     };
-    controller.onCancel = () async {
+    controller.onCancel = () {
       if (listener != null) {
         serial.removeEventListener('connect', listener!);
         listener = null;
-      }
-      if (!controller.isClosed) {
-        await controller.close();
       }
     };
     return controller.stream;
@@ -443,7 +440,8 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
   }
 }
 
-final class _BrowserSerialPortAdapter implements SerialWebPortAdapter {
+final class _BrowserSerialPortAdapter
+    implements SerialWebPortAdapter, DisconnectReasonSource {
   _BrowserSerialPortAdapter(this._port);
 
   final _JsSerialPort _port;
@@ -453,11 +451,27 @@ final class _BrowserSerialPortAdapter implements SerialWebPortAdapter {
       StreamController<void>.broadcast();
   _JsReadableStreamDefaultReader? _reader;
   bool _closed = false;
+  late final JSFunction _onRemoval;
+  DisconnectReason? _reason;
+  @override
+  DisconnectReason? get disconnectReason => _reason;
+
+  void _disconnect(DisconnectReason reason) {
+    if (_closed || _reason != null) return;
+    _reason = reason;
+    _disconnects.add(null);
+  }
 
   @override
   int get maxPacketSize => 1024;
 
   void startReadLoop() {
+    _onRemoval = ((_JsEvent event) {
+      if (event.target == _port) {
+        _disconnect(const DisconnectReason(DisconnectKind.deviceRemoved));
+      }
+    }).toJS;
+    _navigator?.serial?.addEventListener('disconnect', _onRemoval);
     final stream = _port.readable;
     if (stream == null) {
       return;
@@ -482,10 +496,9 @@ final class _BrowserSerialPortAdapter implements SerialWebPortAdapter {
           _readable.add(Uint8List.fromList(value.toDart));
         }
       }
-    } on Object {
-      if (!_closed && !_disconnects.isClosed) {
-        _disconnects.add(null);
-      }
+    } on Object catch (error) {
+      _disconnect(DisconnectReason(DisconnectKind.transportError,
+          message: error.toString()));
     } finally {
       try {
         reader.releaseLock();
@@ -524,6 +537,7 @@ final class _BrowserSerialPortAdapter implements SerialWebPortAdapter {
       return;
     }
     _closed = true;
+    _navigator?.serial?.removeEventListener('disconnect', _onRemoval);
     final reader = _reader;
     if (reader != null) {
       try {
