@@ -68,21 +68,23 @@ class WebSerialAdapter implements WebTransportAdapter {
 
   private reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   private writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
-  private onDisconnectEvent: ((event: Event) => void) | undefined;
+  private stopWatchingDisconnect: (() => void) | undefined;
   private closed = false;
+  private closing: Promise<void> | undefined;
 
   constructor(private readonly port: WebSerialPort) {}
 
   async start(callbacks: WebTransportCallbacks): Promise<void> {
     const serial = getWebNavigator().serial;
     if (serial?.addEventListener) {
-      this.onDisconnectEvent = event => {
-        if (event.target === (this.port as unknown)) {
-          this.closed = true;
+      const onDisconnect = (event: Event) => {
+        if (!this.closed && event.target === (this.port as unknown)) {
+          void this.close().catch(() => {});
           callbacks.onDisconnected({ kind: "deviceRemoved" });
         }
       };
-      serial.addEventListener("disconnect", this.onDisconnectEvent);
+      serial.addEventListener("disconnect", onDisconnect);
+      this.stopWatchingDisconnect = () => serial.removeEventListener?.("disconnect", onDisconnect);
     }
 
     if (this.port.writable) {
@@ -113,8 +115,9 @@ class WebSerialAdapter implements WebTransportAdapter {
       reason = { kind: "transportError", message: mapWebError(error, "Web Serial read failed").message };
     } finally {
       reader.releaseLock();
+      this.reader = undefined;
       if (!this.closed) {
-        this.closed = true;
+        void this.close().catch(() => {});
         callbacks.onDisconnected(reason);
       }
     }
@@ -135,15 +138,14 @@ class WebSerialAdapter implements WebTransportAdapter {
     }
   }
 
-  async close(): Promise<void> {
-    if (this.closed) {
-      return;
-    }
+  close(): Promise<void> {
+    return this.closing ??= this.closePort();
+  }
+
+  private async closePort(): Promise<void> {
     this.closed = true;
-    const serial = getWebNavigator().serial;
-    if (this.onDisconnectEvent && serial?.removeEventListener) {
-      serial.removeEventListener("disconnect", this.onDisconnectEvent);
-    }
+    this.stopWatchingDisconnect?.();
+    this.stopWatchingDisconnect = undefined;
     if (this.reader) {
       await this.reader.cancel().catch(() => {});
       this.reader = undefined;
