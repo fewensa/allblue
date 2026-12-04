@@ -29,6 +29,25 @@
 
 ---
 
+## Classic accessory changes on macOS
+
+`ALLBlue.classic.watchAccessories()` streams ExternalAccessory attachment and removal on capable macOS hosts. Register before reading the connected-device snapshot. Pass the selected connection ID and app-declared protocol to ordinary Classic open.
+
+```ts
+const updates = ALLBlue.classic.watchAccessories().getReader();
+try {
+  const { value } = await updates.read();
+  if (value?.attached) {
+    const channel = await ALLBlue.open({
+      transport: "classic", deviceId: value.device.id, mfiProtocol: declaredProtocol,
+    });
+    try { await channel.write(payload); } finally { await channel.close(); }
+  }
+} finally { await updates.cancel(); }
+```
+
+The system accessory picker requires iOS. Node desktop reports `UnsupportedError` for `ALLBlue.classic.showAccessoryPicker()`. Web and MiniApp report `UnsupportedError` for both operations because their host APIs do not expose ExternalAccessory.
+
 ## Installation
 
 ```sh

@@ -1,8 +1,8 @@
 @TestOn('vm')
 library;
 
-import 'dart:io';
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:allblue_classic/allblue_classic.dart';
 import 'package:allblue_core/allblue_core.dart';
