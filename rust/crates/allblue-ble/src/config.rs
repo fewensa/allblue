@@ -103,6 +103,7 @@ pub struct BleEndpoint {
     pub device_id: String,
     pub profile: BleProfile,
     pub service_selection_order: BleServiceSelectionOrder,
+    pub profile_candidates: Vec<crate::BleProfileCandidate>,
     pub preferred_mtu: Option<u16>,
     /// Restrict automatic characteristic selection to this service.
     pub service_uuid: Option<Uuid>,
@@ -125,6 +126,7 @@ impl BleEndpoint {
             profile: BleProfile::Auto,
             service_selection_order: BleServiceSelectionOrder::Auto,
             preferred_mtu: None,
+            profile_candidates: Vec::new(),
             service_uuid: None,
             notify_uuid: None,
             flow_uuid: None,
@@ -136,5 +138,18 @@ impl BleEndpoint {
                 ..ChannelConfig::default()
             },
         }
+    }
+}
+
+// BLE endpoint write controls refer to the channel configuration used on open.
+impl std::ops::Deref for BleEndpoint {
+    type Target = ChannelConfig;
+    fn deref(&self) -> &ChannelConfig {
+        &self.channel
+    }
+}
+impl std::ops::DerefMut for BleEndpoint {
+    fn deref_mut(&mut self) -> &mut ChannelConfig {
+        &mut self.channel
     }
 }

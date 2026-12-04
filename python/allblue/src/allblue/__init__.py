@@ -36,6 +36,7 @@ from .channel import (
     Channel,
     Channel as ALLBlueChannel,
 )
+from .discovery_state import DiscoveryStateWatcher, is_discovering, watch_discovery_state
 from .client import (
     ALLBlue,
     devices,
@@ -189,6 +190,9 @@ __all__ = [
     "WriteWithResponse",
     "devices",
     "discover",
+    "DiscoveryStateWatcher",
+    "is_discovering",
+    "watch_discovery_state",
     "open",
     "open_async",
 ]

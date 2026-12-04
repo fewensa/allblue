@@ -90,11 +90,13 @@ internal sealed class Fixture
         {
             Equal(string.IsNullOrWhiteSpace(error.Message), false);
             status = error switch {
+                ALLBlueOperationCanceledException e => (int)e.Code,
                 ALLBlueTimeoutException => -4, ALLBlueException e => (int)e.Code,
                 ALLBlueHidException e => e.Status, TimeoutException => -4, ObjectDisposedException => -5,
                 _ => throw new InvalidDataException("Unexpected SDK exception", error)
             };
             actualVariant = error switch {
+                ALLBlueOperationCanceledException e => e.Code.ToString(),
                 ALLBlueTimeoutException => "Timeout",
                 ALLBlueException e => e.Code == ErrorCode.InvalidArgument ? "InvalidArg" : e.Code.ToString(),
                 _ => null

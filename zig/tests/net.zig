@@ -145,3 +145,81 @@ test "UDP local close retains its cause through repeated cleanup" {
     ch.close();
     try t.expectEqual(sdk.DisconnectKind.local_close, (try ch.disconnectReason()).?.kind);
 }
+
+test "UDP reports OS acceptance and never submits an oversized datagram" {
+    const peer = try Peer.init(true);
+    defer peer.socket.close();
+    var ch = try sdk.open(.{ .udp = .{ .remote_host = host, .remote_port = peer.port, .max_datagram_size = 4 } });
+    defer ch.close();
+    const Observer = struct {
+        fn submitted(ctx: ?*anyopaque) void {
+            const n: *usize = @ptrCast(@alignCast(ctx));
+            n.* += 1;
+        }
+    };
+    var calls: usize = 0;
+    const opts = sdk.WriteReportOptions{ .on_submitted = Observer.submitted, .context = &calls };
+    const failed = try ch.writeReport("12345", opts);
+    try t.expectEqual(sdk.WriteOutcome.failure, failed.outcome);
+    try t.expectEqual(error.PacketTooBig, failed.failure.?);
+    try t.expectEqual(@as(usize, 5), failed.unsubmitted_bytes);
+    try t.expectEqual(@as(usize, 0), calls);
+    try ch.cancelWrites();
+    const report = try ch.writeReport(query, opts);
+    try t.expectEqual(sdk.WriteOutcome.success, report.outcome);
+    try t.expectEqual(sdk.WriteConfirmation.os_accepted, report.confirmation);
+    try t.expect(report.observes_submission);
+    try t.expectEqual(query.len, report.confirmed_bytes);
+    try t.expectEqual(@as(?usize, 0), report.submitted_unknown_bytes);
+    try t.expectEqual(@as(usize, 0), report.unsubmitted_bytes);
+    try t.expectEqual(@as(usize, 1), calls);
+    try peer.replyUdp();
+}
+
+test "cancel active TCP write retains the kernel accepted prefix" {
+    const peer = try Peer.init(false);
+    defer peer.socket.close();
+    const buffer_size: c_int = 4096;
+    try posix.setsockopt(peer.socket.handle, posix.SOL.SOCKET, posix.SO.RCVBUF, std.mem.asBytes(&buffer_size));
+    var channel = try sdk.open(.{ .tcp = .{ .host = host, .port = peer.port, .send_buffer_size = 4096 } });
+    defer channel.close();
+    const conn = std.net.Stream{ .handle = try posix.accept(peer.socket.handle, null, null, 0) };
+    defer conn.close();
+    const Write = struct {
+        channel: *sdk.Channel,
+        payload: []const u8,
+        result: sdk.Error!sdk.WriteReport = undefined,
+
+        fn run(self: *@This()) void {
+            self.result = self.channel.writeReport(self.payload, .{});
+        }
+    };
+    const payload = try t.allocator.alloc(u8, 4 * 1024 * 1024);
+    defer t.allocator.free(payload);
+    @memset(payload, 42);
+    var write = Write{ .channel = &channel, .payload = payload };
+    const thread = try std.Thread.spawn(.{}, Write.run, .{&write});
+    {
+        defer thread.join();
+        defer channel.cancelWrites() catch unreachable;
+        try readable(conn.handle);
+    }
+    const report = try write.result;
+    try t.expectEqual(sdk.WriteOutcome.cancelled, report.outcome);
+    try t.expectEqual(error.Cancelled, report.failure.?);
+    try t.expect(report.confirmed_bytes > 0 and report.confirmed_bytes < payload.len);
+    try t.expectEqual(payload.len - report.confirmed_bytes, report.unsubmitted_bytes);
+    try t.expectEqual(@as(?usize, 0), report.submitted_unknown_bytes);
+    var remaining = report.confirmed_bytes;
+    var buffer: [4096]u8 = undefined;
+    while (remaining > 0) {
+        try readable(conn.handle);
+        const n = try conn.read(buffer[0..@min(remaining, buffer.len)]);
+        try t.expect(n > 0 and std.mem.allEqual(u8, buffer[0..n], 42));
+        remaining -= n;
+    }
+    try t.expectEqual(sdk.WriteOutcome.success, (try channel.writeReport("X", .{})).outcome);
+    try readable(conn.handle);
+    try t.expectEqual(@as(usize, 1), try conn.read(buffer[0..1]));
+    try t.expectEqual(@as(u8, 'X'), buffer[0]);
+}

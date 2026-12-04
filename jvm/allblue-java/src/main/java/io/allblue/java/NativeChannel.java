@@ -94,6 +94,38 @@ final class NativeChannel implements ALLBlueChannel {
         handle.use(h -> { CoreNative.checkTerminalError(h); return null; });
     }
 
+    private static final class Submitted extends Events {
+        final Runnable callback;
+        volatile CompletableFuture<Void> delivery;
+        Submitted(Runnable callback) { this.callback = callback; }
+        @Override public void complete() {
+            // A listener can close or cancel the channel without waiting inside the native write gate.
+            delivery = CompletableFuture.runAsync(callback, Desktop.IO);
+        }
+    }
+
+    @Override public WriteReport writeReport(byte[] data, WriteMode mode, Runnable onSubmitted) {
+        Objects.requireNonNull(data);
+        Objects.requireNonNull(mode);
+        Submitted submitted = onSubmitted == null ? null : new Submitted(onSubmitted);
+        WriteReport report = handle.inspect(h -> {
+            long[] fields = new long[7];
+            byte[] message = CoreNative.writeReport(h, data, mode.code(), submitted, fields);
+            ALLBlueException error = fields[2] == 0 ? null : ALLBlueException.fromStatus((int)fields[2],
+                    message == null ? "Write failed" : new String(message, java.nio.charset.StandardCharsets.UTF_8));
+            return new WriteReport(WriteReport.Outcome.values()[(int)fields[0]],
+                    WriteReport.Confirmation.values()[(int)fields[1]], fields[3], fields[4] < 0 ? null : fields[4],
+                    fields[5], fields[6] != 0, error);
+        }, () -> new WriteReport(WriteReport.Outcome.FAILURE, WriteReport.Confirmation.DRIVER_ACCEPTED,
+                0, 0L, data.length, false, new ALLBlueException.Disconnected("Channel closed")));
+        if (submitted != null && submitted.delivery != null) submitted.delivery.join();
+        return report;
+    }
+
+    @Override public void cancelWrites() {
+        handle.inspect(h -> { CoreNative.cancelWrites(h); return null; }, () -> null);
+    }
+
     @Override public void write(byte[] data) {
         write(data, WriteMode.DEFAULT);
     }

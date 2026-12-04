@@ -50,7 +50,8 @@
       "Unsupported": -7,
       "Busy": -8,
       "Io": -9,
-      "Internal": -10
+      "Internal": -10,
+      "Cancelled": -11
     },
     "WriteMode": {
       "Default": 0,

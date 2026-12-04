@@ -30,6 +30,20 @@
 
 HID report I/O uses the standalone companion.
 
+## Discovery activity
+
+Pass a transport to observe its current activity and subsequent changes. Cancel the context to release the watcher.
+
+```go
+ctx, cancel := context.WithCancel(parent)
+defer cancel()
+states, err := allblue.WatchDiscoveryState(ctx, allblue.TransportNet)
+if err != nil { return err }
+for active := range states { showDiscovering(active) }
+```
+
+Use `allblue.IsDiscovering(allblue.TransportAll)` for a snapshot across transports.
+
 ## Network channels and discovery
 
 Import `github.com/fewensa/allblue/go/net` for `OpenTCP`, `OpenUDP`, and `Discover`.

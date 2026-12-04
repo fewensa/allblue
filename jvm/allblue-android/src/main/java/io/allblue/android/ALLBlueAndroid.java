@@ -148,6 +148,16 @@ public final class ALLBlueAndroid {
         return CompletableFuture.supplyAsync(() -> devices(transport, filter), IO);
     }
 
+    public static boolean isDiscovering(Transport transport) {
+        requireInitialized();
+        return io.allblue.java.ALLBlue.isDiscovering(transport);
+    }
+
+    public static WatchSubscription watchDiscoveryState(Transport transport, Consumer<Boolean> listener) {
+        requireInitialized();
+        return io.allblue.java.ALLBlue.watchDiscoveryState(transport, listener);
+    }
+
     public static WatchSubscription discover(io.allblue.core.NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {
         requireInitialized();
         return io.allblue.java.ALLBlue.discover(options, listener);

@@ -35,6 +35,30 @@ public final class ALLBlue {
         return CompletableFuture.supplyAsync(() -> devices(transport, filter), Desktop.IO);
     }
 
+    /** Returns the current SDK discovery activity without starting a scan. */
+    public static boolean isDiscovering(Transport transport) {
+        return Desktop.call(() -> CoreNative.isDiscovering(transport.code()));
+    }
+
+    /** Delivers the current activity followed by ordered changes until the subscription closes. */
+    public static WatchSubscription watchDiscoveryState(Transport transport, Consumer<Boolean> listener) {
+        return watchDiscoveryState(transport, listener, error -> {
+            Thread thread = Thread.currentThread();
+            thread.getUncaughtExceptionHandler().uncaughtException(thread, error);
+        });
+    }
+
+    public static WatchSubscription watchDiscoveryState(Transport transport, Consumer<Boolean> listener,
+            Consumer<Throwable> onError) {
+        Objects.requireNonNull(listener);
+        Objects.requireNonNull(onError);
+        long handle = Desktop.call(() -> CoreNative.watchDiscoveryState(transport.code()));
+        return Discovery.start(() -> {
+            int state = Desktop.call(() -> CoreNative.nextDiscoveryState(handle));
+            return state < 0 ? null : Boolean.valueOf(state != 0);
+        }, () -> CoreNative.closeDiscoveryState(handle), listener, () -> {}, onError);
+    }
+
     public static WatchSubscription discover(NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {
         return Net.discover(options, listener);
     }

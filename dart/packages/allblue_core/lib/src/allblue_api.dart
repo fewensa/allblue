@@ -1,6 +1,7 @@
 import 'channel.dart';
 import 'device.dart';
 import 'endpoint.dart';
+import 'exception.dart';
 import 'net.dart';
 import 'options.dart';
 import 'platform/net_stub.dart' if (dart.library.ffi) 'native/net_api.dart'
@@ -35,6 +36,24 @@ abstract final class ALLBlue {
     DeviceFilter? filter,
   }) {
     return _runtime.devices(transport: transport, filter: filter);
+  }
+
+  /// Reads activity without starting discovery or requesting access.
+  static Future<bool> isDiscovering(Transport transport) async {
+    final runtime = _runtime;
+    if (runtime is DiscoveryStateRuntime) {
+      return (runtime as DiscoveryStateRuntime).isDiscovering(transport);
+    }
+    throw const ALLBlueUnsupportedException('Runtime has no discovery state');
+  }
+
+  /// Emits the current state followed by each activity change.
+  static Stream<bool> watchDiscoveryState({Transport transport = Transport.all}) {
+    final runtime = _runtime;
+    if (runtime is DiscoveryStateRuntime) {
+      return (runtime as DiscoveryStateRuntime).watchDiscoveryState(transport);
+    }
+    return Stream.error(const ALLBlueUnsupportedException('Runtime has no discovery state'));
   }
 
   /// Streams live discovered devices across [transport].

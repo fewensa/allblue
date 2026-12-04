@@ -153,7 +153,7 @@ static int variant(const char *name) {
                   {"Unsupported", ALLBLUE_ERR_UNSUPPORTED},
                   {"Busy", ALLBLUE_ERR_BUSY},
                   {"Io", ALLBLUE_ERR_IO},
-                  {"Internal", ALLBLUE_ERR_INTERNAL}};
+                  {"Internal", ALLBLUE_ERR_INTERNAL}, {"Cancelled", ALLBLUE_ERR_CANCELLED}};
     for (size_t i = 0; i < sizeof(errors) / sizeof(errors[0]); ++i)
         if (!strcmp(errors[i].name, name))
             return errors[i].code;

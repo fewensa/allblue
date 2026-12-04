@@ -19,7 +19,7 @@ from peer import hid_peer, open_channel, open_hid, output, packet, peer, profile
 
 ERRORS = (None, errors.InvalidArgError, errors.NotFoundError, errors.PermissionError,
           errors.TimeoutError, errors.DisconnectedError, errors.PacketTooBigError,
-          errors.UnsupportedError, errors.BusyError, errors.IoError, errors.InternalError)
+          errors.UnsupportedError, errors.BusyError, errors.IoError, errors.InternalError, errors.ALLBlueCancelledError)
 HID_ERRORS = {-4: TimeoutError, -5: ConnectionError, -6: ValueError, -7: NotImplementedError}
 
 
@@ -46,7 +46,8 @@ async def status(method, args, expected, hid=False, variant=None):
     except Exception as exc:
         equal(type(exc), HID_ERRORS[expected] if hid else ERRORS[-expected])
         if variant:
-            equal(type(exc).__name__, variant + "Error")
+            name = "ALLBlueCancelledError" if variant == "Cancelled" else variant + "Error"
+            equal(type(exc).__name__, name)
             if not str(exc):
                 raise AssertionError("missing SDK error message")
         return

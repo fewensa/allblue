@@ -6,7 +6,7 @@ extern fn contract_missing_ff03_mode() i32;
 
 const eql = std.mem.eql;
 const limit = 4096;
-const Status = enum(i32) { Ok = 0, InvalidArg = -1, NotFound = -2, Permission = -3, Timeout = -4, Disconnected = -5, PacketTooBig = -6, Unsupported = -7, Busy = -8, Io = -9, Internal = -10 };
+const Status = enum(i32) { Ok = 0, InvalidArg = -1, NotFound = -2, Permission = -3, Timeout = -4, Disconnected = -5, PacketTooBig = -6, Unsupported = -7, Busy = -8, Io = -9, Internal = -10, Cancelled = -11 };
 
 fn check(ok: bool) !void {
     if (!ok) return error.AssertionFailed;

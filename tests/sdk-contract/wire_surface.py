@@ -129,13 +129,19 @@ def audit_wire(root, wire):
     match = re.search(r"const states: ConnectionState\[\] = \[([^\]]+)\]", read(path))
     check(path, "ConnectionState", entries(match[1]) if match else {})
 
+    # Resolve public named status constants before comparing exception constructors.
     path = "ts/packages/core/src/errors.ts"
-    check(path, "Status", numeric_pairs(read(path), r"class (\w+)Error extends ALLBlueError\s*\{\s*constructor\([^)]*\)\s*\{ super\((-?\d+),"), ok=False)
+    text = read(path)
+    constants = dict(re.findall(r"\b([A-Z_]+): (-?\d+)", text))
+    text = re.sub(r"ErrorCode\.(\w+)", lambda m: constants.get(m[1], m[0]), text)
+    check(path, "Status", numeric_pairs(text, r"class (\w+)Error extends ALLBlueError\s*\{\s*"
+        r"(?:readonly code = -?\d+;\s*)?constructor\([^)]*\)\s*\{ super\((-?\d+),"), ok=False)
     path = jvm+"ALLBlueException.java"
+    constants = dict(re.findall(r"public static final int (\w+) = (-?\d+);", read(jvm+"ErrorCode.java")))
+    text = re.sub(r"ErrorCode\.(\w+)", lambda m: constants.get(m[1], m[0]), read(path))
     check(path, "Status", {key(name): int(value) for value, name in re.findall(
-        r"case (-?\d+): return new (\w+)\(message\)", read(path))}, ok=False)
-
-    check(path, "Status", numeric_pairs(read(path), r"public (\w+)\(String message\) \{ super\((-?\d+),"), ok=False)
+        r"case (-?\d+): return new (\w+)\(message\)", text)}, ok=False)
+    check(path, "Status", numeric_pairs(text, r"public (\w+)\(String message\) \{ super\((-?\d+),"), ok=False)
 
     path = "ts/packages/hid/src/hid_types.ts"
     match = re.search(r"const BUS_TYPES: readonly HidBusType\[\] = \[([^\]]+)\]", read(path))
@@ -154,6 +160,10 @@ def audit_wire(root, wire):
                     values[key(name)] = index if value in (None, "iota") else int(value)
         check(path, group, values)
     path = "go/internal/model/errors.go"
+    value = wire["Status"]["Cancelled"]
+    if (not re.search(rf"ErrorCodeCancelled\s+int32 = {value}\b", read(path)) or
+            not re.search(r"case ErrorCodeCancelled:\s*return context\.Canceled", read(path))):
+        failures.append(f"{path}: Status.Cancelled expected {value} wrapping context.Canceled")
     for name, number in wire["Status"].items():
         if -8 <= number < 0 and not re.search(rf"case {number}:\s*return Err{name}\b", read(path)):
             failures.append(f"{path}: Status.{name} expected case {number}")
@@ -173,12 +183,15 @@ def audit_wire(root, wire):
             parsed[key(name)] = values.get(key(expr[6:]))
     check(path, "Transport", parsed)
     path = "zig/src/error.zig"
+    zig = read(path)
+    local_values = dict(re.findall(r"const (\w+): i32 = (-?\d+);", zig))
+    zig = re.sub(r"\b(\w+) (?==>)", lambda m: local_values.get(m[1], m[1]) + " ", zig)
     for name in wire["Status"]:
         if name == "Ok":
             pattern = r"c\.ALLBLUE_OK\s*=>\s*\{\}"
         else:
             c_name = re.sub(r"(?<=[a-z])(?=[A-Z])", "_", name).upper()
-            pattern = rf"c\.ALLBLUE_ERR_{c_name}\s*=>\s*error\.{name}\b"
-        if not re.search(pattern, read(path)):
+            pattern = rf"(?:c\.ALLBLUE_ERR_{c_name}|(?<![\w-]){wire['Status'][name]})\s*=>\s*error\.{name}\b"
+        if not re.search(pattern, zig):
             failures.append(f"{path}: Status.{name} mapping missing")
     return failures

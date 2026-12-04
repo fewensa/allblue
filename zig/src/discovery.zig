@@ -23,6 +23,8 @@ fn filterDevice(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.
 }
 
 pub const ALLBlue = struct {
+    pub const isDiscovering = @import("discovery_state.zig").isDiscovering;
+    pub const watchDiscoveryState = @import("discovery_state.zig").watchDiscoveryState;
     pub const open = Endpoint.open;
     pub const discoverNet = @import("net_discovery.zig").discoverNet;
 

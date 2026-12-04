@@ -390,9 +390,13 @@ pub unsafe extern "C" fn allblue_ble_read_characteristic(
                     .driver_as::<allblue_ble::BleChannelDriver>()
                     .ok_or_else(|| Error::new(ErrorCode::Unsupported, "Expected BLE channel"))?;
                 let dest = buffer(buf, cap)?;
-                let value = driver.read_characteristic(
-                    uuid(service_uuid)?,
+                let value = driver.read_value(
                     uuid(characteristic_uuid)?,
+                    if service_uuid.is_null() {
+                        None
+                    } else {
+                        Some(uuid(service_uuid)?)
+                    },
                     Duration::from_millis(timeout_ms.into()),
                 )?;
                 output(out_read, value.len())?;
