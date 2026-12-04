@@ -69,6 +69,12 @@ pub fn register(env: &Env) -> Result<()> {
                     c"(Ljava/lang/String;ZLjava/lang/String;IJJ)[Ljava/lang/String;",
                 ),
                 (c"close", c"(I)I"),
+                (
+                    c"matchingDetailed",
+                    c"(Ljava/lang/String;Z)[Ljava/lang/String;",
+                ),
+                (c"selectedDetailed", c"(J)[Ljava/lang/String;"),
+                (c"sessionDetailed", c"(I)[Ljava/lang/String;"),
             ],
         )
         .map_err(err)?;
@@ -235,6 +241,38 @@ pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
         unsafe { env.invoke(1, &[], Return::Strings) }.map_err(err)?,
     )?)
 }
+pub(super) fn matching(pattern: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
+    let env = RADIO.attach().map_err(err)?;
+    let args = [
+        env.string_arg(pattern.text()).map_err(err)?,
+        jvalue {
+            z: matches!(pattern, SsidMatch::Prefix(_)),
+        },
+    ];
+    // SAFETY: matchingDetailed takes a live string reference and a boolean.
+    link(&rows(
+        unsafe { env.invoke(4, &args, Return::Strings) }.map_err(err)?,
+    )?)
+}
+pub(super) fn selected(info: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
+    let handle = info
+        .binding
+        .android_network_handle
+        .ok_or_else(|| err("Missing Android network handle"))?;
+    let env = RADIO.attach().map_err(err)?;
+    // SAFETY: selectedDetailed takes the selected network's long handle.
+    observed(rows(
+        unsafe { env.invoke(5, &[jvalue { j: handle as i64 }], Return::Strings) }.map_err(err)?,
+    ))
+}
+fn observed(rows: Result<Vec<String>>) -> Result<Option<WifiHotspotInfo>> {
+    match rows {
+        Err(e) if e.code() == ErrorCode::Disconnected => Ok(None),
+        result => link(&result?)?
+            .map(Some)
+            .ok_or_else(|| err("Wi-Fi link details are unavailable")),
+    }
+}
 pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     if !cfg.join_once {
         return Err(Error::new(
@@ -267,7 +305,7 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         .parse()
         .map_err(err)?;
     let info = link(&v)?.ok_or_else(|| err("Missing network link"))?;
-    Ok(WifiHotspotSession::new(info, move || {
+    let mut session = WifiHotspotSession::new(info, move || {
         let env = RADIO.attach().map_err(err)?;
         // SAFETY: close is registered as (I)I.
         if let Reply::Int(n) =
@@ -276,5 +314,13 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             status(n)?
         }
         Ok(())
-    }))
+    });
+    session.observer = Some(Box::new(move || {
+        let env = RADIO.attach().map_err(err)?;
+        // SAFETY: sessionDetailed takes the integer request ID returned above.
+        observed(rows(
+            unsafe { env.invoke(6, &[jvalue { i: id }], Return::Strings) }.map_err(err)?,
+        ))
+    }));
+    Ok(session)
 }

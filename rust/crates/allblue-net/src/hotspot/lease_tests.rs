@@ -1,0 +1,192 @@
+use super::*;
+use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Sender};
+
+#[derive(Clone, Default)]
+struct Radio {
+    joins: Arc<AtomicUsize>,
+    releases: Arc<AtomicUsize>,
+    current: Arc<Mutex<Option<WifiHotspotInfo>>>,
+}
+fn info() -> WifiHotspotInfo {
+    let local_ip = Ipv4Addr::LOCALHOST.into();
+    WifiHotspotInfo {
+        ssid: "Printer".into(),
+        radio: WifiRadioInfo {
+            bssid: Some("12:34:56:78:90:ab".into()),
+            ..Default::default()
+        },
+        binding: crate::NetworkBinding {
+            local_ip: Some(local_ip),
+            ..Default::default()
+        },
+        local_ip,
+        prefix_len: 8,
+        gateway_ip: None,
+    }
+}
+fn request() -> WifiHotspotConfig {
+    WifiHotspotConfig::new(SsidMatch::Exact("Printer".into()))
+}
+impl Radio {
+    fn join(self, _: WifiHotspotConfig, interactive: bool) -> Result<WifiHotspotSession> {
+        if !interactive {
+            return Err(Error::new(ErrorCode::Permission, "Join would prompt"));
+        }
+        self.joins.fetch_add(1, Ordering::SeqCst);
+        let info = info();
+        *self.current.lock().unwrap() = Some(info.clone());
+        let mut session = WifiHotspotSession::new(info, move || {
+            self.releases.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        });
+        session.observer = Some(Box::new(move || Ok(self.current.lock().unwrap().clone())));
+        Ok(session)
+    }
+    fn acquire(
+        &self,
+        pool: &Pool,
+        config: WifiHotspotConfig,
+        interactive: bool,
+    ) -> Result<HotspotLease> {
+        let radio = self.clone();
+        acquire_from(
+            pool,
+            config,
+            interactive,
+            &OpenControl::new(None)?,
+            move |cfg, interactive| radio.join(cfg, interactive),
+        )
+    }
+}
+#[test]
+fn silent_reuse_releases_each_owner_and_rejects_conflicting_request() -> Result<()> {
+    let pool = Pool::default();
+    let radio = Radio::default();
+    assert_eq!(
+        radio.acquire(&pool, request(), false).err().unwrap().code(),
+        ErrorCode::Permission
+    );
+    let tcp = radio.acquire(&pool, request(), true)?;
+    let udp = radio.acquire(&pool, request(), false)?;
+    assert_eq!(tcp.info().binding, udp.info().binding);
+    assert_eq!(radio.joins.load(Ordering::SeqCst), 1);
+    let mut other = request();
+    other.ssid = SsidMatch::Exact("Other".into());
+    assert_eq!(
+        radio.acquire(&pool, other, true).err().unwrap().code(),
+        ErrorCode::Busy
+    );
+    drop(udp);
+    assert_eq!(radio.releases.load(Ordering::SeqCst), 0);
+    drop(tcp);
+    assert_eq!(radio.releases.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+#[test]
+fn confirmed_loss_reaches_both_leases_and_a_replacement_is_independent() -> Result<()> {
+    let pool = Pool::default();
+    let radio = Radio::default();
+    let first = radio.acquire(&pool, request(), true)?;
+    let second = radio.acquire(&pool, request(), false)?;
+    let (tx, rx) = channel();
+    let listen = |lease: &HotspotLease, tx: Sender<()>| {
+        lease.on_lost(move || {
+            let _ = tx.send(());
+        })
+    };
+    listen(&first, tx.clone())?;
+    listen(&second, tx)?;
+    radio.current.lock().unwrap().as_mut().unwrap().radio.bssid = Some("different".into());
+    // A new borrower rechecks identity before it is allowed to create a socket.
+    assert_eq!(
+        radio.acquire(&pool, request(), false).err().unwrap().code(),
+        ErrorCode::Disconnected
+    );
+    for _ in 0..2 {
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    }
+    let replacement = radio.acquire(&pool, request(), true)?;
+    drop((first, second));
+    assert_eq!(radio.releases.load(Ordering::SeqCst), 1);
+    drop(replacement);
+    assert_eq!(radio.releases.load(Ordering::SeqCst), 2);
+    Ok(())
+}
+#[test]
+fn one_cancelled_waiter_does_not_cancel_another_waiters_join() -> Result<()> {
+    let pool = Arc::new(Pool::default());
+    let control = OpenControl::new(None)?;
+    let radio = Radio::default();
+    let (started, wait) = channel();
+    let (resume, next) = channel();
+    std::thread::scope(|s| -> Result<()> {
+        let first = s.spawn(|| {
+            acquire_from(&pool, request(), true, &control, {
+                let radio = radio.clone();
+                move |cfg, interactive| {
+                    started.send(()).unwrap();
+                    next.recv_timeout(Duration::from_secs(3)).unwrap();
+                    cfg.cancellation.as_ref().unwrap().check()?;
+                    radio.join(cfg, interactive)
+                }
+            })
+        });
+        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        let other = s.spawn(|| radio.acquire(&pool, request(), false));
+        let group = pool.lock().unwrap().upgrade().unwrap();
+        let state = group.lock();
+        let (state, timeout) = group
+            .changed
+            .wait_timeout_while(state, Duration::from_secs(2), |s| s.users.len() != 2)
+            .unwrap();
+        assert!(!timeout.timed_out());
+        drop(state);
+        control.cancel();
+        assert_eq!(
+            first.join().unwrap().err().unwrap().code(),
+            ErrorCode::Cancelled
+        );
+        resume.send(()).unwrap();
+        let lease = other.join().unwrap()?;
+        assert_eq!(radio.joins.load(Ordering::SeqCst), 1);
+        drop(lease);
+        assert_eq!(radio.releases.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn cancelled_last_waiter_releases_a_late_session_before_replacement() -> Result<()> {
+    let pool = Pool::default();
+    let control = OpenControl::new(None)?;
+    let radio = Radio::default();
+    let (started, wait) = channel();
+    let (resume, next) = channel();
+    std::thread::scope(|s| -> Result<()> {
+        let cancelled = s.spawn(|| {
+            acquire_from(&pool, request(), true, &control, {
+                let radio = radio.clone();
+                move |cfg, interactive| {
+                    started.send(()).unwrap();
+                    next.recv_timeout(Duration::from_secs(2)).unwrap();
+                    assert!(cfg.cancellation.as_ref().unwrap().is_cancelled());
+                    radio.join(cfg, interactive)
+                }
+            })
+        });
+        wait.recv_timeout(Duration::from_secs(2)).unwrap();
+        control.cancel();
+        assert_eq!(
+            cancelled.join().unwrap().err().unwrap().code(),
+            ErrorCode::Cancelled
+        );
+        resume.send(()).unwrap();
+        let lease = radio.acquire(&pool, request(), true)?;
+        assert_eq!(radio.releases.load(Ordering::SeqCst), 1);
+        drop(lease);
+        assert_eq!(radio.releases.load(Ordering::SeqCst), 2);
+        Ok(())
+    })
+}
