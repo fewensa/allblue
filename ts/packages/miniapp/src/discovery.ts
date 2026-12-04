@@ -13,11 +13,20 @@ function device(raw: RawDevice): MiniAppDevice {
   const hex = ad.length >= 8 ? Array.from(ad.subarray(2, 8), b => b.toString(16).padStart(2, "0")).join("")
     : /^(?:[\da-f]{12}|(?:[\da-f]{2}:){5}[\da-f]{2})$/i.test(raw.deviceId) ? raw.deviceId.replace(/:/g, "") : "";
   const macAddress = hex.toUpperCase().match(/../g)?.join(":");
-  const advertisedServices = raw.advertisServiceUUIDs ?? [];
+  const advertisedServices = [...(raw.advertisServiceUUIDs ?? [])];
+  const address = raw.address ?? (/^(?:[\da-f]{2}:){5}[\da-f]{2}$/i.test(raw.deviceId) ? raw.deviceId : undefined);
+  const legacyRecord = ad.length < 2 ? [] : [{ companyId: ad[0] | ad[1] << 8, data: ad.slice(2) }];
+  const manufacturerData = raw.manufacturerData?.map(({ companyId, data }) =>
+    ({ companyId, data: new Uint8Array(data).slice() })) ?? legacyRecord;
   const detail = {
     kind: "ble" as const, rssi: raw.RSSI ?? 0, connectable: raw.connectable ?? true,
     serviceUuids: advertisedServices, advertisedServices,
-    manufacturerData: ad.length < 2 ? [] : [{ companyId: ad[0] | (ad[1] << 8), data: ad.slice(2) }],
+    manufacturerData,
+    ...(raw.localName !== undefined && { localName: raw.localName }),
+    ...(address !== undefined && { address }),
+    ...(raw.txPowerLevel !== undefined && { txPowerDbm: raw.txPowerLevel }),
+    ...(raw.serviceData && { serviceData: Object.fromEntries(Object.entries(raw.serviceData)
+      .map(([id, data]) => [id, new Uint8Array(data).slice()])) }),
   };
   return {
     id: raw.deviceId, deviceId: raw.deviceId, ...(macAddress && { macAddress }),

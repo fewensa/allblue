@@ -28,7 +28,7 @@ export function fixture({ profiles = { FF00: ivt }, platform = "ios", promise = 
       if (promise) return Promise.reject({ errMsg: "late duplicate" });
     };
   }
-  for (const name of ["BluetoothDeviceFound", "BLECharacteristicValueChange", "BLEConnectionStateChange", "BLEMTUChange"]) {
+  for (const name of ["BluetoothAdapterStateChange", "BluetoothDeviceFound", "BLECharacteristicValueChange", "BLEConnectionStateChange", "BLEMTUChange"]) {
     const set = new Set();
     listeners.set(name, set);
     api["on" + name] = cb => set.add(cb);
