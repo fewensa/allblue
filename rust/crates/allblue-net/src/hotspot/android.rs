@@ -75,6 +75,10 @@ pub fn register(env: &Env) -> Result<()> {
                 ),
                 (c"selectedDetailed", c"(J)[Ljava/lang/String;"),
                 (c"sessionDetailed", c"(I)[Ljava/lang/String;"),
+                (
+                    c"borrowDetailed",
+                    c"(Ljava/lang/String;Z)[Ljava/lang/String;",
+                ),
             ],
         )
         .map_err(err)?;
@@ -254,6 +258,21 @@ pub(super) fn matching(pattern: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
         unsafe { env.invoke(4, &args, Return::Strings) }.map_err(err)?,
     )?)
 }
+pub(super) fn borrow(pattern: &SsidMatch) -> Result<Option<WifiHotspotSession>> {
+    let env = RADIO.attach().map_err(err)?;
+    let args = [
+        env.string_arg(pattern.text()).map_err(err)?,
+        jvalue {
+            z: matches!(pattern, SsidMatch::Prefix(_)),
+        },
+    ];
+    // SAFETY: borrowDetailed takes a live string reference and a boolean.
+    let v = rows(unsafe { env.invoke(7, &args, Return::Strings) }.map_err(err)?)?;
+    if v.len() == 1 {
+        return Ok(None);
+    }
+    session(&v).map(Some)
+}
 pub(super) fn selected(info: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
     let handle = info
         .binding
@@ -299,13 +318,15 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     ];
     // SAFETY: args follow the registered connect descriptor, with live local string references.
     let v = rows(unsafe { env.invoke(2, &args, Return::Strings) }.map_err(err)?)?;
+    session(&v)
+}
+fn session(v: &[String]) -> Result<WifiHotspotSession> {
     let id = v
         .get(11)
         .ok_or_else(|| err("Missing network session"))?
         .parse()
         .map_err(err)?;
-    let info = link(&v)?.ok_or_else(|| err("Missing network link"))?;
-    let mut session = WifiHotspotSession::new(info, move || {
+    let release = move || {
         let env = RADIO.attach().map_err(err)?;
         // SAFETY: close is registered as (I)I.
         if let Reply::Int(n) =
@@ -314,7 +335,15 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             status(n)?
         }
         Ok(())
-    });
+    };
+    let info = match link(v).and_then(|i| i.ok_or_else(|| err("Missing network link"))) {
+        Ok(info) => info,
+        Err(e) => {
+            let _ = release();
+            return Err(e);
+        }
+    };
+    let mut session = WifiHotspotSession::new(info, release);
     session.observer = Some(Box::new(move || {
         let env = RADIO.attach().map_err(err)?;
         // SAFETY: sessionDetailed takes the integer request ID returned above.

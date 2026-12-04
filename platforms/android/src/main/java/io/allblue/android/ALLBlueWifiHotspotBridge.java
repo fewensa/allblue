@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** Optional Wi-Fi radio operations. Runtime grants belong to the host application. */
 public final class ALLBlueWifiHotspotBridge {
     private ALLBlueWifiHotspotBridge() {}
+    private static final ConcurrentHashMap<Integer, Network> BORROWED = new ConcurrentHashMap<>();
     private static final AtomicInteger NEXT = new AtomicInteger();
     private static final ConcurrentHashMap<Integer, JoinCallback> SESSIONS =
         new ConcurrentHashMap<>();
@@ -119,6 +120,15 @@ public final class ALLBlueWifiHotspotBridge {
     }
     /** Select a pre-existing association without requesting or releasing it. */
     public static String[] matchingDetailed(String ssid, boolean prefix) {
+        return matching(ssid, prefix, false);
+    }
+
+    /** Hold only the identity of the observed network. The OS owns this association. */
+    public static String[] borrowDetailed(String ssid, boolean prefix) {
+        return matching(ssid, prefix, true);
+    }
+
+    private static String[] matching(String ssid, boolean prefix, boolean borrow) {
         try {
             ConnectivityManager cm = ALLBlueNetBridge.connectivity();
             for (Network n : cm.getAllNetworks()) {
@@ -128,7 +138,13 @@ public final class ALLBlueWifiHotspotBridge {
                 String actual = ssid(radio);
                 if (!actual.isEmpty() && (prefix ? actual.startsWith(ssid) : actual.equals(ssid))) {
                     String[] result = link(n, radio, true);
-                    if (result.length > 1) return result;
+                    if (result.length <= 1) continue;
+                    if (!borrow) return result;
+                    int id = NEXT.incrementAndGet();
+                    String[] borrowed = java.util.Arrays.copyOf(result, result.length + 1);
+                    borrowed[result.length] = Integer.toString(id);
+                    BORROWED.put(id, n);
+                    return borrowed;
                 }
             }
             return new String[]{"0"};
@@ -180,6 +196,16 @@ public final class ALLBlueWifiHotspotBridge {
 
     /** Recheck this request's selected Network, even if the default network changes. */
     public static String[] sessionDetailed(int id) {
+        Network borrowed = BORROWED.get(id);
+        if (borrowed != null) {
+            try {
+                NetworkCapabilities caps = ALLBlueNetBridge.connectivity().getNetworkCapabilities(borrowed);
+                if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+                    return new String[]{"-5"};
+                return link(borrowed, wifiInfo(borrowed), true);
+            } catch (SecurityException e) { return new String[]{"-3"}; }
+            catch (IOException | RuntimeException e) { return new String[]{"-9"}; }
+        }
         JoinCallback callback = SESSIONS.get(id);
         if (callback == null || callback.lost()) return new String[]{"-5"};
         try {
@@ -255,6 +281,7 @@ public final class ALLBlueWifiHotspotBridge {
         finally { if (release) cm.unregisterNetworkCallback(callback); }
     }
     public static int close(int id) {
+        if (BORROWED.remove(id) != null) return 0;
         ConnectivityManager.NetworkCallback cb = SESSIONS.remove(id);
         if (cb != null) ALLBlueNetBridge.connectivity().unregisterNetworkCallback(cb);
         return 0;
