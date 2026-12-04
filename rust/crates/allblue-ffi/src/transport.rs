@@ -152,6 +152,9 @@ impl DiscoveryBackend for Sessions {
         }
     }
 }
+static SCANS: std::sync::LazyLock<allblue_core::DiscoverySessions> =
+    std::sync::LazyLock::new(Default::default);
+
 pub(crate) fn start(
     t: Transport,
     sink: Arc<dyn DiscoverySink>,
@@ -166,7 +169,9 @@ pub(crate) fn start(
         } else {
             sink.clone()
         };
-        sessions.0.push((h.start)(destination)?);
+        sessions
+            .0
+            .push(SCANS.subscribe(transport, true, destination, h.start)?);
         Ok(())
     }) {
         sessions.stop();
@@ -329,7 +334,9 @@ pub(crate) fn start_classic(
     sink: Arc<dyn DiscoverySink>,
     include_cached: bool,
 ) -> Result<Box<dyn DiscoveryBackend>> {
-    classic::start(sink, include_cached)
+    SCANS.subscribe(Transport::Classic, include_cached, sink, |sink| {
+        classic::start(sink, include_cached)
+    })
 }
 #[cfg(not(all(
     feature = "classic",

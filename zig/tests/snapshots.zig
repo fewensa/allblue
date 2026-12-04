@@ -88,6 +88,16 @@ fn coreSnapshot(a: std.mem.Allocator) !void {
     try t.expect(list[0].name.?.ptr != devices[0].name);
     try t.expectEqualStrings("radio", list[0].name.?);
     try t.expectEqualStrings("ble", list[0].toEndpoint().ble.device_id);
+    try t.expectEqualStrings("Tag 17", ble.local_name.?);
+    try t.expect(ble.address == null);
+    try t.expectEqual(@as(i16, -9), ble.tx_power_dbm.?);
+    try t.expectEqual(@as(usize, 3), ble.manufacturer_records.len);
+    try t.expectEqual(@as(u16, 76), ble.manufacturer_records.get(0).company_id);
+    try t.expectEqual(@as(u16, 4660), ble.manufacturer_records.get(1).company_id);
+    try t.expectEqual(@as(u16, 76), ble.manufacturer_records.get(2).company_id);
+    try t.expectEqualSlices(u8, &.{ 16, 0 }, ble.manufacturer_records.get(2).data);
+    try t.expectEqualStrings("180f", ble.service_data.get(0).uuid);
+    try t.expectEqualSlices(u8, &.{ 0, 100 }, ble.service_data.get(0).data);
     try t.expect(ble.manufacturer_data.ptr != devices[0].manufacturer_data);
     try t.expectEqualSlices(u8, &manufacturer, ble.manufacturer_data);
     try t.expect(ble.service_uuids[1] != uuids[1]);
@@ -196,4 +206,23 @@ test "discovery filters receive borrowed devices and each stop is idempotent" {
 
 test {
     _ = @import("hotspot.zig");
+}
+
+export fn allblue_device_ble_advertisement(_: *const c.allblue_device_t, out: *c.allblue_ble_advertisement_t) c.allblue_status_t {
+    out.* = .{ .metadata = .{ .local_name = "Tag 17", .has_tx_power_level = 1, .tx_power_level = -9, .service_data_count = 1 }, .manufacturer_record_count = 3 };
+    return c.ALLBLUE_OK;
+}
+
+export fn allblue_device_ble_manufacturer_record(_: *const c.allblue_device_t, i: usize, out: *c.allblue_ble_manufacturer_record_t) c.allblue_status_t {
+    const ids = [_]u16{ 76, 4660, 76 };
+    const frames = [_][]const u8{ &.{ 2, 21, 0, 255 }, &.{ 0, 128 }, &.{ 16, 0 } };
+    if (i >= ids.len) return c.ALLBLUE_ERR_INVALID_ARG;
+    out.* = .{ .company_id = ids[i], .data = frames[i].ptr, .data_len = frames[i].len };
+    return c.ALLBLUE_OK;
+}
+
+export fn allblue_device_ble_service_data(_: *const c.allblue_device_t, i: usize, out: *c.allblue_ble_service_data_t) c.allblue_status_t {
+    if (i != 0) return c.ALLBLUE_ERR_INVALID_ARG;
+    out.* = .{ .uuid = "180f", .uuid_len = 4, .data = &[_]u8{ 0, 100 }, .data_len = 2 };
+    return c.ALLBLUE_OK;
 }
