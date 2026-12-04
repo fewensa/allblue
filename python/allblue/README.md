@@ -319,3 +319,32 @@ Use `info = tcp.net_info()` on either a sync or async channel to inspect its
 observed TCP endpoints, including `info.local_port` for an ephemeral source
 port. UDP returns `None`. Read the snapshot before closing the channel; the
 immutable result remains usable afterwards.
+
+## BLE advertisements, GATT and write limits
+
+`allblue.ble.adapter_state()` reads adapter state passively. An asynchronous snapshot is available as `adapter_state_async()`. Use `watch_adapter_state()` with a `with` or `async with` block to receive the initial state and subsequent changes. Both `devices()` and `discover()` copy the advertised local name, observed address, signed TX power, service data, and ordered manufacturer records while the native device is live. Open by the selected device ID, which can differ from its address.
+
+```python
+from dataclasses import replace
+import allblue
+
+selected, *_ = allblue.devices(allblue.Transport.BLE)
+endpoint = replace(selected.to_endpoint(), profile_candidates=(
+    allblue.BleProfileCandidate(allblue.BleUuidMatch.prefix("0000fff0"),
+                                allblue.BleUuidMatch.exact("fff1")),
+), inter_chunk_delay=0.008, preferred_mtu=247, write_stall_timeout=3)
+with allblue.open(endpoint) as channel:
+    profile = channel.profile_info()
+    status = channel.read_characteristic("2a19", service_uuid="180f", timeout=2)
+    limits = channel.mtu()
+    channel.write(b"hello")
+```
+
+Python durations are seconds. `mtu()` keeps the ATT MTU, platform payload limit, IVT peer announcement, and effective chunk size separate. An unavailable observation is `None`. `watch_mtu()` raises `UnsupportedError` on backends without reliable observation. An IVT stall raises `TimeoutError` by default. Set `ivt_fallback_on_credit_timeout=True` to send the remaining suffix in chunked mode. `await allblue.open_async(endpoint)` returns the async BLE channel with the same capabilities.
+
+On Linux, this command runs the public Python BLE tests against the private BlueZ fixture, including the peer's recorded FF02 payloads. Build the production FFI library first. Set `PYTHONPATH=python/allblue/src` and `ALLBLUE_LIB_DIR=$PWD/rust/target/debug`.
+
+```sh
+cargo build --manifest-path rust/Cargo.toml -p allblue-ffi
+cargo run --manifest-path rust/Cargo.toml -p allblue-hwsim --example ble_sdk_fixture -- python -m pytest -q python/allblue/tests/test_ble.py
+```
