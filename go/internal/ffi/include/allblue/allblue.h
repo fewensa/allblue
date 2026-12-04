@@ -838,9 +838,16 @@ allblue_status_t allblue_net_interfaces(allblue_net_interface_fn notify, void *c
 // On success the caller owns one lease. Release once after concurrent uses finish.
 allblue_status_t allblue_process_network_acquire(const struct allblue_network_binding_t *selected, struct allblue_process_network_lease_t **out);
 
+// Share a confirmed Wi-Fi association and acquire its process-wide route.
+allblue_status_t allblue_process_network_acquire_wifi(const struct allblue_wifi_config_t *config, uint8_t interactive, struct allblue_process_network_lease_t **out);
+
 // Release an owned lease. On success it is consumed; on error it remains owned and can be retried.
 // Null is accepted.
 allblue_status_t allblue_process_network_release(struct allblue_process_network_lease_t *handle);
+
+// Consume an owned handle on destruction, with best-effort route restoration.
+// Use release for an explicit, retryable close. Null is accepted.
+void allblue_process_network_free(struct allblue_process_network_lease_t *handle);
 
 allblue_status_t allblue_open_ble(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
 
