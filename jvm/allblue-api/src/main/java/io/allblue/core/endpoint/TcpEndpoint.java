@@ -7,6 +7,7 @@ public final class TcpEndpoint implements Endpoint {
     private final String host;
     private final int port;
     private final NetworkBinding bind;
+    private final WifiHotspotConfig wifi;
     private final Duration connectTimeout;
     private final boolean noDelay;
     private final TcpKeepalive keepalive;
@@ -36,6 +37,18 @@ public final class TcpEndpoint implements Endpoint {
             int receiveBufferSize,
             int sendBufferSize,
             int readBufferCapacity, OverflowPolicy overflowPolicy) {
+        this(host, port, bind, connectTimeout, noDelay, keepalive, receiveBufferSize, sendBufferSize, readBufferCapacity, overflowPolicy, null);
+    }
+
+    public TcpEndpoint(String host,
+            int port,
+            NetworkBinding bind,
+            Duration connectTimeout,
+            boolean noDelay,
+            TcpKeepalive keepalive,
+            int receiveBufferSize,
+            int sendBufferSize,
+            int readBufferCapacity, OverflowPolicy overflowPolicy, WifiHotspotConfig wifi) {
         this.readBufferCapacity = readBufferCapacity;
         this.overflowPolicy = overflowPolicy;
 
@@ -44,6 +57,7 @@ public final class TcpEndpoint implements Endpoint {
         this.host = host;
         this.port = port;
         this.bind = bind;
+        this.wifi = wifi;
         this.connectTimeout = connectTimeout;
         this.noDelay = noDelay;
         this.keepalive = keepalive;
@@ -55,6 +69,7 @@ public final class TcpEndpoint implements Endpoint {
     public OverflowPolicy overflowPolicy() { return overflowPolicy; }
     public String host() { return host; }
     public int port() { return port; }
+    public WifiHotspotConfig wifi() { return wifi; }
     public NetworkBinding bind() { return bind; }
     public Duration connectTimeout() { return connectTimeout; }
     public boolean noDelay() { return noDelay; }
@@ -68,6 +83,7 @@ public final class TcpEndpoint implements Endpoint {
         private final String host;
         private final int port;
         private NetworkBinding bind;
+        private WifiHotspotConfig wifi;
         private Duration connectTimeout = Duration.ofSeconds(5);
         private boolean noDelay = true;
         private TcpKeepalive keepalive = new TcpKeepalive();
@@ -79,6 +95,7 @@ public final class TcpEndpoint implements Endpoint {
             this.host = host;
             this.port = port;
         }
+        public Builder wifi(WifiHotspotConfig value) { wifi = value; return this; }
         public Builder bind(NetworkBinding value) { bind = value; return this; }
         public Builder connectTimeout(Duration value) { connectTimeout = value; return this; }
         public Builder noDelay(boolean value) { noDelay = value; return this; }
@@ -88,7 +105,7 @@ public final class TcpEndpoint implements Endpoint {
         public Builder overflowPolicy(OverflowPolicy value) { overflowPolicy = value; return this; }
         public Builder sendBufferSize(int value) { sendBufferSize = value; return this; }
         public TcpEndpoint build() {
-            return new TcpEndpoint(host, port, bind, connectTimeout, noDelay, keepalive, receiveBufferSize, sendBufferSize, readBufferCapacity, overflowPolicy);
+            return new TcpEndpoint(host, port, bind, connectTimeout, noDelay, keepalive, receiveBufferSize, sendBufferSize, readBufferCapacity, overflowPolicy, wifi);
         }
     }
 }

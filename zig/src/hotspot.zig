@@ -15,7 +15,22 @@ pub const WifiAccessPoint = struct {
     seen_timestamp_ms: ?u64 = null,
     band: WifiBand = .unknown,
 };
-pub const WifiHotspotConfig = struct { ssid: SsidMatch, passphrase: ?[:0]const u8 = null, security: WifiSecurity = .open, join_once: bool = true, timeout_ms: u32 = 0, cancellation: ?WifiConnectToken = null };
+pub const WifiHotspotConfig = struct { ssid: SsidMatch, passphrase: ?[:0]const u8 = null, security: WifiSecurity = .open, join_once: bool = true, timeout_ms: u32 = 0, cancellation: ?WifiConnectToken = null,
+    pub fn native(cfg: WifiHotspotConfig) c.allblue_wifi_config_t {
+        return .{
+            .struct_size = @sizeOf(c.allblue_wifi_config_t),
+            .ssid = switch (cfg.ssid) {
+                inline else => |s| s.ptr,
+            },
+            .match_prefix = @intFromBool(cfg.ssid == .prefix),
+            .persistent = @intFromBool(!cfg.join_once),
+            .security = @intFromEnum(cfg.security),
+            .passphrase = net.ptr(cfg.passphrase),
+            .timeout_ms = cfg.timeout_ms,
+            .cancellation = if (cfg.cancellation) |token| token.raw else null,
+        };
+    }
+};
 pub const WifiHotspotInfo = struct {
     bssid: ?[:0]const u8 = null,
     rssi_dbm: ?i16 = null,
@@ -134,18 +149,7 @@ pub const WifiHotspot = struct {
         if (cfg.security == .unsupported) return error.Unsupported;
         var result = InfoResult{ .a = a };
         var raw: ?*c.allblue_wifi_session_t = null;
-        const opts: c.allblue_wifi_config_t = .{
-            .struct_size = @sizeOf(c.allblue_wifi_config_t),
-            .ssid = switch (cfg.ssid) {
-                inline else => |s| s.ptr,
-            },
-            .match_prefix = @intFromBool(cfg.ssid == .prefix),
-            .persistent = @intFromBool(!cfg.join_once),
-            .security = @intFromEnum(cfg.security),
-            .passphrase = net.ptr(cfg.passphrase),
-            .timeout_ms = cfg.timeout_ms,
-            .cancellation = if (cfg.cancellation) |token| token.raw else null,
-        };
+        const opts = cfg.native();
         const status = c.allblue_wifi_connect(&opts, InfoResult.receive, &result, &raw);
         errdefer if (raw != null) {
             _ = c.allblue_wifi_session_close(raw);

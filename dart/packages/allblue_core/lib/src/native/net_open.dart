@@ -32,6 +32,20 @@ Pointer<NativeBinding> nativeBinding(Arena arena, NetworkBinding? bind) {
   return ptr;
 }
 
+Pointer<NativeWifiConfig> nativeWifi(Arena arena, WifiHotspotConfig? config) {
+  if (config == null) return nullptr;
+  final opts = arena<NativeWifiConfig>();
+  opts.ref
+    ..structSize = sizeOf<NativeWifiConfig>()
+    ..ssid = nativeText(arena, config.ssid.value)
+    ..matchPrefix = config.ssid.isPrefix ? 1 : 0
+    ..persistent = config.joinOnce ? 0 : 1
+    ..security = config.security.index
+    ..passphrase = nativeText(arena, config.passphrase)
+    ..timeoutMs = u32(config.timeout.inMilliseconds);
+  return opts;
+}
+
 Future<T> withNativeNet<T>(
   NetEndpoint endpoint,
   NativeEndpointCall<T> call,
@@ -62,7 +76,8 @@ Future<T> withNativeNet<T>(
               ..sendBufferSize = RangeError.checkNotNegative(
                 endpoint.sendBufferSize ?? 0,
               )
-              ..bind = nativeBinding(arena, endpoint.bind);
+              ..bind = nativeBinding(arena, endpoint.bind)
+               ..wifi = nativeWifi(arena, endpoint.wifi);
             final open = lib.library.lookupFunction<
                 Int32 Function(
                   Pointer<NativeTcp>,
@@ -81,7 +96,8 @@ Future<T> withNativeNet<T>(
               ..maxDatagramSize = u16(endpoint.maxDatagramSize)
               ..broadcast = endpoint.broadcast ? 1 : 0
               ..multicastGroup = nativeText(arena, endpoint.multicastGroup)
-              ..bind = nativeBinding(arena, endpoint.bind);
+              ..bind = nativeBinding(arena, endpoint.bind)
+               ..wifi = nativeWifi(arena, endpoint.wifi);
             final open = lib.library.lookupFunction<
                 Int32 Function(
                   Pointer<NativeUdp>,

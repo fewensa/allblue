@@ -87,6 +87,23 @@ static void finalize(napi_env env, void *data, void *hint) {
     if (session->raw) session->api.allblue_wifi_session_close(session->raw);
     free(session);
 }
+allblue_wifi_config_t *parse_wifi(napi_env env, Job *j, napi_value arg) {
+    allblue_wifi_config_t *c = &j->radio.config;
+    napi_value token = property(env, arg, "token");
+    if (token) {
+        RadioToken *t = get_token(env, token);
+        if (!t || napi_create_reference(env, token, 1, &j->radio.token) != napi_ok) return NULL;
+        c->cancellation = t->raw;
+    }
+    c->struct_size = sizeof(*c);
+    c->ssid = net_string(env, &j->arena, property(env, arg, "ssid"));
+    c->passphrase = net_string(env, &j->arena, property(env, arg, "passphrase"));
+    c->timeout_ms = net_number(env, arg, "timeoutMs", UINT32_MAX);
+    c->security = net_number(env, arg, "security", wifi_security_unsupported);
+    c->match_prefix = net_number(env, arg, "matchPrefix", 1);
+    c->persistent = net_number(env, arg, "persistent", 1);
+    return c;
+}
 int prepare_radio(napi_env env, Job *j, napi_value arg) {
     if ((j->op == WIFI_SCAN && !j->api.allblue_wifi_scan) ||
         (j->op == WIFI_CURRENT && !j->api.allblue_wifi_current) ||
@@ -99,20 +116,7 @@ int prepare_radio(napi_env env, Job *j, napi_value arg) {
         if (!number(env, arg, 0, UINT32_MAX, &n)) return 0;
         j->timeout = (uint32_t)n;
     } else if (j->op == WIFI_CONNECT) {
-        allblue_wifi_config_t *c = &j->radio.config;
-        napi_value token = property(env, arg, "token");
-        if (token) {
-            RadioToken *t = get_token(env, token);
-            if (!t || napi_create_reference(env, token, 1, &j->radio.token) != napi_ok) return 0;
-            c->cancellation = t->raw;
-        }
-        c->struct_size = sizeof(*c);
-        c->ssid = net_string(env, &j->arena, property(env, arg, "ssid"));
-        c->passphrase = net_string(env, &j->arena, property(env, arg, "passphrase"));
-        c->timeout_ms = net_number(env, arg, "timeoutMs", UINT32_MAX);
-        c->security = net_number(env, arg, "security", wifi_security_unsupported);
-        c->match_prefix = net_number(env, arg, "matchPrefix", 1);
-        c->persistent = net_number(env, arg, "persistent", 1);
+        if (!parse_wifi(env, j, arg)) return 0;
     } else if (j->op == WIFI_CLOSE) {
         bool valid = false;
         void *ptr = NULL;
