@@ -285,3 +285,11 @@ The watcher delivers its current Boolean first. Compatible simultaneous scans
 share one backend until their last result subscription stops. Observing activity
 and reading device snapshots do not start discovery. `Transport::All` observes
 activity across the enabled selectors, including configured network probes.
+
+
+A caller-managed GATT connection can implement `RawBleCapability` and return
+`Some(self)` from `RawDriver::ble_capability`. Open the same borrowed
+`CustomEndpoint`, then use `channel.ble()` for characteristic reads, resolved
+profile, MTU and observable changes. This also works in builds without a
+native BLE backend. The [vendor adapter test](tests/external_gatt.rs) uses
+only the public Rust SDK.

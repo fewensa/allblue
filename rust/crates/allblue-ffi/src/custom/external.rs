@@ -10,7 +10,10 @@ use std::any::Any;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, PoisonError};
 
+mod gatt;
+
 pub(crate) struct Driver {
+    gatt: Option<gatt::Gatt>,
     ctx: Context,
     bound: Mutex<Option<Context>>,
     attach: extern "C" fn(*mut c_void, *mut allblue_custom_sink_t) -> i32,
@@ -58,6 +61,11 @@ extern "C" fn notify_submitted(ctx: *mut c_void) {
 }
 
 impl RawDriver for Driver {
+    fn ble_capability(&self) -> Option<&dyn allblue_core::RawBleCapability> {
+        self.gatt
+            .as_ref()
+            .map(|g| g as &dyn allblue_core::RawBleCapability)
+    }
     fn transport(&self) -> Option<Transport> {
         None
     }
@@ -169,7 +177,21 @@ pub unsafe extern "C" fn allblue_open_custom_v2(
                 _ => return Err(invalid("Unknown driver framing")),
             },
         };
+        let prefix = std::mem::offset_of!(allblue_custom_driver_v2_t, gatt);
+        let size = table.struct_size as usize;
+        if size > prefix && size < size_of::<allblue_custom_driver_v2_t>() {
+            return Err(invalid("Partial custom GATT pointer"));
+        }
+        let gatt = if table.gatt.is_null() {
+            None
+        } else {
+            // SAFETY: a non-null extension points to a readable versioned GATT table.
+            Some(gatt::Gatt::new(Context(table.driver_ctx), unsafe {
+                versioned(table.gatt)?
+            })?)
+        };
         let driver = Driver {
+            gatt,
             ctx: Context(table.driver_ctx),
             bound: Mutex::default(),
             attach: table

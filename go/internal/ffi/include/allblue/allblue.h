@@ -215,6 +215,17 @@ typedef struct allblue_custom_write_t {
   void (*submitted)(void*);
 } allblue_custom_write_t;
 
+// Optional GATT operations on an external connection. All callbacks borrow
+// driver_ctx. read_value receives canonical UUIDs (service may be NULL) and
+// a 512-byte ATT value buffer; write the length only after one successful read.
+typedef struct allblue_custom_gatt_t {
+  uint32_t struct_size;
+  uint8_t observes_mtu;
+  allblue_status_t (*profile_info)(void*, struct allblue_ble_profile_info_t*);
+  allblue_status_t (*read_value)(void*, const char*, const char*, uint32_t, uint8_t*, size_t, size_t*);
+  allblue_status_t (*mtu)(void*, uint32_t, struct allblue_ble_mtu_t*);
+} allblue_custom_gatt_t;
+
 typedef struct allblue_custom_driver_v2_t {
   uint32_t struct_size;
   void *driver_ctx;
@@ -228,6 +239,8 @@ typedef struct allblue_custom_driver_v2_t {
   allblue_status_t (*write_packet)(void*, const uint8_t*, size_t, const struct allblue_custom_write_t*, size_t*, uint8_t*);
   allblue_status_t (*close)(void*);
   void (*destroy)(void*);
+  // NULL for an ordinary byte driver. Both tables are copied before attach.
+  const struct allblue_custom_gatt_t *gatt;
 } allblue_custom_driver_v2_t;
 
 typedef struct allblue_device_t {
