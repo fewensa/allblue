@@ -8,6 +8,7 @@ mod discovery_sessions;
 pub use discovery_capabilities::DiscoveryCapabilities;
 mod channel;
 mod chunker;
+mod custom_driver;
 mod device;
 mod driver;
 mod error;
@@ -23,6 +24,7 @@ pub use activity::{is_discovering, DiscoveryLease, DiscoveryStateWatcher};
 pub use async_adapter::AsyncChannel;
 pub use channel::{Channel, ChannelConfig};
 pub use chunker::next_chunk;
+pub use custom_driver::{CustomDriver, CustomEndpoint, DriverOwnership};
 pub use device::{
     ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, NetDetail, NetProtocol, SerialDetail,
     Transport, UsbDetail,

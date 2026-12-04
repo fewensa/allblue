@@ -3,7 +3,7 @@ import { DisconnectedError, PacketTooBigError, UnsupportedError, TimeoutError, t
   type WriteMode, type WriteOptions } from "@allbluex/core";
 import { GattReads, readTarget } from "./gatt-read.js";
 import { call, type MiniAppBleApi, type ValueEvent } from "./host.js";
-import { notifies, uuid, type Handles } from "./profile.js";
+import { noResponse, notifies, uuid, type Handles } from "./profile.js";
 import { Ring, size } from "./ring.js";
 import { router } from "./router.js";
 import { Broadcast, writable } from "./streams.js";
@@ -71,6 +71,15 @@ export class MiniAppBleChannel implements BleChannel {
       ...(this.ivt.mtu !== undefined && { peerLimit: this.ivt.mtu }),
       effectivePayload: this.maxPacketSize,
     };
+  }
+  async profileInfo() {
+    this.connected();
+    const h = this.handles;
+    return { serviceUuid: uuid(h.serviceId), writeUuid: uuid(h.write.uuid),
+      ...(h.input && notifies(h.input) && { notifyUuid: uuid(h.input.uuid) }),
+      ...(h.flow && { flowUuid: uuid(h.flow.uuid) }),
+      writeWithResponse: this.ep.writeType === "write" || (this.ep.writeType !== "writeNoResponse"
+        && (h.withResponse ?? this.ep.writeWithResponse ?? !noResponse(h.write))), writeMode: this.mode() };
   }
   async mtu() { this.connected(); return this.snapshot(); }
   watchMtu({ signal }: SignalOptions = {}) {
@@ -148,7 +157,8 @@ export class MiniAppBleChannel implements BleChannel {
   private async writePacket(chunk: Uint8Array, requested?: MiniAppWriteType) {
     const value = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength && chunk.buffer instanceof ArrayBuffer
       ? chunk.buffer : chunk.slice().buffer;
-    const writeType = requested ?? (this.ep.writeWithResponse === false ? "writeNoResponse" : "omit");
+    const withResponse = this.handles.withResponse ?? this.ep.writeWithResponse;
+    const writeType = requested ?? (withResponse === undefined ? "omit" : withResponse ? "write" : "writeNoResponse");
     await call(this.api, "writeBLECharacteristicValue", {
       ...this.address(this.handles.write.uuid), value, ...(writeType !== "omit" && { writeType }),
     });
@@ -180,6 +190,14 @@ export class MiniAppBleChannel implements BleChannel {
         await this.writePacket(chunk, writeType);
       } catch (error) { if (balance) balance.credits++; throw error; }
       offset += chunk.length;
+      if (offset < bytes.length && this.ep.interChunkDelayMs) {
+        const due = Date.now() + this.ep.interChunkDelayMs;
+        while (Date.now() < due) {
+          this.connected();
+          try { await this.permits.wait(signal, due); }
+          catch (error) { check(signal); if (!(error instanceof TimeoutError)) throw error; }
+        }
+      }
       deadline = Date.now() + stallMs;
     }
   }

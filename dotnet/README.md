@@ -231,6 +231,16 @@ All endpoint records inherit `RingCapacity` (`nuint`) from `Endpoint`:
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
 
+Use `WriteReportAsync` to admit the write before moving work to the thread pool.
+A Cancel button can call `channel.CancelWrites()` while this task is pending.
+The same cutoff covers queued stream writes.
+
+```csharp
+var pending = channel.WriteReportAsync(payload, onSubmitted: ShowSubmitted);
+var result = await pending;
+ShowWriteResult(result);
+```
+
 A reported write preserves progress on cancellation and operational failure. Call
 `CancelWrites()` from another thread to cancel writes underway on the channel.
 The callback runs inside the write when the backend observes full submission.

@@ -71,6 +71,14 @@ int main(void) {
     cfg.cancellation = NULL;
     cfg.security = ALLBLUE_WIFI_SECURITY_UNSUPPORTED;
     assert(allblue_wifi_connect(&cfg, NULL, NULL, &session) == ALLBLUE_ERR_UNSUPPORTED);
+#ifndef __ANDROID__
+    allblue_network_binding_t network = {0};
+    allblue_process_network_lease_t *lease = NULL;
+    assert(allblue_process_network_acquire(&network, &lease) == ALLBLUE_ERR_UNSUPPORTED);
+    assert(lease == NULL);
+    assert(allblue_process_network_release(lease) == ALLBLUE_OK);
+#endif
+
     allblue_discovery_state_watcher_t *state = NULL;
     int32_t event = -1;
     assert(allblue_watch_discovery_state(ALLBLUE_TRANSPORT_ALL, &state) == ALLBLUE_OK);

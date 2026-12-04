@@ -1,0 +1,22 @@
+{
+  "source": "FFF0 from nrf52-allblue-peer reference firmware; synthetic 180F and 1810 for ambiguous status reads",
+  "services": {
+    "FFF0": {
+      "FFF1": { "write": true, "writeWithoutResponse": true },
+      "FFF2": { "notify": true },
+      "FFF3": { "write": true },
+      "FFF4": { "write": true, "writeWithoutResponse": true, "notify": true }
+    },
+    "180F": { "2A19": { "read": true } },
+    "1810": { "2A19": { "read": true } }
+  },
+  "candidates": [
+    { "service": { "kind": "exact", "value": "1234" }, "write": { "kind": "exact", "value": "5678" } },
+    {
+      "service": { "kind": "prefix", "value": "0000FFF0" },
+      "write": { "kind": "pattern", "value": "0000fff1-????-*" },
+      "notify": { "kind": "exact", "value": "FFF2" }
+    }
+  ],
+  "ambiguous": { "service": { "kind": "exact", "value": "FFF0" }, "write": { "kind": "pattern", "value": "0000fff?-*" } }
+}

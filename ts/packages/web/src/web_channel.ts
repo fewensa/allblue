@@ -28,6 +28,7 @@ export interface WebTransportCallbacks {
 }
 
 export interface WebTransportAdapter {
+  readonly writeTiming?: { interChunkDelayMs?: number; writeStallTimeoutMs?: number; ivtFallbackOnCreditTimeout?: boolean };
   readonly initialMaxPacketSize: number;
   readonly defaultWriteMode: WriteMode;
   readonly overrideChunkSize?: number | undefined;
@@ -279,11 +280,14 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     mode: WriteMode,
     signal?: AbortSignal,
   ): Promise<void> {
-    const modeCode = writeModes[mode];
+    let modeCode = writeModes[mode];
     if (modeCode === undefined) {
       throw new InvalidArgumentError(`Unknown write mode: ${String(mode)}`);
     }
     let offset = 0;
+    const timing = this.adapter.writeTiming;
+    const stallMs = timing?.writeStallTimeoutMs || Infinity;
+    let deadline = Date.now() + stallMs;
     for (;;) {
       throwIfAborted(signal);
       if (this.engine.isFreed || this.currentState !== "connected") {
@@ -297,7 +301,14 @@ export class WebALLBlueChannel implements ALLBlueChannel {
         throw errorFromStatus(step.status, `Write failed with status ${step.status}`);
       }
       if (step.kind === "wait-backpressure" || step.kind === "wait-credit") {
-        await this.waitForEvent(this.writeWaiters, signal);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+          const ivt = (mode === "default" ? this.adapter.defaultWriteMode : mode) === "ivt-ff03";
+          if (step.kind !== "wait-credit" || !ivt || !timing?.ivtFallbackOnCreditTimeout) throw new TimeoutError("BLE write stalled");
+          mode = "chunked";
+          modeCode = writeModes.chunked;
+          deadline = Date.now() + stallMs;
+        } else await this.waitForEvent(this.writeWaiters, signal, Number.isFinite(remaining) ? remaining : undefined);
         continue;
       }
       const slice = data.subarray(step.start, step.end);
@@ -309,6 +320,13 @@ export class WebALLBlueChannel implements ALLBlueChannel {
         this.engine.refundWriteCredit();
         throw error;
       }
+      if (offset < data.byteLength && timing?.interChunkDelayMs) {
+        const due = Date.now() + timing.interChunkDelayMs;
+        while (this.currentState === "connected" && Date.now() < due) {
+          await this.waitForEvent(this.writeWaiters, signal, due - Date.now());
+        }
+      }
+      deadline = Date.now() + stallMs;
     }
   }
 

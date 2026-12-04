@@ -18,6 +18,10 @@ export interface NetInfo {
   readonly localScopeId?: number;
   readonly remoteScopeId?: number;
 }
+export type ProcessNetworkTarget =
+  | { wifi: WifiHotspotConfig; binding?: never }
+  | { binding: NetworkBinding; wifi?: never };
+export interface ProcessNetworkLease { close(): Promise<void> }
 export type NetProtocol = "tcp" | "udp";
 export interface TcpKeepalive {
   idleSecs?: number;

@@ -7,7 +7,7 @@ use allblue_core::{Channel, Result};
 use allblue_net::*;
 use std::time::Duration;
 
-pub(super) unsafe fn binding(
+pub(crate) unsafe fn binding(
     p: *const allblue_network_binding_t,
 ) -> Result<Option<NetworkBinding>> {
     // SAFETY: every non-null binding and its strings are borrowed for this call.

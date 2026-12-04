@@ -347,6 +347,26 @@ public final class ALLBlueBleBridge {
         return device.connectGatt(context, false, callback);
     }
 
+    /** Reads adapter state without discovery, permission requests or activation. */
+    public static int adapterState() {
+        Context context = ALLBlueAndroidHost.getContextOrNull();
+        if (context == null) return 0;
+        try {
+            PackageManager pm = context.getPackageManager();
+            if (pm != null && !pm.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)) return 4;
+            if (!ALLBlueAndroidHost.preflightBleConnect().isGranted()) return 3;
+            BluetoothAdapter adapter = ALLBlueAndroidHost.getBluetoothAdapter();
+            if (adapter == null) return 4;
+            switch (adapter.getState()) {
+                case BluetoothAdapter.STATE_ON: return 1;
+                case BluetoothAdapter.STATE_OFF: return 2;
+                default: return 0;
+            }
+        } catch (SecurityException denied) {
+            return 3;
+        }
+    }
+
     private static String checkBleAvailableAndEnabled(boolean requireScanner) {
         Context context = ALLBlueAndroidHost.getContextOrNull();
         if (context == null) {

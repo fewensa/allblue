@@ -147,11 +147,13 @@ fn session_state_handles_connect_subscribe_write_ready_and_notifications(
     assert_eq!(services[0].characteristics.len(), 3);
 
     session.on_connected(247, services);
+    assert_eq!(session.observed_mtu.load(Ordering::Acquire), 0);
     assert_eq!(session.mtu.load(Ordering::Acquire), 247);
     let discovered = session.wait(None, |p| p.connected.take())?;
     assert_eq!(discovered[0].uuid, svc_uuid);
 
     session.on_mtu_changed(512);
+    assert_eq!(session.observed_mtu.load(Ordering::Acquire), 512);
     assert_eq!(session.mtu.load(Ordering::Acquire), 512);
 
     // Arm handler before subscription completes, then verify early notification delivery.
