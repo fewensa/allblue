@@ -16,9 +16,9 @@ final class OpenRetry {
     if (maxAttempts < 1 ||
         maxAttempts > max ||
         delay.isNegative ||
-        delay.inMilliseconds > max ||
+        delay.inMicroseconds > max * 1000 ||
         timeout.inMicroseconds <= 0 ||
-        timeout.inMilliseconds > max) {
+        timeout.inMicroseconds > max * 1000) {
       throw const ALLBlueInvalidArgException(
           'Invalid open retry attempts, delay or timeout');
     }

@@ -62,6 +62,25 @@ final class _FakeBleGattAdapter implements BleWebGattFlowSupport {
   }
 }
 
+final class _GatedFrames implements FrameWriteDriver {
+  final held = Completer<void>();
+  final submitted = Completer<void>();
+  final frames = <List<int>>[];
+  @override
+  WriteConfirmation get confirmation => WriteConfirmation.peerAcknowledged;
+  @override
+  Future<int> sendTrackedFrame(
+      Uint8List bytes, void Function() onSubmit) async {
+    frames.add(bytes.toList());
+    onSubmit();
+    if (frames.length == 2) {
+      submitted.complete();
+      await held.future;
+    }
+    return bytes.length;
+  }
+}
+
 final class _FakeBleHost implements BleWebHostAdapter {
   _FakeBleHost(this._devices, this._adapter);
 
@@ -76,6 +95,47 @@ final class _FakeBleHost implements BleWebHostAdapter {
 }
 
 void main() {
+  test('cancel preserves confirmed prefix, active frame and unsent suffix',
+      () async {
+    final tracked = _GatedFrames();
+    final ch = BleWasmChannel(
+        wasm: BleInMemoryWasmAbi(),
+        driver: _FakeBleGattAdapter(maxPacketSize: 2),
+        trackedDriver: tracked);
+    addTearDown(ch.close);
+    var calls = 0;
+    final active = ch.writeReport(Uint8List.fromList([1, 2, 3, 4, 5]),
+        onSubmitted: () => calls++);
+    final queued =
+        ch.writeReport(Uint8List.fromList([6]), onSubmitted: () => calls++);
+    await tracked.submitted.future.timeout(const Duration(seconds: 2));
+    await ch.cancelWrites();
+    final a = await active, q = await queued;
+    expect([
+      a.outcome,
+      a.confirmedBytes,
+      a.submittedUnknownBytes,
+      a.unsubmittedBytes
+    ], [
+      WriteOutcome.cancelled,
+      2,
+      2,
+      1
+    ]);
+    expect([q.confirmedBytes, q.unsubmittedBytes], [0, 1]);
+    expect(calls, 0);
+    final fresh =
+        ch.writeReport(Uint8List.fromList([7]), onSubmitted: () => calls++);
+    tracked.held.complete();
+    expect((await fresh).confirmation, WriteConfirmation.peerAcknowledged);
+    expect(tracked.frames, [
+      [1, 2],
+      [3, 4],
+      [7]
+    ]);
+    expect(calls, 1);
+  });
+
   test('GATT disconnection publishes one cause through repeated close',
       () async {
     final adapter = _FakeBleGattAdapter();

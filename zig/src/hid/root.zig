@@ -1,3 +1,4 @@
+pub const DiscoveryStateWatcher = @import("discovery_state.zig").DiscoveryStateWatcher;
 pub const ALLBlueHidDevice = @import("device.zig").ALLBlueHidDevice;
 pub const ALLBlueHidInfo = @import("device.zig").ALLBlueHidInfo;
 pub const HidWatchSubscription = @import("device.zig").HidWatchSubscription;
@@ -6,3 +7,7 @@ pub const InputReport = @import("device.zig").InputReport;
 pub const Error = @import("device.zig").Error;
 pub const lastErrorMessage = @import("device.zig").lastErrorMessage;
 pub const c = @import("c.zig").abi;
+pub const WriteOutcome = @import("write_report.zig").WriteOutcome;
+pub const WriteConfirmation = @import("write_report.zig").WriteConfirmation;
+pub const WriteReport = @import("write_report.zig").WriteReport;
+pub const WriteReportOptions = @import("write_report.zig").WriteReportOptions;

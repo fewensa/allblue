@@ -209,3 +209,19 @@ const status = await channel.readCharacteristic("2a19", { serviceUuid: "180f", t
 ```
 
 The browser's GATT API returns a value for each active read. Omitting the service requires a unique characteristic across granted services. Web Bluetooth exposes neither ATT MTU negotiation nor a write-payload-limit event. The platform controls MTU, `mtu()` reports the effective chunk limit and any IVT peer announcement, and `watchMtu()` raises `UnsupportedError`. A `writeStallTimeoutMs` bounds credit waits. Setting `ivtFallbackOnCreditTimeout` resumes the unsent suffix in chunked mode. [Web Bluetooth GATT server interface](https://webbluetoothcg.github.io/web-bluetooth/#bluetoothremotegattserver)
+
+### Observe browser discovery
+
+```ts
+const state = ALLBlue.watchDiscoveryState("usb").getReader();
+const results = ALLBlue.discover({ transport: "usb" }).getReader();
+try {
+  const current = await state.read();
+  const nextDevice = await results.read();
+} finally {
+  await results.cancel();
+  await state.cancel();
+}
+```
+
+USB and serial subscribers share arrival listeners. Granted BLE devices share an advertisement watch when the browser provides one. Activity starts when the host accepts the watch. A passive snapshot leaves activity unchanged. From a click handler, an interactive discovery of one concrete transport can run a chooser and finish after delivering the selected device.

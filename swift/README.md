@@ -309,6 +309,17 @@ For TCP, `channel.netInfo` retains the socket’s observed local and remote IP,
 port, and IPv6 scope after close. Missing fields are nil. Other channels have
 a nil snapshot.
 
+### HID discovery activity
+
+The standalone HID stream yields the current state first. Cancellation wakes a task waiting for the next change.
+
+```swift
+let active = try ALLBlueHidDevice.isDiscovering()
+for try await state in ALLBlueHidDevice.watchDiscoveryState() {
+    updateIndicator(state)
+}
+```
+
 ### Classic accessory preparation
 
 On iOS, call the picker from a task while the UI loop is running. Register the observer before querying the initial device list. The picker, the refreshed snapshot, and the app's selection are separate steps. macOS supports the observer and returns `.unsupported` for the picker. Linux returns `.unsupported` for both.

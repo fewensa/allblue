@@ -1,6 +1,7 @@
 import 'channel.dart';
 import 'device.dart';
 import 'endpoint.dart';
+import 'open_retry.dart';
 import 'transport.dart';
 
 /// Predicate used to filter discovered [ALLBlueDevice] entries.
@@ -26,4 +27,13 @@ abstract interface class ALLBlueRuntime {
 abstract interface class DiscoveryStateRuntime {
   Future<bool> isDiscovering(Transport transport);
   Stream<bool> watchDiscoveryState(Transport transport);
+}
+
+/// Runtimes that own both access preparation and bounded device opening.
+abstract interface class OpenOptionsRuntime {
+  Future<ALLBlueChannel> openWithOptions(ALLBlueEndpoint endpoint, {
+    bool interactive = false,
+    OpenRetry? retry,
+    OpenCancelToken? cancelToken,
+  });
 }

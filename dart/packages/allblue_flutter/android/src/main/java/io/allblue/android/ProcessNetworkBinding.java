@@ -64,6 +64,34 @@ public final class ProcessNetworkBinding implements AutoCloseable {
         catch (RuntimeException ex) { return -9; }
     }
 
+    /** Resolve a confirmed Wi-Fi link on Android 21–22, before numeric Network handles. */
+    public static int acquireWifiLink(String ssid, String iface, String ip) {
+        try {
+            ConnectivityManager cm = ALLBlueNetBridge.connectivity();
+            Network selected = null;
+            for (Network network : cm.getAllNetworks()) {
+                NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                android.net.LinkProperties link = cm.getLinkProperties(network);
+                if (link == null || !iface.equals(link.getInterfaceName())) continue;
+                if (!ssid.equals(ALLBlueWifiHotspotBridge.ssid(network))) continue;
+                for (android.net.LinkAddress address : link.getLinkAddresses()) {
+                    if (ip.equals(address.getAddress().getHostAddress())) {
+                        if (selected != null && !selected.equals(network)) return -8;
+                        selected = network;
+                    }
+                }
+            }
+            return selected == null ? -5 : OWNER.acquire(selected);
+        } catch (SecurityException ex) { return -3; }
+        catch (RuntimeException ex) { return -9; }
+    }
+
+    public static void abandonHandle(int lease) {
+        try { OWNER.abandon(lease); }
+        catch (RuntimeException ignored) { /* Restoration can be retried by the next acquire. */ }
+    }
+
     public static int releaseHandle(int lease) {
         try { return OWNER.release(lease); }
         catch (SecurityException ex) { return -3; }

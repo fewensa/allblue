@@ -200,3 +200,15 @@ Prebuilt wheels load their bundled `_libs/` shared library directly. When instal
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### HID discovery activity
+
+Read the current state and subsequent changes from a context-managed watcher. It supports both synchronous and asynchronous iteration.
+
+```python
+with ALLBlueHidDevice.watch_discovery_state() as states:
+    print(next(states))
+
+async with ALLBlueHidDevice.watch_discovery_state() as states:
+    print(await anext(states))
+```

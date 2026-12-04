@@ -271,7 +271,9 @@ public final class ALLBlueAndroidHost {
 
     /** Weakly records or clears the current foreground {@link Activity} without retaining it. */
     public static void setCurrentActivity(Activity activity) {
-        CURRENT_ACTIVITY.set(activity != null ? new WeakReference<>(activity) : null);
+        WeakReference<Activity> ref = CURRENT_ACTIVITY.getAndSet(activity != null ? new WeakReference<>(activity) : null);
+        Activity previous = ref == null ? null : ref.get();
+        if (previous != null && previous != activity) ALLBlueBluetoothAccess.detach(previous);
     }
 
     /** Returns the weakly held foreground {@link Activity}, or {@code null} if unavailable. */

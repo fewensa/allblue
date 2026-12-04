@@ -84,6 +84,16 @@ Timeout semantics on `allblue_hid_read_input_report`:
 
 ---
 
+## Output progress and cancellation
+
+Call `allblue_hid_prepare_output_write` before dispatching a write to a worker. Execute the ticket once with `allblue_hid_prepared_output_write_report`, then release it with `allblue_hid_prepared_write_free`. Pass the original report ID separately from its payload. Each call sends one discrete report. Counts exclude the report ID and any platform padding. Initialize the result's `struct_size` before calling.
+
+A successful ABI call fills the operation's `status` and `outcome`, including for failed and cancelled writes. `confirmed_bytes` records the known prefix at the reported confirmation level. `submitted_unknown_bytes == SIZE_MAX` means the backend cannot measure the uncertain count. `unsubmitted_bytes` records the known unsent tail.
+
+`allblue_hid_cancel_writes` covers tickets prepared before the cutoff, including writes still waiting in a managed scheduler. Later tickets can send normally. Windows overlapped writes and Android interrupt transfers can cancel and drain the individual pending operation. Linux hidraw, macOS IOHID, Android control transfers and legacy custom writers can finish an already executing system or driver call before reporting cancellation. The report retains any confirmed bytes.
+
+Linux hidraw observes a completed host write and Windows observes an accepted overlapped submission. On these paths the optional submission callback runs once when that boundary is observed. macOS IOHID and Android return OS-level completion. The legacy custom writer returns driver-level confirmation. These completion-only paths leave `observes_submission` clear.
+
 ## C11 Usage Example
 
 ```c

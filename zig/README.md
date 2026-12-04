@@ -286,6 +286,22 @@ pub fn runHidDemo(allocator: std.mem.Allocator) !void {
 }
 ```
 
+Use `writeReport` to retain progress for one HID output report. A separate
+thread can call `dev.cancelWrites()` to cancel output writes already admitted
+on this device. Input, feature and later output reports remain independent.
+
+```zig
+const result = try dev.writeReport(0x01, payload, .{});
+std.debug.print("{s}: {d} payload bytes at {s}\n", .{
+    @tagName(result.outcome), result.confirmed_bytes, @tagName(result.confirmation),
+});
+```
+
+Counts exclude the report ID and platform padding. A null
+`submitted_unknown_bytes` means the backend cannot measure the submitted
+count. For hosts that observe whole-report submission, pass `on_submitted`
+and `context` in the write options. Both are borrowed through the call.
+
 ---
 
 ## API Reference Overview
@@ -413,6 +429,17 @@ observed `local` and `remote` endpoints as optional owned `std.net.Address`
 values. Keep that value to read it after closing the channel. Calling the
 method on UDP returns `error.Unsupported`, and after close it returns
 `error.Disconnected`.
+
+### HID discovery activity
+
+The standalone HID watcher supports blocking and polling reads. Stop it to wake a reader and release it after the reader returns.
+
+```zig
+const hid = @import("allblue_hid");
+const watcher = try hid.ALLBlueHidDevice.watchDiscoveryState();
+defer watcher.deinit();
+const initial = (try watcher.next(true)).?;
+```
 
 ### Classic accessory preparation
 

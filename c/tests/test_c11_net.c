@@ -15,7 +15,10 @@ static void access_open(uint16_t port, allblue_channel_t **out) {
     opts.port = port;
     opts.bind = &binding;
     allblue_endpoint_t endpoint = {sizeof(endpoint), 5, &opts};
-    allblue_access_request_t request = {sizeof(request), ALLBLUE_ACCESS_OPEN, 0, &endpoint, NULL};
+    allblue_access_request_t request = {0};
+    request.struct_size = sizeof(request);
+    request.operation = ALLBLUE_ACCESS_OPEN;
+    request.endpoint = &endpoint;
     allblue_access_result_t *prepared = NULL;
     assert(allblue_access_status(&request, &prepared) == ALLBLUE_OK);
     assert(allblue_access_result_status(prepared) == ALLBLUE_ACCESS_READY);
@@ -157,6 +160,10 @@ int main(void) {
     assert(allblue_process_network_acquire(&network, &lease) == ALLBLUE_ERR_UNSUPPORTED);
     assert(lease == NULL);
     assert(allblue_process_network_release(lease) == ALLBLUE_OK);
+    cfg.security = 0;
+    assert(allblue_process_network_acquire_wifi(&cfg, 1, &lease) == ALLBLUE_ERR_UNSUPPORTED);
+    assert(!lease);
+    allblue_process_network_free(lease);
 #endif
 
     allblue_discovery_state_watcher_t *state = NULL;

@@ -8,6 +8,7 @@ import '../net.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
 import 'net_structs.dart';
+import 'open_control.dart';
 
 int u16(int value) => RangeError.checkValueInInterval(value, 0, 65535);
 int u32(int value) => RangeError.checkValueInInterval(value, 0, 0xffffffff);
@@ -31,7 +32,7 @@ Pointer<NativeBinding> nativeBinding(Arena arena, NetworkBinding? bind) {
   return ptr;
 }
 
-Future<int> openNet(NetEndpoint endpoint) => Isolate.run(() => using((arena) {
+Future<int> openNet(NetEndpoint endpoint, {NativeOpenRequest? request}) => Isolate.run(() => using((arena) {
       final lib = AllblueNativeLibrary.instance;
       final out = arena<Pointer<AllblueChannel>>();
       switch (endpoint) {
@@ -60,7 +61,7 @@ Future<int> openNet(NetEndpoint endpoint) => Isolate.run(() => using((arena) {
                   Pointer<NativeTcp>, Pointer<Pointer<AllblueChannel>>),
               int Function(Pointer<NativeTcp>,
                   Pointer<Pointer<AllblueChannel>>)>('allblue_open_tcp');
-          lib.checkStatus(open(opts, out));
+          lib.checkStatus(openNativeEndpoint(lib, 5, opts.cast(), request, out, () => open(opts, out)));
         case UdpEndpoint():
           final opts = arena<NativeUdp>();
           opts.ref
@@ -77,7 +78,7 @@ Future<int> openNet(NetEndpoint endpoint) => Isolate.run(() => using((arena) {
                   Pointer<NativeUdp>, Pointer<Pointer<AllblueChannel>>),
               int Function(Pointer<NativeUdp>,
                   Pointer<Pointer<AllblueChannel>>)>('allblue_open_udp');
-          lib.checkStatus(open(opts, out));
+          lib.checkStatus(openNativeEndpoint(lib, 6, opts.cast(), request, out, () => open(opts, out)));
       }
       return out.value.address;
     }));

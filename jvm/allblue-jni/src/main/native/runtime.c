@@ -157,9 +157,17 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         return;
     }
     if (is_hid) {
-        hid_api api;
+        hid_api api = {0};
 #define GET_HID(n) if (!symbol(env, lib, "allblue_hid_" #n, &api.n, sizeof(api.n))) goto failed;
         HID_SYMBOLS(GET_HID)
+#define OPTIONAL_HID(n) find_symbol(lib, "allblue_hid_" #n, &api.n, sizeof(api.n))
+        OPTIONAL_HID(is_discovering);
+        OPTIONAL_HID(watch_discovery_state);
+        OPTIONAL_HID(discovery_state_next);
+        OPTIONAL_HID(discovery_state_stop);
+        OPTIONAL_HID(discovery_state_free);
+        OPTIONAL_HID(discover_status);
+#undef OPTIONAL_HID
         hid = api;
     } else {
         core_api api = {0};
@@ -179,6 +187,11 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(usb_watch_hotplug);
         OPTIONAL(usb_hotplug_next);
         OPTIONAL(usb_hotplug_close);
+        OPTIONAL(open_with_options);
+        OPTIONAL(open_control_new);
+        OPTIONAL(open_control_remaining);
+        OPTIONAL(open_control_cancel);
+        OPTIONAL(open_control_free);
         OPTIONAL(open_tcp);
         OPTIONAL(open_udp);
         OPTIONAL(discover_net);

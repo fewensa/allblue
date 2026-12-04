@@ -7,6 +7,11 @@ const Driver = struct {
     sink: ?*c.allblue_hid_input_sink_t = null,
     feature_id: ?u8 = null,
     feature_byte: u8 = 0,
+    short_write: bool = false,
+    fail_write: bool = false,
+    entered: ?*std.Thread.ResetEvent = null,
+    resume_event: ?*std.Thread.ResetEvent = null,
+    calls: usize = 0,
 
     fn from(ctx: ?*anyopaque) *Driver {
         return @ptrCast(@alignCast(ctx));
@@ -15,8 +20,16 @@ const Driver = struct {
         from(ctx).sink = sink;
     }
     fn write(ctx: ?*anyopaque, id: u8, bytes: [*c]const u8, len: usize, n: [*c]usize) callconv(.c) i32 {
-        n.* = len;
-        return c.allblue_hid_input_sink_push(from(ctx).sink, id, bytes, len);
+        const driver = from(ctx);
+        driver.calls += 1;
+        if (driver.entered) |e| e.set();
+        if (driver.resume_event) |e| e.timedWait(5 * std.time.ns_per_s) catch return c.ALLBLUE_HID_ERR_TIMEOUT;
+        if (driver.fail_write) {
+            n.* = @min(len, 1);
+            return c.ALLBLUE_HID_ERR_IO;
+        }
+        n.* = if (driver.short_write) len -| 1 else len;
+        return c.allblue_hid_input_sink_push(driver.sink, id, bytes, n.*);
     }
     fn send(ctx: ?*anyopaque, id: u8, bytes: [*c]const u8, len: usize) callconv(.c) i32 {
         if (len != 1) return c.ALLBLUE_HID_ERR_INVALID_ARG;
@@ -101,4 +114,105 @@ test "native HID snapshot and missing device error" {
     // Opening an empty identifier exercises error translation without hardware.
     const empty = std.mem.zeroInit(hid.ALLBlueHidInfo, .{ .id = "" });
     try t.expectError(error.NotFound, hid.ALLBlueHidDevice.open(empty));
+}
+
+test "single HID output report preserves ID, short count and unknown delivery" {
+    var driver = Driver{};
+    var device = try driver.open();
+    defer device.close();
+    const Counts = struct {
+        fn submitted(ctx: ?*anyopaque) void {
+            const count: *usize = @ptrCast(@alignCast(ctx));
+            count.* += 1;
+        }
+    };
+    var callbacks: usize = 0;
+    for ([_]u8{ 0, 254 }) |id| {
+        const payload: []const u8 = if (id == 0) "" else "abc";
+        const report = try device.writeReport(id, payload, .{ .on_submitted = Counts.submitted, .context = &callbacks });
+        try t.expectEqual(hid.WriteOutcome.success, report.outcome);
+        try t.expectEqual(hid.WriteConfirmation.driver_accepted, report.confirmation);
+        try t.expectEqual(payload.len, report.confirmed_bytes);
+        try t.expect(!report.observes_submission);
+        var buf: [4]u8 = undefined;
+        const input = try device.readInputReport(&buf, 1000);
+        try t.expectEqual(id, input.report_id);
+        try t.expectEqualSlices(u8, payload, buf[0..input.len]);
+    }
+    try t.expectEqual(@as(usize, 0), callbacks);
+    driver.short_write = true;
+    const partial = try device.writeReport(1, "123", .{});
+    try t.expectEqual(error.Io, partial.failure.?);
+    try t.expectEqual(@as(usize, 2), partial.confirmed_bytes);
+    try t.expectEqual(@as(usize, 1), partial.unsubmitted_bytes);
+    driver.fail_write = true;
+    const failed = try device.writeReport(1, "ab", .{});
+    try t.expectEqual(hid.WriteOutcome.failure, failed.outcome);
+    try t.expectEqual(@as(usize, 1), failed.confirmed_bytes);
+    try t.expectEqual(@as(?usize, null), failed.submitted_unknown_bytes);
+    try t.expectEqual(@as(usize, 4), driver.calls);
+}
+
+test "HID cancellation retains an active report prefix and allows later input, feature and output" {
+    var entered = std.Thread.ResetEvent{};
+    var resume_event = std.Thread.ResetEvent{};
+    var driver = Driver{ .entered = &entered, .resume_event = &resume_event };
+    var device = try driver.open();
+    defer device.close();
+    const Job = struct {
+        device: *hid.ALLBlueHidDevice,
+        result: hid.Error!hid.WriteReport = undefined,
+        fn run(self: *@This()) void {
+            self.result = self.device.writeReport(42, "ok", .{});
+        }
+    };
+    var job = Job{ .device = &device };
+    const worker = try std.Thread.spawn(.{}, Job.run, .{&job});
+    {
+        defer worker.join();
+        defer resume_event.set();
+        try entered.timedWait(3 * std.time.ns_per_s);
+        try device.cancelWrites();
+    }
+    const result = try job.result;
+    try t.expectEqual(hid.WriteOutcome.cancelled, result.outcome);
+    try t.expectEqual(@as(usize, 2), result.confirmed_bytes);
+    var buf: [3]u8 = undefined;
+    const input = try device.readInputReport(&buf, 1000);
+    try t.expectEqual(@as(u8, 42), input.report_id);
+    try t.expectEqualStrings("ok", buf[0..input.len]);
+    try device.sendFeatureReport(1, "f");
+    try t.expectEqual(@as(usize, 1), try device.getFeatureReport(1, &buf));
+    try t.expectEqual(hid.WriteOutcome.success, (try device.writeReport(2, "new", .{})).outcome);
+}
+
+test "arrival monitors share activity until the last release" {
+    const Device = hid.ALLBlueHidDevice;
+    const state = try Device.watchDiscoveryState();
+    defer state.deinit();
+    try t.expectEqual(@as(?bool, false), try state.next(false));
+    const Ignore = struct {
+        fn arrival(_: *u8, _: hid.ALLBlueHidInfo) void {}
+    };
+    var ctx: u8 = 0;
+    var first = try Device.discover(&ctx, null, Ignore.arrival);
+    defer first.cancel();
+    var second = try Device.discover(&ctx, null, Ignore.arrival);
+    defer second.cancel();
+    try t.expectEqual(@as(?bool, true), try state.next(false));
+    first.cancel();
+    try t.expect(try Device.isDiscovering());
+    try t.expectEqual(@as(?bool, null), try state.next(false));
+    second.cancel();
+    var timer = try std.time.Timer.start();
+    while (true) {
+        if (try state.next(false)) |active| {
+            try t.expect(!active);
+            break;
+        }
+        try t.expect(timer.read() < 3 * std.time.ns_per_s);
+        std.Thread.sleep(std.time.ns_per_ms);
+    }
+    state.stop();
+    try t.expectEqual(@as(?bool, null), try state.next(true));
 }

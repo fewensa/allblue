@@ -3,7 +3,7 @@ use crate::{
     DisconnectReason, Error, ErrorCode, FlowGate, InboundSink, OverflowPolicy, RawDriver, Result,
     RingBuffer, StateWatcher, WatchHub, Watcher, WriteControl, WriteMode,
 };
-use crate::{WriteCancellation, WriteReport};
+use crate::{TrackedPacketWriter, WriteCancellation, WriteCapabilities, WriteReport};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::{self, ThreadId};
@@ -223,20 +223,23 @@ impl ChannelShared {
         self.perform_write(data, mode, cancellation, None, None, submitted)
     }
 
-    fn perform_write(
+    pub(crate) fn perform_write(
         &self,
         data: &[u8],
         mode: WriteMode,
         cancellation: WriteCancellation,
         bounded: Option<(&WriteControl, usize)>,
-        send: Option<&PacketWriter<'_>>,
+        send: Option<PacketOverride<'_>>,
         submitted: Option<&(dyn Fn() + Sync)>,
     ) -> WriteReport {
-        let capabilities = self
-            .driver
-            .get()
-            .map(|d| d.write_capabilities())
-            .unwrap_or_default();
+        let capabilities = match send {
+            Some(PacketOverride::Tracked(caps, _)) => caps,
+            _ => self
+                .driver
+                .get()
+                .map(|d| d.write_capabilities())
+                .unwrap_or_default(),
+        };
         let mut report = WriteReport::new(data.len(), capabilities);
         let result = self.write_packets(
             data,
@@ -257,7 +260,7 @@ impl ChannelShared {
         mode: WriteMode,
         cancellation: &WriteCancellation,
         bounded: Option<(&WriteControl, usize)>,
-        send: Option<&PacketWriter<'_>>,
+        send: Option<PacketOverride<'_>>,
         on_submitted: Option<&(dyn Fn() + Sync)>,
         report: &mut WriteReport,
     ) -> Result<()> {
@@ -317,7 +320,8 @@ impl ChannelShared {
                 }
             };
             let result = match send {
-                Some(send) => send(driver.as_ref(), chunk),
+                Some(PacketOverride::Plain(send)) => send(driver.as_ref(), chunk),
+                Some(PacketOverride::Tracked(_, send)) => send(chunk, cancellation, &notify),
                 None => driver.write_packet_tracked(chunk, cancellation, &notify),
             };
             let was_submitted = packet_submitted.load(Ordering::Acquire);
@@ -466,6 +470,12 @@ impl Drop for ChannelOwner {
 #[derive(Clone)]
 pub struct Channel(Arc<ChannelOwner>);
 
+#[derive(Clone, Copy)]
+pub(crate) enum PacketOverride<'a> {
+    Plain(&'a PacketWriter<'a>),
+    Tracked(WriteCapabilities, &'a TrackedPacketWriter<'a>),
+}
+
 type PacketWriter<'a> = dyn Fn(&dyn RawDriver, &[u8]) -> Result<usize> + 'a;
 type DataCallback = Box<dyn Fn(&[u8]) + Send + Sync>;
 type Doorbell = Box<dyn Fn() + Send + Sync>;
@@ -575,7 +585,7 @@ impl Channel {
                 mode,
                 self.shared().write_ticket(),
                 None,
-                Some(send),
+                Some(PacketOverride::Plain(send)),
                 None,
             )
             .error
@@ -599,7 +609,7 @@ impl Channel {
                 mode,
                 self.shared().write_ticket(),
                 Some((control, packet_size)),
-                Some(send),
+                Some(PacketOverride::Plain(send)),
                 None,
             )
             .error
