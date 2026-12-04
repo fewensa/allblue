@@ -1,4 +1,4 @@
-use allblue_ble::{Advertisement, BleDetail, NotificationHandler, ScanSink, Uuid};
+use allblue_ble::{Advertisement, BleDetail, NotificationHandler, ScanSink, Uuid, WritePropertyMode};
 use allblue_core::{Error, ErrorCode};
 use std::sync::{atomic::Ordering, mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -156,5 +156,3 @@ mod apple_operations;
 
 #[path = "apple/controlled_reads.rs"]
 mod controlled_reads;
-
-use allblue_ble::WritePropertyMode;
