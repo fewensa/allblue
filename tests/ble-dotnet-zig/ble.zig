@@ -66,6 +66,8 @@ pub fn main() !void {
     try channel.write(&payload, .default);
 
     var ivt = sdk.BleEndpoint{ .device_id = printer_id.?, .profile = .ivt_ff00, .write_mode = .ivt_ff03, .write_stall_timeout_ms = 100 };
+    try @import("targeted.zig").verify(&channel);
+
     var printer = try sdk.open(.{ .ble = ivt });
     defer printer.close();
     const job = payload[0..25];

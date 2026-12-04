@@ -16,6 +16,10 @@ export interface Binding {
   run(op: Op.WifiCurrent, handle: null, arg: null, aux: number): Promise<import("@allbluex/core").WifiHotspotInfo | null>;
   run(op: Op.WifiConnect, handle: null, arg: object, aux: number): Promise<{info: import("@allbluex/core").WifiHotspotInfo; handle: Handle}>;
   run(op: Op.WifiClose, handle: null, arg: Handle, aux: number): Promise<void>;
+  accessoryStart(watch: false, timeoutMs: number): Promise<void>;
+  accessoryStart(watch: true, timeoutMs: number): Promise<Handle>;
+  accessoryNext(token: Handle): { attached: boolean; device: RawDevice } | null;
+  accessoryClose(token: Handle): void;
   run(op: Op.BleAdapter, handle: null, arg: null, aux: number): Promise<number>;
   run(op: Op.BleWatchAdapter | Op.BleWatchMtu, handle: Handle | null, arg: null, aux: number): Promise<Handle>;
   run(op: Op.BleRead, handle: Handle, arg: object, aux: number): Promise<Uint8Array>;

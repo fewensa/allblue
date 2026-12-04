@@ -13,7 +13,9 @@ fun main() = runBlocking {
         check(ch.profileInfo().writeWithResponse())
         val value = ch.readCharacteristic("fff3", "fff0", 2.seconds)
         check(value.size == 512 && value.last() == 255.toByte())
-        ch.write(BluezConsumer.ramp(0, 42))
+        checkTargetedCutoff(ch)
+        val completed = ch.writeReport(BluezConsumer.ramp(0, 42), withResponse = true, characteristicUuid = "fff1")
+        check(completed.outcome() == io.allblue.core.WriteReport.Outcome.SUCCESS && completed.confirmedBytes() == 42L)
     }
     val id = BluezConsumer.id(devices, "01")
     ALLBlue.open(BluezConsumer.printer(id, false)).use { ch ->

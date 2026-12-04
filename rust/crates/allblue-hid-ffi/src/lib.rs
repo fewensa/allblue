@@ -6,6 +6,7 @@ mod custom;
 mod device;
 mod discovery;
 mod info;
+mod open_control;
 mod output;
 mod pump;
 mod watch;

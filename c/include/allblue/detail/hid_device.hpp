@@ -3,6 +3,7 @@
 #include <allblue/allblue_hid.h>
 #include "flow.hpp"
 #include "hid_discovery_state.hpp"
+#include "hid_open_control.hpp"
 
 namespace allblue::hid {
 struct ALLBlueHidInfo {
@@ -67,6 +68,20 @@ public:
     }
     static Result<ALLBlueHidDevice> open_nothrow(const ALLBlueHidInfo& info) noexcept {
         return open_nothrow(info.id.empty() ? info.path : info.id);
+    }
+    static Result<ALLBlueHidDevice> open_nothrow(const std::string& id, const HidOpenControl& control) noexcept {
+        return open_with([&](auto out) { return allblue_hid_open_with_control(id.c_str(), control.native(), out); });
+    }
+    static Result<ALLBlueHidDevice> open_nothrow(const ALLBlueHidInfo& info, const HidOpenControl& control) noexcept {
+        return open_nothrow(info.id.empty() ? info.path : info.id, control);
+    }
+    static Result<ALLBlueHidDevice> open_nothrow(const std::string& id, OpenRetry retry) noexcept {
+        auto control = HidOpenControl::create_nothrow(retry);
+        if (!control.ok()) return control.error();
+        return open_nothrow(id, control.value());
+    }
+    static Result<ALLBlueHidDevice> open_nothrow(const ALLBlueHidInfo& info, OpenRetry retry) noexcept {
+        return open_nothrow(info.id.empty() ? info.path : info.id, retry);
     }
     static Result<ALLBlueHidDevice> open_custom_nothrow(allblue_hid_custom_vtable_t table) noexcept {
         table.struct_size = sizeof(table);
@@ -202,6 +217,18 @@ public:
     }
     static ALLBlueHidDevice open(const ALLBlueHidInfo& info) {
         return open_nothrow(info).unwrap();
+    }
+    static ALLBlueHidDevice open(const std::string& id, const HidOpenControl& control) {
+        return open_nothrow(id, control).unwrap();
+    }
+    static ALLBlueHidDevice open(const ALLBlueHidInfo& info, const HidOpenControl& control) {
+        return open_nothrow(info, control).unwrap();
+    }
+    static ALLBlueHidDevice open(const std::string& id, OpenRetry retry) {
+        return open_nothrow(id, retry).unwrap();
+    }
+    static ALLBlueHidDevice open(const ALLBlueHidInfo& info, OpenRetry retry) {
+        return open_nothrow(info, retry).unwrap();
     }
     static ALLBlueHidDevice open_custom(allblue_hid_custom_vtable_t table) {
         return open_custom_nothrow(table).unwrap();

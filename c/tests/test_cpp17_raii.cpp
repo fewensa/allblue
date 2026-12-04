@@ -2,6 +2,7 @@
 #include "../examples/loopback_driver.h"
 #include <cassert>
 #include <future>
+#include <cstdlib>
 #include <thread>
 #include <type_traits>
 #ifdef ALLBLUE_ENABLE_HID
@@ -238,6 +239,29 @@ static void hid_reports() {
 #include "ble_fixture.hpp"
 
 int main() {
+    if (std::getenv("ALLBLUE_MFI_FIXTURE")) {
+        {
+            auto watch = classic::watch_accessories();
+            auto attached = watch.next();
+            assert(attached && attached->attached && attached->device.id == "73");
+            auto cancelled = classic::show_accessory_picker_nothrow();
+            assert(!cancelled.ok() && cancelled.error().status == Status::Cancelled);
+            classic::show_accessory_picker();
+            auto devices = ALLBlue::devices(Transport::Classic);
+            assert(devices.size() == 1 && devices[0].id == attached->device.id);
+            auto channel = ALLBlue::open(ClassicEndpoint::mfi(devices[0].id, "com.example.meter"));
+            channel.write({0x41});
+            assert(channel.read_exact(1, 1s) == std::vector<uint8_t>{0x41});
+            channel.close();
+            auto removed = watch.next();
+            assert(removed && !removed->attached && removed->device.id == devices[0].id);
+            watch.stop();
+            assert(!watch.next(false));
+        }
+        auto another = classic::watch_accessories();
+        assert(another.next()->attached);
+        return 0;
+    }
     test_ble_fixture();
     loopback();
 #ifdef __linux__

@@ -1,3 +1,4 @@
+import { unsupportedAccessories } from "@allbluex/core";
 import { grantedDevices, prepareWebAccess, requireReady } from "./access.js";
 import { AccessRequest, openWithRetry, type OpenOptions, throwIfAborted } from "@allbluex/core";
 import {
@@ -67,6 +68,7 @@ function requestAccess(request: AccessRequest, options?: SignalOptions) {
 }
 
 export const ALLBlue = {
+  classic: unsupportedAccessories("Web Bluetooth"),
   net: {
     async interfaces(): Promise<import("@allbluex/core").NetInterface[]> {
       throw new UnsupportedError("The browser cannot list OS network interfaces and prefixes");

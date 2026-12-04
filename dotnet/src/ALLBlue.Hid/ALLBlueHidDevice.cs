@@ -17,13 +17,13 @@ public sealed partial class ALLBlueHidDevice : IDisposable, IAsyncDisposable
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        using var bell = new DiscoveryEvents();
+        using var bell = new Doorbell();
         using var watcher = Discovery.Start(bell);
         using var cancellation = watcher.DrainOnCancellation(ct);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (bell.Take(out var info))
+            if (Discovery.Next(watcher, ct) is { } info)
             {
                 if (filter?.Invoke(info) != false) yield return info;
             }
@@ -46,8 +46,20 @@ public sealed partial class ALLBlueHidDevice : IDisposable, IAsyncDisposable
 
     public async ValueTask WriteOutputReportAsync(byte reportId, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
     {
-        var report = await WriteReportAsync(reportId, payload, ct: ct).ConfigureAwait(false);
-        if (report.Status != 0) Errors.Throw(report.Status, report.Diagnostic ?? $"HID error {report.Status}", ct);
+        ct.ThrowIfCancellationRequested();
+        HidWriteTicket ticket;
+        try { ticket = HidWriteTicket.Prepare(handle); }
+        catch (EntryPointNotFoundException)
+        {
+            // v0.2.5 standalone assets predate prepared output reports.
+            await Task.Run(() => ReportIo.WriteLegacy(handle, reportId, payload.Span), ct).ConfigureAwait(false);
+            return;
+        }
+        using (ticket)
+        {
+            var report = await Task.Run(() => ticket.Execute(reportId, payload.Span, null), ct).ConfigureAwait(false);
+            if (report.Status != 0) Errors.Throw(report.Status, report.Diagnostic ?? $"HID error {report.Status}", ct);
+        }
     }
     public ValueTask SendFeatureReportAsync(byte reportId, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
         => new(Task.Run(() => ReportIo.SendFeature(handle, reportId, payload.Span), ct));

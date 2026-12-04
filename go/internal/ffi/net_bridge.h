@@ -14,7 +14,19 @@ static inline void access_point(const allblue_wifi_access_point_t *p, void *ctx)
 static inline void hotspot_info(const allblue_wifi_info_t *p, void *ctx) {
     goHotspotInfo((allblue_wifi_info_t *)p, (uintptr_t)ctx);
 }
+extern void goNetFinished(int32_t, char *, uintptr_t);
+extern void goNetInterface(allblue_net_interface_t *, uintptr_t);
+static inline void net_finished(int32_t status, const char *message, void *ctx) {
+    goNetFinished(status, (char *)message, (uintptr_t)ctx);
+}
+static inline void net_interface(const allblue_net_interface_t *row, void *ctx) {
+    goNetInterface((allblue_net_interface_t *)row, (uintptr_t)ctx);
+}
+static inline allblue_status_t net_interfaces(uintptr_t ctx) {
+    return allblue_net_interfaces(net_interface, (void *)ctx);
+}
 static inline allblue_status_t net_discover(allblue_net_discovery_options_t *opts, uintptr_t h, allblue_discoverer_t **out) {
+    opts->on_finished = net_finished;
     return allblue_discover_net(opts, net_device, (void *)h, out);
 }
 static inline allblue_status_t wifi_scan(uint32_t ms, uintptr_t h) {
