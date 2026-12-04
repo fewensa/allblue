@@ -17,6 +17,13 @@ async function openBle(config: MiniAppConfig, ep: CoreEndpoint | MiniAppBleEndpo
   const api = host(config);
   const deviceId = ep.deviceId;
   if (!deviceId) throw new InvalidArgumentError("A BLE deviceId is required");
+  if (ep.preferredMtu !== undefined && (!Number.isInteger(ep.preferredMtu) || ep.preferredMtu < 23 || ep.preferredMtu > 517)) {
+    throw new InvalidArgumentError("preferredMtu must be an ATT MTU between 23 and 517");
+  }
+  if (ep.writeStallTimeoutMs !== undefined && (!Number.isSafeInteger(ep.writeStallTimeoutMs) ||
+      ep.writeStallTimeoutMs < 0 || ep.writeStallTimeoutMs > 2147483647)) {
+    throw new InvalidArgumentError("Invalid writeStallTimeoutMs");
+  }
   const deadline = Date.now() + (ep.connectTimeoutMs ?? 15000);
   const guard = <T>(op: () => Promise<T>) => bounded(op, signal, deadline);
   const routes = router(api);
@@ -42,7 +49,7 @@ async function openBle(config: MiniAppConfig, ep: CoreEndpoint | MiniAppBleEndpo
     const handles = await resolveProfile(api, deviceId, ep, guard);
     const platform = config.platform ?? api.getDeviceInfo?.().platform ?? api.getSystemInfoSync?.().platform;
     channel = new MiniAppBleChannel(api, deviceId, ep, handles, platform?.toLowerCase() === "android");
-    await channel.start(config.preferredMtu ?? 247, guard);
+    await channel.start(ep.preferredMtu ?? config.preferredMtu ?? 247, guard);
     return channel;
   } catch (error) {
     // Cleanup runs even when the caller's deadline expires during a host operation.

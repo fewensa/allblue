@@ -4,7 +4,7 @@ import type { MiniAppBleApi, ValueEvent } from "./host.js";
 interface Receiver {
   value(event: ValueEvent): void;
   disconnected(): void;
-  mtu(value: number): void;
+  mtuChanged(value: number): void;
 }
 class Router {
   private receivers = new Map<string, Receiver>();
@@ -21,7 +21,7 @@ class Router {
   private state = (event: { deviceId: string; connected: boolean }) => {
     if (!event.connected) this.receivers.get(event.deviceId)?.disconnected();
   };
-  private mtu = (event: { deviceId: string; mtu: number }) => this.receivers.get(event.deviceId)?.mtu(event.mtu);
+  private mtu = (event: { deviceId: string; mtu: number }) => this.receivers.get(event.deviceId)?.mtuChanged(event.mtu);
   attach(id: string, receiver: Receiver, android: boolean) {
     this.receivers.set(id, receiver);
     if (!this.values && this.api.onBLECharacteristicValueChange) {

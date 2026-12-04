@@ -215,3 +215,25 @@ events. The snapshot stays readable after close.
 [WeChat local address](https://developers.weixin.qq.com/miniprogram/dev/api/device/network/wx.getLocalIPAddress.html) ·
 [UDP port binding](https://developers.weixin.qq.com/miniprogram/dev/api/network/udp/UDPSocket.bind.html) ·
 [TCP message metadata](https://developers.weixin.qq.com/miniprogram/dev/api/network/tcp/TCPSocket.onMessage.html)
+
+### BLE characteristic reads and packet limits
+
+```ts
+const channel = await ALLBlue.open({
+  transport: "ble", deviceId, profile: "ivt-ff00", writeMode: "ivt-ff03",
+  preferredMtu: 247, writeStallTimeoutMs: 3000,
+});
+try {
+  const value = await channel.readCharacteristic("2a19", { serviceUuid: "180f", timeoutMs: 2000 });
+  console.log(value, await channel.mtu());
+  await channel.write(payload);
+} finally {
+  await channel.close();
+}
+```
+
+A read matches the host device, service and characteristic. A service can be omitted for a unique characteristic. A subscribed characteristic cannot distinguish a read response from a notification. After a read times out, that target stays busy until its outstanding reply arrives or the connection closes.
+
+On Android, the host MTU response or change event supplies the ATT MTU. The snapshot reports ATT MTU, its write payload limit, the IVT peer announcement, and the sender's effective chunk size separately. A host without observable MTU changes raises `UnsupportedError` on `watchMtu()`. Cancel the reader when finished.
+
+A positive stall timeout bounds each wait for a new credit. With `ivtFallbackOnCreditTimeout: true`, credit starvation switches the remaining bytes of that write to chunked mode. A host submission failure ends the write. Host submission success does not measure peripheral delivery.
