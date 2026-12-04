@@ -108,6 +108,15 @@ fn link_info(ssid: String, name: &str) -> Result<WifiHotspotInfo> {
     Ok(details)
 }
 pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
+    find_current(|_, _| true)
+}
+pub(super) fn matching(ssid: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
+    find_current(|_, name| ssid.matches(name))
+}
+pub(super) fn selected(link: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
+    find_current(|iface, _| link.binding.interface_name.as_deref() == Some(iface))
+}
+fn find_current(matches: impl Fn(&str, &str) -> bool) -> Result<Option<WifiHotspotInfo>> {
     let rows = nm(
         &[
             "--fields",
@@ -124,6 +133,9 @@ pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
     for row in rows.lines() {
         if let Some((radio, rest)) = row.strip_prefix("*:").and_then(radio_row) {
             if let Some((name, ssid)) = rest.split_once(':') {
+                if !matches(name, ssid) {
+                    continue;
+                }
                 let mut info = link_info(ssid.into(), name)?;
                 info.radio = radio;
                 return Ok(Some(info));
@@ -212,13 +224,12 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             None,
             cfg.cancellation.as_ref(),
         )?;
-        if let Some(info) = current()?
-            .filter(|i| i.binding.interface_name.as_deref() == Some(name.trim()) && i.ssid == ssid)
-        {
-            Ok(info)
-        } else {
-            link_info(ssid, name.trim())
-        }
+        find_current(|iface, observed| iface == name.trim() && observed == ssid)?.ok_or_else(|| {
+            Error::new(
+                ErrorCode::NotFound,
+                "Selected interface has no matching association",
+            )
+        })
     };
     match activate() {
         Ok(details) => Ok(WifiHotspotSession::new(details, move || {

@@ -67,8 +67,10 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
   }
 
   @override
-  Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) async =>
-      (await _driver(endpoint.transport)).open(endpoint);
+  Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) {
+    Future<ALLBlueChannel> attempt() async => (await _driver(endpoint.transport)).open(endpoint);
+    return HostOpenScope.current != null ? attempt() : HostOpenScope.run(null, null, attempt);
+  }
 
   @override
   Future<List<ALLBlueDevice>> devices({

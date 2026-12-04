@@ -1,5 +1,6 @@
 import { InvalidArgumentError, IoError, UnsupportedError, type NetInfo, type SignalOptions } from "@allbluex/core";
-import { DeviceUnavailableError, netError } from "./host-call.js";
+import { DeviceUnavailableError, netError, SocketRefusedError, SocketTimedOutError } from "./host-call.js";
+import { connectFailure } from "./connect-errors.js";
 import { address, NetChannel } from "./net-channel.js";
 import { MiniAppWifiHotspot } from "./hotspot.js";
 import type { MiniAppConfig } from "./host.js";
@@ -44,6 +45,7 @@ export class MiniAppTcpDriver extends NetChannel {
     let socket: TcpSocket;
     try { socket = api.createTCPSocket(); } catch (error) { throw netError(error); }
     let channel: MiniAppTcpDriver | undefined;
+    let connecting = false;
     try {
       channel = new MiniAppTcpDriver(socket, ep);
       channel.listen();
@@ -52,6 +54,7 @@ export class MiniAppTcpDriver extends NetChannel {
         const system = platform ?? api.getDeviceInfo?.().platform ?? api.getSystemInfoSync?.().platform;
         if (system?.toLowerCase() !== "ios") await channel.bind(api, ep, deadline, signal);
       }
+      connecting = true;
       await channel.handshake(
         ready => socket.onConnect(ready), ready => socket.offConnect?.(ready),
         () => socket.connect({ address: ep.host, port: ep.port, ...(bindWifi !== undefined && { bindWifi }) }),
@@ -63,7 +66,11 @@ export class MiniAppTcpDriver extends NetChannel {
       if (channel) await channel.close().catch(() => {});
       else socket.close();
       if (signal?.aborted) throw error;
-      throw netError(error);
+      const failure = netError(error);
+      if (connecting && (failure instanceof SocketRefusedError || failure instanceof SocketTimedOutError)) {
+        throw connectFailure(failure);
+      }
+      throw failure;
     }
   }
   private async bind(api: MiniAppWifiApi, ep: TcpEndpoint, deadline: number, signal?: AbortSignal) {

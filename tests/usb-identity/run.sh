@@ -12,7 +12,7 @@ export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$root/rust/target"}
 cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features --features usb
 cp "$CARGO_TARGET_DIR/debug/liballblue.so" "$tmp/liballblue_core_fixture.so"
-cc -std=c11 -Wall -Wextra -Werror -fPIC -shared -I c/include "$suite/provider.c" \
+cc -std=c11 -Wall -Wextra -Werror -fPIC -shared -I c/include "$suite/provider.c" "$suite/android_events.c" \
     -L"$tmp" -lallblue_core_fixture '-Wl,-rpath,$ORIGIN' -o "$tmp/liballblue.so"
 export ALLBLUE_LIB_DIR="$tmp" LD_LIBRARY_PATH="$tmp${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 repeat() {

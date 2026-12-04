@@ -214,6 +214,26 @@ transport. Web Bluetooth becomes active when a granted device acknowledges its
 advertisement watch. Reading the granted-device list alone leaves discovery idle. An explicit selector with no browser backend reports
 `ALLBlueUnsupportedException`. The aggregate selector observes installed backends.
 
+Dart Web can bound a user-initiated open, including device selection and retry waits.
+
+```dart
+final cancel = OpenCancelToken();
+final channel = await ALLBlue.open(endpoint, retry: const OpenRetry(
+  maxAttempts: 2,
+  delay: Duration(milliseconds: 300),
+  timeout: Duration(seconds: 8),
+), cancelToken: cancel);
+try {
+  // Use the opened channel.
+} finally {
+  await channel.close();
+}
+```
+
+Call `cancel.cancel()` while the open is pending to stop waiting. Browser
+adapters retry busy or timed-out physical acquisition of the selected device.
+The default is one attempt.
+
 ### Unified `ALLBlueChannel` (11 Members)
 
 | Member | Signature | Track / Role |

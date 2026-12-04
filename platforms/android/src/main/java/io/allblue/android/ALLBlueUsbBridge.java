@@ -8,8 +8,10 @@ import android.content.IntentFilter;
 import android.hardware.usb.UsbDevice;
 import android.hardware.usb.UsbDeviceConnection;
 import android.hardware.usb.UsbManager;
+import android.hardware.usb.UsbInterface;
 import android.os.Looper;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.HashMap;
 import java.util.Map;
@@ -64,8 +66,16 @@ public final class ALLBlueUsbBridge {
 
     // A device name can be reused after unplug. Only the opaque token is handed
     // to callers; resolve it against the current UsbManager snapshot at use.
+    static final int ATTACHED = 1, GRANTED = 2, DETACHED = 3;
     private static Context trackedContext;
-    private static final Map<String, String> attachmentIds = new HashMap<>();
+    private static final Map<String, Attachment> attached = new HashMap<>();
+
+    private static final class Attachment {
+        final String id = UUID.randomUUID().toString();
+        String[] row;
+        boolean granted;
+    }
+
     private static final BroadcastReceiver attachments = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
             UsbDevice device = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
@@ -73,66 +83,95 @@ public final class ALLBlueUsbBridge {
             synchronized (ALLBlueUsbBridge.class) {
                 if (context.getApplicationContext() != trackedContext) return;
                 if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(intent.getAction())) {
-                    attachmentIds.remove(device.getDeviceName());
+                    remove(device.getDeviceName());
+                } else {
+                    current(ALLBlueAndroidHost.getUsbManager());
                 }
             }
-            changed();
         }
     };
 
     private static boolean nativeWatching;
     static synchronized void enableNativeEvents() { nativeWatching = true; }
-    private static native void devicesChanged();
-    private static void changed() {
-        boolean notify;
-        synchronized (ALLBlueUsbBridge.class) { notify = nativeWatching; }
-        if (notify) devicesChanged();
+    private static native void devicesChanged(int kind, String[] row);
+
+    private static void remove(String name) {
+        Attachment gone = attached.remove(name);
+        if (gone != null && nativeWatching) devicesChanged(DETACHED, gone.row);
+    }
+
+    private static String[] describe(UsbDevice device, String id, boolean permitted) {
+        DeviceInfo info = new DeviceInfo(device, permitted);
+        String serial = null;
+        if (permitted) {
+            try { serial = device.getSerialNumber(); }
+            catch (SecurityException ignored) { /* detached or revoked */ }
+        }
+        // Only numeric USB descriptor fields are packed. Device strings retain
+        // their original values, including punctuation and non-ASCII characters.
+        StringBuilder interfaces = new StringBuilder();
+        for (int i = 0; i < info.interfaceCount; i++) {
+            UsbInterface iface = device.getInterface(i);
+            if (i != 0) interfaces.append(';');
+            interfaces.append(iface.getId()).append(',').append(iface.getAlternateSetting())
+                .append(',').append(iface.getInterfaceClass()).append(',').append(iface.getInterfaceSubclass())
+                .append(',').append(iface.getInterfaceProtocol()).append(',').append(iface.getEndpointCount());
+        }
+        return new String[] {id, Integer.toString(info.vendorId), Integer.toString(info.productId),
+                info.productName == null ? info.deviceName : info.productName,
+                serial == null ? "" : serial, info.deviceName, interfaces.toString()};
+    }
+
+    static synchronized void releaseTracker() {
+        if (trackedContext == null) return;
+        trackedContext.unregisterReceiver(attachments);
+        trackedContext = null;
+        for (String name : new ArrayList<>(attached.keySet())) remove(name);
     }
 
     private static synchronized Map<String, UsbDevice> current(UsbManager manager) {
         Context context = ALLBlueAndroidHost.requireContext();
         if (trackedContext != context) {
-            if (trackedContext != null) trackedContext.unregisterReceiver(attachments);
-            attachmentIds.clear();
+            releaseTracker();
             IntentFilter filter = new IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED);
             filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
             ALLBlueAndroidHost.registerUnexportedReceiver(attachments, filter);
             trackedContext = context;
         }
         Map<String, UsbDevice> devices = manager.getDeviceList();
-        attachmentIds.keySet().retainAll(devices.keySet());
-        for (String name : devices.keySet()) {
-            if (!attachmentIds.containsKey(name)) attachmentIds.put(name, UUID.randomUUID().toString());
+        for (String name : new ArrayList<>(attached.keySet())) {
+            if (!devices.containsKey(name)) remove(name);
+        }
+        for (UsbDevice device : devices.values()) {
+            String name = device.getDeviceName();
+            Attachment item = attached.get(name);
+            boolean arrival = item == null;
+            if (arrival) {
+                item = new Attachment();
+                attached.put(name, item);
+            }
+            boolean permitted = manager.hasPermission(device);
+            boolean newGrant = !arrival && permitted && !item.granted;
+            item.row = describe(device, item.id, permitted);
+            item.granted = permitted;
+            if (nativeWatching && (arrival || newGrant)) devicesChanged(arrival ? ATTACHED : GRANTED, item.row);
         }
         return devices;
     }
 
-    // Fixed-width fields, no textual delimiter (names and serials are opaque).
     static synchronized String[] snapshot() {
         UsbManager manager = ALLBlueAndroidHost.getUsbManager();
         if (manager == null) return new String[] { Integer.toString(UNSUPPORTED) };
+        current(manager);
         List<String> rows = new ArrayList<>();
         rows.add("0");
-        for (UsbDevice device : current(manager).values()) {
-            boolean granted = manager.hasPermission(device);
-            DeviceInfo info = new DeviceInfo(device, granted);
-            String serial = null;
-            if (granted) {
-                try { serial = device.getSerialNumber(); }
-                catch (SecurityException ignored) { /* detached or revoked */ }
-            }
-            rows.add(attachmentIds.get(info.deviceName));
-            rows.add(Integer.toString(info.vendorId));
-            rows.add(Integer.toString(info.productId));
-            rows.add(info.productName == null ? info.deviceName : info.productName);
-            rows.add(serial == null ? "" : serial);
-        }
+        for (Attachment item : attached.values()) rows.addAll(Arrays.asList(item.row));
         return rows.toArray(new String[0]);
     }
 
     private static synchronized UsbDevice selected(UsbManager manager, String id) {
         for (UsbDevice device : current(manager).values()) {
-            if (id.equals(attachmentIds.get(device.getDeviceName()))) return device;
+            if (id.equals(attached.get(device.getDeviceName()).id)) return device;
         }
         return null;
     }
@@ -149,7 +188,6 @@ public final class ALLBlueUsbBridge {
         if (device == null) return NOT_FOUND;
         if (status != 0) return status;
         if (!manager.hasPermission(device)) return PERMISSION;
-        changed();
         return 0;
     }
 
@@ -159,11 +197,15 @@ public final class ALLBlueUsbBridge {
         UsbDevice device = selected(manager, id);
         if (device == null) return NOT_FOUND;
         int fd = openDeviceFd(device);
-        if (fd >= 0 && selected(manager, id) == null) {
-            closeConnection(fd);
-            return NOT_FOUND;
+        if (fd < 0) return fd;
+        boolean handedOff = false;
+        try {
+            if (selected(manager, id) == null) return NOT_FOUND;
+            handedOff = true;
+            return fd;
+        } finally {
+            if (!handedOff) closeConnection(fd);
         }
-        return fd;
     }
 
     static int pendingIntentFlags() {
@@ -241,7 +283,14 @@ public final class ALLBlueUsbBridge {
             if (!manager.hasPermission(device)) return PERMISSION;
             UsbDeviceConnection connection = manager.openDevice(device);
             if (connection == null) return NOT_FOUND;
-            return retain(connection.getFileDescriptor(), connection::close);
+            int fd;
+            try {
+                fd = connection.getFileDescriptor();
+            } catch (RuntimeException failure) {
+                connection.close();
+                throw failure;
+            }
+            return retain(fd, connection::close);
         } catch (SecurityException denied) {
             return PERMISSION;
         }
