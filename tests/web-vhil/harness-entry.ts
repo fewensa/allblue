@@ -1,5 +1,6 @@
 export {
   ALLBlue,
+  AccessRequest,
   WASM_ABI_VERSION,
   WasmChannelEngine,
   WebALLBlueChannel,
