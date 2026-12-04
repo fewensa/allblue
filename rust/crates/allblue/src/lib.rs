@@ -14,6 +14,8 @@ mod endpoint;
 mod io_adapter;
 mod native;
 #[cfg(feature = "net")]
+mod net_info;
+#[cfg(feature = "net")]
 pub use allblue_net as net;
 #[cfg(feature = "serial")]
 pub mod serial;

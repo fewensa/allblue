@@ -178,6 +178,17 @@ typedef void (*allblue_doorbell_fn)(void*);
 
 typedef struct allblue_discover_watcher allblue_discover_watcher_t;
 
+// A caller-owned snapshot. Empty IP and zero port indicate an unobserved endpoint.
+// IPv6 scope IDs are reported separately from the numeric address.
+typedef struct allblue_net_info_t {
+  char local_ip[46];
+  char remote_ip[46];
+  uint16_t local_port;
+  uint16_t remote_port;
+  uint32_t local_scope_id;
+  uint32_t remote_scope_id;
+} allblue_net_info_t;
+
 typedef struct allblue_network_binding_t {
   const char *interface_name;
   uint32_t interface_index;
@@ -478,6 +489,10 @@ allblue_status_t allblue_discover_watcher_open(int32_t transport, size_t queue_c
 allblue_status_t allblue_discover_watcher_try_next(allblue_discover_watcher_t *watcher, struct allblue_device_t **out_device);
 
 void allblue_discover_watcher_close(allblue_discover_watcher_t *p);
+
+// Copy the observed TCP addresses. The handle can be closed but must still be live.
+// Returns UNSUPPORTED for other channel types.
+allblue_status_t allblue_channel_net_info(const allblue_channel_t *channel, struct allblue_net_info_t *out);
 
 // Borrow the DNS-SD instance name during an allblue_discover_net callback.
 const char *allblue_net_service_instance_name(const struct allblue_net_detail_t *detail);

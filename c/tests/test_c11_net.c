@@ -18,6 +18,14 @@ static void exchange(int type) {
         ep.remote_port = port;
         assert(allblue_open_udp(&ep, &channel) == ALLBLUE_OK);
     }
+    allblue_net_info_t info;
+    if (type == SOCK_STREAM) {
+        assert(allblue_channel_net_info(channel, &info) == ALLBLUE_OK);
+        assert(strcmp(info.local_ip, "127.0.0.1") == 0 && info.local_port != 0);
+        assert(strcmp(info.remote_ip, "127.0.0.1") == 0 && info.remote_port == port);
+    } else {
+        assert(allblue_channel_net_info(channel, &info) == ALLBLUE_ERR_UNSUPPORTED);
+    }
     const uint8_t request = 'Q';
     uint8_t reply = 0;
     assert(allblue_channel_write(channel, &request, 1, ALLBLUE_WRITE_DEFAULT) == ALLBLUE_OK);

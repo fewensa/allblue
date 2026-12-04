@@ -9,6 +9,16 @@ static void exchange(int type) {
     auto channel = type == SOCK_STREAM ? ALLBlue::open_tcp_nothrow(TcpEndpoint("127.0.0.1", port))
                                        : ALLBlue::open_udp_nothrow(UdpEndpoint("127.0.0.1", port));
     assert(channel.ok());
+    auto info = channel.value().net_info_nothrow();
+    if (type == SOCK_STREAM) {
+        assert(info.ok() && info.value().local_port != 0);
+        assert(std::string(info.value().remote_ip) == "127.0.0.1" && info.value().remote_port == port);
+#ifdef ALLBLUE_HAS_EXCEPTIONS
+        assert(channel.value().net_info().local_port == info.value().local_port);
+#endif
+    } else {
+        assert(!info.ok());
+    }
     std::promise<uint16_t> sender;
     auto observed = sender.get_future();
     auto subscription = channel.value().watch_packet_details_nothrow([&](const allblue_packet_detail_t& packet) {

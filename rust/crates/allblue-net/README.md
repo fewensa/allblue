@@ -54,3 +54,23 @@ adapt the network usage and entitlement examples under `platforms/apple`.
 For discovery, populate `NetDiscoveryConfig` with the probes your device understands. A UDP probe specifies the payload, destination, port, repeat interval and optional response port. For DNS-SD, supply service types advertised by the device. Supply known host/port pairs as TCP candidates to check reachability.
 
 A hotspot session reports its binding even when the OS cannot report a gateway. Pass the session binding to the TCP or UDP endpoint and close the channel before releasing the session.
+
+### Connected TCP addresses
+
+A TCP channel opened through the Rust SDK can report which addresses the OS
+selected, including its ephemeral source port. Both sync and async channels
+expose the same immediate snapshot.
+
+```rust
+let channel = allblue::ALLBlue::open(allblue::net::TcpEndpoint::new(host, port))?;
+if let Some(info) = channel.net_info()? {
+    println!("local {:?}, peer {:?}", info.local, info.remote);
+}
+channel.close()?;
+```
+
+Each address is optional when the OS cannot report it. The snapshot stays
+available after close while the channel handle is live. A UDP channel has no
+TCP snapshot. C11 callers use `allblue_channel_net_info(channel, &info)`.
+C++17 callers use `channel.net_info()` or `channel.net_info_nothrow()`.
+The C query returns `ALLBLUE_ERR_UNSUPPORTED` for a non-TCP handle.

@@ -34,6 +34,12 @@ public:
 
     ConnectionState state() const noexcept { return static_cast<ConnectionState>(allblue_channel_state(raw())); }
     size_t max_packet_size() const noexcept { return allblue_channel_max_packet_size(raw()); }
+    Result<allblue_net_info_t> net_info_nothrow() const noexcept {
+        allblue_net_info_t info{};
+        auto status = allblue_channel_net_info(raw(), &info);
+        if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+        return info;
+    }
     Result<ConnectionState> state_nothrow() const noexcept { return state(); }
     Result<size_t> max_packet_size_nothrow() const noexcept { return max_packet_size(); }
 
@@ -145,6 +151,7 @@ public:
     }
 
 #ifdef ALLBLUE_HAS_EXCEPTIONS
+    allblue_net_info_t net_info() const { return net_info_nothrow().unwrap(); }
     void write(const uint8_t* data, size_t len, WriteMode mode = WriteMode::Default) {
         return write_nothrow(data, len, mode).unwrap();
     }
