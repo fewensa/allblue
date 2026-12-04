@@ -34,6 +34,7 @@ func device(p *C.allblue_device_t) Device {
 		for _, uuid := range unsafe.Slice(p.service_uuids, int(p.service_uuids_len)) {
 			b.ServiceUUIDs = append(b.ServiceUUIDs, C.GoString(uuid))
 		}
+		copyAdvertisement(p, b)
 		d.Ble = b
 	case model.Classic:
 		d.Classic = &model.ClassicDetail{Paired: p.paired != 0}
