@@ -7,6 +7,8 @@ import (
 	"github.com/fewensa/allblue/go/internal/model"
 )
 
+type NetInterface = model.NetInterface
+type InterfaceKind = model.InterfaceKind
 type NetProtocol = model.NetProtocol
 type NetworkBinding = model.NetworkBinding
 type TcpKeepalive = model.TcpKeepalive
@@ -48,6 +50,8 @@ const (
 	GlobalBroadcast         = model.GlobalBroadcast
 	Multicast               = model.Multicast
 	Unicast                 = model.Unicast
+	DirectedBroadcast       = model.DirectedBroadcast
+	HostSweep               = model.HostSweep
 	WifiOpen                = model.WifiOpen
 	Wpa2Personal            = model.Wpa2Personal
 	Wpa3Personal            = model.Wpa3Personal
@@ -57,8 +61,28 @@ const (
 )
 
 func DiscoverNet(ctx context.Context, opts NetDiscoveryOptions) (<-chan ALLBlueDevice, error) {
-	return lifetime.Discover(ctx, nil, func(emit func(ALLBlueDevice)) (func(), error) {
-		return ffi.DiscoverNet(opts, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
+	var acknowledge func()
+	matched := false
+	accept := func(d ALLBlueDevice) bool {
+		if opts.Filter == nil {
+			return true
+		}
+		if d.Net == nil || !opts.Filter(*d.Net) {
+			return false
+		}
+		if opts.StopUDPOnFirstMatch && d.Net.Protocol == UDP && d.Net.ServiceType == "" {
+			if matched {
+				return false
+			}
+			acknowledge()
+			matched = true
+		}
+		return true
+	}
+	return lifetime.DiscoverUntil(ctx, accept, func(emit func(ALLBlueDevice), done func()) (func(), error) {
+		ack, stop, err := ffi.DiscoverNet(opts, func(d ffi.Device) { emit(ALLBlueDevice(d)) }, done)
+		acknowledge = ack
+		return stop, err
 	})
 }
 
