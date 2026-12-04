@@ -2,6 +2,7 @@ package io.allblue.core;
 
 import io.allblue.core.endpoint.ClassicEndpoint;
 import io.allblue.core.endpoint.Endpoint;
+import java.time.Duration;
 import java.util.Objects;
 
 /** Selects the operation and exact target whose host prerequisites must be evaluated. */
@@ -16,8 +17,17 @@ public final class AccessRequest {
     private final Operation operation;
     private final Transport transport;
     private final Endpoint endpoint;
+    private final PairingHandler pairingHandler;
+    private final Duration pairingTimeout;
 
     private AccessRequest(Operation operation, Transport transport, Endpoint endpoint) {
+        this(operation, transport, endpoint, null, Duration.ofSeconds(30));
+    }
+
+    private AccessRequest(Operation operation, Transport transport, Endpoint endpoint,
+            PairingHandler pairingHandler, Duration pairingTimeout) {
+        this.pairingHandler = pairingHandler;
+        this.pairingTimeout = pairingTimeout;
         this.operation = operation;
         this.transport = transport;
         this.endpoint = endpoint;
@@ -35,6 +45,17 @@ public final class AccessRequest {
     public static AccessRequest select(Endpoint template) { return target(Operation.SELECT, template); }
     public static AccessRequest pair(ClassicEndpoint endpoint) { return target(Operation.PAIR, endpoint); }
 
+    public static AccessRequest pair(ClassicEndpoint endpoint, PairingHandler handler) {
+        return pair(endpoint, handler, Duration.ofSeconds(30));
+    }
+
+    public static AccessRequest pair(ClassicEndpoint endpoint, PairingHandler handler, Duration timeout) {
+        return new AccessRequest(Operation.PAIR, Transport.CLASSIC, Objects.requireNonNull(endpoint),
+                Objects.requireNonNull(handler), Objects.requireNonNull(timeout));
+    }
+
+    public PairingHandler pairingHandler() { return pairingHandler; }
+    public Duration pairingTimeout() { return pairingTimeout; }
     public Operation operation() { return operation; }
     public Transport transport() { return transport; }
     public Endpoint endpoint() { return endpoint; }

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include <allblue/allblue.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -11,6 +12,7 @@ struct allblue_pairing_dialog_t {
     atomic_int available;
     uint32_t timeout;
     char *peer;
+    bool needs_pin;
 };
 
 struct allblue_access_result_t {
@@ -46,8 +48,8 @@ int32_t allblue_pairing_dialog_take(const allblue_pairing_dialog_t *token, allbl
     if (atomic_exchange(&dialog->available, 0) == 1) {
         *out = malloc(sizeof(**out));
         if (!*out) return ALLBLUE_ERR_INTERNAL;
-        **out = (allblue_pairing_prompt_t){.ticket = 57, .kind = 2,
-            .passkey_or_minus_one = 321456, .device_id = dialog->peer};
+        **out = (allblue_pairing_prompt_t){.ticket = 57, .kind = dialog->needs_pin ? 1 : 2,
+            .passkey_or_minus_one = dialog->needs_pin ? -1 : 321456, .device_id = dialog->peer};
     }
     return ALLBLUE_OK;
 }
@@ -56,10 +58,11 @@ void allblue_pairing_prompt_free(allblue_pairing_prompt_t *prompt) { free(prompt
 
 int32_t allblue_pairing_dialog_reply(const allblue_pairing_dialog_t *token, uint64_t ticket,
         int32_t decision, const char *pin) {
-    (void)pin;
     allblue_pairing_dialog_t *dialog = (allblue_pairing_dialog_t *)token;
     int waiting = WAITING;
     if (ticket != 57) return ALLBLUE_ERR_NOT_FOUND;
+    if (decision == 2 && (!dialog->needs_pin || !pin || strcmp(pin, "1234") != 0)) return ALLBLUE_ERR_INVALID_ARG;
+    if (decision == 1 && dialog->needs_pin) return ALLBLUE_ERR_INVALID_ARG;
     return atomic_compare_exchange_strong(&dialog->decision, &waiting, decision)
         ? ALLBLUE_OK : ALLBLUE_ERR_NOT_FOUND;
 }
@@ -80,6 +83,7 @@ int32_t allblue_request_access_with_pairing_dialog(const allblue_access_request_
     const allblue_classic_open_opts_t *target = request->endpoint->options;
     dialog->peer = strdup(target->device_id);
     if (!dialog->peer) return ALLBLUE_ERR_INTERNAL;
+    dialog->needs_pin = strcmp(dialog->peer, "00:11:22:33:44:66") == 0;
     atomic_store(&dialog->available, 1);
     uint64_t deadline = milliseconds() + dialog->timeout;
     while (atomic_load(&dialog->decision) == WAITING) {
@@ -94,10 +98,10 @@ int32_t allblue_request_access_with_pairing_dialog(const allblue_access_request_
     *out = calloc(1, sizeof(**out));
     if (!*out) return ALLBLUE_ERR_INTERNAL;
     int decision = atomic_load(&dialog->decision);
-    (*out)->state = decision == 1 ? ALLBLUE_ACCESS_READY
+    (*out)->state = decision == 1 || decision == 2 ? ALLBLUE_ACCESS_READY
         : decision == ALLBLUE_ERR_TIMEOUT ? ALLBLUE_ACCESS_TIMEOUT
         : decision == ALLBLUE_ERR_CANCELLED ? ALLBLUE_ACCESS_CANCELLED : ALLBLUE_ACCESS_DENIED;
-    if (decision == 1) {
+    if (decision == 1 || decision == 2) {
         (*out)->peer = strdup(dialog->peer);
         if (!(*out)->peer) {
             free(*out);
@@ -114,7 +118,7 @@ int32_t allblue_request_access_with_pairing_dialog(const allblue_access_request_
 
 allblue_status_t allblue_access_status(const allblue_access_request_t *request, allblue_access_result_t **out) {
     *out = NULL;
-    if (request->operation != ALLBLUE_ACCESS_PAIR || request->challenge || request->control)
+    if (request->operation != ALLBLUE_ACCESS_PAIR || request->challenge)
         return ALLBLUE_ERR_INVALID_ARG;
     *out = calloc(1, sizeof(**out));
     if (!*out) return ALLBLUE_ERR_INTERNAL;
