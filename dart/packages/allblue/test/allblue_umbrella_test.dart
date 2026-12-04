@@ -64,6 +64,6 @@ void main() {
         await ch.close();
       }
       expect(ch.state, ConnectionState.disconnected);
-    });
+    }, testOn: 'vm');
   });
 }

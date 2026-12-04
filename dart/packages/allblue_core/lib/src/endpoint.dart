@@ -1,5 +1,6 @@
 import 'package:meta/meta.dart';
 
+import 'custom_driver.dart';
 import 'net.dart';
 import 'options.dart';
 import 'transport.dart';
@@ -15,6 +16,20 @@ sealed class ALLBlueEndpoint {
 
   /// Optional inbound ring-buffer capacity in bytes (`0` uses core default).
   final int ringCapacity;
+}
+
+/// Adopts a managed connection. Ownership is accepted immediately before attach.
+final class CustomEndpoint extends ALLBlueEndpoint {
+  const CustomEndpoint(
+      {required this.driver,
+      this.ownership = DriverOwnership.borrowed,
+      this.writeMode = WriteMode.defaultMode,
+      super.ringCapacity});
+  final CustomDriver driver;
+  final DriverOwnership ownership;
+  final WriteMode writeMode;
+  @override
+  Transport get transport => driver.transport;
 }
 
 /// Endpoint descriptor for a Bluetooth Low Energy (GATT) peripheral.

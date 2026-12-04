@@ -24,6 +24,24 @@ public final class ALLBlue {
     public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint) {
         return CompletableFuture.supplyAsync(() -> open(endpoint), Desktop.IO);
     }
+    public static ALLBlueChannel open(Endpoint endpoint, OpenRetry retry) {
+        return open(endpoint, false, retry);
+    }
+    public static BleChannel open(BleEndpoint endpoint, OpenRetry retry) {
+        return open(endpoint, false, retry);
+    }
+    public static BleChannel open(BleEndpoint endpoint, boolean interactive, OpenRetry retry) {
+        return (BleChannel) open((Endpoint)endpoint, interactive, retry);
+    }
+    public static ALLBlueChannel open(Endpoint endpoint, boolean interactive, OpenRetry retry) {
+        return OpenOperation.run(Objects.requireNonNull(endpoint), interactive, retry);
+    }
+    public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint, OpenRetry retry) {
+        return openAsync(endpoint, false, retry);
+    }
+    public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint, boolean interactive, OpenRetry retry) {
+        return OpenOperation.submit(Objects.requireNonNull(endpoint), interactive, retry);
+    }
     public static List<ALLBlueDevice> devices() { return devices(Transport.ALL); }
     public static List<ALLBlueDevice> devices(Transport transport) { return devices(transport, null); }
     public static List<ALLBlueDevice> devices(Transport transport, Predicate<ALLBlueDevice> filter) {

@@ -87,6 +87,21 @@ object ALLBlue {
         }
     }
 
+    suspend fun open(endpoint: io.allblue.core.endpoint.BleEndpoint, interactive: Boolean = false,
+                     retry: io.allblue.core.OpenRetry? = null): CoroutinesBleChannel =
+        open(endpoint as Endpoint, interactive, retry) as CoroutinesBleChannel
+
+    suspend fun open(endpoint: Endpoint, interactive: Boolean = false,
+                     retry: io.allblue.core.OpenRetry? = null): CoroutinesALLBlueChannel =
+        kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            val future = io.allblue.java.ALLBlue.openAsync(endpoint, interactive, retry)
+            continuation.invokeOnCancellation { future.cancel(false) }
+            future.whenComplete { channel, error ->
+                if (error != null) continuation.resumeWith(Result.failure(error))
+                else continuation.resume(channel.asCoroutines(ioDispatcher)) { _, _, _ -> channel.close() }
+            }
+        }
+
     /**
      * Returns an immediate snapshot of available devices for [transport], filtered by [filter].
      */

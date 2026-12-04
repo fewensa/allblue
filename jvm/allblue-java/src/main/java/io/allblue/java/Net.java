@@ -25,7 +25,7 @@ final class Net {
         return result[0];
     }
 
-    static long open(TcpEndpoint e) {
+    static long open(TcpEndpoint e, long control, boolean interactive) {
         NetworkBinding b = binding(e.bind());
         TcpKeepalive k = e.keepalive();
         WifiHotspotConfig w = e.wifi();
@@ -35,10 +35,10 @@ final class Net {
                 utf8(b.interfaceName()), b.interfaceIndex(), utf8(b.localIp()), b.networkHandle(),
                 w == null ? null : utf8(w.ssid()), w != null && w.match() == SsidMatch.PREFIX,
                 w == null ? null : utf8(w.passphrase()), w == null ? 0 : w.security().ordinal(),
-                w != null && !w.joinOnce(), w == null ? 0 : Desktop.millis(w.timeout()));
+                w != null && !w.joinOnce(), w == null ? 0 : Desktop.millis(w.timeout()), control, interactive);
     }
 
-    static long open(UdpEndpoint e) {
+    static long open(UdpEndpoint e, long control, boolean interactive) {
         NetworkBinding b = binding(e.bind());
         WifiHotspotConfig w = e.wifi();
         return NetNative.openUdpWifi(utf8(e.remoteHost()), e.remotePort(), e.localPort(), e.broadcast(),
@@ -46,7 +46,7 @@ final class Net {
                 utf8(b.localIp()), b.networkHandle(),
                 w == null ? null : utf8(w.ssid()), w != null && w.match() == SsidMatch.PREFIX,
                 w == null ? null : utf8(w.passphrase()), w == null ? 0 : w.security().ordinal(),
-                w != null && !w.joinOnce(), w == null ? 0 : Desktop.millis(w.timeout()));
+                w != null && !w.joinOnce(), w == null ? 0 : Desktop.millis(w.timeout()), control, interactive);
     }
 
     static WatchSubscription discover(NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {
