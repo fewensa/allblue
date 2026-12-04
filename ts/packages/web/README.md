@@ -162,3 +162,9 @@ document.querySelector("#open-serial")?.addEventListener("click", async () => {
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+## BLE adapter and advertisements
+
+Use `await ALLBlue.ble.adapterState()` and `ALLBlue.ble.watchAdapterState()` to observe explicit permission denial. Cancel the reader when finished. Web Bluetooth exposes adapter availability independently of power, so power is `unknown` when the API is present. A missing Bluetooth API reports `unsupported`. [Web Bluetooth specification](https://webbluetoothcg.github.io/web-bluetooth/#privacy)
+
+`ALLBlue.devices({ transport: "ble" })` lists granted devices by opaque ID and display name. During discovery, browsers that support advertisement watching can also supply `detail.localName`, `serviceData`, `manufacturerData` and `txPowerDbm`. The browser's manufacturer map contains at most one entry per company ID. Physical addresses are unavailable. Open the selected device with `ALLBlue.open(device.toEndpoint())`.

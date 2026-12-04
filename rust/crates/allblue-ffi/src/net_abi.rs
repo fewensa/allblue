@@ -2,6 +2,18 @@
 use crate::abi::Versioned;
 use std::ffi::{c_char, c_void};
 
+/// A caller-owned snapshot. Empty IP and zero port indicate an unobserved endpoint.
+/// IPv6 scope IDs are reported separately from the numeric address.
+#[repr(C)]
+pub struct allblue_net_info_t {
+    pub local_ip: [c_char; 46],
+    pub remote_ip: [c_char; 46],
+    pub local_port: u16,
+    pub remote_port: u16,
+    pub local_scope_id: u32,
+    pub remote_scope_id: u32,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct allblue_network_binding_t {

@@ -12,6 +12,10 @@ export interface RawDevice {
   connectable?: boolean;
   advertisServiceUUIDs?: string[];
   advertisData?: ArrayBuffer;
+  manufacturerData?: ReadonlyArray<{ companyId: number; data: ArrayBuffer }>;
+  serviceData?: Record<string, ArrayBuffer>;
+  txPowerLevel?: number;
+  address?: string;
 }
 export interface Characteristic {
   uuid: string;
@@ -21,7 +25,9 @@ export interface Characteristic {
 type Device = { deviceId: string };
 export type Address = Device & { serviceId: string; characteristicId: string };
 export type ValueEvent = Address & { value: ArrayBuffer };
+export type AdapterAvailability = { available?: boolean };
 type Results = {
+  getBluetoothAdapterState: AdapterAvailability;
   getConnectedBluetoothDevices: { devices: RawDevice[] };
   getBluetoothDevices: { devices: RawDevice[] };
   getBLEDeviceServices: { services: { uuid: string }[] };
@@ -29,6 +35,7 @@ type Results = {
   setBLEMTU: { mtu?: number };
 };
 type Params = {
+  getBluetoothAdapterState: object;
   openBluetoothAdapter: object;
   startBluetoothDevicesDiscovery: { allowDuplicatesKey: boolean; interval: number; services: string[] };
   stopBluetoothDevicesDiscovery: object;
@@ -51,6 +58,10 @@ type Options<K extends Method> = Params[K] & {
 };
 type Calls = { [K in Method]?: (options: Options<K>) => unknown };
 export interface MiniAppBleApi extends Calls, MiniAppHostApi {
+  getAppAuthorizeSetting?(): { bluetoothAuthorized?: string };
+  getSystemSetting?(): { bluetoothEnabled?: boolean };
+  onBluetoothAdapterStateChange?(listener: (event: AdapterAvailability) => void): void;
+  offBluetoothAdapterStateChange?(listener: (event: AdapterAvailability) => void): void;
   onBluetoothDeviceFound?(listener: (event: { devices: RawDevice[] }) => void): void;
   offBluetoothDeviceFound?(listener: (event: { devices: RawDevice[] }) => void): void;
   onBLECharacteristicValueChange?(listener: (event: ValueEvent) => void): void;

@@ -35,6 +35,67 @@ pub(crate) fn unavailable() -> Error {
     Error::new(ErrorCode::Unsupported, "Network backend disabled")
 }
 
+#[cfg(feature = "net")]
+fn observed_address(addr: Option<std::net::SocketAddr>) -> ([c_char; 46], u16, u32) {
+    let mut ip = [0; 46];
+    let Some(addr) = addr else { return (ip, 0, 0) };
+    for (dst, byte) in ip.iter_mut().zip(addr.ip().to_string().bytes()) {
+        *dst = byte as c_char;
+    }
+    let scope = match addr {
+        std::net::SocketAddr::V6(v6) => v6.scope_id(),
+        _ => 0,
+    };
+    (ip, addr.port(), scope)
+}
+
+/// Copy the observed TCP addresses. The handle can be closed but must still be live.
+/// Returns UNSUPPORTED for other channel types.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_net_info(
+    channel: *const allblue_channel_t,
+    out: *mut allblue_net_info_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller keeps channel live for the call.
+        let ch = unsafe { handle(channel)? };
+        #[cfg(feature = "net")]
+        {
+            let driver = ch
+                .core
+                .driver_as::<allblue_net::TcpChannelDriver>()
+                .ok_or_else(|| {
+                    allblue_core::Error::new(
+                        allblue_core::ErrorCode::Unsupported,
+                        "No TCP socket metadata",
+                    )
+                })?;
+            let info = driver.net_info();
+            let (local_ip, local_port, local_scope_id) = observed_address(info.local);
+            let (remote_ip, remote_port, remote_scope_id) = observed_address(info.remote);
+            // SAFETY: caller supplies exclusive output storage for a complete snapshot.
+            unsafe {
+                output(
+                    out,
+                    allblue_net_info_t {
+                        local_ip,
+                        remote_ip,
+                        local_port,
+                        remote_port,
+                        local_scope_id,
+                        remote_scope_id,
+                    },
+                )
+            }
+        }
+        #[cfg(not(feature = "net"))]
+        {
+            let _ = (ch, out);
+            Err(unavailable())
+        }
+    })
+}
+
 /// Borrow the DNS-SD instance name during an allblue_discover_net callback.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_net_service_instance_name(

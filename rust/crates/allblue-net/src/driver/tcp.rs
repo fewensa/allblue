@@ -1,7 +1,15 @@
 use super::io::SocketIo;
 use crate::{socket_sys, TcpEndpoint};
 use allblue_core::{Channel, ChannelConfig, RawDriver, Result, Transport};
+/// Socket addresses observed immediately after connect, independent of the requested host.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NetInfo {
+    pub local: Option<std::net::SocketAddr>,
+    pub remote: Option<std::net::SocketAddr>,
+}
+
 pub struct TcpChannelDriver {
+    info: NetInfo,
     io: SocketIo,
     mtu: usize,
 }
@@ -15,11 +23,20 @@ impl TcpChannelDriver {
         }
         Channel::open_stream_with(config, move |sink| {
             let socket = socket_sys::tcp(&ep).map_err(socket_sys::error)?;
+            let info = NetInfo {
+                local: socket.local_addr().ok().and_then(|addr| addr.as_socket()),
+                remote: socket.peer_addr().ok().and_then(|addr| addr.as_socket()),
+            };
             let mtu = 16384;
             let io = SocketIo::start(socket, sink, false, None)?;
-            Ok(Box::new(Self { io, mtu }))
+            Ok(Box::new(Self { io, mtu, info }))
         })
     }
+    /// The snapshot stays readable after close.
+    pub fn net_info(&self) -> NetInfo {
+        self.info
+    }
+
     pub fn nodelay(&self) -> Result<bool> {
         self.io.socket()?.tcp_nodelay().map_err(socket_sys::error)
     }

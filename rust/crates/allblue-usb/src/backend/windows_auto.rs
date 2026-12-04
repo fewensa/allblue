@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
-use crate::UsbBackend;
+use crate::{UsbBackend, UsbEndpoint};
 use allblue_core::{ALLBlueDevice, Error, ErrorCode, Result};
+use std::time::Instant;
 
 #[derive(Clone, Copy)]
 pub(super) enum Binding {
@@ -11,10 +12,13 @@ pub(super) enum Binding {
 }
 
 fn probe<T>(
+    endpoint: &UsbEndpoint,
     libusb: bool,
-    mut connect: impl FnMut(UsbBackend) -> Result<T>,
+    mut connect: impl FnMut(UsbBackend, &UsbEndpoint) -> Result<T>,
     binding: impl FnOnce() -> Option<Binding>,
 ) -> Result<T> {
+    let start = Instant::now();
+    let mut options = endpoint.clone();
     let mut failures = Vec::new();
     for (backend, name) in [
         (UsbBackend::UsbPrint, "UsbPrint"),
@@ -24,7 +28,8 @@ fn probe<T>(
         if backend == UsbBackend::Libusb && !libusb {
             break;
         }
-        match connect(backend) {
+        options.open_timeout = endpoint.open_timeout.saturating_sub(start.elapsed());
+        match connect(backend, &options) {
             Ok(connection) => return Ok(connection),
             Err(error) => failures.push((name, error)),
         }
@@ -106,10 +111,10 @@ mod platform {
         },
         discovery::device,
         driver::desktop::io_error,
-        UsbConnection, UsbDetail, UsbEndpoint, UsbTransportBackend,
+        UsbConnection, UsbDetail, UsbTransportBackend,
     };
     use allblue_core::{ALLBlueDevice, DiscoveryBackend, DiscoverySink, InboundSink};
-    use std::{sync::Arc, time::Instant};
+    use std::sync::Arc;
 
     pub(crate) fn watch(
         sink: Arc<dyn DiscoverySink>,
@@ -182,19 +187,17 @@ mod platform {
             endpoint: &UsbEndpoint,
             sink: Arc<dyn InboundSink>,
         ) -> Result<Arc<dyn UsbConnection>> {
-            let start = Instant::now();
             probe(
+                endpoint,
                 cfg!(feature = "libusb"),
-                |engine| {
-                    let mut options = endpoint.clone();
-                    options.open_timeout = options.open_timeout.saturating_sub(start.elapsed());
+                |engine, options| {
                     let backend: &dyn UsbTransportBackend = match engine {
                         UsbBackend::UsbPrint => &WindowsUsbPrintDriver,
                         UsbBackend::WinUsb => &NativeUsbBackend,
                         UsbBackend::Libusb => &LibusbBackend,
                         UsbBackend::Auto => unreachable!(),
                     };
-                    backend.connect(&options, sink.clone())
+                    backend.connect(options, sink.clone())
                 },
                 || binding(endpoint),
             )
