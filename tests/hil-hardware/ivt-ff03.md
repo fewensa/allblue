@@ -14,34 +14,15 @@ Use a paired test handset or Windows PC and one identified peripheral. Record on
 
 Use the [public Dart workload](../../dart/packages/allblue_ble/example/ivt_workload.dart) in a physical Flutter bench app linked to the native libraries built from the same commit. Android requires the Flutter host plugin and Bluetooth grants, iOS requires the Bluetooth usage description and permission, and Windows requires a Bluetooth LE adapter. The app supplies the discovered device ID, case payload and stall policy. Pass a recorder that writes each event as JSON Lines.
 
-In the configured bench app, copy the workload into `lib/ivt_workload.dart` and use this entrypoint as `lib/ivt_bench.dart`. The app needs the current `allblue_core` dependency, packaged native libraries, and the Android plugin when applicable.
-
-```dart
-import 'dart:convert';
-import 'package:flutter/widgets.dart';
-import 'ivt_workload.dart';
-
-Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  const id = String.fromEnvironment('BLE_ID');
-  final payload = base64Decode(const String.fromEnvironment('PAYLOAD_BASE64'));
-  if (id.isEmpty || payload.isEmpty) throw ArgumentError('Supply BLE_ID and PAYLOAD_BASE64');
-  await runIvtWorkload(
-    deviceId: id, payload: payload,
-    stallTimeout: const Duration(milliseconds: int.fromEnvironment('STALL_MS', defaultValue: 3000)),
-    fallback: const bool.fromEnvironment('FALLBACK'),
-    record: (event) => print(jsonEncode(event)),
-  );
-}
-```
+Use the [Flutter bench entrypoint](flutter/ivt_bench.dart) from a configured app with the current `allblue_core` dependency, packaged native libraries, and the Android plugin when applicable. Set `ALLBLUE_CHECKOUT` to the absolute path of this checkout. Select the physical Flutter target and pass a small approved base64 payload or a local asset name.
 
 ```sh
 flutter devices
-flutter run -d "$FLUTTER_TARGET" -t lib/ivt_bench.dart --dart-define="BLE_ID=$BLE_ID" \
+flutter run -d "$FLUTTER_TARGET" -t "$ALLBLUE_CHECKOUT/tests/hil-hardware/flutter/ivt_bench.dart" --dart-define="BLE_ID=$BLE_ID" \
   --dart-define="PAYLOAD_BASE64=$PAYLOAD_BASE64" --dart-define=STALL_MS=3000 --dart-define=FALLBACK=false
 ```
 
-For large jobs, load the approved payload from an app asset in the entrypoint. The workload attaches its packet observer after open. Use the external capture for startup FF03, OS-level write readiness, and actual ATT frames. Retain the reported selected write property and payload limits beside that capture.
+For large jobs, declare the approved payload in the app assets and replace the base64 option with `--dart-define="PAYLOAD_ASSET=$ASSET_NAME"`. The workload attaches its packet observer after open. Use the external capture for startup FF03, OS-level write readiness, and actual ATT frames. Retain the reported selected write property and payload limits beside that capture.
 
 ## MiniApp
 
