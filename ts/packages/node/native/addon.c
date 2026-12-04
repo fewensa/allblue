@@ -63,6 +63,8 @@ static bool optional_symbol(const char *name) {
     return strncmp(name, "allblue_process_network_", 23) == 0 ||
         strcmp(name, "allblue_channel_watch_packets") == 0 ||
         strcmp(name, "allblue_channel_watch_packet_details") == 0 ||
+        strcmp(name, "allblue_net_interfaces") == 0 ||
+        strcmp(name, "allblue_net_accept_udp") == 0 ||
         strcmp(name, "allblue_channel_net_info") == 0 ||
         strcmp(name, "allblue_channel_terminal_error") == 0 ||
         strcmp(name, "allblue_discover_classic") == 0 ||

@@ -46,6 +46,22 @@ static void observe_interface(const allblue_net_interface_t *row, void *ctx) {
         *(int *)ctx = 1;
     }
 }
+static void ignore_device(const allblue_net_detail_t *detail, void *ctx) {
+    (void)detail;
+    (void)ctx;
+}
+
+static void legacy_discovery(void) {
+    allblue_net_discovery_options_t options = {0};
+    options.struct_size = offsetof(allblue_net_discovery_options_t, udp_schedules);
+    allblue_discoverer_t *scan = NULL;
+    assert(allblue_discover_net(&options, NULL, NULL, &scan) == ALLBLUE_ERR_INVALID_ARG && !scan);
+    assert(allblue_discover_net(&options, ignore_device, NULL, &scan) == ALLBLUE_OK && scan);
+    assert(allblue_net_accept_udp(scan) == ALLBLUE_ERR_INVALID_ARG);
+    allblue_discover_stop(scan);
+    assert(allblue_net_interfaces(NULL, NULL) == ALLBLUE_ERR_INVALID_ARG);
+}
+
 static void exchange(int type) {
     uint16_t port;
     peer_fd peer = peer_open(type, &port);
@@ -153,6 +169,7 @@ int main(void) {
     allblue_discovery_state_free(state);
     assert(allblue_watch_discovery_state(-1, &state) == ALLBLUE_ERR_INVALID_ARG && state == NULL);
     peer_init();
+    legacy_discovery();
     int loopback = 0;
     assert(allblue_net_interfaces(observe_interface, &loopback) == ALLBLUE_OK && loopback);
     exchange(SOCK_STREAM);

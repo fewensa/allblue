@@ -93,7 +93,7 @@ fn record(buf: &mut Vec<u8>, name: &[u8], kind: u16, body: &[u8]) {
 }
 #[cfg(not(target_os = "ios"))]
 #[test]
-fn dns_sd_resolves_compressed_ptr_srv_txt_address_after_accepted_udp() -> Result<(), Box<dyn std::error::Error>> {
+fn dns_sd_resolves_after_accepted_udp() -> Result<(), Box<dyn std::error::Error>> {
     let peer = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     peer.set_read_timeout(Some(TIME))?;
     let mut cfg = config();
