@@ -69,13 +69,13 @@ def test_accessory_event_ownership_and_cancellation(monkeypatch):
 
     async def consume():
         async with classic.watch_accessories() as watcher:
-            attached = await anext(watcher)
-            removed = await anext(watcher)
+            attached = await watcher.__anext__()
+            removed = await watcher.__anext__()
             assert attached.attached and not removed.attached
             assert attached.device.id == removed.device.id == "accessory:42"
             assert fixture.releases == 2
 
-            pending = asyncio.create_task(anext(watcher))
+            pending = asyncio.create_task(watcher.__anext__())
             assert await asyncio.to_thread(fixture.blocked.wait, 2)
             pending.cancel()
             with pytest.raises(ALLBlueCancelledError):

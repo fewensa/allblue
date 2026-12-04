@@ -360,3 +360,32 @@ log.Printf("write=%s status=%x", profile.WriteUUID, status)
 ```
 
 `ch.BLE()` narrows a channel opened from a BLE endpoint. `ch.MTU()` returns separate ATT, platform, peer and effective limits. `ch.WatchMTU(ctx)` returns an unsupported error on backends without observable changes. A credit timeout stops the write by default. Set `IVTFallbackOnCreditTimeout` to send only the unsent suffix.
+
+### Classic accessory preparation
+
+`classic.WatchAccessories(ctx)` reports ExternalAccessory attachments and removals on macOS. Close the watcher or cancel its context when observation ends. After the picker succeeds on an iOS build with an ExternalAccessory native library, query `allblue.Devices(allblue.TransportClassic, nil)` and pass the exact app-selected ID and declared MFi protocol to the normal open path. The distributed Go archives include macOS and desktop targets. The native picker returns `ErrUnsupported` on macOS and other non-iOS hosts.
+
+```go
+watch, err := classic.WatchAccessories(ctx)
+if err != nil {
+    return err
+}
+defer watch.Close()
+// Read and handle attachment changes in the app's observer goroutine with watch.Next().
+if err := classic.ShowAccessoryPicker(ctx); err != nil {
+    return err
+}
+matches, err := allblue.Devices(allblue.TransportClassic, func(d allblue.Device) bool {
+    return d.ID == selectedID
+})
+if err != nil || len(matches) != 1 {
+    return fmt.Errorf("selected accessory is unavailable (matches %d, snapshot error %v)", len(matches), err)
+}
+channel, err := allblue.Open(ctx, classic.Endpoint{DeviceID: matches[0].ID, MFiProtocol: declaredProtocol})
+if err != nil {
+    return err
+}
+defer channel.Close()
+```
+
+Declare the MFi string in `UISupportedExternalAccessoryProtocols` for the host app. A direct RFCOMM server channel is configured separately with `classic.Endpoint.RFCOMMChannel`.

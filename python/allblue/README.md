@@ -348,3 +348,21 @@ On Linux, this command runs the public Python BLE tests against the private Blue
 cargo build --manifest-path rust/Cargo.toml -p allblue-ffi
 cargo run --manifest-path rust/Cargo.toml -p allblue-hwsim --example ble_sdk_fixture -- python -m pytest -q python/allblue/tests/test_ble.py
 ```
+
+### Classic accessory preparation
+
+On macOS, `allblue.classic.watch_accessories()` observes later attach and detach changes. Use `with` or `async with` to stop the observer. The iOS picker requires a host with an iOS ExternalAccessory native library and a running UI loop. The distributed Python wheels use the desktop matrix above. `show_accessory_picker()` and `show_accessory_picker_async()` raise `UnsupportedError` on non-iOS hosts. Watching on Linux and Windows also raises `UnsupportedError`.
+
+```python
+with allblue.classic.watch_accessories() as updates:
+    # Consume updates on an observer thread, or use async with and async for.
+    allblue.classic.show_accessory_picker()  # Call from a background thread on iOS.
+    devices = allblue.devices(allblue.Transport.CLASSIC)
+    selected, = (device for device in devices if device.id == selected_id)
+    with allblue.open(allblue.ClassicEndpoint(
+        device_id=selected.id, mfi_protocol=declared_protocol
+    )) as channel:
+        channel.write(payload)
+```
+
+The async flow awaits `show_accessory_picker_async()` and `open_async()`. Declare the protocol in `UISupportedExternalAccessoryProtocols`. Set `rfcomm_channel` only for an endpoint with a direct RFCOMM listener.

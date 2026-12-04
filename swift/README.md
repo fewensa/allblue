@@ -277,3 +277,26 @@ Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LI
 For TCP, `channel.netInfo` retains the socket’s observed local and remote IP,
 port, and IPv6 scope after close. Missing fields are nil. Other channels have
 a nil snapshot.
+
+### Classic accessory preparation
+
+On iOS, call the picker from a task while the UI loop is running. Register the observer before querying the initial device list. The picker, the refreshed snapshot, and the app's selection are separate steps. macOS supports the observer and returns `.unsupported` for the picker. Linux returns `.unsupported` for both.
+
+```swift
+let watcher = try ALLBlueClassic.watchAccessories()
+let updates = Task {
+    for try await event in watcher { updateAccessoryList(event) }
+}
+defer {
+    watcher.stop()
+    updates.cancel()
+}
+try await ALLBlueClassic.showAccessoryPicker()
+let devices = try await ALLBlue.devices(transport: .classic)
+guard let selected = devices.first(where: { $0.id == selectedID }) else { return }
+let channel = try await ALLBlue.open(.classic(deviceId: selected.id, mfiProtocol: declaredProtocol))
+defer { channel.close() }
+try await channel.write(payload)
+```
+
+Declare the protocol in `UISupportedExternalAccessoryProtocols` for the host app. Configure a direct RFCOMM endpoint with its own `rfcommChannel`.
