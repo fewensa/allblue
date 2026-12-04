@@ -35,6 +35,7 @@ public struct TcpKeepalive: Sendable {
 public struct TcpEndpoint: Sendable {
     public var host: String
     public var port: UInt16
+    public var wifi: WifiHotspotConfig?
     public var bind: NetworkBinding?
     public var connectTimeout: TimeInterval = 5
     public var noDelay = true
@@ -43,29 +44,37 @@ public struct TcpEndpoint: Sendable {
     public var readBufferCapacity = 0
     public var overflowPolicy: OverflowPolicy = .default
     public var sendBufferSize = 0
-    public init(host: String, port: UInt16, bind: NetworkBinding? = nil) {
+    public init(host: String, port: UInt16, bind: NetworkBinding? = nil, wifi: WifiHotspotConfig? = nil) {
         self.host = host
         self.port = port
         self.bind = bind
+        self.wifi = wifi
     }
 }
 
 public struct UdpEndpoint: Sendable {
     public var remoteHost: String
     public var remotePort: UInt16
+    public var wifi: WifiHotspotConfig?
     public var bind: NetworkBinding?
     public var localPort: UInt16 = 0
     public var broadcast = false
     public var multicastGroup: String?
     public var maxDatagramSize: UInt16 = 1472
-    public init(remoteHost: String, remotePort: UInt16, bind: NetworkBinding? = nil) {
+    public init(remoteHost: String, remotePort: UInt16, bind: NetworkBinding? = nil, wifi: WifiHotspotConfig? = nil) {
         self.remoteHost = remoteHost
         self.remotePort = remotePort
         self.bind = bind
+        self.wifi = wifi
     }
 }
 
 extension Strings {
+    func withWifi<T>(_ config: WifiHotspotConfig?, _ body: (UnsafePointer<allblue_wifi_config_t>?) throws -> T) throws -> T {
+        guard let config else { return try body(nil) }
+        var raw = try config.native(self)
+        return try withUnsafePointer(to: &raw, body)
+    }
     func withBinding<T>(_ binding: NetworkBinding?, _ body: (UnsafePointer<allblue_network_binding_t>?) throws -> T)
         throws -> T {
         guard let binding else { return try body(nil) }
@@ -97,7 +106,10 @@ extension TcpEndpoint {
         raw.send_buffer_size = sendBufferSize
         try strings.withBinding(bind) {
             raw.bind = $0
-            try check(allblue_open_tcp(&raw, &channel))
+            try strings.withWifi(wifi) {
+                raw.wifi = $0
+                try check(allblue_open_tcp(&raw, &channel))
+            }
         }
     }
 }
@@ -114,7 +126,10 @@ extension UdpEndpoint {
         raw.max_datagram_size = maxDatagramSize
         try strings.withBinding(bind) {
             raw.bind = $0
-            try check(allblue_open_udp(&raw, &channel))
+            try strings.withWifi(wifi) {
+                raw.wifi = $0
+                try check(allblue_open_udp(&raw, &channel))
+            }
         }
     }
 }

@@ -75,6 +75,22 @@ private func first(_ stream: AsyncThrowingStream<ALLBlueDevice, Error>) async th
 }
 
 final class NetTests: XCTestCase, @unchecked Sendable {
+    func testHotspotAndBindingConflict() async throws {
+        let wifi = WifiHotspotConfig(ssid: .exact("Printer"))
+        let bind = NetworkBinding(localIp: local)
+        let endpoints: [ALLBlueEndpoint] = [
+            .tcp(TcpEndpoint(host: local, port: 9100, bind: bind, wifi: wifi)),
+            .udp(UdpEndpoint(remoteHost: local, remotePort: 9101, bind: bind, wifi: wifi))
+        ]
+        for endpoint in endpoints {
+            do {
+                let channel = try await ALLBlue.open(endpoint)
+                channel.close()
+                XCTFail("Expected conflicting Wi-Fi and explicit binding")
+            } catch let error as ALLBlueError { XCTAssertEqual(error.code, .invalidArgument) }
+        }
+    }
+
     func testCancellationPrecedesRadioAccess() async throws {
         let token = WifiConnectCancellation()
         token.cancelConnect()

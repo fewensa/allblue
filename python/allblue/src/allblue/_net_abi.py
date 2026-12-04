@@ -14,6 +14,19 @@ class Binding(C.Structure):
     ]
 
 
+class Config(C.Structure):
+    _fields_ = [
+        ("struct_size", C.c_uint32),
+        ("ssid", C.c_char_p),
+        ("match_prefix", C.c_uint8),
+        ("persistent", C.c_uint8),
+        ("security", C.c_int32),
+        ("passphrase", C.c_char_p),
+        ("timeout_ms", C.c_uint32),
+        ("cancellation", C.c_void_p),
+    ]
+
+
 class Tcp(C.Structure):
     _fields_ = [
         ("struct_size", C.c_uint32),
@@ -29,6 +42,7 @@ class Tcp(C.Structure):
         ("send_buffer_size", C.c_size_t),
         ("bind", C.POINTER(Binding)),
         ("read_buffer_capacity", C.c_size_t), ("overflow_policy", C.c_size_t),
+        ("wifi", C.POINTER(Config)),
     ]
 
 
@@ -42,6 +56,7 @@ class Udp(C.Structure):
         ("broadcast", C.c_uint8),
         ("multicast_group", C.c_char_p),
         ("bind", C.POINTER(Binding)),
+        ("wifi", C.POINTER(Config)),
     ]
 
 
@@ -123,19 +138,6 @@ class Radio(C.Structure):
         ("bssid", C.c_char_p), ("rssi_dbm", C.c_int16), ("has_rssi", C.c_uint8),
         ("band", C.c_uint8), ("frequency_mhz", C.c_uint32), ("seen_timestamp_ms", C.c_uint64),
         ("has_timestamp", C.c_uint8),
-    ]
-
-
-class Config(C.Structure):
-    _fields_ = [
-        ("struct_size", C.c_uint32),
-        ("ssid", C.c_char_p),
-        ("match_prefix", C.c_uint8),
-        ("persistent", C.c_uint8),
-        ("security", C.c_int32),
-        ("passphrase", C.c_char_p),
-        ("timeout_ms", C.c_uint32),
-        ("cancellation", C.c_void_p),
     ]
 
 

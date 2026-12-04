@@ -32,6 +32,15 @@ class NetTest {
         peer.send(new DatagramPacket(response, response.length, packet.getSocketAddress()));
     }
 
+    @Test void hotspotAndBindingConflict() {
+        WifiHotspotConfig wifi = new WifiHotspotConfig("Printer", SsidMatch.EXACT, null,
+                WifiSecurity.OPEN, true, TIME);
+        for (Endpoint ep : Arrays.asList(TcpEndpoint.builder(LOCAL, 9100).wifi(wifi).bind(BIND).build(),
+                UdpEndpoint.builder(LOCAL, 9101).wifi(wifi).bind(BIND).build())) {
+            assertThrows(ALLBlueException.InvalidArgument.class, () -> ALLBlue.open(ep));
+        }
+    }
+
     @Test void observedTcpAddresses() throws Exception {
         try (ServerSocket server = tcp();
              ALLBlueChannel channel = ALLBlue.open(TcpEndpoint.builder(LOCAL, server.getLocalPort()).bind(BIND).build());

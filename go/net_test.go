@@ -34,6 +34,19 @@ func udpPeer(t *testing.T) (*net.UDPConn, uint16) {
 	l.SetDeadline(time.Now().Add(5 * time.Second))
 	return l, uint16(l.LocalAddr().(*net.UDPAddr).Port)
 }
+func TestHotspotAndBindingConflict(t *testing.T) {
+	wifi := &ab.WifiHotspotConfig{SSID: "Printer"}
+	bind := cfg.NetworkBinding{LocalIP: host}
+	for _, ep := range []ab.Endpoint{
+		cfg.TcpEndpoint{Host: host, Port: 9100, Bind: bind, WiFi: wifi},
+		cfg.UdpEndpoint{RemoteHost: host, RemotePort: 9101, Bind: bind, WiFi: wifi},
+	} {
+		if _, err := ab.Open(context.Background(), ep); !errors.Is(err, ab.ErrInvalidArg) {
+			t.Fatalf("expected conflicting hotspot and binding error, got %v", err)
+		}
+	}
+}
+
 func TestNetTCP(t *testing.T) {
 	peer, port := tcpPeer(t)
 	ch, err := ab.Open(context.Background(), cfg.TcpEndpoint{Host: host, Port: port, Bind: cfg.NetworkBinding{LocalIP: host}})

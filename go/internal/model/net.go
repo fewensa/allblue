@@ -24,6 +24,7 @@ type NetInfo struct {
 }
 
 type TcpEndpoint struct {
+	WiFi                           *WifiHotspotConfig
 	Host                           string
 	Port                           uint16
 	Bind                           NetworkBinding
@@ -38,6 +39,7 @@ type TcpEndpoint struct {
 func (TcpEndpoint) EndpointKind() Transport { return Net }
 
 type UdpEndpoint struct {
+	WiFi                                   *WifiHotspotConfig
 	RemoteHost                             string
 	RemotePort, LocalPort, MaxDatagramSize uint16
 	Bind                                   NetworkBinding

@@ -1,8 +1,22 @@
 #include "net_args.h"
 
-jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
+static const allblue_wifi_config_t *wifi_options(net_args *args, allblue_wifi_config_t *wifi,
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong timeout) {
+    if (!ssid) return NULL;
+    wifi->struct_size = sizeof(*wifi);
+    wifi->ssid = net_bytes(args, ssid, 1, NULL);
+    wifi->match_prefix = prefix;
+    wifi->passphrase = net_bytes(args, passphrase, 1, NULL);
+    wifi->security = security;
+    wifi->persistent = persistent;
+    wifi->timeout_ms = (uint32_t)timeout;
+    return wifi;
+}
+
+jlong NET(openTcpWifi)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
         jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
-        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
+        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout) {
     REQUIRE_NET(env, open_tcp, 0);
     net_args args = {env, NULL};
     allblue_network_binding_t binding;
@@ -21,6 +35,8 @@ jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong t
     o.recv_buffer_size = (size_t)receive;
     o.send_buffer_size = (size_t)send;
     o.bind = net_bind(&args, &binding, name, index, local_ip, handle);
+    allblue_wifi_config_t wifi = {0};
+    o.wifi = wifi_options(&args, &wifi, ssid, prefix, passphrase, security, persistent, wifi_timeout);
     channel *ch = NULL;
     if (!(*env)->ExceptionCheck(env)) ch = allocate(env, sizeof(*ch));
     if (ch && !check(env, core.open_tcp(&o, &ch->handle), 0)) { free(ch); ch = NULL; }
@@ -28,8 +44,16 @@ jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong t
     return TOKEN(ch);
 }
 
-jlong NET(openUdp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
-        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
+jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
+        jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
+        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
+    return Java_io_allblue_jni_NetNative_openTcpWifi(env, type, host, port, timeout, no_delay, keepalive, idle, interval, retries, receive, send, capacity, overflow, name, index, local_ip, handle,
+            NULL, JNI_FALSE, NULL, 0, JNI_FALSE, 0);
+}
+
+jlong NET(openUdpWifi)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
+        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout) {
     REQUIRE_NET(env, open_udp, 0);
     net_args args = {env, NULL};
     allblue_network_binding_t binding;
@@ -42,9 +66,17 @@ jlong NET(openUdp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint lo
     o.multicast_group = net_bytes(&args, group, 1, NULL);
     o.max_datagram_size = (uint16_t)max_datagram;
     o.bind = net_bind(&args, &binding, name, index, local_ip, handle);
+    allblue_wifi_config_t wifi = {0};
+    o.wifi = wifi_options(&args, &wifi, ssid, prefix, passphrase, security, persistent, wifi_timeout);
     channel *ch = NULL;
     if (!(*env)->ExceptionCheck(env)) ch = allocate(env, sizeof(*ch));
     if (ch && !check(env, core.open_udp(&o, &ch->handle), 0)) { free(ch); ch = NULL; }
     net_done(&args);
     return TOKEN(ch);
+}
+
+jlong NET(openUdp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
+        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
+    return Java_io_allblue_jni_NetNative_openUdpWifi(env, type, host, port, local_port, broadcast, group, max_datagram, name, index, local_ip, handle,
+            NULL, JNI_FALSE, NULL, 0, JNI_FALSE, 0);
 }

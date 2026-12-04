@@ -38,6 +38,7 @@ final class NativeTcp extends Struct {
   external int readBufferCapacity;
   @Size()
   external int overflowPolicy;
+  external Pointer<NativeWifiConfig> wifi;
 }
 
 final class NativeUdp extends Struct {
@@ -54,6 +55,7 @@ final class NativeUdp extends Struct {
   external int broadcast;
   external Pointer<Utf8> multicastGroup;
   external Pointer<NativeBinding> bind;
+  external Pointer<NativeWifiConfig> wifi;
 }
 
 final class NativeProbe extends Struct {

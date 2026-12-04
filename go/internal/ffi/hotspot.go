@@ -78,6 +78,18 @@ func (s *WifiHotspotSession) Close() error {
 	return s.close()
 }
 
+func (a *stringsArg) wifiConfig(e model.WifiHotspotConfig) C.allblue_wifi_config_t {
+	return C.allblue_wifi_config_t{
+		struct_size:  C.sizeof_allblue_wifi_config_t,
+		ssid:         a.get(e.SSID),
+		match_prefix: flag(e.Match == model.Prefix),
+		persistent:   flag(e.Persistent),
+		security:     C.int32_t(e.Security),
+		passphrase:   a.get(e.Passphrase),
+		timeout_ms:   C.uint32_t(e.TimeoutMS),
+	}
+}
+
 func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSession, error) {
 	var a stringsArg
 	defer a.free()
@@ -102,16 +114,8 @@ func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSe
 			<-done
 		}
 	}()
-	opts := C.allblue_wifi_config_t{
-		cancellation: token,
-		struct_size:  C.sizeof_allblue_wifi_config_t,
-		ssid:         a.get(e.SSID),
-		match_prefix: flag(e.Match == model.Prefix),
-		persistent:   flag(e.Persistent),
-		security:     C.int32_t(e.Security),
-		passphrase:   a.get(e.Passphrase),
-		timeout_ms:   C.uint32_t(e.TimeoutMS),
-	}
+	opts := a.wifiConfig(e)
+	opts.cancellation = token
 	if a.err != nil {
 		return nil, a.err
 	}

@@ -12,6 +12,23 @@ public class NetTests
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(5));
 
     [Fact]
+    public async Task HotspotAndBindingConflict()
+    {
+        var wifi = new WifiHotspotConfig("Printer");
+        var bind = new NetworkBinding(LocalIp: Local.ToString());
+        Endpoint[] endpoints = [new TcpEndpoint(Local.ToString(), 9100, bind) { Wifi = wifi },
+            new UdpEndpoint(Local.ToString(), 9101, bind) { Wifi = wifi }];
+        foreach (var endpoint in endpoints)
+        {
+            var error = await Assert.ThrowsAsync<Exceptions.ALLBlueException>(async () =>
+            {
+                using var channel = await ALLBlue.OpenAsync(endpoint);
+            });
+            Assert.Equal(Exceptions.ErrorCode.InvalidArgument, error.Code);
+        }
+    }
+
+    [Fact]
     public async Task TaggedFlowFramesAreExcludedFromReads()
     {
         using var limit = Deadline();

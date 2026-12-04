@@ -8,7 +8,7 @@ from weakref import finalize
 from . import _net_abi as abi
 from .channel import _milliseconds
 from .errors import ALLBlueCancelledError, UnsupportedError, cancellable, check
-from .net import _binding, _decode, _encode, _uint
+from .net import _binding, _decode, _uint, native_wifi
 from .net_types import WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiSecurity
 
 
@@ -87,9 +87,7 @@ class WifiHotspot:
             raise UnsupportedError("Unsupported Wi-Fi security")
         infos: list[WifiHotspotInfo] = []
         cb = abi.Associated(lambda p, _: infos.append(_info(p)))
-        opts = abi.Config(C.sizeof(abi.Config), _encode(config.ssid), config.match,
-                          not config.join_once, config.security, _encode(config.passphrase),
-                          _uint(_milliseconds(config.timeout), 32), cancel_token.handle if cancel_token else None)
+        opts = native_wifi(config, cancel_token.handle if cancel_token else None)
         out = C.c_void_p()
         lib = abi.library()
         status = lib.allblue_wifi_connect(C.byref(opts), cb, None, C.byref(out))
@@ -102,7 +100,7 @@ class WifiHotspot:
             return WifiHotspotSession(out, infos[0])
         except BaseException:
             lib.allblue_wifi_session_close(out)
-            raise ALLBlueCancelledError(*exc.args) from exc
+            raise
 
 
 class AsyncWifiHotspot:

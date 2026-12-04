@@ -279,7 +279,8 @@ final class SerialEndpoint extends ALLBlueEndpoint {
 }
 
 sealed class NetEndpoint extends ALLBlueEndpoint {
-  const NetEndpoint({this.bind});
+  const NetEndpoint({this.bind, this.wifi});
+  final WifiHotspotConfig? wifi;
   final NetworkBinding? bind;
   @override
   Transport get transport => Transport.net;
@@ -290,6 +291,7 @@ final class TcpEndpoint extends NetEndpoint {
       {required this.host,
       required this.port,
       super.bind,
+      super.wifi,
       this.connectTimeout = const Duration(seconds: 5),
       this.nodelay = true,
       this.readBufferCapacity = 0,
@@ -313,6 +315,7 @@ final class UdpEndpoint extends NetEndpoint {
       {this.remoteHost = '',
       this.remotePort = 0,
       super.bind,
+      super.wifi,
       this.localPort,
       this.broadcast = false,
       this.multicastGroup,

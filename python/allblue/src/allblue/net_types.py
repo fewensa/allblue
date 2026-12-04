@@ -49,6 +49,7 @@ class TcpEndpoint:
     send_buffer_size: int = 0
     read_buffer_capacity: int = 0
     overflow_policy: OverflowPolicy = OverflowPolicy.DEFAULT
+    wifi: WifiHotspotConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ class UdpEndpoint:
     max_datagram_size: int = 0
     broadcast: bool = False
     multicast_group: str | None = None
+    wifi: WifiHotspotConfig | None = None
 
 
 @dataclass(frozen=True)

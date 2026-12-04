@@ -28,17 +28,25 @@ final class Net {
     static long open(TcpEndpoint e) {
         NetworkBinding b = binding(e.bind());
         TcpKeepalive k = e.keepalive();
-        return NetNative.openTcp(utf8(e.host()), e.port(), Desktop.millis(e.connectTimeout()), e.noDelay(),
+        WifiHotspotConfig w = e.wifi();
+        return NetNative.openTcpWifi(utf8(e.host()), e.port(), Desktop.millis(e.connectTimeout()), e.noDelay(),
                 k != null, k == null ? 0 : k.idleSeconds(), k == null ? 0 : k.intervalSeconds(),
                 k == null ? 0 : k.retries(), e.receiveBufferSize(), e.sendBufferSize(), e.readBufferCapacity(), e.overflowPolicy().ordinal(),
-                utf8(b.interfaceName()), b.interfaceIndex(), utf8(b.localIp()), b.networkHandle());
+                utf8(b.interfaceName()), b.interfaceIndex(), utf8(b.localIp()), b.networkHandle(),
+                w == null ? null : utf8(w.ssid()), w != null && w.match() == SsidMatch.PREFIX,
+                w == null ? null : utf8(w.passphrase()), w == null ? 0 : w.security().ordinal(),
+                w != null && !w.joinOnce(), w == null ? 0 : Desktop.millis(w.timeout()));
     }
 
     static long open(UdpEndpoint e) {
         NetworkBinding b = binding(e.bind());
-        return NetNative.openUdp(utf8(e.remoteHost()), e.remotePort(), e.localPort(), e.broadcast(),
+        WifiHotspotConfig w = e.wifi();
+        return NetNative.openUdpWifi(utf8(e.remoteHost()), e.remotePort(), e.localPort(), e.broadcast(),
                 utf8(e.multicastGroup()), e.maxDatagramSize(), utf8(b.interfaceName()), b.interfaceIndex(),
-                utf8(b.localIp()), b.networkHandle());
+                utf8(b.localIp()), b.networkHandle(),
+                w == null ? null : utf8(w.ssid()), w != null && w.match() == SsidMatch.PREFIX,
+                w == null ? null : utf8(w.passphrase()), w == null ? 0 : w.security().ordinal(),
+                w != null && !w.joinOnce(), w == null ? 0 : Desktop.millis(w.timeout()));
     }
 
     static WatchSubscription discover(NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {

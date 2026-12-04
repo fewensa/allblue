@@ -31,6 +31,20 @@ Pointer<NativeBinding> nativeBinding(Arena arena, NetworkBinding? bind) {
   return ptr;
 }
 
+Pointer<NativeWifiConfig> nativeWifi(Arena arena, WifiHotspotConfig? config) {
+  if (config == null) return nullptr;
+  final opts = arena<NativeWifiConfig>();
+  opts.ref
+    ..structSize = sizeOf<NativeWifiConfig>()
+    ..ssid = nativeText(arena, config.ssid.value)
+    ..matchPrefix = config.ssid.isPrefix ? 1 : 0
+    ..persistent = config.joinOnce ? 0 : 1
+    ..security = config.security.index
+    ..passphrase = nativeText(arena, config.passphrase)
+    ..timeoutMs = u32(config.timeout.inMilliseconds);
+  return opts;
+}
+
 Future<int> openNet(NetEndpoint endpoint) => Isolate.run(() => using((arena) {
       final lib = AllblueNativeLibrary.instance;
       final out = arena<Pointer<AllblueChannel>>();
@@ -54,7 +68,8 @@ Future<int> openNet(NetEndpoint endpoint) => Isolate.run(() => using((arena) {
                 RangeError.checkNotNegative(endpoint.recvBufferSize ?? 0)
             ..sendBufferSize =
                 RangeError.checkNotNegative(endpoint.sendBufferSize ?? 0)
-            ..bind = nativeBinding(arena, endpoint.bind);
+            ..bind = nativeBinding(arena, endpoint.bind)
+            ..wifi = nativeWifi(arena, endpoint.wifi);
           final open = lib.library.lookupFunction<
               Int32 Function(
                   Pointer<NativeTcp>, Pointer<Pointer<AllblueChannel>>),
@@ -71,7 +86,8 @@ Future<int> openNet(NetEndpoint endpoint) => Isolate.run(() => using((arena) {
             ..maxDatagramSize = u16(endpoint.maxDatagramSize)
             ..broadcast = endpoint.broadcast ? 1 : 0
             ..multicastGroup = nativeText(arena, endpoint.multicastGroup)
-            ..bind = nativeBinding(arena, endpoint.bind);
+            ..bind = nativeBinding(arena, endpoint.bind)
+            ..wifi = nativeWifi(arena, endpoint.wifi);
           final open = lib.library.lookupFunction<
               Int32 Function(
                   Pointer<NativeUdp>, Pointer<Pointer<AllblueChannel>>),

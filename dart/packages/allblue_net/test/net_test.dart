@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:allblue_core/allblue_core.dart' show ALLBlue, ALLBlueInvalidArgException;
 import 'package:allblue_net/allblue_net.dart';
 import 'package:test/test.dart';
 
@@ -33,6 +34,17 @@ Future<RawDatagramSocket> udpPeer(
 }
 
 void main() {
+  test('TCP and UDP reject competing hotspot and explicit routes', () async {
+    const wifi = WifiHotspotConfig(ssid: SsidMatch.exact('Printer'));
+    const bind = NetworkBinding(localIp: host);
+    for (final endpoint in const <NetEndpoint>[
+      TcpEndpoint(host: host, port: 9100, bind: bind, wifi: wifi),
+      UdpEndpoint(remoteHost: host, remotePort: 9101, bind: bind, wifi: wifi),
+    ]) {
+      await expectLater(ALLBlue.open(endpoint), throwsA(isA<ALLBlueInvalidArgException>()));
+    }
+  });
+
   test('TCP streams binary data through the native channel', () async {
     final peer = await tcpPeer();
     final channel =

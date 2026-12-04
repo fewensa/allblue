@@ -10,7 +10,7 @@ from .channel import AsyncChannel, Channel, open_cancellable, _milliseconds
 from .endpoints import ALLBlueDevice
 from .errors import check
 from .net_types import (NetDetail, NetDiscoveryOptions, NetProtocol, NetworkBinding,
-                        TcpEndpoint, UdpEndpoint)
+                        TcpEndpoint, UdpEndpoint, WifiHotspotConfig)
 from .types import Transport
 from .watcher import DeviceWatcher, _Inbox
 
@@ -45,6 +45,12 @@ def _binding(b: abi.Binding) -> NetworkBinding:
                           b.network_handle)
 
 
+def native_wifi(config: WifiHotspotConfig, token: Any = None) -> abi.Config:
+    return abi.Config(C.sizeof(abi.Config), _encode(config.ssid), config.match,
+                      not config.join_once, config.security, _encode(config.passphrase),
+                      _uint(_milliseconds(config.timeout), 32), token)
+
+
 def open_tcp(ep: TcpEndpoint) -> Channel:
     k = ep.keepalive
     size_bits = 8 * C.sizeof(C.c_size_t)
@@ -53,7 +59,8 @@ def open_tcp(ep: TcpEndpoint) -> Channel:
                    _uint(k.idle_seconds, 32) if k else 0, _uint(k.interval_seconds, 32) if k else 0,
                    _uint(k.retries, 32) if k else 0, _uint(ep.recv_buffer_size, size_bits),
                    _uint(ep.send_buffer_size, size_bits), _bind(ep.bind),
-                   _uint(ep.read_buffer_capacity, size_bits), ep.overflow_policy)
+                   _uint(ep.read_buffer_capacity, size_bits), ep.overflow_policy,
+                   C.pointer(native_wifi(ep.wifi)) if ep.wifi else None)
     out = C.c_void_p()
     check(abi.library().allblue_open_tcp(C.byref(opts), C.byref(out)))
     return Channel(ffi.cast("allblue_channel_t *", out.value))
@@ -62,7 +69,8 @@ def open_tcp(ep: TcpEndpoint) -> Channel:
 def open_udp(ep: UdpEndpoint) -> Channel:
     opts = abi.Udp(C.sizeof(abi.Udp), _encode(ep.remote_host), _uint(ep.remote_port, 16),
                    _uint(ep.local_port, 16), _uint(ep.max_datagram_size, 16), ep.broadcast,
-                   _encode(ep.multicast_group), _bind(ep.bind))
+                   _encode(ep.multicast_group), _bind(ep.bind),
+                   C.pointer(native_wifi(ep.wifi)) if ep.wifi else None)
     out = C.c_void_p()
     check(abi.library().allblue_open_udp(C.byref(opts), C.byref(out)))
     return Channel(ffi.cast("allblue_channel_t *", out.value))

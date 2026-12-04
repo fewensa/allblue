@@ -53,6 +53,19 @@ func (a *netArgs) binding(b model.NetworkBinding) *C.allblue_network_binding_t {
 	return p
 }
 
+func (a *netArgs) wifi(e *model.WifiHotspotConfig) *C.allblue_wifi_config_t {
+	if e == nil {
+		return nil
+	}
+	if e.Match != model.Exact && e.Match != model.Prefix {
+		a.err = model.ErrInvalidArg
+		return nil
+	}
+	p := &nativeArray[C.allblue_wifi_config_t](a, 1)[0]
+	*p = a.wifiConfig(*e)
+	return p
+}
+
 func readBinding(b C.allblue_network_binding_t) model.NetworkBinding {
 	return model.NetworkBinding{
 		InterfaceName:  C.GoString(b.interface_name),
@@ -94,6 +107,7 @@ func openNet(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			read_buffer_capacity:    C.size_t(e.ReadBufferCapacity),
 			send_buffer_size:        C.size_t(e.SendBufferSize),
 			bind:                    a.binding(e.Bind),
+			wifi:                    a.wifi(e.WiFi),
 		}
 		run = func() C.allblue_status_t { return C.allblue_open_tcp(&opts, &ch) }
 	case model.UdpEndpoint:
@@ -106,6 +120,7 @@ func openNet(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			broadcast:         flag(e.Broadcast),
 			multicast_group:   a.get(e.MulticastGroup),
 			bind:              a.binding(e.Bind),
+			wifi:              a.wifi(e.WiFi),
 		}
 		run = func() C.allblue_status_t { return C.allblue_open_udp(&opts, &ch) }
 	default:

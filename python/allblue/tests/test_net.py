@@ -24,6 +24,18 @@ def peer(udp):
         yield sock, sock.getsockname()[1]
 
 
+def test_hotspot_and_binding_conflict():
+    wifi = ab.WifiHotspotConfig("Printer")
+    bind = ab.NetworkBinding(local_ip=HOST)
+    for ep in (ab.TcpEndpoint(HOST, 9100, bind=bind, wifi=wifi),
+               ab.UdpEndpoint(HOST, 9101, bind=bind, wifi=wifi)):
+        with pytest.raises(ab.InvalidArgError):
+            ab.open(ep)
+        with pytest.raises(ab.InvalidArgError):
+            asyncio.run(ab.open_async(ep))
+
+
+
 def reply(sock, udp):
     if udp:
         data, address = sock.recvfrom(1024)

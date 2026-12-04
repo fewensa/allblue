@@ -39,6 +39,15 @@ const Peer = struct {
     }
 };
 
+test "TCP and UDP reject competing hotspot and explicit routes" {
+    const wifi = sdk.WifiHotspotConfig{ .ssid = .{ .exact = "Printer" } };
+    const bind = sdk.NetworkBinding{ .local_ip = host };
+    for ([_]sdk.Endpoint{
+        .{ .tcp = .{ .host = host, .port = 9100, .bind = bind, .wifi = wifi } },
+        .{ .udp = .{ .remote_host = host, .remote_port = 9101, .bind = bind, .wifi = wifi } },
+    }) |endpoint| try t.expectError(error.InvalidArg, sdk.open(endpoint));
+}
+
 test "TCP channel exchanges a byte stream on an ephemeral port" {
     const peer = try Peer.init(false);
     defer peer.socket.close();
