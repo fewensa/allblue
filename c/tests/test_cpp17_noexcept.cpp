@@ -8,7 +8,10 @@
 using namespace allblue;
 using namespace std::chrono_literals;
 
+#include "ble_fixture.hpp"
+
 int main() {
+    test_ble_fixture();
     auto control = allblue::OpenControl::create_nothrow(allblue::OpenRetry{2, 20ms, 1s});
     assert(control.ok());
     assert(control.value().remaining_ms_nothrow().ok());
