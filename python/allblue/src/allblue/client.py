@@ -8,6 +8,8 @@ from ._cdefs import ffi
 from ._loader import native
 from . import ble, classic
 from .ble import AsyncBleChannel, BleChannel
+from .custom import CustomEndpoint
+from .custom_adapter import open_custom
 from .channel import AsyncChannel, Channel, open_cancellable, _flow, _milliseconds
 from .discovery_state import is_discovering, watch_discovery_state
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
@@ -91,6 +93,8 @@ def _discovered(item: Any, ctx: Any) -> None:
 
 
 def _open(endpoint: Endpoint, control: _OpenControl, interactive: bool) -> Channel:
+    if isinstance(endpoint, CustomEndpoint):
+        return open_custom(endpoint, control)
     if isinstance(endpoint, TcpEndpoint):
         return _open_tcp(endpoint, control, interactive)
     if isinstance(endpoint, UdpEndpoint):
