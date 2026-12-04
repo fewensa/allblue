@@ -333,6 +333,16 @@ the whole payload. Confirmation describes the driver, OS, or peer acknowledgemen
 that ALLBlue observed. For a targeted BLE write, pass a `WriteOptions` value with
 `CharacteristicUUID` and an optional `WithResponse` override.
 
+Open a caller-managed connection with `allblue.Open(ctx, allblue.CustomEndpoint{Driver: driver})`.
+The driver supplies byte I/O and an attachment-specific event sink. Choose
+`DriverDatagram` for datagram framing. Drivers that also implement `CustomGatt`
+expose the regular `channel.BLE()` capability.
+
+By default, channel close detaches the sink and preserves the caller's connection.
+`DriverTransferred` requires `io.Closer` and accepts ownership when attach starts.
+If open fails or returns before an in-flight attach finishes, ALLBlue detaches
+after it settles and also closes a transferred driver. An attachment is attempted once.
+
 ### Error Sentinels (`errors.Is`)
 
 Native failures return `*allblue.Error{Code, OSError, Message}`, which unwraps to standard sentinels: `ErrInvalidArg`, `ErrNotFound`, `ErrPermission`, `ErrTimeout` (`os.ErrDeadlineExceeded`), `ErrDisconnected`, `ErrPacketTooBig`, `ErrUnsupported`, and `ErrBusy`.
@@ -392,6 +402,13 @@ for device := range devices {
 }
 return <-failures
 ```
+
+### Standalone HID open retry
+
+Use `hid.OpenContext(ctx, selected, hid.OpenRetry{MaxAttempts: 2, Delay: 100 * time.Millisecond, Timeout: 2 * time.Second})`
+to bound acquisition of the selected collection. `hid.Open(selected)` makes a
+single attempt. An Android host can use `hid.OpenAndroidFD` after authorizing
+the exact USB device. It retains ownership of its original descriptor.
 
 ### HID discovery activity
 

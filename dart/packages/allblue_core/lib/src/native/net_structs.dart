@@ -73,6 +73,23 @@ final class NativeProbe extends Struct {
   external int payloadLen;
 }
 
+final class NativeProbeSchedule extends Struct {
+  @Uint32()
+  external int startAfterMs;
+  @Uint16()
+  external int maxHosts;
+}
+
+final class NativeNetInterface extends Struct {
+  external NativeBinding bind;
+  @Uint8()
+  external int prefixLen;
+  @Int32()
+  external int kind;
+}
+
+typedef NativeNetFinished = Void Function(Int32, Pointer<Utf8>, Pointer<Void>);
+
 final class NativeCandidate extends Struct {
   external Pointer<Utf8> host;
   @Uint16()
@@ -95,6 +112,13 @@ final class NativeNetOptions extends Struct {
   external Pointer<Utf8> mdnsDestination;
   @Uint8()
   external int repeatResponses;
+  external Pointer<NativeProbeSchedule> schedules;
+  external Pointer<Void> filter;
+  external Pointer<NativeFunction<NativeNetFinished>> onFinished;
+  @Uint8()
+  external int stopUdpOnFirstMatch;
+  @Uint8()
+  external int deferUdpMatch;
 }
 
 final class NativeWifiPoint extends Struct {

@@ -94,3 +94,47 @@ Open a `UdpEndpoint(remoteHost: host, remotePort: port)` and subscribe to `chann
 `localIp`, `localPort`, `remoteIp` and `remotePort` on native TCP and
 `DartTcpChannel`. This snapshot remains readable after close. Other channels
 and native assets predating the query return null.
+
+## Select an interface for UDP discovery
+
+`ALLBlueNet.interfaces()` returns one row per IPv4 address on an up interface.
+Use the row's binding to target the intended link. Supply the subnet explicitly
+for a directed broadcast or bounded host sweep.
+
+```dart
+import 'package:allblue_core/allblue_core.dart' show ALLBlue, Transport;
+import 'package:allblue_net/allblue_net.dart';
+
+final link = (await ALLBlueNet.interfaces())
+    .firstWhere((row) => row.bind.localIp == selectedAddress);
+final subscription = ALLBlue.discover(
+  transport: Transport.net,
+  filter: (device) {
+    final detail = device.detail;
+    return detail is NetDetail && isPrinterReply(detail.rawProbeResponse);
+  },
+  net: NetDiscoveryOptions(
+    bind: link.bind,
+    stopUdpOnFirstMatch: true,
+    udpProbes: [
+      UdpProbeSpec(
+        target: const UdpProbeTarget.directedBroadcast('192.168.4.0/24'),
+        port: port,
+        payload: query,
+      ),
+      UdpProbeSpec(
+        target: const UdpProbeTarget.hostSweep('192.168.5.0/28', maxHosts: 14),
+        port: port,
+        payload: query,
+        startAfter: const Duration(milliseconds: 700),
+      ),
+    ],
+  ),
+).listen(showDevice, onError: showDiscoveryError);
+// On leaving the discovery screen:
+await subscription.cancel();
+```
+
+The first UDP reply accepted by the filter cancels pending UDP probes. TCP and
+DNS-SD discovery can continue while the subscription stays open. Dart Web
+reports interface listing and raw socket discovery as unsupported.

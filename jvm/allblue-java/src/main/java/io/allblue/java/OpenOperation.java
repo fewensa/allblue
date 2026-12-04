@@ -28,6 +28,8 @@ final class OpenOperation implements AutoCloseable {
         return (duration.toNanos() + 999_999L) / 1_000_000L;
     }
 
+    synchronized long handle() { return control; }
+
     synchronized void cancel() {
         if (control != 0) CoreNative.cancelOpen(control);
     }
