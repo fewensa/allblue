@@ -77,6 +77,8 @@ int main() {
     assert(!ALLBlueHidDevice::open_nothrow(missing).ok());
     assert(!ALLBlueHidDevice::open_custom_nothrow({}).ok());
     ALLBlueHidDevice empty;
+    assert(!empty.cancel_writes_nothrow().ok());
+    assert(!empty.write_output_report_tracked_nothrow(0, tx).ok());
     assert(!empty.write_output_report_nothrow(0, tx).ok());
     assert(!empty.write_output_report_nothrow(0, bytes, 2).ok());
     assert(!empty.read_input_report_nothrow(2, 1ms).ok());

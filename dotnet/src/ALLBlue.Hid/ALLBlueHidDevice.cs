@@ -4,7 +4,7 @@ using AllBlue.Internal;
 
 namespace AllBlue.Hid;
 
-public sealed class ALLBlueHidDevice : IDisposable, IAsyncDisposable
+public sealed partial class ALLBlueHidDevice : IDisposable, IAsyncDisposable
 {
     private readonly SafeHidHandle handle;
     private readonly CancellationTokenSource closed = new();

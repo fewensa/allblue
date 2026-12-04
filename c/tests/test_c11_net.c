@@ -39,6 +39,29 @@ static void access_open(uint16_t port, allblue_channel_t **out) {
     allblue_open_control_free(control);
 }
 
+static void observe_interface(const allblue_net_interface_t *row, void *ctx) {
+    assert(row->bind.local_ip && row->prefix_len <= 32);
+    if (strcmp(row->bind.local_ip, "127.0.0.1") == 0) {
+        assert(row->bind.interface_index && row->kind == 4);
+        *(int *)ctx = 1;
+    }
+}
+static void ignore_device(const allblue_net_detail_t *detail, void *ctx) {
+    (void)detail;
+    (void)ctx;
+}
+
+static void legacy_discovery(void) {
+    allblue_net_discovery_options_t options = {0};
+    options.struct_size = offsetof(allblue_net_discovery_options_t, udp_schedules);
+    allblue_discoverer_t *scan = NULL;
+    assert(allblue_discover_net(&options, NULL, NULL, &scan) == ALLBLUE_ERR_INVALID_ARG && !scan);
+    assert(allblue_discover_net(&options, ignore_device, NULL, &scan) == ALLBLUE_OK && scan);
+    assert(allblue_net_accept_udp(scan) == ALLBLUE_ERR_INVALID_ARG);
+    allblue_discover_stop(scan);
+    assert(allblue_net_interfaces(NULL, NULL) == ALLBLUE_ERR_INVALID_ARG);
+}
+
 static void exchange(int type) {
     uint16_t port;
     peer_fd peer = peer_open(type, &port);
@@ -134,6 +157,10 @@ int main(void) {
     assert(allblue_process_network_acquire(&network, &lease) == ALLBLUE_ERR_UNSUPPORTED);
     assert(lease == NULL);
     assert(allblue_process_network_release(lease) == ALLBLUE_OK);
+    cfg.security = 0;
+    assert(allblue_process_network_acquire_wifi(&cfg, 1, &lease) == ALLBLUE_ERR_UNSUPPORTED);
+    assert(!lease);
+    allblue_process_network_free(lease);
 #endif
 
     allblue_discovery_state_watcher_t *state = NULL;
@@ -146,6 +173,9 @@ int main(void) {
     allblue_discovery_state_free(state);
     assert(allblue_watch_discovery_state(-1, &state) == ALLBLUE_ERR_INVALID_ARG && state == NULL);
     peer_init();
+    legacy_discovery();
+    int loopback = 0;
+    assert(allblue_net_interfaces(observe_interface, &loopback) == ALLBLUE_OK && loopback);
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);
     peer_finish();

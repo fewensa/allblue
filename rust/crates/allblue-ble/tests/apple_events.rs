@@ -13,6 +13,39 @@ mod state;
 use native::{Event, Peripheral, Service};
 use state::{lock, State};
 
+struct LinkSink(mpsc::Sender<allblue_core::DisconnectReason>);
+impl allblue_core::InboundSink for LinkSink {
+    fn push_data(&self, _: &[u8]) {}
+    fn push_flow_control(&self, _: &[u8]) {}
+    fn notify_write_ready(&self) {}
+    fn notify_state_changed(&self, _: allblue_core::ConnectionState) {}
+    fn report_error(&self, _: Error) {}
+    fn disconnect(&self, reason: allblue_core::DisconnectReason) {
+        let _ = self.0.send(reason);
+    }
+}
+
+#[test]
+fn link_loss_delivers_the_first_callback_diagnostic(
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let state = State::new(None)?;
+    let (tx, rx) = mpsc::channel();
+    lock(&state.pending).sink = Some(Arc::new(LinkSink(tx)));
+    state.event(Event::Disconnected(Some(Error::new(
+        ErrorCode::Disconnected,
+        "CBErrorDomain 6",
+    ))));
+    state.event(Event::Disconnected(None));
+    let reason = rx.recv_timeout(Duration::from_secs(2))?;
+    assert_eq!(reason.kind, allblue_core::DisconnectKind::BluetoothLinkLost);
+    assert_eq!(
+        reason.error.as_ref().map(Error::message),
+        Some("CBErrorDomain 6")
+    );
+    assert!(rx.try_recv().is_err());
+    Ok(())
+}
+
 #[test]
 fn completions_are_retained_until_consumed_and_scoped_to_the_link(
 ) -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -41,7 +74,7 @@ fn completions_are_retained_until_consumed_and_scoped_to_the_link(
     assert!(
         matches!(b.wait(Some(Instant::now()), |p| p.rssi.take()), Err(e) if e.code() == ErrorCode::Timeout)
     );
-    a.event(Event::Disconnected);
+    a.event(Event::Disconnected(None));
     assert!(
         matches!(a.wait(None, |p| p.rssi.take()), Err(e) if e.code() == ErrorCode::Disconnected)
     );

@@ -34,7 +34,10 @@ impl Session {
     }
     pub fn close(&self) {
         lock(&self.state.pending).scan.take();
-        self.state.close(disconnected());
+        self.state.close(
+            disconnected(),
+            allblue_core::DisconnectReason::new(allblue_core::DisconnectKind::LocalClose),
+        );
         self.central.close();
     }
 }

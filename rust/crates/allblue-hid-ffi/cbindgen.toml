@@ -28,6 +28,13 @@ enum {
     ALLBLUE_HID_ERR_CANCELLED = -11
 };
 enum {
+    ALLBLUE_HID_WRITE_SUCCESS = 0,
+    ALLBLUE_HID_WRITE_FAILURE = 1,
+    ALLBLUE_HID_WRITE_CANCELLED = 2,
+    ALLBLUE_HID_WRITE_DRIVER_ACCEPTED = 0,
+    ALLBLUE_HID_WRITE_OS_ACCEPTED = 1
+};
+enum {
     ALLBLUE_HID_BUS_UNKNOWN = 0,
     ALLBLUE_HID_BUS_USB = 1,
     ALLBLUE_HID_BUS_BLUETOOTH = 2,
@@ -35,6 +42,7 @@ enum {
 };
 """
 [export.rename]
+"PreparedHidWrite" = "allblue_hid_prepared_write"
 "Device" = "allblue_hid_device"
 "Discovery" = "allblue_hid_discoverer"
 "DeviceQueue" = "allblue_hid_discover_watcher"

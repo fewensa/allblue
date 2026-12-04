@@ -30,6 +30,19 @@
 
 HID report I/O uses the standalone companion.
 
+## Bounded open
+
+```python
+retry = allblue.OpenRetry(max_attempts=2, delay=0.3, timeout=8)
+with allblue.open(endpoint, retry=retry) as channel:
+    channel.write(payload)
+
+async with await allblue.open_async(endpoint, retry=retry) as channel:
+    await channel.write(payload)
+```
+
+Durations are seconds. The timeout covers preparation and retry waits. Pass `interactive=True` to allow a user-driven access request.
+
 ## Discovery activity
 
 ```python

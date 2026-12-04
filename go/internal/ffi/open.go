@@ -46,7 +46,7 @@ func fd(v *int32) C.int32_t {
 	return C.int32_t(*v)
 }
 
-func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
+func Open(ep model.Endpoint, timeout uint32, control *OpenControl, interactive bool) (*Channel, error) {
 	var s stringsArg
 	defer s.free()
 	var raw *C.allblue_channel_t
@@ -54,7 +54,7 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 	var run func() C.allblue_status_t
 	switch e := ep.(type) {
 	case model.TcpEndpoint, model.UdpEndpoint:
-		return openNet(ep, timeout)
+		return openNet(ep, timeout, control, interactive)
 	case model.BleEndpoint:
 		o := C.allblue_ble_open_opts_t{
 			struct_size:             C.sizeof_allblue_ble_open_opts_t,
@@ -85,7 +85,7 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			*p = C.flow_config(C.uint32_t(f.InitialCredits), C.uint32_t(f.InitialMTU), C.uintptr_t(flowHandle))
 			o.custom_flow = p
 		}
-		run = func() C.allblue_status_t { return C.allblue_open_ble(&o, &raw) }
+		run = func() C.allblue_status_t { return control.open(1, unsafe.Pointer(&o), interactive, &raw) }
 	case classic.Endpoint:
 		if e.RFCOMMChannel > 30 {
 			return nil, model.ErrInvalidArg
@@ -107,7 +107,7 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 		if e.Secure {
 			o.secure = 1
 		}
-		run = func() C.allblue_status_t { return C.allblue_open_classic(&o, &raw) }
+		run = func() C.allblue_status_t { return control.open(2, unsafe.Pointer(&o), interactive, &raw) }
 	case usb.Endpoint:
 		o := C.allblue_usb_open_opts_t{
 			struct_size:           C.sizeof_allblue_usb_open_opts_t,
@@ -144,7 +144,7 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 		if o.out_endpoint == 0 {
 			o.out_endpoint = -1
 		}
-		run = func() C.allblue_status_t { return C.allblue_open_usb(&o, &raw) }
+		run = func() C.allblue_status_t { return control.open(3, unsafe.Pointer(&o), interactive, &raw) }
 	case serial.Endpoint:
 		o := C.allblue_serial_open_opts_t{
 			struct_size:   C.sizeof_allblue_serial_open_opts_t,
@@ -159,7 +159,7 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			vid:           C.uint16_t(e.VID),
 			pid:           C.uint16_t(e.PID),
 		}
-		run = func() C.allblue_status_t { return C.allblue_open_serial(&o, &raw) }
+		run = func() C.allblue_status_t { return control.open(4, unsafe.Pointer(&o), interactive, &raw) }
 	default:
 		return nil, model.ErrInvalidArg
 	}

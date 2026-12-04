@@ -42,6 +42,10 @@ abstract final class ALLBlue {
     OpenCancelToken? cancelToken,
   }) {
     final runtime = _runtime;
+    if (runtime is OpenOptionsRuntime) {
+      return (runtime as OpenOptionsRuntime).openWithOptions(endpoint,
+          interactive: interactive, retry: retry, cancelToken: cancelToken);
+    }
     Future<ALLBlueChannel> open() async {
       if (runtime is! ALLBlueAccessRuntime) return runtime.open(endpoint);
       final prepared = await prepareOpenAccess(runtime, endpoint, interactive: interactive);

@@ -176,7 +176,7 @@ pub unsafe extern "C" fn allblue_discover_net(
             #[cfg(feature = "net")]
             {
                 let cfg = options::discovery(opts)?;
-                let backend = receiver::start(cfg, on_device, Context(user_data))?;
+                let backend = receiver::start(cfg, on_device, Context(user_data), &opts)?;
                 output(out, Box::into_raw(Box::new(backend)))
             }
             #[cfg(not(feature = "net"))]
@@ -184,6 +184,76 @@ pub unsafe extern "C" fn allblue_discover_net(
                 let _ = (opts, on_device, user_data);
                 Err(unavailable())
             }
+        }
+    })
+}
+
+/// Stop this discovery's pending UDP probes after its asynchronous consumer accepted a reply.
+/// The caller must retain the discoverer for the duration of this call.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_net_accept_udp(
+    scan: *const allblue_discoverer_t,
+) -> allblue_status_t {
+    status(|| {
+        #[cfg(feature = "net")]
+        {
+            // SAFETY: the caller retains this scan until the acknowledgement returns.
+            let scan = unsafe { handle(scan)? };
+            let ack = scan
+                .udp_match
+                .as_ref()
+                .ok_or_else(|| invalid("Scan has no deferred UDP match"))?;
+            ack.accept();
+            Ok(())
+        }
+        #[cfg(not(feature = "net"))]
+        {
+            let _ = scan;
+            Err(unavailable())
+        }
+    })
+}
+
+/// Enumerate active IPv4 addresses synchronously. Each row is borrowed during its callback.
+#[no_mangle]
+pub extern "C" fn allblue_net_interfaces(
+    notify: allblue_net_interface_fn,
+    ctx: *mut c_void,
+) -> allblue_status_t {
+    status(|| {
+        #[cfg(feature = "net")]
+        {
+            let notify = notify.ok_or_else(|| invalid("Missing interface callback"))?;
+            for link in allblue_net::interfaces()? {
+                let b = link.binding;
+                let name = b
+                    .interface_name
+                    .map(std::ffi::CString::new)
+                    .transpose()
+                    .map_err(|_| invalid("Invalid interface name"))?;
+                let ip = b
+                    .local_ip
+                    .map(|v| std::ffi::CString::new(v.to_string()))
+                    .transpose()
+                    .map_err(|_| invalid("Invalid local address"))?;
+                let row = allblue_net_interface_t {
+                    bind: allblue_network_binding_t {
+                        interface_name: name.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                        local_ip: ip.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                        interface_index: b.interface_index.unwrap_or(0),
+                        network_handle: b.android_network_handle.unwrap_or(0),
+                    },
+                    prefix_len: link.prefix_len,
+                    kind: link.kind as i32,
+                };
+                notify(&row, ctx);
+            }
+            Ok(())
+        }
+        #[cfg(not(feature = "net"))]
+        {
+            let _ = (notify, ctx);
+            Err(unavailable())
         }
     })
 }

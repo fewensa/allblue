@@ -172,7 +172,7 @@ impl Connection {
                     move |dev: &Option<BluetoothLEDevice>, _| {
                         if let Some(dev) = dev {
                             if dev.ConnectionStatus()? == BluetoothConnectionStatus::Disconnected {
-                                state.disconnect();
+                                state.disconnect(allblue_core::DisconnectKind::BluetoothLinkLost);
                             }
                         }
                         Ok(())
@@ -377,7 +377,8 @@ impl BleConnection for Connection {
         self.write_packet(s, c, property, packet, None, &|| {})
     }
     fn close(&self) -> Result<()> {
-        self.link.disconnect();
+        self.link
+            .disconnect(allblue_core::DisconnectKind::LocalClose);
         let handles = lock(&self.handles).take();
         drop(handles);
         Ok(())

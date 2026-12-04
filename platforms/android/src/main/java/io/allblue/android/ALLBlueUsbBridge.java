@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit;
 public final class ALLBlueUsbBridge {
     private static final String ACTION = "io.allblue.android.USB_PERMISSION.";
     static final int INVALID_ARG = -1, NOT_FOUND = -2, PERMISSION = -3, TIMEOUT = -4,
-            UNSUPPORTED = -7, IO = -9;
+            UNSUPPORTED = -7, IO = -9, CANCELLED = -11;
     private static final ConcurrentHashMap<Integer, Runnable> connections =
             new ConcurrentHashMap<>();
 
@@ -176,14 +176,25 @@ public final class ALLBlueUsbBridge {
         return null;
     }
 
+    interface GrantControl { int status(); }
+    private static native int grantStatus();
+
+    static int accessFromNative(String id, boolean interactive, long timeoutMillis, boolean controlled) {
+        return access(id, interactive, timeoutMillis, controlled ? ALLBlueUsbBridge::grantStatus : null);
+    }
+
     static int access(String id, boolean interactive, long timeoutMillis) {
+        return access(id, interactive, timeoutMillis, null);
+    }
+
+    static int access(String id, boolean interactive, long timeoutMillis, GrantControl control) {
         UsbManager manager = ALLBlueAndroidHost.getUsbManager();
         if (manager == null) return UNSUPPORTED;
         UsbDevice device = selected(manager, id);
         if (device == null) return NOT_FOUND;
         if (manager.hasPermission(device)) return 0;
         if (!interactive) return PERMISSION;
-        int status = requestPermission(device, timeoutMillis);
+        int status = requestPermission(device, timeoutMillis, control);
         device = selected(manager, id);
         if (device == null) return NOT_FOUND;
         if (status != 0) return status;
@@ -218,11 +229,11 @@ public final class ALLBlueUsbBridge {
 
     static int awaitPermission(String action, long timeoutMillis, Runnable request)
             throws InterruptedException {
-        return awaitPermission(action, null, timeoutMillis, request);
+        return awaitPermission(action, null, timeoutMillis, request, null);
     }
 
     private static int awaitPermission(String action, UsbDevice selected, long timeoutMillis,
-            Runnable request) throws InterruptedException {
+            Runnable request, GrantControl control) throws InterruptedException {
         Context context = ALLBlueAndroidHost.requireContext();
         ArrayBlockingQueue<Integer> replies = new ArrayBlockingQueue<>(1);
         BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -240,9 +251,26 @@ public final class ALLBlueUsbBridge {
         if (selected != null) filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
         ALLBlueAndroidHost.registerUnexportedReceiver(receiver, filter);
         try {
+            if (control != null) {
+                int status = control.status();
+                if (status != 0) return status;
+            }
             request.run();
-            Integer status = replies.poll(timeoutMillis, TimeUnit.MILLISECONDS);
-            return status == null ? TIMEOUT : status;
+            if (control == null) {
+                Integer status = replies.poll(timeoutMillis, TimeUnit.MILLISECONDS);
+                return status == null ? TIMEOUT : status;
+            }
+            long start = System.nanoTime();
+            long budget = TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+            while (true) {
+                int status = control.status();
+                if (status != 0) return status;
+                long left = budget - (System.nanoTime() - start);
+                Integer reply = replies.poll(Math.min(TimeUnit.MILLISECONDS.toNanos(25), Math.max(0, left)),
+                        TimeUnit.NANOSECONDS);
+                if (reply != null) return reply;
+                if (left <= 0) return TIMEOUT;
+            }
         } finally {
             context.unregisterReceiver(receiver);
         }
@@ -250,6 +278,10 @@ public final class ALLBlueUsbBridge {
 
     /** Call on a worker thread. Returns zero on success or a negative error code. */
     public static int requestPermission(UsbDevice device, long timeoutMillis) {
+        return requestPermission(device, timeoutMillis, null);
+    }
+
+    private static int requestPermission(UsbDevice device, long timeoutMillis, GrantControl control) {
         if (device == null || timeoutMillis < 0) return INVALID_ARG;
         UsbManager manager = ALLBlueAndroidHost.getUsbManager();
         if (manager == null) return UNSUPPORTED;
@@ -262,7 +294,7 @@ public final class ALLBlueUsbBridge {
                     context, 0, permissionIntent(action), pendingIntentFlags());
             try {
                 return awaitPermission(action, device, timeoutMillis,
-                        () -> manager.requestPermission(device, pending));
+                        () -> manager.requestPermission(device, pending), control);
             } finally {
                 pending.cancel();
             }
@@ -270,7 +302,7 @@ public final class ALLBlueUsbBridge {
             return PERMISSION;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            return IO;
+            return CANCELLED;
         }
     }
 
