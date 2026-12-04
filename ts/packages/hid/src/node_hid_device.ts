@@ -1,4 +1,4 @@
-import { throwIfAborted, abortable } from "@allbluex/core";
+import { throwIfAborted, abortable, openWithRetry, TimeoutError } from "@allbluex/core";
 import {
   HidOp,
   HidWatchKind,
@@ -12,6 +12,8 @@ import {
 import {
   HidDisconnectedError,
   HidInvalidArgumentError,
+  HidTimeoutError,
+  HidUnsupportedError,
   normalizeDiscoverOptions,
   validateReportId,
   type ALLBlueHidInfo,
@@ -149,6 +151,35 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     return filter ? list.filter(filter) : list;
   }
 
+  static async isDiscovering(): Promise<boolean> {
+    await ensureLoaded();
+    return nativeHidCall(async () => hidAddon().discoveryCurrent());
+  }
+
+  static watchDiscoveryState({ signal }: HidSignalOptions = {}): ReadableStream<boolean> {
+    return createNativeStream(signal, async sink => {
+      await ensureLoaded();
+      const api = hidAddon();
+      const watch = api.discoveryStart();
+      let timer: ReturnType<typeof setTimeout>;
+      let closed = false;
+      const poll = () => {
+        if (closed) return;
+        try {
+          let current: boolean | undefined;
+          while (!closed && (current = api.discoveryNext(watch)) !== undefined) sink.push(current);
+          if (!closed) timer = setTimeout(poll, 25);
+        } catch (error) { sink.fail(error); }
+      };
+      poll();
+      return () => {
+        closed = true;
+        clearTimeout(timer);
+        api.discoveryClose(watch);
+      };
+    });
+  }
+
   static discover(
     filterOrOptions?: HidDeviceFilter | HidDiscoverOptions,
   ): ReadableStream<ALLBlueHidInfo> {
@@ -168,7 +199,15 @@ export class ALLBlueHidDevice implements AsyncDisposable {
             }
           },
         );
+        let timer: ReturnType<typeof setTimeout>;
+        const poll = () => {
+          try {
+            if (hidAddon().discoveryStatus(token)) timer = setTimeout(poll, 25);
+          } catch (error) { sink.fail(error); }
+        };
+        poll();
         return () => {
+          clearTimeout(timer);
           void hidAddon().stop(token);
         };
       },
@@ -178,19 +217,49 @@ export class ALLBlueHidDevice implements AsyncDisposable {
 
   static async open(
     target: ALLBlueHidInfo | string,
-    options?: HidOpenOptions,
+    options: HidOpenOptions = {},
   ): Promise<ALLBlueHidDevice> {
-    throwIfAborted(options?.signal);
+    const { retry, signal } = options;
+    throwIfAborted(signal);
     const deviceIdOrPath = typeof target === "string" ? target : target.path || target.id;
-    if (!deviceIdOrPath) {
+    if (!deviceIdOrPath || deviceIdOrPath.includes("\0")) {
       throw new HidInvalidArgumentError("HID target must specify a non-empty id or path");
     }
-    await ensureLoaded();
-    const handle = await abortable(options?.signal, () =>
-      nativeHidCall(() => hidAddon().run(HidOp.Open, null, deviceIdOrPath, 0)),
-      undefined, handle => new ALLBlueHidDevice(handle).close(),
-    );
-    return new ALLBlueHidDevice(handle);
+
+    if (retry && ([[retry.maxAttempts, 1], [retry.delayMs, 0], [retry.timeoutMs, 1]] as const)
+      .some(([value, minimum]) => !Number.isInteger(value) || value < minimum || value > 0xffffffff)) {
+      throw new HidInvalidArgumentError("HID open retry exceeds the native unsigned 32-bit options");
+    }
+    const bounded = retry ? { ...options, retry: { ...retry, maxAttempts: 1 } } : options;
+    const prepare = async () => { await ensureLoaded(); return deviceIdOrPath; };
+    const attempt = async (path: string, scopedSignal?: AbortSignal, remainingMs?: number) => {
+      const api = hidAddon();
+      let control: HidHandle | undefined;
+      try {
+        if (retry || scopedSignal) {
+          control = await nativeHidCall(async () => api.openToken(
+            retry?.maxAttempts ?? 0, retry?.delayMs ?? 0, remainingMs ?? 0,
+          ));
+          if (!control && retry) throw new HidUnsupportedError("Native HID open control is unavailable");
+        }
+        const cancel = () => { if (control) api.cancelOpen(control); };
+        scopedSignal?.addEventListener("abort", cancel, { once: true });
+        try {
+          throwIfAborted(scopedSignal);
+          const handle = await nativeHidCall(() => api.run(HidOp.Open, null, path, control ?? 0));
+          return new ALLBlueHidDevice(handle);
+        } finally { scopedSignal?.removeEventListener("abort", cancel); }
+      } catch (error) {
+        throwIfAborted(scopedSignal);
+        throw error;
+      }
+    };
+    try {
+      return await openWithRetry(bounded, prepare, attempt, () => false);
+    } catch (error) {
+      if (error instanceof TimeoutError) throw new HidTimeoutError(error.message);
+      throw error;
+    }
   }
 
   static async openCustomLoopback(options?: HidSignalOptions): Promise<ALLBlueHidDevice> {

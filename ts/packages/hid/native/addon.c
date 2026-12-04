@@ -212,6 +212,16 @@ HidDevice *hid_device_arg(napi_env env, napi_value value) {
     return ptr;
 }
 
+static bool optional_symbol(const char *name) {
+    return strncmp(name, "allblue_hid_open_control_", sizeof("allblue_hid_open_control_") - 1) == 0 ||
+        strcmp(name, "allblue_hid_open_with_control") == 0 ||
+        strcmp(name, "allblue_hid_open_android_fd_with_control") == 0 ||
+        strcmp(name, "allblue_hid_is_discovering") == 0 ||
+        strcmp(name, "allblue_hid_discover_status") == 0 ||
+        strcmp(name, "allblue_hid_watch_discovery_state") == 0 ||
+        strncmp(name, "allblue_hid_discovery_state_", sizeof("allblue_hid_discovery_state_") - 1) == 0;
+}
+
 static napi_value load(napi_env env, napi_callback_info info) {
     napi_value path = NULL;
     napi_value result = NULL;
@@ -231,6 +241,7 @@ static napi_value load(napi_env env, napi_callback_info info) {
 #define LOAD(symbol) do { \
     void *address = NULL; \
     if (uv_dlsym(&b->library, #symbol, &address)) { \
+        if (optional_symbol(#symbol)) break; \
         uv_dlclose(&b->library); \
         return hid_fail(env, "Missing " #symbol); \
     } \
@@ -259,8 +270,11 @@ NAPI_MODULE_INIT() {
     napi_property_descriptor methods[] = {
         METHOD("load", load),
         METHOD("run", hid_run_job),
+        METHOD("openToken", hid_open_token), METHOD("cancelOpen", hid_cancel_open),
+        METHOD("discoveryCurrent", hid_discovery_current), METHOD("discoveryStart", hid_discovery_start),
+        METHOD("discoveryNext", hid_discovery_next), METHOD("discoveryClose", hid_discovery_close),
         METHOD("observe", hid_observe),
-        METHOD("stop", hid_stop_observing),
+        METHOD("stop", hid_stop_observing), METHOD("discoveryStatus", hid_discovery_status),
         METHOD("lock", hid_lock_file),
     };
 #undef METHOD

@@ -18,6 +18,7 @@ for sdk in "$@"; do
         dotnet) dotnet run --project "$suite/Check.csproj" -p:NuGetAudit=false -p:EnableSourceControlManagerQueries=false ;;
         zig) zig test -lc -L "$dir" -rpath "$dir" -lallblue_hid -lactual_hid --dep allblue_hid \
             -Mroot="$suite/check.zig" -I "$root/c/include" -Mallblue_hid="$root/zig/src/hid/root.zig" ;;
+        node) ALLBLUE_HID_DISCOVERY_FAILURE_FIXTURE=1 node --test --test-name-pattern 'Node HID forwards terminal native discovery errors' "$root/ts/packages/hid/test/open-discovery.test.mjs" ;;
         swift)
             flags=(-j 2 -I "$root/swift/Sources/CALLBlueHid/include" -L "$dir" -Xlinker -rpath -Xlinker "$dir")
             swiftc "${flags[@]}" -module-name ALLBlueHid -emit-library -emit-module \
@@ -25,7 +26,7 @@ for sdk in "$@"; do
                 -lallblue_hid -lactual_hid -o "$dir/libALLBlueHid.so"
             swiftc "${flags[@]}" -parse-as-library -I "$dir" -lALLBlueHid "$suite/check.swift" -o "$dir/check"
             timeout 10 "$dir/check" ;;
-        *) echo "Usage: $0 go python swift dotnet zig" >&2; exit 2 ;;
+        *) echo "Usage: $0 go python swift dotnet zig node" >&2; exit 2 ;;
     esac
     echo "$sdk observed the terminal HID error"
 done
