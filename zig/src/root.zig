@@ -59,6 +59,7 @@ pub const DiscoveryStateWatcher = @import("discovery_state.zig").DiscoveryStateW
 pub const freeDevices = ALLBlue.freeDevices;
 pub const NetProtocol = @import("net.zig").NetProtocol;
 pub const NetworkBinding = @import("net.zig").NetworkBinding;
+pub const ProcessNetworkBinding = @import("process_network.zig").ProcessNetworkBinding;
 pub const TcpKeepalive = @import("net.zig").TcpKeepalive;
 pub const TcpEndpoint = @import("net.zig").TcpEndpoint;
 pub const UdpEndpoint = @import("net.zig").UdpEndpoint;

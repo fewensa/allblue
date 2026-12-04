@@ -26,11 +26,14 @@ typedef struct {
     allblue_wifi_session_t *session;
 } RadioJob;
 typedef struct Parser Parser;
+typedef struct Submission Submission;
 typedef struct {
     Api api;
     allblue_channel_t *raw;
     allblue_net_info_t net_info;
     bool has_net_info;
+    int32_t disconnect_kind, disconnect_status;
+    char disconnect_message[512];
     Parser *flow;
     size_t users;
     bool closing, closed, changing_flow;
@@ -42,7 +45,7 @@ typedef struct {
 
 typedef enum { OPEN, LOOPBACK, DEVICES, WRITE, READ, EXACT, TRY_READ, CLEAR,
                SET_FLOW, CLOSE, WIFI_SCAN, WIFI_CURRENT, WIFI_CONNECT, WIFI_CLOSE, BLE_ADAPTER, BLE_READ, BLE_MTU,
-               BLE_PROFILE, BLE_WATCH_ADAPTER, BLE_WATCH_MTU, ACCESS } Operation;
+               BLE_PROFILE, BLE_WATCH_ADAPTER, BLE_WATCH_MTU, ACCESS, WRITE_REPORT } Operation;
 typedef struct {
     napi_async_work work;
     napi_deferred promise;
@@ -63,6 +66,9 @@ typedef struct {
     uint32_t timeout;
     int32_t mode, response;
     bool ble_write;
+    allblue_prepared_write_t *write_ticket;
+    allblue_write_report_t write_report;
+    Submission *submission;
     const char *characteristic;
     allblue_device_t *devices;
     int32_t access_operation;
@@ -117,6 +123,14 @@ bool track_channel(napi_env env, Channel *c);
 void abandon_channel(Channel *c);
 int open_channel(Job *job);
 napi_value run_job(napi_env env, napi_callback_info info);
+int prepare_write(napi_env env, Job *job, napi_value input, napi_value mode);
+void execute_write(Job *job);
+void release_write(Job *job);
+void settle_write_submission(napi_env env, Job *job);
+napi_value write_report_value(napi_env env, Job *job);
+napi_value cancel_writes(napi_env env, napi_callback_info info);
+void record_disconnect_reason(Channel *channel);
+napi_value disconnect_reason(napi_env env, napi_callback_info info);
 napi_value net_interfaces(napi_env env, napi_callback_info info);
 napi_value accept_udp(napi_env env, napi_callback_info info);
 napi_value channel_net_info(napi_env env, napi_callback_info info);

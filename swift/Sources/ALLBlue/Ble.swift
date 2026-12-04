@@ -77,6 +77,14 @@ public struct BleMtu: Sendable, Equatable {
     public let attMtu, maxWritePayload, peerLimit: UInt32?
     public let effectivePayload: UInt32
 
+    public init(attMtu: UInt32? = nil, maxWritePayload: UInt32? = nil, peerLimit: UInt32? = nil,
+                effectivePayload: UInt32) {
+        self.attMtu = attMtu
+        self.maxWritePayload = maxWritePayload
+        self.peerLimit = peerLimit
+        self.effectivePayload = effectivePayload
+    }
+
     init(_ value: allblue_ble_mtu_t) {
         attMtu = value.att_mtu == 0 ? nil : value.att_mtu
         maxWritePayload = value.max_write_payload == 0 ? nil : value.max_write_payload
@@ -89,6 +97,16 @@ public struct BleProfileInfo: Sendable {
     public let notifyUuid, flowUuid: String?
     public let writeWithResponse: Bool
     public let writeMode: WriteMode
+
+    public init(serviceUuid: String, writeUuid: String, notifyUuid: String? = nil, flowUuid: String? = nil,
+                writeWithResponse: Bool, writeMode: WriteMode = .default) {
+        self.serviceUuid = serviceUuid
+        self.writeUuid = writeUuid
+        self.notifyUuid = notifyUuid
+        self.flowUuid = flowUuid
+        self.writeWithResponse = writeWithResponse
+        self.writeMode = writeMode
+    }
 }
 
 private final class Observer: @unchecked Sendable {

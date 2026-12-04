@@ -10,7 +10,7 @@ internal sealed unsafe partial class OpenChannel
 {
     internal static uint TimeoutMs(TimeSpan timeout) => Milliseconds(timeout);
     internal nint Text(string? value) => Utf8(value);
-    private BindingOptions Binding(NetworkBinding? b) => new() { Name = Utf8(b?.InterfaceName),
+    internal BindingOptions Binding(NetworkBinding? b) => new() { Name = Utf8(b?.InterfaceName),
         Index = b?.InterfaceIndex ?? 0, LocalIp = Utf8(b?.LocalIp), Handle = b?.NetworkHandle ?? 0 };
 
     internal HotspotOptions Hotspot(WifiHotspotConfig config) => new() {

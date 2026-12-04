@@ -33,7 +33,10 @@ static void advance(Channel *c) {
         c->freeing = false;
     }
     // Explicit close has already drained the driver and its callbacks.
-    if (c->raw) c->api.allblue_channel_free(c->raw);
+    if (c->raw) {
+        record_disconnect_reason(c);
+        c->api.allblue_channel_free(c->raw);
+    }
     retired(c);
 }
 void release_channel_user(Channel *c) {
