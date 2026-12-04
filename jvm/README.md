@@ -414,6 +414,12 @@ The report carries the backend's confirmation level and any operational error.
 When supported, the submission callback runs once before the report returns.
 OS acceptance means the host accepted the bytes. A PSDK-style per-write last-packet wait
 (`sendDone`) concerns this write milestone; application-level acknowledgement requires a peer response.
+
+Standalone HID uses `device.writeReport(reportId, payload, onSubmitted)` in Java and
+`device.writeReportAsync(reportId, payload)` in Kotlin. Call `device.cancelWrites()` to cut off
+queued and active output reports. Counts exclude the report ID and any OS padding.
+Input and feature reports stay available. An opaque driver reports driver acceptance
+and omits the submission callback when it cannot observe submission.
 Call `channel.cancelWrites()` from another thread or coroutine to cut off active and queued native writes.
 Subsequent writes on the live channel can proceed.
 

@@ -24,6 +24,22 @@ import org.junit.jupiter.api.Timeout
 @Timeout(15)
 class HidFlowTest {
 
+    @Test fun queuedOutputReportHonorsCancellationCutoff() = kotlinx.coroutines.runBlocking {
+        val tasks = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+        val held = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { tasks.add(block) }
+        }
+        TestHidLoopback.open().use { hid ->
+            val queued = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                hid.writeReportAsync(4, byteArrayOf(1, 2), held)
+            }
+            hid.cancelWrites()
+            tasks.remove().run()
+            assertEquals(io.allblue.hid.HidWriteReport.Outcome.CANCELLED, queued.await().outcome())
+            assertEquals(1, hid.writeOutputReportAsync(4, byteArrayOf(42)))
+        }
+    }
+
     @Test
     fun activityFlowReturnsCurrentStateAndReleasesACancelledCollector() = kotlinx.coroutines.runBlocking {
         assertEquals(false, ALLBlueHid.watchDiscoveryState().first())
