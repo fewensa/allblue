@@ -3,7 +3,14 @@ use super::*;
 use allblue_usb::{UsbBackend, UsbEndpoint, UsbTransportBackend};
 use std::time::Duration;
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(target_os = "android")]
+use allblue_usb::backend::android_host::AndroidUsbBackend as Native;
+#[cfg(not(any(
+    windows,
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android"
+)))]
 use allblue_usb::backend::LibusbBackend as Native;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use allblue_usb::backend::NativeUsbBackend as Native;
