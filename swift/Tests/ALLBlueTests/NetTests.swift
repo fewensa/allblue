@@ -113,7 +113,15 @@ final class NetTests: XCTestCase, @unchecked Sendable {
         let peer = try Peer(stream)
         let channel = try await ALLBlue.open(TcpEndpoint(host: local, port: peer.port))
         defer { channel.close() }
-        let client = try checked(accept(peer.fd, nil, nil))
+        var addr = sockaddr_in()
+        var len = socklen_t(MemoryLayout.size(ofValue: addr))
+        let client = try withUnsafeMutablePointer(to: &addr) {
+            try $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { try checked(accept(peer.fd, $0, &len)) }
+        }
+        XCTAssertEqual(channel.netInfo?.localPort, UInt16(bigEndian: addr.sin_port))
+        XCTAssertEqual(channel.netInfo?.localIp, local)
+        XCTAssertEqual(channel.netInfo?.remotePort, peer.port)
+        XCTAssertEqual(channel.netInfo?.remoteIp, local)
         defer { _ = close(client) }
         let payload = Data([1, 0, 3])
         try await channel.write(payload)
@@ -123,6 +131,8 @@ final class NetTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(try checked(send(client, received, received.count, 0)), received.count)
         let reply = try await channel.readExact(length: payload.count, timeout: 3)
         XCTAssertEqual(reply, payload)
+        channel.close()
+        XCTAssertEqual(channel.netInfo?.remotePort, peer.port)
     }
 
     func testUdpDatagrams() async throws {
