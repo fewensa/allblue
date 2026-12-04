@@ -246,6 +246,10 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(wifi_current);
         OPTIONAL(wifi_connect);
         OPTIONAL(wifi_session_close);
+        OPTIONAL(process_network_acquire);
+        OPTIONAL(process_network_acquire_wifi);
+        OPTIONAL(process_network_release);
+        OPTIONAL(process_network_free);
 #undef OPTIONAL
         core = api;
     }
