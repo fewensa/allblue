@@ -49,6 +49,7 @@ pub const NetworkBinding = struct {
 };
 pub const TcpKeepalive = struct { idle_seconds: u32 = 0, interval_seconds: u32 = 0, retries: u32 = 0 };
 pub const TcpEndpoint = struct {
+    open_options: @import("open_options.zig").OpenOptions = .{},
     host: [:0]const u8,
     port: u16,
     bind: ?NetworkBinding = null,
@@ -79,10 +80,11 @@ pub const TcpEndpoint = struct {
             .recv_buffer_size = self.recv_buffer_size,
             .send_buffer_size = self.send_buffer_size,
         };
-        return c.allblue_open_tcp(&opts, out);
+        return self.open_options.open(5, &opts, out);
     }
 };
 pub const UdpEndpoint = struct {
+    open_options: @import("open_options.zig").OpenOptions = .{},
     remote_host: [:0]const u8 = "",
     remote_port: u16 = 0,
     bind: ?NetworkBinding = null,
@@ -102,7 +104,7 @@ pub const UdpEndpoint = struct {
             .broadcast = @intFromBool(self.broadcast),
             .multicast_group = ptr(self.multicast_group),
         };
-        return c.allblue_open_udp(&opts, out);
+        return self.open_options.open(6, &opts, out);
     }
 };
 

@@ -61,16 +61,17 @@ def test_usb_discovery_preserves_device_id():
 
 
 @pytest.mark.parametrize("detach, expected", [(None, 0), (False, -1), (True, 1)])
-def test_usb_open_options(monkeypatch, detach, expected):
-    class Usb:
-        def allblue_open_usb(self, opts, out):
-            assert ffi.string(opts.device_id) == b"port-2"
-            assert (opts.has_configuration_value, opts.configuration_value) == (1, 2)
-            assert (opts.has_alternate_setting, opts.alternate_setting) == (1, 0)
-            assert opts.detach_kernel_driver == expected
-            return -2
+def test_usb_open_options(intercept_open, detach, expected):
+    def inspect(endpoint, options, out):
+        assert endpoint.kind == 3 and not options.interactive
+        opts = ffi.cast("allblue_usb_open_opts_t *", endpoint.options)
+        assert ffi.string(opts.device_id) == b"port-2"
+        assert (opts.has_configuration_value, opts.configuration_value) == (1, 2)
+        assert (opts.has_alternate_setting, opts.alternate_setting) == (1, 0)
+        assert opts.detach_kernel_driver == expected
+        return -2
 
-    monkeypatch.setattr(client, "native", Usb)
+    intercept_open.side_effect = inspect
     with pytest.raises(allblue.NotFoundError):
         allblue.open(allblue.UsbEndpoint(2, 3, device_id="port-2", configuration_value=2,
                                         alternate_setting=0, detach_kernel_driver=detach))

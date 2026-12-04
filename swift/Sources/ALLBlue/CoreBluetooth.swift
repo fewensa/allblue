@@ -63,10 +63,10 @@ extension ALLBlue {
         let request = endpoint ?? .ble(deviceId: peripheral.identifier.uuidString)
         guard case .ble = request else { throw ALLBlueError.invalid("Expected BLE endpoint") }
         return try withExtendedLifetime((queue, manager, peripheral)) {
-            try request.open { options, channel in
+            try request.open { _, typed, channel in
                 allblue_corebluetooth_open(Unmanaged.passUnretained(queue).toOpaque(),
                     Unmanaged.passUnretained(manager).toOpaque(), Unmanaged.passUnretained(peripheral).toOpaque(),
-                    options, channel)
+                    typed.assumingMemoryBound(to: allblue_ble_open_opts_t.self), &channel)
             }
         }
     }
