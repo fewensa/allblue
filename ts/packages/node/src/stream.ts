@@ -7,17 +7,20 @@ export interface Subscription<T> {
   finish(): void;
   fail(reason: unknown): void;
   readonly done: boolean;
+  readonly signal: AbortSignal;
 }
 type Register<T> = (sink: Subscription<T>) => (() => void) | Promise<() => void>;
 
 export function stream<T>(signal: AbortSignal | undefined, register: Register<T>, capacity?: number) {
   let controller: WeakRef<ReadableStreamDefaultController<T>>;
   let stopped = false;
+  let registration: AbortController | undefined;
   let stop: (() => void) | undefined;
   let ready: Promise<void> | undefined;
   const abort = () => sink.finish();
   function cleanup() {
     stopped = true;
+    registration?.abort();
     signal?.removeEventListener("abort", abort);
     finalizers.unregister(sink);
     stop?.();
@@ -25,6 +28,7 @@ export function stream<T>(signal: AbortSignal | undefined, register: Register<T>
   }
   const sink: Subscription<T> = {
     get done() { return stopped; },
+    get signal() { return (registration ??= new AbortController()).signal; },
     push(value) {
       const c = controller.deref();
       if (!c) cleanup();

@@ -203,6 +203,7 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(usb_hotplug_next);
         OPTIONAL(usb_hotplug_close);
         OPTIONAL(open_with_options);
+        OPTIONAL(discover_watcher_open_with_access);
         OPTIONAL(request_access);
         OPTIONAL(access_status);
         OPTIONAL(access_result_status);
