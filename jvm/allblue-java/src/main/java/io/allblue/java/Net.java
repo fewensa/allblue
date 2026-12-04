@@ -52,13 +52,13 @@ final class Net {
     }
 
     static WatchSubscription discover(NetDiscoveryOptions options, Consumer<ALLBlueDevice> listener) {
-        return discover(options, null, listener, () -> {}, failure -> {
+        return discover(options, false, null, listener, () -> {}, failure -> {
             Thread current = Thread.currentThread();
             current.getUncaughtExceptionHandler().uncaughtException(current, failure);
         });
     }
 
-    static WatchSubscription discover(NetDiscoveryOptions options, Predicate<ALLBlueDevice> filter,
+    static WatchSubscription discover(NetDiscoveryOptions options, boolean interactive, Predicate<ALLBlueDevice> filter,
             Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
         Objects.requireNonNull(listener);
         Objects.requireNonNull(onComplete);
@@ -89,10 +89,10 @@ final class Net {
         DiscoveryDelivery delivery = new DiscoveryDelivery(filter, listener, onComplete, onError,
                 options.stopUdpOnFirstMatch() && filter != null);
         try {
-            delivery.register(Desktop.call(() -> NetNative.discoverScheduled(utf8(b.interfaceName()), b.interfaceIndex(),
+            delivery.register(Desktop.call(() -> NetNative.discoverWithAccess(utf8(b.interfaceName()), b.interfaceIndex(),
                     utf8(b.localIp()), b.networkHandle(), hosts, payloads, fields, services, targets, ports,
                     utf8(options.mdnsDestination()), options.deduplicateResponses(), options.stopUdpOnFirstMatch(),
-                    delivery.deferMatch, delivery)));
+                    delivery.deferMatch, interactive, delivery)));
         } catch (RuntimeException error) {
             delivery.failStart(error);
             throw error;

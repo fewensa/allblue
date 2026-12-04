@@ -51,6 +51,8 @@ export interface ALLBlueChannel extends AsyncDisposable {
   readonly maxPacketSize: number;
   readonly writable: WritableStream<Uint8Array>;
   write(data: Uint8Array, options?: WriteOptions): Promise<void>;
+  writeReport(data: Uint8Array, options?: WriteReportOptions): Promise<WriteReport>;
+  cancelWrites(): void;
   read(maxBytes?: number, options?: ReadOptions): Promise<Uint8Array>;
   readExact(length: number, options?: ReadOptions): Promise<Uint8Array>;
   tryRead(maxBytes?: number): Promise<Uint8Array>;

@@ -178,16 +178,39 @@ napi_value hid_observe(napi_env env, napi_callback_info info) {
     return token;
 }
 
-napi_value hid_stop_observing(napi_env env, napi_callback_info info) {
-    napi_value token = NULL, result = NULL;
+static HidWatch *watch_argument(napi_env env, napi_callback_info info) {
+    napi_value token = NULL;
     bool match = false;
     void *data = NULL;
     if (!hid_get_args(env, info, 1, &token, NULL)) return NULL;
     if (napi_check_object_type_tag(env, token, &hid_watch_tag, &match) != napi_ok || !match ||
         napi_get_value_external(env, token, &data) != napi_ok) {
-        return hid_fail(env, "Invalid HID subscription");
+        hid_fail(env, "Invalid HID subscription");
+        return NULL;
     }
-    HidWatch *w = data;
+    return data;
+}
+
+napi_value hid_discovery_status(napi_env env, napi_callback_info info) {
+    HidWatch *w = watch_argument(env, info);
+    if (!w) return NULL;
+    bool supported = w->active && w->discovery && w->api.allblue_hid_discover_status;
+    if (supported) {
+        int status = w->api.allblue_hid_discover_status(w->discovery);
+        if (status) {
+            napi_throw(env, hid_js_error(env, status, w->api.allblue_hid_last_error_message()));
+            return NULL;
+        }
+    }
+    napi_value value;
+    napi_get_boolean(env, supported, &value);
+    return value;
+}
+
+napi_value hid_stop_observing(napi_env env, napi_callback_info info) {
+    HidWatch *w = watch_argument(env, info);
+    if (!w) return NULL;
+    napi_value result;
     if (w->notify) {
         if (napi_create_promise(env, w->flushed, &result) != napi_ok) {
             return hid_fail(env, "Cannot drain HID subscription");

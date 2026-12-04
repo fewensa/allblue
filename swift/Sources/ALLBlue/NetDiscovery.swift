@@ -86,7 +86,8 @@ public struct NetDiscoveryOptions: Sendable {
     public var mdnsDestination: String?
     public init() {}
 
-    func start(_ context: UnsafeMutableRawPointer, _ pointer: inout OpaquePointer?, filtering: Bool) throws {
+    func start(_ context: UnsafeMutableRawPointer, _ pointer: inout OpaquePointer?,
+               filtering: Bool, interactive: Bool) throws {
         let strings = Strings()
         var payloads: [UnsafeMutableBufferPointer<UInt8>] = []
         defer {
@@ -155,7 +156,7 @@ public struct NetDiscoveryOptions: Sendable {
                         raw.mdns_service_count = s.count
                         try schedules.withUnsafeBufferPointer { schedule in
                             raw.udp_schedules = schedule.baseAddress
-                            try check(allblue_discover_net(&raw, { detail, context in
+                            try check(allblue_discover_net_with_access(&raw, interactive ? 1 : 0, nil, { detail, context in
                                 guard let detail, let context else { return }
                                 let sink = Unmanaged<CallbackBox<ALLBlueDevice>>.fromOpaque(context).takeUnretainedValue()
                                 sink.receive(ALLBlueDevice(NetDetail(detail)))

@@ -90,7 +90,8 @@ static bool optional_symbol(const char *name) {
         strcmp(name, "allblue_net_service_instance_name") == 0 ||
         strcmp(name, "allblue_channel_write_report") == 0 ||
         strcmp(name, "allblue_open_tcp") == 0 || strcmp(name, "allblue_open_udp") == 0 ||
-        strcmp(name, "allblue_discover_net") == 0 || strncmp(name, "allblue_wifi_", 13) == 0;
+        strcmp(name, "allblue_discover_net") == 0 || strcmp(name, "allblue_discover_net_with_access") == 0 ||
+        strncmp(name, "allblue_wifi_", 13) == 0;
 }
 static napi_value load(napi_env env, napi_callback_info info) {
     napi_value path, result;

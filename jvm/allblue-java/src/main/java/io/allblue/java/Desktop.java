@@ -91,6 +91,10 @@ final class Desktop {
     }
 
     static long endpointOperation(Endpoint endpoint, long control, boolean interactive, int operation) {
+        return endpointOperation(endpoint, control, interactive, operation, 0);
+    }
+
+    static long endpointOperation(Endpoint endpoint, long control, boolean interactive, int operation, long dialog) {
         if (endpoint instanceof TcpEndpoint) return Net.endpointOperation((TcpEndpoint)endpoint, control, interactive, operation);
         if (endpoint instanceof UdpEndpoint) return Net.endpointOperation((UdpEndpoint)endpoint, control, interactive, operation);
         String[] text = new String[5];
@@ -124,6 +128,7 @@ final class Desktop {
         for (int i = 0; i < text.length; i++) {
             if (text[i] != null) utf8[i] = text[i].getBytes(StandardCharsets.UTF_8);
         }
+        if (dialog != 0) return CoreNative.classicPairing(utf8, options, dialog);
         return operation == 0
                 ? CoreNative.openControlled(endpoint.transport().code(), utf8, options, null, 0, 0, control, interactive)
                 : CoreNative.endpointAccess(endpoint.transport().code(), utf8, options, control, interactive, operation);

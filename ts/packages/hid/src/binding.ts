@@ -40,7 +40,7 @@ export interface RawHidInfo {
 
 export interface HidNativeBinding {
   load(path: string): void;
-  run(op: HidOp.Open, handle: null, path: string, aux: number): Promise<HidHandle>;
+  run(op: HidOp.Open, handle: null, path: string, aux: number | HidHandle): Promise<HidHandle>;
   run(op: HidOp.Loopback, handle: null, arg: null, aux: number): Promise<HidHandle>;
   run(op: HidOp.Devices, handle: null, arg: null, aux: number): Promise<RawHidInfo[]>;
   run(op: HidOp.WriteOutput, handle: HidHandle, reportId: number, payload: Uint8Array): Promise<number>;
@@ -48,6 +48,13 @@ export interface HidNativeBinding {
   run(op: HidOp.Clear | HidOp.Close, handle: HidHandle, arg: null, aux: number): Promise<void>;
   run(op: HidOp.SendFeature, handle: HidHandle, reportId: number, payload: Uint8Array): Promise<void>;
   run(op: HidOp.GetFeature, handle: HidHandle, reportId: number, maxLength: number): Promise<Uint8Array>;
+  openToken(attempts: number, delayMs: number, timeoutMs: number): HidHandle | undefined;
+  cancelOpen(control: HidHandle): void;
+  discoveryCurrent(): boolean;
+  discoveryStart(): HidHandle;
+  discoveryNext(watcher: HidHandle): boolean | undefined;
+  discoveryClose(watcher: HidHandle): void;
+  discoveryStatus(subscription: HidHandle): boolean;
   observe<T>(kind: HidWatchKind, handle: HidHandle | null, capacity: number, notify: (value: T) => void): HidHandle;
   stop(token: HidHandle): Promise<void> | undefined;
   lock(fd: number): boolean;

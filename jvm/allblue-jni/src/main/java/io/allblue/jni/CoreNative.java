@@ -9,6 +9,12 @@ public final class CoreNative {
 
     public static native long open(int transport, byte[][] text, int[] options, Events flow,
                                    int credits, int mtu);
+    public static native long classicPairing(byte[][] text, int[] options, long dialog);
+    public static native long pairingCreate(long timeoutMs);
+    public static native PairingRecord pairingTake(long dialog);
+    public static native void pairingReply(long dialog, long ticket, int decision, byte[] pin);
+    public static native void pairingCancel(long dialog);
+    public static native void pairingFree(long dialog);
     public static native long openControlled(int transport, byte[][] text, int[] options, Events flow,
                                    int credits, int mtu, long control, boolean interactive);
     public static native long discoveryAccess(int transport, long control, boolean interactive);

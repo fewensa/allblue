@@ -172,6 +172,8 @@ def library() -> C.CDLL:
         ("allblue_open_tcp", [C.POINTER(Tcp), handle]),
         ("allblue_open_udp", [C.POINTER(Udp), handle]),
         ("allblue_discover_net", [C.POINTER(Options), Found, C.c_void_p, handle]),
+        ("allblue_discover_net_with_access",
+         [C.POINTER(Options), C.c_uint8, C.c_void_p, Found, C.c_void_p, handle]),
         ("allblue_wifi_scan", [C.c_uint32, Scanned, C.c_void_p]),
         ("allblue_wifi_current", [Associated, C.c_void_p]),
         ("allblue_wifi_connect", [C.POINTER(Config), Associated, C.c_void_p, handle]),

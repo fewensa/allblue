@@ -206,6 +206,13 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(open_with_options);
         OPTIONAL(discover_watcher_open_with_access);
         OPTIONAL(request_access);
+        OPTIONAL(request_access_with_pairing_dialog);
+        OPTIONAL(pairing_dialog_new);
+        OPTIONAL(pairing_dialog_take);
+        OPTIONAL(pairing_dialog_reply);
+        OPTIONAL(pairing_prompt_free);
+        OPTIONAL(pairing_dialog_cancel);
+        OPTIONAL(pairing_dialog_free);
         OPTIONAL(access_status);
         OPTIONAL(access_result_status);
         OPTIONAL(access_result_endpoint);
@@ -219,6 +226,7 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(discover_net);
         OPTIONAL(net_interfaces);
         OPTIONAL(net_accept_udp);
+        OPTIONAL(discover_net_with_access);
         OPTIONAL(channel_watch_packet_details);
         OPTIONAL(channel_terminal_error);
         OPTIONAL(channel_write_report_v2);

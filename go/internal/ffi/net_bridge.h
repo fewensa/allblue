@@ -25,9 +25,9 @@ static inline void net_interface(const allblue_net_interface_t *row, void *ctx) 
 static inline allblue_status_t net_interfaces(uintptr_t ctx) {
     return allblue_net_interfaces(net_interface, (void *)ctx);
 }
-static inline allblue_status_t net_discover(allblue_net_discovery_options_t *opts, uintptr_t h, allblue_discoverer_t **out) {
+static inline allblue_status_t net_discover(allblue_net_discovery_options_t *opts, uint8_t interactive, uintptr_t h, allblue_discoverer_t **out) {
     opts->on_finished = net_finished;
-    return allblue_discover_net(opts, net_device, (void *)h, out);
+    return allblue_discover_net_with_access(opts, interactive, NULL, net_device, (void *)h, out);
 }
 static inline allblue_status_t wifi_scan(uint32_t ms, uintptr_t h) {
     return allblue_wifi_scan(ms, access_point, (void *)h);

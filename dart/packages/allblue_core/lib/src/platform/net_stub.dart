@@ -13,7 +13,7 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) =>
 Future<List<NetInterface>> nativeNetInterfaces() async => _unsupported();
 
 Stream<ALLBlueDevice> discoverNet(NetDiscoveryOptions options,
-        {bool Function(ALLBlueDevice)? filter}) =>
+        {bool Function(ALLBlueDevice)? filter, bool interactive = false}) =>
     Stream.error(const ALLBlueUnsupportedException(
         'Native network discovery is unavailable'));
 

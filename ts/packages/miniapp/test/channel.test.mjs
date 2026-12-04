@@ -5,10 +5,42 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { createMiniAppALLBlue, DisconnectedError, NotFoundError, PacketTooBigError,
   TimeoutError, UnsupportedError } from "../build/index.mjs";
-import { fixture, full, tick } from "./host.mjs";
+import { fixture, full, ivt, tick } from "./host.mjs";
 
 const endpoint = { transport: "ble", deviceId: "printer" };
 const open = (f, options = {}) => createMiniAppALLBlue({ api: f.api }).open({ ...endpoint, ...options });
+
+test("MiniApp targets a writable characteristic and reports host progress through a cutoff", { timeout: 5000 }, async t => {
+  const f = fixture({ profiles: { FF00: { ...ivt, FF04: { write: true } } } });
+  const ch = await open(f, { overrideChunkSize: 2 });
+  t.after(() => ch.close());
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  f.handlers.writeBLECharacteristicValue = options => {
+    if (f.named("writeBLECharacteristicValue").length === 2) {
+      started.resolve();
+      return release.promise.then(() => options.success({}));
+    }
+    options.success({});
+  };
+  const options = { characteristicUuid: "FF04", withResponse: true, mode: "chunked",
+    onSubmitted: () => assert.fail("Host does not observe a separate submission milestone") };
+  const old = ch.writeReport(Uint8Array.of(1, 2, 3, 4, 5), options);
+  await started.promise;
+  const queued = ch.writeReport(Uint8Array.of(99), options);
+  ch.cancelWrites();
+  assert.equal((await queued).unsubmittedBytes, 1);
+  release.resolve();
+  const report = await old;
+  assert.equal(report.outcome, "cancelled");
+  assert.equal(report.confirmation, "driverAccepted");
+  assert.equal(report.confirmedBytes, 4);
+  assert.equal(report.unsubmittedBytes, 1);
+  assert.equal((await ch.writeReport(Uint8Array.of(6), options)).outcome, "success");
+  assert.deepEqual(f.named("writeBLECharacteristicValue").map(call => [
+    call.characteristicId, call.writeType, [...new Uint8Array(call.value)],
+  ]), [["FF04", "write", [1, 2]], ["FF04", "write", [3, 4]], ["FF04", "write", [6]]]);
+});
 
 test("shared listeners isolate devices, services, characteristics and detach on last disconnect", async () => {
   const f = fixture();

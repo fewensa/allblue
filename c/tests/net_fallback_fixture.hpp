@@ -70,6 +70,7 @@ static void filtered_probe_fixture() {
     NetDiscoveryConfig cfg;
     cfg.bind.emplace().local_ip = "127.0.0.1";
     cfg.stop_udp_on_first_match = true;
+    cfg.interactive = true;
     cfg.udp_probes = {
         {UdpProbeTarget::Unicast, "127.0.0.1", first_port, {'Q'}, 3s},
         {UdpProbeTarget::HostSweep, "127.0.0.1/32", next_port, {'Q'}, 100ms, 0, 100ms, 1},

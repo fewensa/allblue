@@ -149,6 +149,11 @@ internal static unsafe partial class Native
     internal static partial int DiscoverNet(NetOptions* options, delegate* unmanaged[Cdecl]<NetRecord*, nint, void> notify,
         nint context, out nint discoverer);
 
+    [LibraryImport("allblue", EntryPoint = "allblue_discover_net_with_access")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int DiscoverNetWithAccess(NetOptions* options, byte interactive, nint control,
+        delegate* unmanaged[Cdecl]<NetRecord*, nint, void> notify, nint context, out nint discoverer);
+
     [LibraryImport("allblue", EntryPoint = "allblue_net_accept_udp")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int NetAcceptUdp(SafeDiscovererHandle scan);

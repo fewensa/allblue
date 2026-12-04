@@ -161,6 +161,8 @@ from allblue_hid import (
 | `discover` | `(filter: Callable[[ALLBlueHidInfo], bool] \| None = None) -> HidDeviceWatcher` | Starts live HID hotplug monitoring (`with` / `async with`, `for` / `async for`). |
 | `open` | `(info: ALLBlueHidInfo) -> ALLBlueHidDevice` | Opens `info.id` (falling back to `info.path`); supports `with ... as dev:`. |
 | `write_output_report` | `(report_id: int, payload: bytes \| bytearray \| memoryview) -> int` | Sends an Output report with explicit `report_id` and returns bytes written. |
+| `write_report` / `write_report_async` | `(report_id, payload, on_submitted=None)` | Returns `HidWriteReport` with confirmation, confirmed payload bytes, uncertain bytes, unsent bytes and any operational error. |
+| `cancel_writes` | `() -> None` | Cuts off output reports already admitted. Input and feature reports stay available. |
 | `read_input_report` | `(max_length: int = 64, timeout: float \| None = 2.0) -> tuple[int, bytes]` | Reads `(report_id, payload)`. `timeout=0` polls; `timeout=None` blocks indefinitely. |
 | `clear_read_buffer` | `() -> None` | Clears buffered Input reports in the pull queue without affecting `watch_input_reports()`. |
 | `send_feature_report` | `(report_id: int, payload: bytes \| bytearray \| memoryview) -> None` | Sends a HID Feature report (`SET_REPORT`). |

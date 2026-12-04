@@ -1,6 +1,7 @@
-import { DisconnectedError, PacketTooBigError, UnsupportedError, TimeoutError, type BleChannel, type BleMtu, type GattReadOptions, type BleEndpoint,
+import { DisconnectedError, NotFoundError, PacketTooBigError, SerialWrites, UnsupportedError, TimeoutError, WriteProgress,
+  type BleChannel, type BleMtu, type GattReadOptions, type BleEndpoint,
   type ConnectionState, type DisconnectReason, type CustomFlowConfig, type ReadOptions, type SignalOptions, type WatchOptions,
-  type WriteMode, type WriteOptions } from "@allbluex/core";
+  type WriteMode, type WriteOptions, type WriteReportOptions } from "@allbluex/core";
 import { GattReads, readTarget } from "./gatt-read.js";
 import { call, type MiniAppBleApi, type ValueEvent } from "./host.js";
 import { noResponse, notifies, uuid, type Handles } from "./profile.js";
@@ -16,6 +17,7 @@ export interface MiniAppBleWriteOptions extends Omit<WriteOptions, "mode"> {
   mode?: WriteMode | "passthrough";
   writeType?: MiniAppWriteType;
 }
+export type MiniAppBleWriteReportOptions = Omit<MiniAppBleWriteOptions, "signal"> & Pick<WriteReportOptions, "onSubmitted">;
 type Balance = { credits: number; mtu: number | undefined };
 
 export class MiniAppBleChannel implements BleChannel {
@@ -34,7 +36,8 @@ export class MiniAppBleChannel implements BleChannel {
   private mtuEvents = 0;
   private limits = new Broadcast<BleMtu>(value => ({ ...value }));
   private gatt: GattReads;
-  private writes = Promise.resolve();
+  private readonly writes = new SerialWrites();
+  private readonly lifetime = new AbortController();
   private closing: Promise<void> | undefined;
   readonly writable: WritableStream<Uint8Array>;
 
@@ -149,26 +152,61 @@ export class MiniAppBleChannel implements BleChannel {
     return Math.min(limit, this.ep.overrideChunkSize ?? Infinity, peer ?? Infinity);
   }
   get maxPacketSize() { return this.packetSize(this.mode()); }
-  write(bytes: Uint8Array, { mode, signal, writeType = this.ep.writeType }: MiniAppBleWriteOptions = {}) {
-    const op = this.writes.then(() => {
-      this.connected();
-      check(signal);
-      return mode === "passthrough" ? this.writePacket(bytes, writeType)
-        : this.send(bytes, this.mode(mode), writeType, signal);
-    });
-    this.writes = op.catch(() => {});
-    return bounded(() => op, signal);
+  write(bytes: Uint8Array, options: MiniAppBleWriteOptions = {}) {
+    return bounded(() => this.enqueueWrite(bytes, options), options.signal);
   }
-  private async writePacket(chunk: Uint8Array, requested?: MiniAppWriteType) {
+  writeReport(bytes: Uint8Array, options: MiniAppBleWriteReportOptions = {}) {
+    const payload = new Uint8Array(bytes);
+    const progress = new WriteProgress(payload.byteLength, "driverAccepted", false, options.onSubmitted);
+    return this.enqueueWrite(payload, options, progress).then(() => progress.result(), error => progress.failure(error));
+  }
+  cancelWrites(): void { this.writes.cancel(); }
+  private enqueueWrite(bytes: Uint8Array, options: MiniAppBleWriteOptions, progress?: WriteProgress) {
+    return this.writes.run(options.signal, async signal => {
+      this.connected();
+      const { mode, withResponse, characteristicUuid } = options;
+      const writeType = options.writeType ?? (withResponse === undefined ? this.ep.writeType
+        : withResponse ? "write" : "writeNoResponse");
+      const target = await this.writeTarget(characteristicUuid, writeType, signal);
+      if (mode === "passthrough") {
+        progress?.startPacket(bytes.length);
+        await this.writePacket(bytes, target.uuid, target.writeType);
+        progress?.completePacket();
+      } else {
+        await this.send(bytes, this.mode(mode), target.uuid, target.writeType, signal, progress);
+      }
+      check(signal);
+    });
+  }
+  private async writeTarget(id: string | undefined, writeType: MiniAppWriteType | undefined, signal: AbortSignal) {
+    let target = this.handles.write;
+    if (id !== undefined && uuid(id) !== uuid(target.uuid)) {
+      const { characteristics } = await bounded(() => call(this.api, "getBLEDeviceCharacteristics", {
+        deviceId: this.deviceId, serviceId: this.handles.serviceId,
+      }), signal);
+      const found = characteristics.find(item => uuid(item.uuid) === uuid(id));
+      if (!found) throw new NotFoundError("Writable characteristic is absent from the selected BLE service");
+      target = found;
+    }
+    writeType ??= target === this.handles.write ? undefined : noResponse(target) ? "writeNoResponse" : "write";
+    if (id !== undefined && (!target.properties.write && !noResponse(target) ||
+      writeType === "write" && !target.properties.write || writeType === "writeNoResponse" && !noResponse(target))) {
+      throw new UnsupportedError("BLE characteristic does not support the requested write property");
+    }
+    check(signal);
+    return { uuid: target.uuid, writeType };
+  }
+  private async writePacket(chunk: Uint8Array, characteristic: string, requested?: MiniAppWriteType) {
     const value = chunk.byteOffset === 0 && chunk.byteLength === chunk.buffer.byteLength && chunk.buffer instanceof ArrayBuffer
       ? chunk.buffer : chunk.slice().buffer;
     const withResponse = this.handles.withResponse ?? this.ep.writeWithResponse;
     const writeType = requested ?? (withResponse === undefined ? "omit" : withResponse ? "write" : "writeNoResponse");
-    await call(this.api, "writeBLECharacteristicValue", {
-      ...this.address(this.handles.write.uuid), value, ...(writeType !== "omit" && { writeType }),
-    });
+    await bounded(() => call(this.api, "writeBLECharacteristicValue", {
+      ...this.address(characteristic), value, ...(writeType !== "omit" && { writeType }),
+    }), this.lifetime.signal);
   }
-  private async send(bytes: Uint8Array, mode: WriteMode, writeType?: MiniAppWriteType, signal?: AbortSignal) {
+  private async send(bytes: Uint8Array, mode: WriteMode, characteristic: string, writeType: MiniAppWriteType | undefined,
+    signal: AbortSignal, progress?: WriteProgress) {
     if (mode === "single-packet" && bytes.length > this.packetSize(mode)) throw new PacketTooBigError("Payload exceeds MTU");
     let offset = 0;
     const stallMs = this.ep.writeStallTimeoutMs || Infinity;
@@ -191,9 +229,11 @@ export class MiniAppBleChannel implements BleChannel {
       }
       const chunk = bytes.subarray(offset, offset + this.packetSize(mode));
       if (balance) balance.credits--;
+      progress?.startPacket(chunk.length);
       try {
-        await this.writePacket(chunk, writeType);
+        await this.writePacket(chunk, characteristic, writeType);
       } catch (error) { if (balance) balance.credits++; throw error; }
+      progress?.completePacket();
       offset += chunk.length;
       if (offset < bytes.length && this.ep.interChunkDelayMs) {
         const due = Date.now() + this.ep.interChunkDelayMs;
@@ -260,6 +300,9 @@ export class MiniAppBleChannel implements BleChannel {
     if (this.status === "disconnected") return;
     this.terminal ??= Object.freeze({ kind: "bluetoothLinkLost" });
     this.status = "disconnected";
+    const failure = new DisconnectedError("BLE device disconnected");
+    this.writes.cancel(failure);
+    this.lifetime.abort(failure);
     router(this.api).release(this.deviceId);
     this.states.send(this.status);
     this.states.close();

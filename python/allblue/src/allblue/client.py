@@ -204,11 +204,9 @@ class ALLBlue:
                  net: NetDiscoveryOptions | None = None,
                  interactive: bool = False) -> DeviceWatcher:
         if net is not None:
-            if interactive:
-                raise InvalidArgError("Use transport=NET for interactive transport discovery")
             if transport not in (Transport.NET, Transport.ALL) or classic is not None:
                 raise ValueError("Network discovery options require the network transport")
-            return discover_net(net, filter)
+            return discover_net(net, filter, interactive=interactive)
         box: _Inbox[ALLBlueDevice] = _Inbox()
         ctx = ffi.new_handle(box)
         callback = ffi.callback("allblue_discover_fn", _discovered)

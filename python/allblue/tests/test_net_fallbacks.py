@@ -50,7 +50,7 @@ def test_interface_bound_fallbacks():
     with ExitStack() as stack:
         first, second, late = sockets = peers(stack)
         opts = options(net.interfaces(), sockets)
-        watch = stack.enter_context(ab.discover(ab.Transport.NET, filter=valid, net=opts))
+        watch = stack.enter_context(ab.discover(ab.Transport.NET, filter=valid, net=opts, interactive=True))
         timer = Timer(3, watch.close)
         timer.start()
         stack.callback(timer.cancel)
@@ -66,7 +66,7 @@ def test_async_interface_bound_fallbacks():
         with ExitStack() as stack:
             first, second, late = sockets = peers(stack)
             opts = options(await net.async_interfaces(), sockets)
-            async with await ab.async_discover_net(opts, valid) as watch:
+            async with await ab.async_discover_net(opts, valid, interactive=True) as watch:
                 await asyncio.to_thread(answer, first, b"wrong")
                 await asyncio.to_thread(answer, second, b"valid")
                 assert (await asyncio.wait_for(watch.__anext__(), 2)).detail.port == second.getsockname()[1]

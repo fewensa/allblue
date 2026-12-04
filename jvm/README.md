@@ -528,6 +528,25 @@ if (access.status() == AccessStatus.READY && access.endpoint() != null) {
 ```
 
 
+### Classic pairing challenges
+
+`AccessRequest.pair(endpoint)` uses host-managed pairing. To supply an app PIN
+or confirmation on Linux BlueZ, Windows WinRT, or macOS IOBluetooth, pass a
+`PairingHandler` to `AccessRequest.pair`. The handler receives one prompt at a
+time for the requested peer and returns a `CompletionStage<PairingReply>`.
+Android uses its system bonding flow and returns `UNSUPPORTED` for app-supplied
+handlers. `accessStatus` checks readiness without calling the handler.
+
+```java
+AccessRequest request = AccessRequest.pair(classicEndpoint, challenge ->
+        pairingUi.ask(challenge)); // Returns CompletionStage<PairingReply>.
+CompletableFuture<AccessResult> pairing = ALLBlue.requestAccessAsync(request);
+```
+
+Dispatch UI work to the app's UI thread. Cancel the future, or cancel the
+calling Kotlin coroutine, to stop the pending request. A reply received after
+cancellation or the request deadline is discarded.
+
 ### Standalone HID open retry
 
 Java accepts a `HidOpenRetry` on `ALLBlueHidDevice.open(info, retry)` or
