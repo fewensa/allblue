@@ -70,6 +70,9 @@ func Open(ctx context.Context, ep Endpoint, options ...OpenOptions) (*Channel, e
 		return nil, err
 	}
 	defer control.Free()
+	if ctxErr := model.ContextError(ctx.Err()); ctxErr != nil {
+		return nil, ctxErr
+	}
 	raw, err := ffi.Open(ep, ms, control, opt.Interactive)
 	if ctxErr := model.ContextError(ctx.Err()); ctxErr != nil {
 		if raw != nil {
