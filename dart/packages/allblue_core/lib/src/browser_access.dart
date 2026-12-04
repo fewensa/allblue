@@ -129,6 +129,11 @@ ALLBlueEndpoint _bind(ALLBlueEndpoint ep, _Device d) {
     BleEndpoint() => BleEndpoint(
         deviceId: d.id,
         profile: ep.profile,
+        preferredMtu: ep.preferredMtu,
+        writeStallTimeout: ep.writeStallTimeout,
+        interChunkDelay: ep.interChunkDelay,
+        ivtFallbackOnCreditTimeout: ep.ivtFallbackOnCreditTimeout,
+        profileCandidates: ep.profileCandidates,
         serviceSelectionOrder: ep.serviceSelectionOrder,
         serviceUuid: ep.serviceUuid,
         writeUuid: ep.writeUuid,
@@ -187,6 +192,8 @@ Map<String, Object> _options(ALLBlueEndpoint ep, List<String> services) =>
             ],
           'optionalServices': {
             ...services,
+            for (final c in ep.profileCandidates)
+              if (c.service.kind == BleUuidMatchKind.exact) browserBluetoothUuid(c.service.value),
             if (ep.serviceUuid != null) ep.serviceUuid!
           }.toList(),
         },
@@ -306,4 +313,15 @@ Future<JSObject> browserOpenHandle(ALLBlueEndpoint endpoint) async {
       await const BrowserAccess().accessStatus(AccessRequest.open(endpoint));
   access.require();
   return _handles[access.endpoint!]!;
+}
+
+String browserBluetoothUuid(String uuid) {
+  final id = uuid.toLowerCase();
+  if (RegExp(r'^(?:[0-9a-f]{4}|[0-9a-f]{8})$').hasMatch(id)) {
+    return '${id.padLeft(8, '0')}-0000-1000-8000-00805f9b34fb';
+  }
+  if (!RegExp(r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$').hasMatch(id)) {
+    throw ALLBlueInvalidArgException('Invalid Bluetooth UUID: $uuid');
+  }
+  return id;
 }

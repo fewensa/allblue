@@ -68,9 +68,24 @@ impl Connection {
     ) -> Result<R> {
         allblue_pal::bluez::request(&self.inner, path, iface, method, &args, self.timeout)
             .and_then(|reply| reply.read_all())
-            .map_err(error)
+            .map_err(|e| method_error(iface, method, e))
     }
 }
+// BlueZ reports this reason only after the LE connection attempt was aborted.
+// NoReply, InProgress, pairing errors and generic Failed do not establish that.
+fn method_error(iface: &str, method: &str, e: dbus::Error) -> Error {
+    let transient = iface == DEVICE
+        && method == "Connect"
+        && e.name() == Some("org.bluez.Error.Failed")
+        && e.message() == Some("le-connection-abort-by-local");
+    let e = error(e);
+    if transient {
+        e.with_transient_open()
+    } else {
+        e
+    }
+}
+
 pub(super) fn io(error: impl std::fmt::Display) -> Error {
     Error::new(ErrorCode::Io, error.to_string())
 }
@@ -192,6 +207,38 @@ impl Drop for Listener {
         self.stopped.store(true, Ordering::Release);
         if let Some(worker) = self.worker.take() {
             join(worker);
+        }
+    }
+}
+
+#[cfg(test)]
+mod open_error_tests {
+    use super::*;
+    #[test]
+    fn only_a_completed_local_connect_abort_allows_retry() {
+        for (method, name, reason, retry) in [
+            (
+                "Connect",
+                "org.bluez.Error.Failed",
+                "le-connection-abort-by-local",
+                true,
+            ),
+            ("Connect", "org.bluez.Error.Failed", "other", false),
+            (
+                "Connect",
+                "org.bluez.Error.NotAuthorized",
+                "le-connection-abort-by-local",
+                false,
+            ),
+            (
+                "Disconnect",
+                "org.bluez.Error.Failed",
+                "le-connection-abort-by-local",
+                false,
+            ),
+        ] {
+            let error = method_error(DEVICE, method, dbus::Error::new_custom(name, reason));
+            assert_eq!(error.is_transient_open(), retry);
         }
     }
 }

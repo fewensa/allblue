@@ -323,6 +323,34 @@ fn onState(channel: *allblue.Channel, state: allblue.ConnectionState) void {
 }
 ```
 
+Use `ALLBlueBle.adapterState()` for passive readiness or
+`ALLBlueBle.watchAdapterState()` to observe it. Open an ordered profile through
+the ordinary facade and use the channel's optional BLE capability.
+
+```zig
+var channel = try allblue.open(.{ .ble = .{
+    .device_id = device.id, .preferred_mtu = 247, .write_stall_timeout_ms = 3000,
+    .inter_chunk_delay_ms = 8, .profile_candidates = &.{
+        .{ .service = allblue.BleUuidMatch.prefix("0000fff0-"), .write = allblue.BleUuidMatch.exact("fff1") },
+    },
+} });
+defer channel.close();
+if (channel.asBle()) |ble| {
+    const profile = try ble.profileInfo();
+    const status = try ble.readCharacteristic(allocator, status_uuid, .{});
+    defer allocator.free(status);
+    std.log.info("write UUID: {s}", .{profile.write_uuid.slice()});
+    var limits = try ble.watchMtu();
+    defer limits.deinit();
+    const initial = try limits.next(2000);
+    std.log.info("effective payload: {?d}", .{initial.effective_payload});
+}
+```
+
+The BLE capability borrows the channel. Both observers support cross-thread
+cancellation. Pacing defaults to zero and IVT fallback defaults to false.
+[Provider test](../tests/ble-dotnet-zig/README.md)
+
 A BLE snapshot owns its advertisement records until `freeDevices`. In live
 discovery callbacks, clone the device to retain the records after return.
 

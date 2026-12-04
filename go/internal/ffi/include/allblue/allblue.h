@@ -128,12 +128,17 @@ typedef struct allblue_ble_observer allblue_ble_observer;
 
 typedef struct allblue_prepared_write allblue_prepared_write;
 
+// Opaque owned process-network lease.
+typedef struct allblue_process_network_lease_t allblue_process_network_lease_t;
+
 typedef struct allblue_watcher allblue_watcher;
 
 typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
 
 // Opaque owned radio association.
 typedef struct allblue_wifi_session_t allblue_wifi_session_t;
+
+typedef struct allblue_open_control_t allblue_open_control_t;
 
 typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher_t;
 
@@ -210,6 +215,17 @@ typedef struct allblue_custom_write_t {
   void (*submitted)(void*);
 } allblue_custom_write_t;
 
+// Optional GATT operations on an external connection. All callbacks borrow
+// driver_ctx. read_value receives canonical UUIDs (service may be NULL) and
+// a 512-byte ATT value buffer; write the length only after one successful read.
+typedef struct allblue_custom_gatt_t {
+  uint32_t struct_size;
+  uint8_t observes_mtu;
+  allblue_status_t (*profile_info)(void*, struct allblue_ble_profile_info_t*);
+  allblue_status_t (*read_value)(void*, const char*, const char*, uint32_t, uint8_t*, size_t, size_t*);
+  allblue_status_t (*mtu)(void*, uint32_t, struct allblue_ble_mtu_t*);
+} allblue_custom_gatt_t;
+
 typedef struct allblue_custom_driver_v2_t {
   uint32_t struct_size;
   void *driver_ctx;
@@ -223,6 +239,8 @@ typedef struct allblue_custom_driver_v2_t {
   allblue_status_t (*write_packet)(void*, const uint8_t*, size_t, const struct allblue_custom_write_t*, size_t*, uint8_t*);
   allblue_status_t (*close)(void*);
   void (*destroy)(void*);
+  // NULL for an ordinary byte driver. Both tables are copied before attach.
+  const struct allblue_custom_gatt_t *gatt;
 } allblue_custom_driver_v2_t;
 
 typedef struct allblue_device_t {
@@ -464,6 +482,13 @@ typedef struct allblue_serial_open_opts_t {
   size_t ring_capacity;
 } allblue_serial_open_opts_t;
 
+typedef struct allblue_open_retry_t {
+  uint32_t struct_size;
+  uint32_t max_attempts;
+  uint32_t delay_ms;
+  uint32_t timeout_ms;
+} allblue_open_retry_t;
+
 #if defined(__APPLE__)
 typedef void (*allblue_corebluetooth_discover_fn)(const struct allblue_device_t*, void*, void*, void*);
 #endif
@@ -696,6 +721,13 @@ allblue_status_t allblue_open_udp(const struct allblue_udp_endpoint_t *opts, all
 // Release the resulting scan with allblue_discover_stop.
 allblue_status_t allblue_discover_net(const struct allblue_net_discovery_options_t *opts, allblue_net_device_fn on_device, void *user_data, allblue_discoverer_t **out);
 
+// On success the caller owns one lease. Release once after concurrent uses finish.
+allblue_status_t allblue_process_network_acquire(const struct allblue_network_binding_t *selected, struct allblue_process_network_lease_t **out);
+
+// Release an owned lease. On success it is consumed; on error it remains owned and can be retried.
+// Null is accepted.
+allblue_status_t allblue_process_network_release(struct allblue_process_network_lease_t *handle);
+
 allblue_status_t allblue_open_ble(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
 
 allblue_status_t allblue_open_classic(const struct allblue_classic_open_opts_t *opts, allblue_channel_t **out_ch);
@@ -706,6 +738,23 @@ allblue_status_t allblue_open_serial(const struct allblue_serial_open_opts_t *op
 
 // Write within the selected service. response is -1 for automatic, 0 for unacknowledged, 1 for acknowledged.
 allblue_status_t allblue_ble_write_characteristic(allblue_channel_t *ch, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len);
+
+// Start the total deadline before access preparation. Null retry selects one attempt.
+allblue_status_t allblue_open_control_new(const struct allblue_open_retry_t *retry, struct allblue_open_control_t **out);
+
+// Remaining budget rounded up to milliseconds, or UINT32_MAX for an unbounded control.
+// Returns TIMEOUT or CANCELLED as soon as the control expires or is cancelled.
+allblue_status_t allblue_open_control_remaining(const struct allblue_open_control_t *control, uint32_t *remaining_ms);
+
+// May run concurrently with an open or remaining-time query.
+void allblue_open_control_cancel(const struct allblue_open_control_t *control);
+
+// Free after all calls using this handle have returned.
+void allblue_open_control_free(struct allblue_open_control_t *control);
+
+// Open an authorized target using a control created before access preparation.
+// typed_options points to BLE, Classic, USB, serial, TCP or UDP options for kinds 1..6.
+allblue_status_t allblue_open_prepared_with_control(int32_t endpoint_kind, const void *typed_options, const struct allblue_open_control_t *control, allblue_channel_t **out);
 
 #if defined(__APPLE__)
 // Run discovery on a caller-supplied serial dispatch queue. The callback borrows

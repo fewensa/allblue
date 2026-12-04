@@ -55,15 +55,7 @@ impl Characteristic {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResolvedProfile {
-    pub service_uuid: Uuid,
-    pub write_uuid: Uuid,
-    pub write_property: WritePropertyMode,
-    pub notify_uuid: Option<Uuid>,
-    pub flow_uuid: Option<Uuid>,
-    pub write_mode: WriteMode,
-}
+pub use allblue_core::ResolvedProfile;
 
 impl DiscoveredService {
     fn notification(&self, uuid: Uuid) -> Option<Uuid> {

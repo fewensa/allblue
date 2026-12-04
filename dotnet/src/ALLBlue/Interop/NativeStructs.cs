@@ -28,6 +28,9 @@ internal unsafe struct BleOptions
     internal byte IvtFallback;
     internal uint StallTimeout;
     internal nuint ServiceSelectionOrder;
+    internal CandidateInfo* Candidates;
+    internal nuint CandidateCount;
+    internal uint InterChunkDelay;
 }
 
 [StructLayout(LayoutKind.Sequential)]
