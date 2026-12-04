@@ -11,6 +11,7 @@ mod flow;
 mod net;
 mod net_abi;
 mod transport;
+mod usb_hotplug;
 mod watch;
 mod wifi;
 

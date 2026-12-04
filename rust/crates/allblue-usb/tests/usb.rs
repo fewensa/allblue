@@ -29,6 +29,7 @@ fn plug(bus: &MockUsbBackend, serial: &str) -> Result<()> {
         pid: 1,
         serial_number: Some(serial.into()),
         interface_number: None,
+        ..Default::default()
     };
     bus.plug(serial, detail, vec![interface(1, 7, &[2, 0x82])])
 }
@@ -137,6 +138,10 @@ fn discovers_serials_and_routes_identical_models_independently() -> Result<()> {
     assert_eq!(byte, *b"B");
     bus.unplug("B")?;
     assert_eq!(second.state(), ConnectionState::Disconnected);
+    assert_eq!(
+        second.disconnect_reason().map(|r| r.kind),
+        Some(allblue_core::DisconnectKind::DeviceRemoved)
+    );
     assert_eq!(first.state(), ConnectionState::Connected);
     assert!(
         matches!(UsbChannelDriver::open(&bus, device.to_endpoint()?), Err(e) if e.code() == ErrorCode::NotFound)
@@ -225,6 +230,7 @@ fn exact_identity_configuration_alternate_and_driver_policy() -> Result<()> {
         pid: 1,
         serial_number: None,
         interface_number: None,
+        ..Default::default()
     };
     let iface = UsbInterface {
         alternate: 2,

@@ -40,9 +40,9 @@ public class UsbAttachmentTest {
         host.addOrUpdateUsbDevice(first, false);
         host.addOrUpdateUsbDevice(peer, false);
         String[] devices = ALLBlueUsbBridge.snapshot();
-        assertEquals(11, devices.length);
-        int a = devices[4].equals(first.getDeviceName()) ? 1 : 6;
-        int b = a == 1 ? 6 : 1;
+        assertEquals(15, devices.length);
+        int a = devices[4].equals(first.getDeviceName()) ? 1 : 8;
+        int b = a == 1 ? 8 : 1;
         String id = devices[a], other = devices[b];
         assertNotEquals(id, other);
         assertEquals("", devices[a + 4]);
@@ -53,7 +53,7 @@ public class UsbAttachmentTest {
         assertEquals(0, ALLBlueUsbBridge.access(id, false, 0));
         assertEquals(-3, ALLBlueUsbBridge.access(other, false, 0));
         devices = ALLBlueUsbBridge.snapshot();
-        assertEquals("duplicate", devices[(devices[1].equals(id) ? 1 : 6) + 4]);
+        assertEquals("duplicate", devices[(devices[1].equals(id) ? 1 : 8) + 4]);
 
         host.removeUsbDevice(first);
         assertEquals(-2, ALLBlueUsbBridge.openSelected(id));

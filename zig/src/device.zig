@@ -14,7 +14,19 @@ pub const BleDetail = struct {
     service_uuids: Strings,
 };
 pub const ClassicDetail = struct { rssi: i16, paired: bool, service_uuids: Strings };
-pub const UsbDetail = struct { vid: u16, pid: u16, interface_number: i32, serial_number: ?[:0]const u8 };
+pub const UsbInterfaceDescriptor = c.allblue_usb_interface_t;
+pub const UsbDetail = struct {
+    vid: u16, pid: u16, interface_number: i32, serial_number: ?[:0]const u8,
+    device_name: ?[:0]const u8 = null, interfaces: []const UsbInterfaceDescriptor = &.{},
+};
+
+fn usbInterfaces(raw: *const c.allblue_device_t) []const UsbInterfaceDescriptor {
+    if (raw.path == null) return &.{};
+    var items: [*c]const UsbInterfaceDescriptor = null;
+    var count: usize = 0;
+    if (c.allblue_device_usb_interfaces(raw, &items, &count) != c.ALLBLUE_OK or count == 0) return &.{};
+    return items[0..count];
+}
 pub const SerialDetail = struct { path: [:0]const u8, vid: u16, pid: u16, serial_number: ?[:0]const u8 };
 pub const DeviceDetail = union(enum) { net: @import("net.zig").NetDetail, ble: BleDetail, classic: ClassicDetail, usb: UsbDetail, serial: SerialDetail };
 
@@ -84,6 +96,8 @@ pub const ALLBlueDevice = struct {
                     .service_uuids = strings,
                 } },
                 .usb => .{ .usb = .{
+                    .device_name = optionalString(raw.path),
+                    .interfaces = usbInterfaces(raw),
                     .vid = raw.vid,
                     .pid = raw.pid,
                     .interface_number = raw.interface_number,
@@ -115,7 +129,13 @@ pub const ALLBlueDevice = struct {
                 d.service_uuids = try copyStrings(a, d.service_uuids);
             },
             .classic => |*d| d.service_uuids = try copyStrings(a, d.service_uuids),
-            .usb => |*d| d.serial_number = try copyOptional(a, d.serial_number),
+            .usb => |*d| {
+                d.serial_number = try copyOptional(a, d.serial_number);
+                errdefer if (d.serial_number) |s| a.free(s);
+                d.device_name = try copyOptional(a, d.device_name);
+                errdefer if (d.device_name) |s| a.free(s);
+                d.interfaces = try a.dupe(UsbInterfaceDescriptor, d.interfaces);
+            },
             .serial => |*d| {
                 d.path = try a.dupeZ(u8, d.path);
                 errdefer a.free(d.path);
@@ -136,7 +156,11 @@ pub const ALLBlueDevice = struct {
                 freeStrings(a, d.service_uuids);
             },
             .classic => |d| freeStrings(a, d.service_uuids),
-            .usb => |d| if (d.serial_number) |s| a.free(s),
+            .usb => |d| {
+                if (d.serial_number) |s| a.free(s);
+                if (d.device_name) |s| a.free(s);
+                a.free(d.interfaces);
+            },
             .serial => |d| {
                 a.free(d.path);
                 if (d.serial_number) |s| a.free(s);

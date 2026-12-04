@@ -46,7 +46,13 @@ type BleDetail struct {
 	ServiceUUIDs          []string
 }
 type ClassicDetail struct{ Paired bool }
+type UsbInterfaceDescriptor struct {
+	Number, AlternateSetting, ClassCode, SubclassCode, ProtocolCode, EndpointCount uint8
+}
+
 type UsbDetail struct {
+	DeviceName      string
+	Interfaces      []UsbInterfaceDescriptor
 	VID, PID        uint16
 	InterfaceNumber int32
 	SerialNumber    string

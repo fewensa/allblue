@@ -15,6 +15,9 @@ export 'package:allblue_core/allblue_core.dart'
         ZeroLengthInPolicy,
         UsbBackend,
         UsbDetail,
+        UsbInterfaceDescriptor,
+        UsbHotplugEvent,
+        UsbHotplugKind,
         UsbEndpoint,
         WriteMode;
 

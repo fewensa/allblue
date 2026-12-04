@@ -44,6 +44,22 @@ final class ClassicDetail extends DeviceDetail {
   final List<String> mfiProtocols;
 }
 
+@immutable
+final class UsbInterfaceDescriptor {
+  const UsbInterfaceDescriptor(this.number, this.alternateSetting, this.classCode,
+      this.subclassCode, this.protocolCode, this.endpointCount);
+  final int number, alternateSetting, classCode, subclassCode, protocolCode, endpointCount;
+}
+
+enum UsbHotplugKind { attached, permissionGranted, detached }
+
+@immutable
+final class UsbHotplugEvent {
+  const UsbHotplugEvent(this.kind, this.device);
+  final UsbHotplugKind kind;
+  final ALLBlueDevice device;
+}
+
 /// Discovery metadata for a USB device.
 @immutable
 final class UsbDetail extends DeviceDetail {
@@ -51,9 +67,13 @@ final class UsbDetail extends DeviceDetail {
     required this.vid,
     required this.pid,
     this.serialNumber,
+    this.deviceName,
+    this.interfaces = const [],
     this.interfaceNumber,
   });
 
+  final String? deviceName;
+  final List<UsbInterfaceDescriptor> interfaces;
   final int vid;
   final int pid;
   final String? serialNumber;

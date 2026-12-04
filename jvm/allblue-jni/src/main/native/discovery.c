@@ -39,6 +39,29 @@ jobject core_record(JNIEnv *env, const allblue_device_t *d) {
     const char *names[] = {d->id, d->name, d->serial_number, d->path};
     jint fields[] = {d->transport, d->rssi, d->connectable, d->paired, d->vid, d->pid,
                      d->interface_number, d->manufacturer_company_id};
+    if (d->transport == ALLBLUE_TRANSPORT_USB && d->path && core.device_usb_interfaces) {
+        const allblue_usb_interface_t *items = NULL;
+        size_t count = 0;
+        if (!check(env, core.device_usb_interfaces(d, &items, &count), 0)) return NULL;
+        if (count > (INT_MAX - 8) / 6) {
+            raise_java(env, "java/lang/IllegalArgumentException", "Too many USB interfaces");
+            return NULL;
+        }
+        if (count) {
+            jint *usb = allocate(env, (8 + 6 * count) * sizeof(jint));
+            if (!usb) return NULL;
+            memcpy(usb, fields, sizeof(fields));
+            for (size_t i = 0; i < count; ++i) {
+                const allblue_usb_interface_t f = items[i];
+                const jint descriptor[] = {f.number, f.alternate_setting, f.class_code,
+                                           f.subclass_code, f.protocol_code, f.endpoint_count};
+                memcpy(usb + 8 + 6 * i, descriptor, sizeof(descriptor));
+            }
+            jobject row = record(env, names, 4, usb, (jsize)(8 + 6 * count), NULL, 0, NULL, 0);
+            free(usb);
+            return row;
+        }
+    }
     return record(env, names, 4, fields, 8, d->manufacturer_data, d->manufacturer_data_len,
                   d->service_uuids, d->service_uuids_len);
 }

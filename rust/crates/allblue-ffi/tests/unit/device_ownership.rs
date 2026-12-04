@@ -83,3 +83,52 @@ fn device_array_owns_advertising_and_serial_fields() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn android_usb_descriptors_borrow_the_device_record() -> allblue_core::Result<()> {
+    use crate::abi::*;
+    use crate::device::metadata::allblue_device_usb_interfaces;
+    use allblue_core::{ALLBlueDevice, DeviceDetail, Transport, UsbDetail, UsbInterfaceDescriptor};
+    let d = ALLBlueDevice {
+        id: "attachment".into(),
+        name: None,
+        transport: Transport::Usb,
+        detail: DeviceDetail::Usb(UsbDetail {
+            vid: 1,
+            pid: 2,
+            device_name: Some("/dev/bus/usb/001/004".into()),
+            interfaces: vec![UsbInterfaceDescriptor {
+                number: 7,
+                alternate_setting: 1,
+                class_code: 255,
+                subclass_code: 4,
+                protocol_code: 2,
+                endpoint_count: 3,
+            }],
+            ..Default::default()
+        }),
+    };
+    let row = allblue_device_t::from_core(d)?;
+    let mut items = std::ptr::null();
+    let mut count = 0;
+    // SAFETY: row is an unmodified live discovery record and both outputs are writable.
+    assert_eq!(
+        unsafe { allblue_device_usb_interfaces(&row, &mut items, &mut count) },
+        0
+    );
+    assert_eq!(count, 1);
+    // SAFETY: the successful call returned count nonempty interface descriptors owned by row.
+    let f = unsafe { &*items };
+    assert_eq!(
+        (
+            f.number,
+            f.alternate_setting,
+            f.class_code,
+            f.subclass_code,
+            f.protocol_code,
+            f.endpoint_count
+        ),
+        (7, 1, 255, 4, 2, 3)
+    );
+    Ok(())
+}

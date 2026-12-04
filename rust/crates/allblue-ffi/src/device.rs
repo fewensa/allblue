@@ -80,6 +80,8 @@ impl allblue_device_t {
                 item.pid = u.pid;
                 item.interface_number = u.interface_number.map_or(-1, i32::from);
                 item.serial_number = nullable(u.serial_number)?;
+                item.path = nullable(u.device_name)?;
+                metadata = Metadata::usb(u.interfaces);
                 Vec::new()
             }
             DeviceDetail::Net(_) => Vec::new(),
