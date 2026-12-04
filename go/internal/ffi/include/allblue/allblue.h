@@ -157,6 +157,8 @@ typedef struct allblue_access_result_t allblue_access_result_t;
 
 typedef struct allblue_open_control_t allblue_open_control_t;
 
+typedef struct allblue_pairing_dialog_t allblue_pairing_dialog_t;
+
 typedef struct allblue_device_t {
   uint32_t struct_size;
   const char *id;
@@ -569,7 +571,7 @@ typedef struct allblue_open_options_t {
 } allblue_open_options_t;
 
 // Kinds: 1 request PIN, 2 confirm (passkey -1 if absent), 3 display PIN.
-// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), or -11 cancel.
+// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), -4 timeout, or -11 cancel.
 // All pointers are borrowed for this single callback only.
 typedef int32_t (*allblue_pairing_challenge_fn)(int32_t kind, const char *device_id, const char *display_pin, int32_t passkey_or_minus_one, char *pin_out, size_t pin_capacity, void *user_data);
 
@@ -584,6 +586,14 @@ typedef struct allblue_access_request_t {
   allblue_pairing_challenge_fn challenge;
   void *user_data;
 } allblue_access_request_t;
+
+typedef struct allblue_pairing_prompt_t {
+  uint64_t ticket;
+  int32_t kind;
+  int32_t passkey_or_minus_one;
+  const char *device_id;
+  const char *display_pin;
+} allblue_pairing_prompt_t;
 
 typedef struct allblue_open_retry_t {
   uint32_t struct_size;
@@ -897,6 +907,26 @@ int32_t allblue_access_result_status(const struct allblue_access_result_t *resul
 const struct allblue_endpoint_t *allblue_access_result_endpoint(const struct allblue_access_result_t *result);
 
 void allblue_access_result_free(struct allblue_access_result_t *result);
+
+// Allocates one managed pairing dialog with a monotonic timeout.
+int32_t allblue_pairing_dialog_new(uint32_t timeout_ms, struct allblue_pairing_dialog_t **out);
+
+// Performs one interactive Classic pairing request. Poll prompts concurrently.
+int32_t allblue_request_access_with_pairing_dialog(const struct allblue_access_request_t *request, const struct allblue_pairing_dialog_t *dialog, struct allblue_access_result_t **out);
+
+// Takes one owned prompt, writing null when no new prompt is available.
+int32_t allblue_pairing_dialog_take(const struct allblue_pairing_dialog_t *dialog, struct allblue_pairing_prompt_t **out);
+
+// Submits a single reply. Values match the synchronous pairing challenge callback.
+int32_t allblue_pairing_dialog_reply(const struct allblue_pairing_dialog_t *dialog, uint64_t ticket, int32_t decision, const char *pin);
+
+void allblue_pairing_prompt_free(struct allblue_pairing_prompt_t *prompt);
+
+// Cancels a running pairing operation and wakes any pending prompt.
+void allblue_pairing_dialog_cancel(const struct allblue_pairing_dialog_t *dialog);
+
+// Releases a dialog after all calls borrowing it have returned.
+void allblue_pairing_dialog_free(struct allblue_pairing_dialog_t *dialog);
 
 // Start the total deadline before access preparation. Null retry selects one attempt.
 allblue_status_t allblue_open_control_new(const struct allblue_open_retry_t *retry, struct allblue_open_control_t **out);

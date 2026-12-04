@@ -39,7 +39,7 @@ The system selects the DNS destination. A custom raw mDNS destination returns
 
 | SDK | Enable interaction in configured discovery |
 | --- | --- |
-| Rust | Pass `interactive: true` in `DiscoverOptions` to `ALLBlue::discover_with_options` with the network configuration. |
+| Rust | Call `ALLBlue::discover_with_options(config, filter, true)` with the network configuration. |
 | C / C++ | Call `allblue_discover_net_with_access` with `interactive = 1`, or set `NetDiscoveryConfig.interactive`. |
 | Dart | Pass `interactive: true` to `ALLBlue.discover` with the net options. |
 | Go | Call `net.DiscoverWithOptions` with `allblue.DiscoverOptions{Interactive: true}`. |

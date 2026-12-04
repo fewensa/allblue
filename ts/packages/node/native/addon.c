@@ -61,6 +61,9 @@ char *string_copy(napi_env env, napi_value value) {
 // ABI v1 gained these optional operations after the original release.
 static bool optional_symbol(const char *name) {
     return strcmp(name, "allblue_request_access") == 0 || strcmp(name, "allblue_access_status") == 0 ||
+        strcmp(name, "allblue_request_access_with_pairing_dialog") == 0 ||
+        strcmp(name, "allblue_pairing_prompt_free") == 0 ||
+        strncmp(name, "allblue_pairing_dialog_", sizeof("allblue_pairing_dialog_") - 1) == 0 ||
         strncmp(name, "allblue_access_result_", sizeof("allblue_access_result_") - 1) == 0 ||
         strncmp(name, "allblue_classic_accessory_", sizeof("allblue_classic_accessory_") - 1) == 0 ||
         strcmp(name, "allblue_classic_watch_accessories") == 0 || strcmp(name, "allblue_classic_show_accessory_picker") == 0 ||
@@ -175,6 +178,9 @@ NAPI_MODULE_INIT() {
         METHOD("netInfo", channel_net_info), METHOD("netInterfaces", net_interfaces),
         METHOD("acceptUdp", accept_udp),
         METHOD("accessoryStart", accessory_start), METHOD("accessoryNext", accessory_next), METHOD("accessoryClose", accessory_close),
+        METHOD("pairingCreate", pairing_create), METHOD("pairingTake", pairing_take),
+        METHOD("pairingReply", pairing_reply), METHOD("pairingCancel", pairing_cancel),
+        METHOD("pairingClose", pairing_close),
         METHOD("startQueuedDiscovery", start_queued_discovery), METHOD("nextQueuedDiscovery", next_queued_discovery),
         METHOD("closeQueuedDiscovery", close_queued_discovery),
         METHOD("openToken", open_token), METHOD("cancelOpen", cancel_open),
