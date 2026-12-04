@@ -6,7 +6,9 @@ mod fixture;
 use allblue_ble::{
     backend::LinuxBluezBackend, Advertisement, BleBackend, ScanSink, Uuid, WritePropertyMode,
 };
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink};
+use allblue_core::{
+    ConnectionState, DisconnectKind, DisconnectReason, Error, ErrorCode, InboundSink,
+};
 use fixture::{Device, Fixture, TestResult, ADDRESS, DEVICE};
 use rustix::net::{recv, send, RecvFlags, SendFlags};
 use std::sync::{atomic::Ordering, mpsc, Arc};
@@ -142,7 +144,7 @@ fn fallback_keeps_first_notification_and_selects_write_type() -> TestResult {
 
 struct Sink {
     ready: mpsc::Sender<()>,
-    lost: mpsc::Sender<()>,
+    lost: mpsc::Sender<DisconnectKind>,
 }
 impl InboundSink for Sink {
     fn push_data(&self, _: &[u8]) {}
@@ -150,10 +152,9 @@ impl InboundSink for Sink {
     fn notify_write_ready(&self) {
         let _ = self.ready.send(());
     }
-    fn notify_state_changed(&self, state: ConnectionState) {
-        if state == ConnectionState::Disconnected {
-            let _ = self.lost.send(());
-        }
+    fn notify_state_changed(&self, _: ConnectionState) {}
+    fn disconnect(&self, reason: DisconnectReason) {
+        let _ = self.lost.send(reason.kind);
     }
     fn report_error(&self, _: Error) {}
 }
@@ -231,7 +232,10 @@ fn acquired_sockets_preserve_packets_and_wake_on_space_and_disconnect() -> TestR
         Err(mpsc::RecvTimeoutError::Timeout)
     ));
     f.property(DEVICE, "org.bluez.Device1", "Connected", Value::from(false))?;
-    lost_rx.recv_timeout(WAIT)?;
+    assert_eq!(
+        lost_rx.recv_timeout(WAIT)?,
+        DisconnectKind::BluetoothLinkLost
+    );
     assert_eq!(
         result
             .recv_timeout(WAIT)?
