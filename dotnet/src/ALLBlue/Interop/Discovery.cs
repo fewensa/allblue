@@ -63,13 +63,14 @@ internal static unsafe class Discovery
         finally { Native.DevicesFree(list, count); }
     }
 
-    internal static SafeDiscovererHandle Start(Transport transport, DiscoveryEvents events, ClassicDiscoveryOptions? options = null)
+    internal static SafeDiscovererHandle Start(Transport transport, DiscoveryEvents events, ClassicDiscoveryOptions? options = null, bool interactive = false)
     {
         var handle = new SafeDiscovererHandle(events);
         try
         {
             nint discoverer;
-            Errors.Check(options is null ? Native.Discover(transport, 0, &DiscoveryEvents.Received, handle.Context, out discoverer)
+            Errors.Check(options is null ? Native.DiscoverWithOptions(transport, (byte)(interactive ? 1 : 0), 0,
+                    &DiscoveryEvents.Received, handle.Context, out discoverer)
                 : Native.DiscoverClassic((byte)(options.IncludeCached ? 1 : 0), &DiscoveryEvents.Complete, 0,
                     &DiscoveryEvents.Received, handle.Context, out discoverer));
             handle.Attach(discoverer);
@@ -77,4 +78,12 @@ internal static unsafe class Discovery
         }
         catch { handle.Failed(); throw; }
     }
+}
+
+internal static unsafe partial class Native
+{
+    [LibraryImport("allblue", EntryPoint = "allblue_discover_with_options")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int DiscoverWithOptions(Transport transport, byte interactive, nint filter,
+        delegate* unmanaged[Cdecl]<DeviceInfo*, nint, void> onDevice, nint context, out nint discoverer);
 }

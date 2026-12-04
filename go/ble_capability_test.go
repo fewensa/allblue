@@ -84,6 +84,21 @@ func TestBluezBLEConsumer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ch.Close()
+	for _, response := range []bool{true, false} {
+		submitted := 0
+		report, err := ch.WriteReport([]byte("T"), func() { submitted++ }, ab.WriteOptions{
+			Mode: ab.WriteSinglePacket, CharacteristicUUID: "ff02", WithResponse: &response,
+		})
+		level := ab.WriteOSAccepted
+		calls := 1
+		if response {
+			level = ab.WritePeerAcknowledged
+			calls = 0
+		}
+		if err != nil || report.Confirmation != level || report.ConfirmedBytes != 1 || submitted != calls {
+			t.Fatalf("targeted report %+v, callback count %d, error %v", report, submitted, err)
+		}
+	}
 	b, ok := ch.BLE()
 	if !ok {
 		t.Fatal("expected BLE capability")

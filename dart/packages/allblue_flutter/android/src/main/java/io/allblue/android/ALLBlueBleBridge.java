@@ -287,6 +287,10 @@ public final class ALLBlueBleBridge {
     }
 
     /** Enqueues a GATT characteristic write through the single-in-flight queue. */
+    static BleGattSession session(long handle) {
+        return ACTIVE_SESSIONS.get(handle);
+    }
+
     public static String writeCharacteristic(
             long nativeConnHandle,
             String serviceUuid,

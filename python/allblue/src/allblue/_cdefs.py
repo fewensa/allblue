@@ -473,6 +473,21 @@ allblue_status_t allblue_open_with_options(const allblue_endpoint_t *endpoint, c
 """)
 
 ffi.cdef("""
+typedef struct allblue_access_request_t {
+    uint32_t struct_size;
+    int32_t operation, transport;
+    const allblue_endpoint_t *endpoint;
+    const allblue_open_control_t *control;
+} allblue_access_request_t;
+typedef struct allblue_access_result_t allblue_access_result_t;
+allblue_status_t allblue_request_access(const allblue_access_request_t *, allblue_access_result_t **);
+allblue_status_t allblue_access_status(const allblue_access_request_t *, allblue_access_result_t **);
+int32_t allblue_access_result_status(const allblue_access_result_t *);
+const allblue_endpoint_t *allblue_access_result_endpoint(const allblue_access_result_t *);
+void allblue_access_result_free(allblue_access_result_t *);
+allblue_status_t allblue_discover_with_options(int32_t transport, uint8_t interactive,
+    allblue_device_filter_fn filter, allblue_discover_fn callback, void *ctx, allblue_discoverer_t **out);
+
 typedef struct allblue_custom_write_t {
   uint32_t struct_size;
   void *context;

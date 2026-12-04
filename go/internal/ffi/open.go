@@ -46,14 +46,29 @@ func fd(v *int32) C.int32_t {
 }
 
 func Open(ep model.Endpoint, timeout uint32, control *OpenControl, interactive bool) (*Channel, error) {
+	var raw *C.allblue_channel_t
+	flow, err := withEndpoint(ep, timeout, func(kind int, typed unsafe.Pointer) C.allblue_status_t {
+		return control.open(kind, typed, interactive, &raw)
+	})
+	if err != nil {
+		if flow != 0 {
+			flow.Delete()
+		}
+		return nil, err
+	}
+	return &Channel{ptr: raw, flow: flow}, nil
+}
+
+type nativeEndpointCall func(kind int, typed unsafe.Pointer) C.allblue_status_t
+
+func withEndpoint(ep model.Endpoint, timeout uint32, apply nativeEndpointCall) (cgo.Handle, error) {
 	var s stringsArg
 	defer s.free()
-	var raw *C.allblue_channel_t
 	var flowHandle cgo.Handle
 	var run func() C.allblue_status_t
 	switch e := ep.(type) {
 	case model.TcpEndpoint, model.UdpEndpoint:
-		return openNet(ep, timeout, control, interactive)
+		return 0, withNetEndpoint(ep, timeout, apply)
 	case model.BleEndpoint:
 		o := C.allblue_ble_open_opts_t{
 			struct_size:             C.sizeof_allblue_ble_open_opts_t,
@@ -71,12 +86,12 @@ func Open(ep model.Endpoint, timeout uint32, control *OpenControl, interactive b
 			connect_timeout_ms:      C.uint32_t(timeout),
 		}
 		if err := bleOptions(&o, e, &s); err != nil {
-			return nil, err
+			return 0, err
 		}
 		defer C.free(unsafe.Pointer(o.profile_candidates))
 		if f := e.CustomFlow; f != nil {
 			if f.ParsePacket == nil {
-				return nil, model.ErrInvalidArg
+				return 0, model.ErrInvalidArg
 			}
 			flowHandle = cgo.NewHandle(f.ParsePacket)
 			p := (*C.allblue_custom_flow_t)(C.malloc(C.sizeof_allblue_custom_flow_t))
@@ -84,10 +99,10 @@ func Open(ep model.Endpoint, timeout uint32, control *OpenControl, interactive b
 			*p = C.flow_config(C.uint32_t(f.InitialCredits), C.uint32_t(f.InitialMTU), C.uintptr_t(flowHandle))
 			o.custom_flow = p
 		}
-		run = func() C.allblue_status_t { return control.open(1, unsafe.Pointer(&o), interactive, &raw) }
+		run = func() C.allblue_status_t { return apply(1, unsafe.Pointer(&o)) }
 	case model.ClassicOptions:
 		if e.RFCOMMChannel > 30 {
-			return nil, model.ErrInvalidArg
+			return 0, model.ErrInvalidArg
 		}
 		capacity := e.ReadBufferCapacity
 		if capacity == 0 {
@@ -106,7 +121,7 @@ func Open(ep model.Endpoint, timeout uint32, control *OpenControl, interactive b
 		if e.Secure {
 			o.secure = 1
 		}
-		run = func() C.allblue_status_t { return control.open(2, unsafe.Pointer(&o), interactive, &raw) }
+		run = func() C.allblue_status_t { return apply(2, unsafe.Pointer(&o)) }
 	case usb.Endpoint:
 		o := C.allblue_usb_open_opts_t{
 			struct_size:           C.sizeof_allblue_usb_open_opts_t,
@@ -143,7 +158,7 @@ func Open(ep model.Endpoint, timeout uint32, control *OpenControl, interactive b
 		if o.out_endpoint == 0 {
 			o.out_endpoint = -1
 		}
-		run = func() C.allblue_status_t { return control.open(3, unsafe.Pointer(&o), interactive, &raw) }
+		run = func() C.allblue_status_t { return apply(3, unsafe.Pointer(&o)) }
 	case serial.Endpoint:
 		o := C.allblue_serial_open_opts_t{
 			struct_size:   C.sizeof_allblue_serial_open_opts_t,
@@ -158,19 +173,13 @@ func Open(ep model.Endpoint, timeout uint32, control *OpenControl, interactive b
 			vid:           C.uint16_t(e.VID),
 			pid:           C.uint16_t(e.PID),
 		}
-		run = func() C.allblue_status_t { return control.open(4, unsafe.Pointer(&o), interactive, &raw) }
+		run = func() C.allblue_status_t { return apply(4, unsafe.Pointer(&o)) }
 	default:
-		return nil, model.ErrInvalidArg
+		return 0, model.ErrInvalidArg
 	}
 	err := s.err
 	if err == nil {
 		err = call(run)
 	}
-	if err != nil {
-		if flowHandle != 0 {
-			flowHandle.Delete()
-		}
-		return nil, err
-	}
-	return &Channel{ptr: raw, flow: flowHandle}, nil
+	return flowHandle, err
 }
