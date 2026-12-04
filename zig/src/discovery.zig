@@ -70,12 +70,16 @@ pub const ALLBlue = struct {
     }
 
     pub fn discover(transport: Transport, ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueDevice) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void) errors.Error!DiscoverSubscription {
-        return discoverWithOptions(transport, .{}, ctx, filter, on_device);
+        return startDiscovery(transport, false, false, ctx, filter, on_device);
     }
 
     pub const DiscoverOptions = struct { interactive: bool = false };
 
     pub fn discoverWithOptions(transport: Transport, options: DiscoverOptions, ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueDevice) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void) errors.Error!DiscoverSubscription {
+        return startDiscovery(transport, true, options.interactive, ctx, filter, on_device);
+    }
+
+    fn startDiscovery(transport: Transport, comptime use_options: bool, interactive: bool, ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueDevice) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void) errors.Error!DiscoverSubscription {
         const Callback = struct {
             fn accept(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.c) u8 {
                 return @intFromBool(filter.?(@ptrCast(@alignCast(user)), ALLBlueDevice.borrowed(@ptrCast(raw))));
@@ -85,7 +89,12 @@ pub const ALLBlue = struct {
             }
         };
         var handle: ?*c.allblue_discoverer_t = null;
-        try errors.check(c.allblue_discover_with_options(@intFromEnum(transport), @intFromBool(options.interactive), if (filter != null) Callback.accept else null, Callback.found, @constCast(ctx), &handle));
+        const accept = if (filter != null) Callback.accept else null;
+        const status = if (use_options)
+            c.allblue_discover_with_options(@intFromEnum(transport), @intFromBool(interactive), accept, Callback.found, @constCast(ctx), &handle)
+        else
+            c.allblue_discover(@intFromEnum(transport), accept, Callback.found, @constCast(ctx), &handle);
+        try errors.check(status);
         return .{ .raw = handle };
     }
 };
