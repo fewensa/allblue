@@ -277,3 +277,19 @@ pub(super) fn prepare(
     };
     Ok(status(result.Status().map_err(os)?))
 }
+
+#[cfg(test)]
+#[test]
+fn pairing_outcomes_distinguish_refusal_cancellation_and_timeout() {
+    use DevicePairingResultStatus as R;
+    for (outcome, expected) in [
+        (R::AlreadyPaired, AccessStatus::Ready),
+        (R::Paired, AccessStatus::Ready),
+        (R::AuthenticationTimeout, AccessStatus::Timeout),
+        (R::PairingCanceled, AccessStatus::Cancelled),
+        (R::RejectedByHandler, AccessStatus::Denied),
+        (R::NoSupportedProfiles, AccessStatus::Unsupported),
+    ] {
+        assert_eq!(status(outcome), expected);
+    }
+}

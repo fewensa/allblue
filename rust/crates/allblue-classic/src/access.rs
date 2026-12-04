@@ -43,7 +43,15 @@ pub fn prepare(
             "Classic access requires a target endpoint",
         ));
     }
-    let status = platform(operation, endpoint, interactive, remaining, handler)
+    let bounded = || {
+        let duration = remaining()?;
+        if duration.is_zero() {
+            return Err(Error::timeout());
+        }
+        Ok(duration)
+    };
+    let status = bounded()
+        .and_then(|_| platform(operation, endpoint, interactive, &bounded, handler))
         .or_else(|e| AccessStatus::from_host_error(e, interactive))?;
     Ok((status, None))
 }
@@ -72,7 +80,18 @@ fn platform(
     )
 }
 
-#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
+#[cfg(target_vendor = "apple")]
+mod apple;
+#[cfg(target_vendor = "apple")]
+use apple::prepare as platform;
+#[cfg(target_os = "macos")]
+mod macos_pair;
+#[cfg(not(any(
+    target_vendor = "apple",
+    windows,
+    target_os = "linux",
+    target_os = "android"
+)))]
 fn platform(
     _: AccessOperation,
     _: Option<&ClassicEndpoint>,

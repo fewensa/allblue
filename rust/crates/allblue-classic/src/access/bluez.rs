@@ -185,3 +185,7 @@ pub(super) fn on_bus(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/bluez_pairing.rs"]
+mod tests;
