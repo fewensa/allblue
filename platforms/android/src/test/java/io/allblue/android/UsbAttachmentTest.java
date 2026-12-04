@@ -18,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import android.hardware.usb.UsbDevice;
@@ -101,6 +102,43 @@ public class UsbAttachmentTest {
         assertEquals(-2, ALLBlueUsbBridge.access(id, false, 0));
         assertEquals(-2, ALLBlueUsbBridge.openSelected(id));
         assertEquals(-3, ALLBlueUsbBridge.access(other, false, 0));
+    }
+
+    @Test public void cancelledGrantWakesAndCannotAnswerRetry() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        ALLBlueAndroidHost.initialize(app);
+        PermissionManager host = (PermissionManager) shadowOf((UsbManager) app.getSystemService(Context.USB_SERVICE));
+        UsbDevice first = device("/dev/bus/usb/001/001");
+        host.addOrUpdateUsbDevice(first, false);
+        String id = ALLBlueUsbBridge.snapshot()[1];
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        AtomicInteger control = new AtomicInteger(0);
+        try {
+            Future<Integer> waiting = worker.submit(() -> ALLBlueUsbBridge.access(id, true, 30000, control::get));
+            PendingIntent stale = host.requests.poll(3, TimeUnit.SECONDS);
+            assertNotNull(stale);
+            control.set(-11);
+            assertEquals(Integer.valueOf(-11), waiting.get(2, TimeUnit.SECONDS));
+            assertEquals(-3, ALLBlueUsbBridge.openSelected(id));
+
+            control.set(-4);
+            assertEquals(Integer.valueOf(-4), worker.submit(() ->
+                    ALLBlueUsbBridge.access(id, true, 30000, control::get)).get(2, TimeUnit.SECONDS));
+            assertTrue(host.requests.isEmpty());
+
+            control.set(0);
+            Future<Integer> retry = worker.submit(() -> ALLBlueUsbBridge.access(id, true, 30000, control::get));
+            PendingIntent fresh = host.requests.poll(3, TimeUnit.SECONDS);
+            assertNotNull(fresh);
+            assertThrows(PendingIntent.CanceledException.class, () -> stale.send());
+            host.addOrUpdateUsbDevice(first, true);
+            fresh.send(app, 0, new Intent().putExtra(UsbManager.EXTRA_DEVICE, first)
+                    .putExtra(UsbManager.EXTRA_PERMISSION_GRANTED, true));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(Integer.valueOf(0), retry.get(2, TimeUnit.SECONDS));
+        } finally {
+            worker.shutdownNow();
+        }
     }
 
     @Test public void concurrentRequestsUseTheirOwnReplyAndRejectDetachedAttachments() throws Exception {

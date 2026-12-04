@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../hid_exception.dart';
 import '../hid_info.dart';
+import '../hid_open_retry.dart';
 import '../hid_runtime.dart';
 import 'web_hid_driver.dart';
 
@@ -173,6 +174,7 @@ final class _BrowserWebHidHost implements WebHidHostAdapter {
       if (listener != null) {
         hid.removeEventListener('connect', listener);
       }
+      unawaited(controller.close());
     };
     return controller.stream;
   }
@@ -193,6 +195,54 @@ final class _BrowserWebHidHost implements WebHidHostAdapter {
   }
 }
 
+@JS('WeakSet')
+extension type _Opening._(JSObject _) implements JSObject {
+  external factory _Opening();
+  external bool has(JSObject target);
+  external void add(JSObject target);
+  external bool delete(JSObject target);
+}
+
+final _opening = _Opening();
+
+Future<void> _acquire(_JsHidDevice device) async {
+  Future<void> attempt() async {
+    Object? failure;
+    final promise = device.open();
+    await _FeaturePromise(promise).onRejected(((JSAny? reason) {
+      if (reason.instanceOfString('DOMException') || reason.instanceOfString('Error')) {
+        final e = _DomException(reason as JSObject);
+        failure = switch (e.name) {
+          'BusyError' => TransientHidOpenFailure(ALLBlueHidBusyException(e.message)),
+          'TimeoutError' => TransientHidOpenFailure(ALLBlueHidTimeoutException(e.message)),
+          'InvalidStateError' => ALLBlueHidBusyException(e.message),
+          'NetworkError' => ALLBlueHidDisconnectedException(e.message),
+          'NotFoundError' => ALLBlueHidNotFoundException(e.message),
+          'AbortError' => ALLBlueHidCancelledException(e.message),
+          'SecurityError' || 'NotAllowedError' => ALLBlueHidPermissionException(e.message),
+          'NotSupportedError' => ALLBlueHidUnsupportedException(e.message),
+          'RangeError' || 'TypeError' || 'SyntaxError' => ALLBlueHidInvalidArgException(e.message),
+          'DataError' => ALLBlueHidPacketTooBigException(e.message),
+          _ => ALLBlueHidIoException(e.message),
+        };
+      } else {
+        failure = const ALLBlueHidIoException('WebHID acquisition failed');
+      }
+      return null;
+    }).toJS).toDart;
+    final error = failure;
+    if (error != null) throw error;
+  }
+
+  final scope = HidHostOpenScope.current;
+  if (scope != null) return scope.acquire(attempt);
+  try {
+    await attempt();
+  } on TransientHidOpenFailure catch (failure) {
+    throw failure.cause;
+  }
+}
+
 final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter {
   _BrowserWebHidDeviceAdapter(this._device);
 
@@ -203,8 +253,22 @@ final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter {
 
   @override
   Future<void> open() async {
-    if (!_device.opened) {
-      await webHidFeatureResult(_device.open());
+    final scope = HidHostOpenScope.current;
+    scope?.check();
+    if (_opening.has(_device)) throw const ALLBlueHidBusyException('HID device open is settling');
+    _opening.add(_device);
+    try {
+      if (!_device.opened) {
+        await _acquire(_device);
+        try {
+          scope?.check();
+        } on ALLBlueHidException {
+          await webHidFeatureResult(_device.close());
+          rethrow;
+        }
+      }
+    } finally {
+      _opening.delete(_device);
     }
     void onInput(_JsHidInputReportEvent event) {
       if (!_inputController.isClosed) {

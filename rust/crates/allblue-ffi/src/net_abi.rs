@@ -64,7 +64,8 @@ pub struct allblue_net_candidate_t {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct allblue_udp_probe_t {
-    /// 0 = directed broadcast, 1 = global broadcast, 2 = multicast, 3 = unicast.
+    /// 0 = interface broadcast, 1 = global broadcast, 2 = multicast, 3 = unicast,
+    /// 4 = directed broadcast, 5 = host sweep. For 4 and 5, host is an explicit IPv4 CIDR.
     pub target: i32,
     pub host: *const c_char,
     pub port: u16,
@@ -73,6 +74,16 @@ pub struct allblue_udp_probe_t {
     pub payload: *const u8,
     pub payload_len: usize,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct allblue_udp_schedule_t {
+    pub start_after_ms: u32,
+    /// Required for target 5, in the range 1 through 254.
+    pub max_hosts: u16,
+}
+pub type allblue_net_filter_fn =
+    Option<extern "C" fn(*const allblue_net_detail_t, *mut c_void) -> u8>;
+pub type allblue_net_finished_fn = Option<extern "C" fn(i32, *const c_char, *mut c_void)>;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct allblue_net_discovery_options_t {
@@ -88,6 +99,15 @@ pub struct allblue_net_discovery_options_t {
     pub mdns_destination: *const c_char,
     /// Zero deduplicates responses. Set to one to receive identical UDP beacons.
     pub repeat_responses: u8,
+    /// Optional parallel array with udp_probe_count entries. Legacy probe stride stays unchanged.
+    pub udp_schedules: *const allblue_udp_schedule_t,
+    /// Called before on_device. Only accepted UDP probes affect stop-on-first-match.
+    pub filter: allblue_net_filter_fn,
+    /// Natural completion (status 0) or observed asynchronous error. Message borrowed during callback.
+    pub on_finished: allblue_net_finished_fn,
+    pub stop_udp_on_first_match: u8,
+    /// Set when the language filters later, then call allblue_net_accept_udp after a match.
+    pub defer_udp_match: u8,
 }
 #[repr(C)]
 pub struct allblue_txt_record_t {
@@ -167,3 +187,14 @@ pub struct allblue_wifi_radio_t {
     pub seen_timestamp_ms: u64,
     pub has_timestamp: u8,
 }
+
+/// One up IPv4 interface address; multiple addresses on one interface yield multiple rows.
+#[repr(C)]
+pub struct allblue_net_interface_t {
+    pub bind: allblue_network_binding_t,
+    pub prefix_len: u8,
+    /// 0 unknown, 1 Wi-Fi, 2 Ethernet, 3 cellular, 4 loopback, 5 tunnel.
+    pub kind: i32,
+}
+pub type allblue_net_interface_fn =
+    Option<extern "C" fn(*const allblue_net_interface_t, *mut c_void)>;

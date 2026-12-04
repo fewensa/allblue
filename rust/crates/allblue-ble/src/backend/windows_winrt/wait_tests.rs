@@ -181,7 +181,7 @@ impl BleConnection for TestConnection {
             .map(|count| count as usize)
     }
     fn close(&self) -> Result<()> {
-        self.link.disconnect();
+        self.link.disconnect(DisconnectKind::LocalClose);
         lock(&self.notification).take();
         Ok(())
     }

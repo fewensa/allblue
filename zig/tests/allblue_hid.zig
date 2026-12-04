@@ -102,3 +102,34 @@ test "native HID snapshot and missing device error" {
     const empty = std.mem.zeroInit(hid.ALLBlueHidInfo, .{ .id = "" });
     try t.expectError(error.NotFound, hid.ALLBlueHidDevice.open(empty));
 }
+
+test "arrival monitors share activity until the last release" {
+    const Device = hid.ALLBlueHidDevice;
+    const state = try Device.watchDiscoveryState();
+    defer state.deinit();
+    try t.expectEqual(@as(?bool, false), try state.next(false));
+    const Ignore = struct {
+        fn arrival(_: *u8, _: hid.ALLBlueHidInfo) void {}
+    };
+    var ctx: u8 = 0;
+    var first = try Device.discover(&ctx, null, Ignore.arrival);
+    defer first.cancel();
+    var second = try Device.discover(&ctx, null, Ignore.arrival);
+    defer second.cancel();
+    try t.expectEqual(@as(?bool, true), try state.next(false));
+    first.cancel();
+    try t.expect(try Device.isDiscovering());
+    try t.expectEqual(@as(?bool, null), try state.next(false));
+    second.cancel();
+    var timer = try std.time.Timer.start();
+    while (true) {
+        if (try state.next(false)) |active| {
+            try t.expect(!active);
+            break;
+        }
+        try t.expect(timer.read() < 3 * std.time.ns_per_s);
+        std.Thread.sleep(std.time.ns_per_ms);
+    }
+    state.stop();
+    try t.expectEqual(@as(?bool, null), try state.next(true));
+}

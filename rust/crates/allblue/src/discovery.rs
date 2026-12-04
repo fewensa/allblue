@@ -189,7 +189,7 @@ pub(crate) fn request_with_access(
             native::scan(source, sink)
         }),
         #[cfg(feature = "net")]
-        DiscoveryRequest::Net(cfg) => watch(Transport::Net, filter, |_, sink| {
+        DiscoveryRequest::Net(cfg) => watch(Transport::Net, None, |_, sink| {
             crate::ALLBlue::access_with_control(
                 crate::AccessRequest::discover(Transport::Net),
                 interactive,
@@ -197,7 +197,11 @@ pub(crate) fn request_with_access(
             )?
             .status
             .require(interactive)?;
-            crate::net::NetDiscoveryProvider::start(cfg.clone(), sink)
+            crate::net::NetDiscoveryProvider::start_filtered(
+                cfg.clone(),
+                sink,
+                filter.as_ref().map(|f| f.0.clone()),
+            )
         }),
     }
 }

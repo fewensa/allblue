@@ -78,7 +78,7 @@ fn access_with(
 ) -> Result<()> {
     if let Some(fd) = ep.android_fd {
         return if fd >= 0 {
-            Ok(())
+            allblue_usb::backend::android_fd::duplicate_descriptor(fd).map(drop)
         } else {
             Err(Error::new(
                 ErrorCode::InvalidArg,
@@ -136,9 +136,26 @@ mod android {
             |usb| android_host::access(usb, interactive, timeout),
         )
     }
+
+    /// Use the caller's deadline and cancellation token while preparing this interface.
+    pub fn access_with_control(
+        ep: &SerialEndpoint,
+        interactive: bool,
+        timeout: Duration,
+        control: &allblue_core::OpenControl,
+    ) -> Result<()> {
+        control.remaining()?;
+        let result = access_with(
+            ep,
+            || AndroidUsbBackend.devices(),
+            |usb| android_host::access_with_control(usb, interactive, timeout, control),
+        );
+        control.remaining()?;
+        result
+    }
 }
 #[cfg(target_os = "android")]
-pub use android::access;
+pub use android::{access, access_with_control};
 #[cfg(target_os = "android")]
 pub(crate) use android::{list, target, watch};
 
@@ -213,7 +230,8 @@ mod tests {
     }
 
     #[test]
-    fn grant_and_open_select_the_same_attachment_and_interface() -> Result<()> {
+    fn grant_and_open_select_the_same_attachment_and_interface(
+    ) -> std::result::Result<(), Box<dyn std::error::Error>> {
         let a = device("a", 0x0403, 0x6010, &[(0, 0, 255, 0, 2), (1, 1, 255, 0, 2)]);
         let b = device("b", 0x0403, 0x6010, &[(1, 1, 255, 0, 2)]);
         let ep = ports(a.clone())[1].0.to_endpoint()?;
@@ -250,13 +268,23 @@ mod tests {
         );
         let mut tty = SerialEndpoint::new("/dev/pts/2");
         assert!(!is_host_endpoint(&tty));
-        tty.android_fd = Some(7);
+        use std::os::fd::AsRawFd;
+        let file = std::fs::File::open("/dev/null")?;
+        tty.android_fd = Some(file.as_raw_fd());
         assert!(is_host_endpoint(&tty));
         access_with(
             &tty,
             || panic!("unexpected snapshot"),
             |_| panic!("unexpected grant"),
         )?;
+        assert!(file.metadata().is_ok());
+        tty.android_fd = Some(i32::MAX);
+        assert!(access_with(
+            &tty,
+            || panic!("unexpected snapshot"),
+            |_| panic!("unexpected grant"),
+        )
+        .is_err());
         Ok(())
     }
 }
