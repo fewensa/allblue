@@ -7,6 +7,7 @@ public final class NetNative {
     public interface Listener {
         void receive(byte[][] fields, long[] numbers, byte[] response, byte[][] keys, byte[][] values);
     }
+    public static native void channelNetInfo(long channel, Listener listener);
     public static long openTcp(byte[] host, int port, long timeout, boolean noDelay,
         boolean keepalive, int idle, int interval, int retries, int receive, int send,
         byte[] name, long index, byte[] localIp, long handle) {

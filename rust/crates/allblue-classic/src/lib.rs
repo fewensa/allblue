@@ -1,3 +1,5 @@
+pub mod access;
+pub mod accessory;
 pub mod backend;
 pub mod config;
 pub mod discovery;

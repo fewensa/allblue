@@ -322,8 +322,7 @@ extension type _JsUsbInTransferResult._(JSObject _) implements JSObject {
 }
 
 ALLBlueDevice _toUsbDevice(_JsUsbDevice dev) {
-  final id = 'webusb:${dev.vendorId.toRadixString(16)}:'
-      '${dev.productId.toRadixString(16)}:${dev.serialNumber ?? ''}';
+  final id = browserUsbId(dev);
   return ALLBlueDevice(
     id: id,
     name: dev.productName,
@@ -374,70 +373,69 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
         usb.removeEventListener('connect', listener!);
         listener = null;
       }
+      unawaited(controller.close());
     };
     return controller.stream;
   }
 
   @override
   Future<UsbWebDeviceAdapter> openDevice(UsbEndpoint endpoint) async {
-    final usb = _requireUsb();
-    final list = (await usb.getDevices().toALLBlueFuture).toDart;
-    _JsUsbDevice? match;
-    for (final dev in list) {
-      if (dev.vendorId == endpoint.vid &&
-          dev.productId == endpoint.pid &&
-          (endpoint.serialNumber == null ||
-              dev.serialNumber == endpoint.serialNumber)) {
-        match = dev;
-        break;
+    final device = _JsUsbDevice._(await browserOpenHandle(endpoint));
+    return withSelectedWebDevice(device, () async {
+      final openedHere = !device.opened;
+      if (openedHere) {
+        await acquireWebDevice(() => device.open(), timeout: endpoint.openTimeout);
       }
-    }
-    if (match == null) {
-      throw ALLBlueNotFoundException(
-        'WebUSB device not found (VID=0x${endpoint.vid.toRadixString(16)}, '
-        'PID=0x${endpoint.pid.toRadixString(16)})',
-      );
-    }
-    if (!match.opened) {
-      await match.open().toALLBlueFuture;
-    }
-    if (match.configuration == null) {
-      await match.selectConfiguration(1).toALLBlueFuture;
-    }
-    final ifaceNum = endpoint.interfaceNumber ?? 0;
-    await match.claimInterface(ifaceNum).toALLBlueFuture;
+      final ifaceNum = endpoint.interfaceNumber ?? 0;
+      var claimed = false;
+      try {
+        HostOpenScope.current?.check();
+        if (device.configuration == null) {
+          await device.selectConfiguration(1).toALLBlueFuture;
+        }
+        await device.claimInterface(ifaceNum).toALLBlueFuture;
+        claimed = true;
 
-    var inEp = endpoint.inEndpoint ?? 0;
-    var outEp = endpoint.outEndpoint ?? 0;
-    var maxPacket = 64;
-    final cfg = match.configuration;
-    if (cfg != null) {
-      for (final iface in cfg.interfaces.toDart) {
-        if (iface.interfaceNumber == ifaceNum) {
-          for (final ep in iface.alternate.endpoints.toDart) {
-            if (ep.type == 'bulk') {
-              if (ep.direction == 'in' && inEp == 0) {
-                inEp = ep.endpointNumber;
-              } else if (ep.direction == 'out' && outEp == 0) {
-                outEp = ep.endpointNumber;
-                if (ep.packetSize > 0) {
-                  maxPacket = ep.packetSize;
+        var inEp = endpoint.inEndpoint ?? 0;
+        var outEp = endpoint.outEndpoint ?? 0;
+        var maxPacket = 64;
+        final cfg = device.configuration;
+        if (cfg != null) {
+          for (final iface in cfg.interfaces.toDart) {
+            if (iface.interfaceNumber == ifaceNum) {
+              for (final ep in iface.alternate.endpoints.toDart) {
+                if (ep.type == 'bulk') {
+                  if (ep.direction == 'in' && inEp == 0) {
+                    inEp = ep.endpointNumber;
+                  } else if (ep.direction == 'out' && outEp == 0) {
+                    outEp = ep.endpointNumber;
+                    if (ep.packetSize > 0) {
+                      maxPacket = ep.packetSize;
+                    }
+                  }
                 }
               }
             }
           }
         }
+        final adapter = _BrowserUsbDeviceAdapter(
+          device: device,
+          interfaceNumber: ifaceNum,
+          inEndpoint: inEp,
+          outEndpoint: outEp,
+          maxPacketSize: maxPacket,
+        );
+        adapter.startReadLoop();
+        return adapter;
+      } catch (_) {
+        try {
+          if (claimed) await device.releaseInterface(ifaceNum).toALLBlueFuture;
+        } finally {
+          if (openedHere) await device.close().toALLBlueFuture;
+        }
+        rethrow;
       }
-    }
-    final adapter = _BrowserUsbDeviceAdapter(
-      device: match,
-      interfaceNumber: ifaceNum,
-      inEndpoint: inEp,
-      outEndpoint: outEp,
-      maxPacketSize: maxPacket,
-    );
-    adapter.startReadLoop();
-    return adapter;
+    });
   }
 }
 

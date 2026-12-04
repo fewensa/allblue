@@ -27,6 +27,12 @@ pub const Mtu = struct {
 
 pub const ProfileUuid = struct {
     bytes: [37]u8,
+    pub fn init(text: []const u8) errors.Error!ProfileUuid {
+        if (text.len == 0 or text.len > 36 or std.mem.indexOfScalar(u8, text, 0) != null) return error.InvalidArg;
+        var id = ProfileUuid{ .bytes = [_]u8{0} ** 37 };
+        @memcpy(id.bytes[0..text.len], text);
+        return id;
+    }
     pub fn slice(self: *const ProfileUuid) []const u8 {
         return std.mem.sliceTo(&self.bytes, 0);
     }

@@ -76,3 +76,14 @@ void net_point(const allblue_wifi_access_point_t *point, void *ctx) {
     radio_numbers(nums + 1, radio);
     deliver(s->env, s->listener, fields, 2, nums, 5, NULL);
 }
+
+void NET(channelNetInfo)(JNIEnv *env, jclass type, jlong token, jobject listener) {
+    if (!core.channel_net_info) return;
+    allblue_net_info_t info = {0};
+    channel *ch = HANDLE(channel, token);
+    if (!check(env, core.channel_net_info(ch->handle, &info), 0)) return;
+    const char *fields[] = {info.local_ip[0] ? info.local_ip : NULL,
+                            info.remote_ip[0] ? info.remote_ip : NULL};
+    jlong numbers[] = {info.local_port, info.remote_port, info.local_scope_id, info.remote_scope_id};
+    deliver(env, listener, fields, 2, numbers, 4, NULL);
+}

@@ -59,7 +59,12 @@ final class Desktop {
         switch (transport) {
             case BLE: detail = bleDetail(record); break;
             case CLASSIC: detail = new ClassicDetail(n[3] != 0, n[1], Arrays.asList(record.services)); break;
-            case USB: detail = new UsbDetail(n[4], n[5], n[6], t[2]); break;
+            case USB:
+                java.util.List<UsbInterfaceDescriptor> interfaces = new java.util.ArrayList<>();
+                for (int i = 8; i < n.length; i += 6)
+                    interfaces.add(new UsbInterfaceDescriptor(n[i], n[i+1], n[i+2], n[i+3], n[i+4], n[i+5]));
+                detail = new UsbDetail(n[4], n[5], n[6], t[2], t[3], interfaces);
+                break;
             case SERIAL: detail = new SerialDetail(t[3] == null ? t[0] : t[3], n[4], n[5], t[2]); break;
             default: throw new IllegalArgumentException("Unknown device transport");
         }

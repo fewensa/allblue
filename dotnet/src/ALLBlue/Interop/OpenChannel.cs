@@ -31,6 +31,7 @@ internal sealed unsafe partial class OpenChannel : IDisposable
         {
             switch (endpoint)
             {
+                case CustomEndpoint custom: channel = ExternalDriver.Open(custom); break;
                 case TcpEndpoint tcp: channel = OpenTcp(tcp); break;
                 case UdpEndpoint udp: channel = OpenUdp(udp); break;
                 case BleEndpoint b:
@@ -69,6 +70,8 @@ internal sealed unsafe partial class OpenChannel : IDisposable
             }
         }
         catch { if (context.IsAllocated) context.Free(); throw; }
-        return new ALLBlueChannel(new SafeChannelHandle(channel, context), endpoint is BleEndpoint);
+        var handle = new SafeChannelHandle(channel, context);
+        bool hasBle = endpoint is BleEndpoint or CustomEndpoint { Driver: ICustomGattDriver };
+        return new ALLBlueChannel(handle, hasBle) { NetInfo = endpoint is TcpEndpoint ? NetInfoReader.Snapshot(handle) : null };
     }
 }

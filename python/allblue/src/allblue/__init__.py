@@ -1,3 +1,6 @@
+from . import ble
+from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
+from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
 from .net_types import (
     NetProtocol,
     NetInfo,
@@ -30,6 +33,7 @@ from .net import (
     async_open_udp,
     async_discover_net,
 )
+from .channel_lifecycle import DisconnectKind, DisconnectReason, WriteConfirmation, WriteOutcome, WriteReport
 from .channel import (
     AsyncChannel,
     AsyncChannel as AsyncALLBlueChannel,
@@ -106,6 +110,9 @@ from .watcher import (
 )
 
 __all__ = [
+    "DisconnectKind", "DisconnectReason", "WriteConfirmation", "WriteOutcome", "WriteReport",
+    "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
+    "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",
     "NetInfo",
     "NetworkBinding",

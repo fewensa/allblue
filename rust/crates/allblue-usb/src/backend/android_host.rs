@@ -17,7 +17,73 @@ fn io(e: impl ToString) -> Error {
     Error::new(ErrorCode::Io, e.to_string())
 }
 
-extern "system" fn changed(_: *mut sys::JNIEnv, _: sys::jclass) {
+fn decode(row: &[String]) -> Result<ALLBlueDevice> {
+    let [id, vid, pid, name, serial, path, descriptors] = row else {
+        return Err(io("Invalid USB device record"));
+    };
+    let interfaces = descriptors
+        .split(';')
+        .filter(|s| !s.is_empty())
+        .map(parse_interface)
+        .collect::<Result<_>>()?;
+    Ok(device(
+        id.clone(),
+        Some(name.clone()),
+        UsbDetail {
+            vid: vid.parse().map_err(io)?,
+            pid: pid.parse().map_err(io)?,
+            serial_number: (!serial.is_empty()).then(|| serial.clone()),
+            interface_number: None,
+            device_name: Some(path.clone()),
+            interfaces,
+        },
+    ))
+}
+
+fn parse_interface(descriptor: &str) -> Result<crate::UsbInterfaceDescriptor> {
+    let fields = descriptor
+        .split(',')
+        .map(str::parse)
+        .collect::<std::result::Result<Vec<u8>, _>>()
+        .map_err(io)?;
+    let [number, alternate_setting, class_code, subclass_code, protocol_code, endpoint_count] =
+        fields[..]
+    else {
+        return Err(io("Invalid USB interface descriptor"));
+    };
+    Ok(crate::UsbInterfaceDescriptor {
+        number,
+        alternate_setting,
+        class_code,
+        subclass_code,
+        protocol_code,
+        endpoint_count,
+    })
+}
+
+extern "system" fn changed(
+    raw: *mut sys::JNIEnv,
+    _: sys::jclass,
+    kind: sys::jint,
+    row: sys::jobjectArray,
+) {
+    use crate::{UsbHotplugEvent, UsbHotplugKind::*};
+    let event = (|| {
+        let kind = match kind {
+            1 => Attached,
+            2 => PermissionGranted,
+            3 => Detached,
+            _ => return Err(io("Invalid Android USB event")),
+        };
+        // SAFETY: this registered static method receives the current thread environment
+        // and a live String[] for the duration of this call.
+        let row = unsafe { Env::from_raw(raw).strings(row) }.map_err(io)?;
+        Ok(UsbHotplugEvent {
+            kind,
+            device: decode(&row)?,
+        })
+    })();
+    crate::hotplug::publish(event);
     for (_, tx) in SCANS.lock().unwrap_or_else(|e| e.into_inner()).iter() {
         let _ = tx.try_send(());
     }
@@ -25,13 +91,13 @@ extern "system" fn changed(_: *mut sys::JNIEnv, _: sys::jclass) {
 
 pub fn register(env: &Env) -> Result<()> {
     let class = c"io/allblue/android/ALLBlueUsbBridge";
-    // SAFETY: devicesChanged is a static zero-argument native void method.
+    // SAFETY: devicesChanged is a static native void method taking an int and a String array.
     unsafe {
         env.register(
             class,
             &[sys::JNINativeMethod {
                 name: c"devicesChanged".as_ptr().cast_mut(),
-                signature: c"()V".as_ptr().cast_mut(),
+                signature: c"(I[Ljava/lang/String;)V".as_ptr().cast_mut(),
                 fnPtr: changed as *mut std::ffi::c_void,
             }],
         )
@@ -115,6 +181,25 @@ impl Drop for Scan {
     }
 }
 
+/// Claim the selected interface using an owned Android descriptor. The source
+/// UsbDeviceConnection remains live until open has duplicated its descriptor.
+pub fn open_device(
+    endpoint: &UsbEndpoint,
+    accept: impl Fn(u16, u16, &crate::backend::UsbInterface) -> bool,
+) -> Result<Device> {
+    let env = HOST.attach().map_err(io)?;
+    let name = env.string_arg(id(endpoint)?).map_err(io)?;
+    // SAFETY: method 2 takes String and returns a borrowed descriptor or error.
+    let Reply::Int(n) = (unsafe { env.invoke(2, &[name], Return::Int) }).map_err(io)? else {
+        return Err(io("Invalid USB open reply"));
+    };
+    let fd = checked(n)?;
+    let file = super::android_fd::duplicate_descriptor(fd);
+    // SAFETY: method 3 takes the FD retained by openSelected and returns void.
+    unsafe { env.invoke(3, &[sys::jvalue { i: fd }], Return::Void) }.map_err(io)?;
+    Device::open_file(file?, endpoint, &accept)
+}
+
 pub struct AndroidUsbBackend;
 impl UsbTransportBackend for AndroidUsbBackend {
     fn devices(&self) -> Result<Vec<ALLBlueDevice>> {
@@ -126,23 +211,11 @@ impl UsbTransportBackend for AndroidUsbBackend {
         };
         let (status, data) = rows.split_first().ok_or_else(|| io("Missing USB status"))?;
         checked(status.parse().map_err(io)?)?;
-        let rows = data.chunks_exact(5);
+        let rows = data.chunks_exact(7);
         if !rows.remainder().is_empty() {
             return Err(io("Truncated USB snapshot"));
         }
-        rows.map(|row| {
-            Ok(device(
-                row[0].clone(),
-                Some(row[3].clone()),
-                UsbDetail {
-                    vid: row[1].parse().map_err(io)?,
-                    pid: row[2].parse().map_err(io)?,
-                    serial_number: (!row[4].is_empty()).then(|| row[4].clone()),
-                    interface_number: None,
-                },
-            ))
-        })
-        .collect()
+        rows.map(decode).collect()
     }
 
     fn start_scan(&self, sink: Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>> {
@@ -189,19 +262,8 @@ impl UsbTransportBackend for AndroidUsbBackend {
         endpoint: &UsbEndpoint,
         sink: Arc<dyn InboundSink>,
     ) -> Result<Arc<dyn UsbConnection>> {
-        let env = HOST.attach().map_err(io)?;
-        let name = env.string_arg(id(endpoint)?).map_err(io)?;
-        // SAFETY: method 2 takes String and returns a borrowed descriptor or error.
-        let Reply::Int(n) = (unsafe { env.invoke(2, &[name], Return::Int) }).map_err(io)? else {
-            return Err(io("Invalid USB open reply"));
-        };
-        let fd = checked(n)?;
-        let mut ep = endpoint.clone();
-        ep.android_fd = Some(fd);
-        let device = Device::open(&ep, |_, _, _| true);
-        // SAFETY: method 3 takes the FD retained by openSelected and returns void.
-        unsafe { env.invoke(3, &[sys::jvalue { i: fd }], Return::Void) }.map_err(io)?;
-        let (stream, _) = device?.start(sink.clone(), move |data| sink.push_data(data))?;
+        let device = open_device(endpoint, |_, _, _| true)?;
+        let (stream, _) = device.start(sink.clone(), move |data| sink.push_data(data))?;
         Ok(stream)
     }
 }

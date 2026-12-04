@@ -80,6 +80,7 @@ impl WifiJoinCancellation {
     }
 }
 
+#[derive(Clone)]
 pub struct WifiHotspotConfig {
     pub cancellation: Option<WifiJoinCancellation>,
     pub ssid: SsidMatch,
@@ -87,6 +88,16 @@ pub struct WifiHotspotConfig {
     pub security: WifiSecurity,
     pub join_once: bool,
     pub timeout: Duration,
+}
+impl std::fmt::Debug for WifiHotspotConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WifiHotspotConfig")
+            .field("ssid", &self.ssid)
+            .field("security", &self.security)
+            .field("join_once", &self.join_once)
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
 }
 impl WifiHotspotConfig {
     pub fn new(ssid: SsidMatch) -> Self {
@@ -109,7 +120,9 @@ pub struct WifiHotspotInfo {
     pub gateway_ip: Option<IpAddr>,
     pub binding: NetworkBinding,
 }
+type Observer = Box<dyn Fn() -> Result<Option<WifiHotspotInfo>> + Send>;
 pub struct WifiHotspotSession {
+    pub(super) observer: Option<Observer>,
     info: WifiHotspotInfo,
     release: Option<Box<dyn FnMut() -> Result<()> + Send>>,
 }
@@ -121,10 +134,17 @@ impl WifiHotspotSession {
         Self {
             info,
             release: Some(Box::new(release)),
+            observer: None,
         }
     }
     pub fn info(&self) -> &WifiHotspotInfo {
         &self.info
+    }
+    pub(super) fn observe(&self) -> Result<Option<WifiHotspotInfo>> {
+        match &self.observer {
+            Some(observe) => observe(),
+            None => platform::selected(&self.info),
+        }
     }
     pub fn close(&mut self) -> Result<()> {
         if let Some(f) = self.release.as_mut() {
@@ -148,6 +168,13 @@ impl WifiHotspot {
         platform::current()
     }
     pub fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
+        cfg.validate()?;
+        platform::connect(cfg)
+    }
+}
+impl WifiHotspotConfig {
+    pub(super) fn validate(&self) -> Result<()> {
+        let cfg = self;
         if cfg.ssid.text().is_empty()
             || cfg.ssid.text().len() > 32
             || cfg.ssid.text().contains('\0')
@@ -178,7 +205,7 @@ impl WifiHotspot {
         if let Some(cancel) = &cfg.cancellation {
             cancel.check()?;
         }
-        platform::connect(cfg)
+        Ok(())
     }
 }
 #[cfg(not(target_os = "android"))]

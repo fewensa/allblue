@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:allblue_ble/allblue_ble.dart';
 import 'package:allblue_core/allblue_core.dart' as core show ALLBlue;
 import 'package:allblue_core/allblue_core.dart' hide ALLBlue;
+import 'package:allblue_core/allblue_web.dart';
 import 'package:allblue_serial/allblue_serial.dart';
 import 'package:allblue_usb/allblue_usb.dart';
 
@@ -78,7 +79,47 @@ abstract final class ALLBlueWeb {
 
     Future<Uint8List> bytes() =>
         wasmModule != null ? Future.value(wasmModule) : pending ??= fetch();
+    const browser = BrowserAccess(optionalBleServices: [
+      BleGattProfileUuids.ivtService, BleGattProfileUuids.fscService, BleGattProfileUuids.nusService
+    ]);
+    Future<AccessResult> access(AccessRequest request, bool interactive) async {
+      final host = switch (request.transport) {
+        Transport.ble => bleHost,
+        Transport.usb => usbHost,
+        Transport.serial => serialHost,
+        _ => null,
+      };
+      if (host is ALLBlueAccessRuntime) {
+        return interactive ? host.requestAccess(request) : host.accessStatus(request);
+      }
+      if (host == null) {
+        return interactive ? browser.requestAccess(request) : browser.accessStatus(request);
+      }
+      if (request.operation == AccessOperation.pair || request.operation == AccessOperation.select) {
+        return const AccessResult(AccessStatus.unsupported);
+      }
+      final devices = await switch (host) {
+        BleWebHostAdapter() => host.getDevices(),
+        UsbWebHostAdapter() => host.getDevices(),
+        SerialWebHostAdapter() => host.getPorts(),
+        _ => throw const ALLBlueUnsupportedException('Unknown browser host'),
+      };
+      if (request.operation == AccessOperation.discover) return const AccessResult.ready();
+      final ep = request.endpoint!;
+      final matched = devices.where((d) => switch (ep) {
+        BleEndpoint() => d.transport == Transport.ble && d.id == ep.deviceId,
+        SerialEndpoint() => d.transport == Transport.serial && d.detail is SerialDetail && (d.detail as SerialDetail).path == ep.path,
+        UsbEndpoint() => d.detail is UsbDetail && ep.vid == (d.detail as UsbDetail).vid &&
+          ep.pid == (d.detail as UsbDetail).pid && (ep.deviceId == null || d.id == ep.deviceId) &&
+          (ep.serialNumber == null || ep.serialNumber == (d.detail as UsbDetail).serialNumber),
+        _ => false,
+      });
+      if (matched.isEmpty) return const AccessResult(AccessStatus.unavailable);
+      if (matched.length > 1) return const AccessResult(AccessStatus.selectionNeeded);
+      return AccessResult.ready(ep);
+    }
     return CompositeWebRuntime(
+      access: access,
       ble: () async {
         if (bleHost == null && _navigator.bluetooth == null) {
           throw const ALLBlueUnsupportedException(
@@ -125,9 +166,23 @@ abstract final class ALLBlue {
     _install();
   }
 
-  static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) {
+  static Future<AccessResult> requestAccess(AccessRequest request) {
     if (!_installed) _install();
-    return core.ALLBlue.open(endpoint);
+    return core.ALLBlue.requestAccess(request);
+  }
+
+  static Future<AccessResult> accessStatus(AccessRequest request) {
+    if (!_installed) _install();
+    return core.ALLBlue.accessStatus(request);
+  }
+
+  static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint, {
+    bool interactive = false,
+    OpenRetry? retry,
+    OpenCancelToken? cancelToken,
+  }) {
+    if (!_installed) _install();
+    return core.ALLBlue.open(endpoint, interactive: interactive, retry: retry, cancelToken: cancelToken);
   }
 
   static Future<List<ALLBlueDevice>> devices(
@@ -150,9 +205,9 @@ abstract final class ALLBlue {
       {Transport transport = Transport.all,
       DeviceFilter? filter,
       NetDiscoveryOptions? net,
-      int queueCapacity = 256}) {
+      bool interactive = false, int queueCapacity = 256}) {
     if (!_installed) _install();
     return core.ALLBlue.discover(
-        transport: transport, filter: filter, queueCapacity: queueCapacity, net: net);
+        transport: transport, filter: filter, queueCapacity: queueCapacity, net: net, interactive: interactive);
   }
 }

@@ -1,6 +1,9 @@
-import { InvalidArgumentError, IoError, UnsupportedError, type NetInfo, type SignalOptions } from "@allbluex/core";
-import { DeviceUnavailableError, netError } from "./host-call.js";
-import { address, NetChannel } from "./net-channel.js";
+import { InvalidArgumentError, IoError, UnsupportedError, type NetInfo, type AccessOptions } from "@allbluex/core";
+import { DeviceUnavailableError, netError, SocketRefusedError, SocketTimedOutError } from "./host-call.js";
+import { connectFailure } from "./connect-errors.js";
+import { address } from "./net-channel.js";
+import { HotspotSocket, validateWifi } from "./hotspot-socket.js";
+import type { HotspotOpen } from "./hotspot-lease.js";
 import { MiniAppWifiHotspot } from "./hotspot.js";
 import type { MiniAppConfig } from "./host.js";
 import type { MiniAppNetApi, MiniAppWifiApi, TcpSocket, UdpSocket, SocketMessage } from "./net-host.js";
@@ -20,7 +23,7 @@ export function udpSocket(api: MiniAppNetApi) {
   try { return api.createUDPSocket(); } catch (error) { throw netError(error); }
 }
 
-export class MiniAppTcpDriver extends NetChannel {
+export class MiniAppTcpDriver extends HotspotSocket {
   private observed: NetInfo = {};
   async netInfo(): Promise<NetInfo> { return { ...this.observed }; }
   protected override observeMessage({ localInfo, remoteInfo }: SocketMessage) {
@@ -36,35 +39,56 @@ export class MiniAppTcpDriver extends NetChannel {
     super(tcp, ep.ringCapacity, 65536, false, ep.customFlow);
   }
   static async open(api: MiniAppNetApi & MiniAppWifiApi, ep: TcpEndpoint,
-    { signal, platform }: SignalOptions & Pick<MiniAppConfig, "platform"> = {}) {
+    options: AccessOptions & { hotspotOpen?: HotspotOpen } & Pick<MiniAppConfig, "platform"> = {}) {
+    let { signal } = options;
+    const { platform } = options;
+    validateWifi(ep.wifi, ep.bind, ep.bindWifi);
     address(ep.host, ep.port);
-    const deadline = Date.now() + size(ep.connectTimeoutMs ?? 5000);
+    const deadline = Date.now() + size(ep.connectTimeoutMs ?? (ep.wifi ? 30000 : 5000));
     check(signal, deadline);
     if (!api.createTCPSocket) throw new UnsupportedError("Host does not implement createTCPSocket");
     let socket: TcpSocket;
     try { socket = api.createTCPSocket(); } catch (error) { throw netError(error); }
     let channel: MiniAppTcpDriver | undefined;
+    let attached: Awaited<ReturnType<MiniAppTcpDriver["associate"]>> | undefined;
+    let connecting = false;
     try {
       channel = new MiniAppTcpDriver(socket, ep);
       channel.listen();
-      const bindWifi = ep.bindWifi ?? ep.bind?.bindWifi;
-      if (bindWifi && socket.bindWifi) {
+      const bindWifi = ep.wifi ? true : ep.bindWifi ?? ep.bind?.bindWifi;
+      if (ep.wifi) {
+        const system = platform ?? api.getDeviceInfo?.().platform ?? api.getSystemInfoSync?.().platform;
+        const bssidBinding = !!socket.bindWifi && !!socket.onBindWifi && !!socket.offBindWifi && system?.toLowerCase() !== "ios";
+        if (!bssidBinding && !api.canIUse?.("TCPSocket.connect.object.bindWifi")) {
+          throw new UnsupportedError("Host does not confirm TCP Wi-Fi binding support");
+        }
+        attached = await channel.associate(api, ep.wifi, options, deadline);
+        signal = attached.signal;
+        if (bssidBinding) await channel.bindSelected(socket, attached.session.info.bssid, deadline, signal);
+      } else if (bindWifi && socket.bindWifi) {
         const system = platform ?? api.getDeviceInfo?.().platform ?? api.getSystemInfoSync?.().platform;
         if (system?.toLowerCase() !== "ios") await channel.bind(api, ep, deadline, signal);
       }
+      connecting = true;
       await channel.handshake(
         ready => socket.onConnect(ready), ready => socket.offConnect?.(ready),
         () => socket.connect({ address: ep.host, port: ep.port, ...(bindWifi !== undefined && { bindWifi }) }),
         deadline, signal,
       );
+      connecting = false;
+      if (attached) await channel.whileOpen(attached.session.verify);
       channel.connected();
       return channel;
     } catch (error) {
       if (channel) await channel.close().catch(() => {});
       else socket.close();
-      if (signal?.aborted) throw error;
-      throw netError(error);
-    }
+      if (options.signal?.aborted || ep.wifi?.signal?.aborted) throw error;
+      const failure = netError(error);
+      if (connecting && (failure instanceof SocketRefusedError || failure instanceof SocketTimedOutError)) {
+        throw connectFailure(failure);
+      }
+      throw failure;
+    } finally { attached?.dispose(); }
   }
   private async bind(api: MiniAppWifiApi, ep: TcpEndpoint, deadline: number, signal?: AbortSignal) {
     const socket = this.tcp;
@@ -95,28 +119,37 @@ export class MiniAppTcpDriver extends NetChannel {
   }
   protected transmit(buffer: ArrayBuffer) { return this.tcp.write(buffer); }
 }
-export class MiniAppUdpDriver extends NetChannel {
+export class MiniAppUdpDriver extends HotspotSocket {
   private constructor(private udp: UdpSocket, private ep: UdpEndpoint, limit: number) {
     super(udp, ep.ringCapacity, limit, true, ep.customFlow);
   }
-  static async open(api: MiniAppNetApi, ep: UdpEndpoint, { signal }: SignalOptions = {}) {
-    check(signal);
+  static async open(api: MiniAppNetApi & MiniAppWifiApi, ep: UdpEndpoint, options: AccessOptions & { hotspotOpen?: HotspotOpen } = {}) {
+    validateWifi(ep.wifi, ep.bind);
+    check(options.signal);
     address(ep.remoteHost, ep.remotePort);
     const limit = size(ep.maxDatagramSize ?? 1472, 1);
     if (limit > 65507) throw new InvalidArgumentError("UDP datagram size exceeds 65507 bytes");
     const socket = udpSocket(api);
     let channel: MiniAppUdpDriver | undefined;
+    let attached: Awaited<ReturnType<MiniAppUdpDriver["associate"]>> | undefined;
     try {
       channel = new MiniAppUdpDriver(socket, ep, limit);
       channel.listen();
+      if (ep.wifi) {
+        if (!socket.bindWifi || !socket.onBindWifi || !socket.offBindWifi) throw new UnsupportedError("Host UDP socket only binds a local port");
+        const deadline = Date.now() + size(ep.wifi.timeoutMs ?? 30000);
+        attached = await channel.associate(api, ep.wifi, options, deadline);
+        await channel.bindSelected(socket, attached.session.info.bssid, deadline, attached.signal);
+      }
       bindUdp(socket, ep.localPort, ep.broadcast);
+      if (attached) await channel.whileOpen(attached.session.verify);
       channel.connected();
       return channel;
     } catch (error) {
       if (channel) await channel.close().catch(() => {});
       else socket.close();
       throw netError(error);
-    }
+    } finally { attached?.dispose(); }
   }
   protected transmit(buffer: ArrayBuffer) {
     return this.udp.send({ address: this.ep.remoteHost, port: this.ep.remotePort, message: buffer });

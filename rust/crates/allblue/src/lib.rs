@@ -2,12 +2,14 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 //! Native byte-stream channels for Bluetooth, USB, and serial devices.
 
+mod access;
 #[cfg(feature = "async")]
 mod async_channel;
 #[cfg(feature = "ble")]
 pub mod ble;
 #[cfg(feature = "classic")]
 pub mod classic;
+pub use access::{AccessOperation, AccessRequest, AccessResult, AccessStatus, OpenOptions};
 mod client;
 mod discovery;
 mod discovery_state;
@@ -30,14 +32,17 @@ pub use allblue_core::{
     ALLBlueDevice, BleDetail, ChannelConfig, ClassicDetail, ConnectionState, CustomFlowConfig,
     DeviceDetail, DisconnectKind, DisconnectReason, Error, ErrorCode, FlowController, FlowDecision,
     InboundSink, NetDetail, NetProtocol, OverflowPolicy, Packet, PacketKind, PacketSource,
-    PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher,
-    WatcherOptions, WriteMode,
+    PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail,
+    UsbInterfaceDescriptor, Watcher, WatcherOptions, WriteMode,
 };
-pub use allblue_core::{CustomDriver, CustomEndpoint, DriverOwnership};
+pub use allblue_core::{
+    BleChannel, BleMtu, BleObserver, CustomDriver, CustomEndpoint, DriverOwnership,
+    RawBleCapability, ResolvedProfile, Uuid, WritePropertyMode,
+};
 pub use allblue_core::{
     WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
 };
-#[cfg(all(feature = "async", feature = "ble"))]
+#[cfg(feature = "async")]
 pub use async_channel::AsyncBleChannel;
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};

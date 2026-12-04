@@ -5,11 +5,16 @@ pub(crate) fn missing(message: &str) -> Error {
 }
 
 #[path = "apple_protocol.rs"]
-mod protocol;
+pub(crate) mod protocol;
 pub(crate) use protocol::{select_protocol, validate as validate_protocol};
 
 #[cfg(target_vendor = "apple")]
 pub use platform::AppleClassic;
+#[cfg(target_vendor = "apple")]
+pub(crate) use platform::{observe_accessories, snapshot as accessory_snapshot};
+#[cfg(target_os = "ios")]
+#[path = "apple_picker.rs"]
+pub(crate) mod picker;
 #[cfg(target_os = "macos")]
 pub(crate) use platform::{snapshot, Control, Events, Notifications, Service};
 #[cfg(target_vendor = "apple")]
@@ -52,7 +57,7 @@ mod platform {
     // SAFETY: cross-thread callers only signal the retained source or wake and stop the retained loop.
     unsafe impl Sync for Control {}
     impl Control {
-        fn install() -> Result<Self> {
+        pub(crate) fn install() -> Result<Self> {
             extern "C" fn wake(_: *const std::ffi::c_void) {}
             let mut context = CFRunLoopSourceContext {
                 version: 0,
@@ -368,87 +373,19 @@ mod platform {
         }
     }
 
-    enum Observe {
-        Scan(Arc<dyn ScanSink>),
-        Session(usize, Arc<Control>),
-    }
-    define_class!(
-        // SAFETY: NSObject has no subclassing requirements and the ivars are initialized before use.
-        #[unsafe(super(NSObject))]
-        #[name = "ALLBlueAccessoryObserver"]
-        #[ivars = Observe]
-        struct Observer;
-        impl Observer {
-            #[unsafe(method(accessoryChanged:))]
-            fn changed(&self, note: &NSNotification) {
-                // SAFETY: the key is the framework constant for an EAAccessory notification payload.
-                let key = unsafe { EAAccessoryKey };
-                let Some(obj) = note.userInfo().and_then(|info| info.objectForKey(key)) else {
-                    return;
-                };
-                let Some(a) = obj.downcast_ref::<EAAccessory>() else {
-                    return;
-                };
-                match self.ivars() {
-                    Observe::Scan(sink) => {
-                        // A scan reports available devices. Disconnects have no removal event in ScanSink.
-                        // SAFETY: the notification name is an immutable framework constant.
-                        if *note.name() == *unsafe { EAAccessoryDidConnectNotification } {
-                            sink.found(accessory(a));
-                        }
-                    }
-                    Observe::Session(id, control) => {
-                        // SAFETY: a is the live accessory carried by this disconnect notification.
-                        if unsafe { a.connectionID() } == *id {
-                            control.stop();
-                        }
-                    }
-                }
-            }
-        }
-    );
-    static REGISTRATIONS: Mutex<usize> = Mutex::new(0);
-    pub(crate) struct Notifications(Retained<Observer>);
-    impl Notifications {
-        pub(crate) fn scan(sink: Arc<dyn ScanSink>) -> Self {
-            Self::new(Observe::Scan(sink))
-        }
-        fn new(observe: Observe) -> Self {
-            let scan = matches!(observe, Observe::Scan(_));
-            let obj = Observer::alloc().set_ivars(observe);
-            // SAFETY: init completes the allocated observer; its selector accepts one notification.
-            unsafe {
-                let obj: Retained<Observer> = msg_send![super(obj), init];
-                let center = NSNotificationCenter::defaultCenter();
-                let selector = objc2::sel!(accessoryChanged:);
-                let register = |name| {
-                    center.addObserver_selector_name_object(&obj, selector, Some(name), None)
-                };
-                if scan {
-                    register(EAAccessoryDidConnectNotification);
-                }
-                register(EAAccessoryDidDisconnectNotification);
-                let mut count = REGISTRATIONS.lock().unwrap_or_else(|e| e.into_inner());
-                if *count == 0 {
-                    EAAccessoryManager::sharedAccessoryManager().registerForLocalNotifications();
-                }
-                *count += 1;
-                Self(obj)
-            }
-        }
-    }
-    impl Drop for Notifications {
-        fn drop(&mut self) {
-            // SAFETY: remove the same live observer from the same center before releasing it.
-            unsafe {
-                NSNotificationCenter::defaultCenter().removeObserver(&self.0);
-                let mut count = REGISTRATIONS.lock().unwrap_or_else(|e| e.into_inner());
-                *count -= 1;
-                if *count == 0 {
-                    EAAccessoryManager::sharedAccessoryManager().unregisterForLocalNotifications();
-                }
-            }
-        }
+    mod notifications;
+    pub(crate) use notifications::Notifications;
+    use notifications::Observe;
+
+    pub(crate) fn observe_accessories(
+        send: mpsc::Sender<Option<crate::accessory::AccessoryEvent>>,
+    ) -> Result<Box<dyn DiscoveryBackend>> {
+        super::validate_protocol(None, &super::protocol::declared())?;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        Ok(Box::new(Worker::start(deadline, move |_| {
+            let observer = Notifications::new(Observe::Accessories(send));
+            Ok(Box::new(observer))
+        })?))
     }
 
     struct StreamState {

@@ -79,6 +79,7 @@ pub struct allblue_ble_uuid_match_t {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct allblue_ble_profile_candidate_t {
     pub service: allblue_ble_uuid_match_t,
     pub write: allblue_ble_uuid_match_t,
@@ -172,6 +173,30 @@ pub type allblue_custom_packet_write_fn = extern "C" fn(
     *mut u8,
 ) -> allblue_status_t;
 
+/// Optional GATT operations on an external connection. All callbacks borrow
+/// driver_ctx. read_value receives canonical UUIDs (service may be NULL) and
+/// a 512-byte ATT value buffer; write the length only after one successful read.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_custom_gatt_t {
+    pub struct_size: u32,
+    pub observes_mtu: u8,
+    pub profile_info:
+        Option<extern "C" fn(*mut c_void, *mut allblue_ble_profile_info_t) -> allblue_status_t>,
+    pub read_value: Option<
+        extern "C" fn(
+            *mut c_void,
+            *const c_char,
+            *const c_char,
+            u32,
+            *mut u8,
+            usize,
+            *mut usize,
+        ) -> allblue_status_t,
+    >,
+    pub mtu: Option<extern "C" fn(*mut c_void, u32, *mut allblue_ble_mtu_t) -> allblue_status_t>,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct allblue_custom_driver_v2_t {
@@ -196,6 +221,8 @@ pub struct allblue_custom_driver_v2_t {
     >,
     pub close: Option<extern "C" fn(*mut c_void) -> allblue_status_t>,
     pub destroy: Option<extern "C" fn(*mut c_void)>,
+    /// NULL for an ordinary byte driver. Both tables are copied before attach.
+    pub gatt: *const allblue_custom_gatt_t,
 }
 
 #[repr(C)]
@@ -248,6 +275,11 @@ macro_rules! v1_layout {
         }
     };
 }
+v1_layout!(
+    allblue_custom_gatt_t,
+    mtu,
+    Option<extern "C" fn(*mut c_void, u32, *mut allblue_ble_mtu_t) -> i32>
+);
 v1_layout!(allblue_ble_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_classic_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_usb_open_opts_t, ring_capacity, usize);
@@ -264,9 +296,22 @@ v1_layout!(
     Option<extern "C" fn(*mut c_void)>
 );
 
+pub type allblue_usb_hotplug_t = crate::usb_hotplug::UsbHotplugHandle;
+
+#[repr(C)]
+pub struct allblue_usb_interface_t {
+    pub number: u8,
+    pub alternate_setting: u8,
+    pub class_code: u8,
+    pub subclass_code: u8,
+    pub protocol_code: u8,
+    pub endpoint_count: u8,
+}
+
 pub type allblue_ble_observer_t = crate::ble_capability::Observer;
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct allblue_ble_mtu_t {
     pub att_mtu: u32,
     pub max_write_payload: u32,
@@ -275,6 +320,7 @@ pub struct allblue_ble_mtu_t {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct allblue_ble_profile_info_t {
     pub service_uuid: [c_char; 37],
     pub write_uuid: [c_char; 37],

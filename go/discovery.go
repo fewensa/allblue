@@ -29,6 +29,7 @@ type Device = ALLBlueDevice
 type BleDetail = model.BleDetail
 type ClassicDetail = model.ClassicDetail
 type UsbDetail = model.UsbDetail
+type UsbInterfaceDescriptor = model.UsbInterfaceDescriptor
 type SerialDetail = model.SerialDetail
 
 func (d ALLBlueDevice) ToEndpoint() (Endpoint, error) {

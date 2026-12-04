@@ -19,6 +19,7 @@ pub(super) struct SocketIo {
     socket: Mutex<Option<Arc<Socket>>>,
     state: Arc<State>,
     destination: Option<SocketAddr>,
+    hotspot: Mutex<Option<Arc<crate::HotspotLease>>>,
 }
 impl SocketIo {
     pub(super) fn start(
@@ -26,7 +27,14 @@ impl SocketIo {
         sink: Arc<dyn InboundSink>,
         datagram: bool,
         destination: Option<SocketAddr>,
+        hotspot: Option<Arc<crate::HotspotLease>>,
     ) -> Result<Self> {
+        if let Some(lease) = &hotspot {
+            let sink = sink.clone();
+            lease.on_lost(move || {
+                sink.disconnect(DisconnectReason::new(DisconnectKind::NetworkLost))
+            })?;
+        }
         let socket = Arc::new(s);
         let reader = socket.clone();
         let udp = if datagram {
@@ -109,6 +117,7 @@ impl SocketIo {
             socket: Mutex::new(Some(socket)),
             state,
             destination,
+            hotspot: Mutex::new(hotspot),
         })
     }
     pub(super) fn socket(&self) -> Result<Arc<Socket>> {
@@ -165,6 +174,12 @@ impl SocketIo {
         if let Some(s) = self.socket.lock().unwrap_or_else(|p| p.into_inner()).take() {
             let _ = s.shutdown(Shutdown::Both);
         }
+        let lease = self
+            .hotspot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        drop(lease);
     }
 }
 impl Drop for SocketIo {

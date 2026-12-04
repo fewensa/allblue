@@ -33,7 +33,7 @@ final class OpenOperation implements AutoCloseable {
 
     ALLBlueChannel open(Endpoint endpoint, boolean interactive) {
         long token = Desktop.call(() -> Desktop.open(endpoint, control, interactive));
-        return endpoint instanceof BleEndpoint ? new NativeBleChannel(token) : new NativeChannel(token);
+        return endpoint instanceof BleEndpoint ? new NativeBleChannel(token) : new NativeChannel(token, endpoint instanceof io.allblue.core.endpoint.TcpEndpoint);
     }
 
     static ALLBlueChannel run(Endpoint endpoint, boolean interactive, OpenRetry retry) {

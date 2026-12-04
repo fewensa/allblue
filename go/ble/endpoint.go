@@ -3,38 +3,36 @@ package ble
 
 import "github.com/fewensa/allblue/go/internal/model"
 
-type Profile int32
+type Profile = model.BleProfile
+type WriteWithResponse = model.BleWriteWithResponse
+type BleServiceSelectionOrder = model.BleServiceSelectionOrder
+type Endpoint = model.BleEndpoint
+type UUIDMatch = model.BleUUIDMatch
+type ProfileCandidate = model.BleProfileCandidate
+type ManufacturerRecord = model.BleManufacturerRecord
+type MTU = model.BleMTU
+type ProfileInfo = model.BleProfileInfo
+type AdapterState = model.BleAdapterState
 
 const (
-	ProfileAuto Profile = iota
-	ProfileIvtFF00
-	ProfileFscUART
-	ProfileCustom Profile = 1000
+	ProfileAuto          = model.ProfileAuto
+	ProfileIvtFF00       = model.ProfileIvtFF00
+	ProfileFscUART       = model.ProfileFscUART
+	ProfileCustom        = model.ProfileCustom
+	WriteAuto            = model.WriteAuto
+	WriteWithoutResponse = model.WriteWithoutResponse
+	WriteResponse        = model.WriteResponse
+	Auto                 = model.Auto
+	DeclarationOrder     = model.DeclarationOrder
 )
-
-type WriteWithResponse int32
-
 const (
-	WriteAuto WriteWithResponse = iota
-	WriteWithoutResponse
-	WriteResponse
+	StateUnknown AdapterState = iota
+	StateOn
+	StateOff
+	StateUnauthorized
+	StateUnsupported
 )
 
-type BleServiceSelectionOrder uint
-
-const (
-	Auto BleServiceSelectionOrder = iota
-	DeclarationOrder
-)
-
-type Endpoint struct {
-	ServiceSelectionOrder                                  BleServiceSelectionOrder
-	DeviceID, ServiceUUID, WriteUUID, NotifyUUID, FlowUUID string
-	Profile                                                Profile
-	WriteWithResponse                                      WriteWithResponse
-	WriteMode                                              model.WriteMode
-	OverrideChunkSize, RingCapacity                        uint
-	CustomFlow                                             *model.CustomFlowConfig
-}
-
-func (Endpoint) EndpointKind() model.Transport { return model.Ble }
+func Exact(uuid string) UUIDMatch      { return UUIDMatch{Kind: 0, Value: uuid} }
+func Prefix(prefix string) UUIDMatch   { return UUIDMatch{Kind: 1, Value: prefix} }
+func Pattern(pattern string) UUIDMatch { return UUIDMatch{Kind: 2, Value: pattern} }

@@ -173,14 +173,26 @@ int main(void) {
     size_t count = 0;
     assert(allblue_hid_devices(NULL, NULL, &list, &count) == 0);
     allblue_hid_devices_free(list, count);
+    allblue_hid_discovery_state_watcher_t *state = NULL;
+    int32_t event = -1;
+    assert(allblue_hid_watch_discovery_state(&state) == 0);
+    assert(allblue_hid_discovery_state_next(state, 0, &event) == 0 && event == 0);
     allblue_hid_discoverer_t *discovery = NULL;
     assert(allblue_hid_discover(NULL, on_device, NULL, &discovery) == 0);
-    allblue_hid_discover_stop(discovery);
+    assert(allblue_hid_discovery_state_next(state, 0, &event) == 0 && event == 1);
+    assert(allblue_hid_discover_status(discovery) == 0);
     allblue_hid_discover_watcher_t *queue = NULL;
     assert(allblue_hid_discover_watcher_open(4, NULL, NULL, &queue) == 0);
     list = NULL;
     assert(allblue_hid_discover_watcher_try_next(queue, &list) == 0);
     allblue_hid_devices_free(list, 1);
+    allblue_hid_discover_stop(discovery);
+    uint8_t active = 0;
+    assert(allblue_hid_is_discovering(&active) == 0 && active == 1);
     allblue_hid_discover_watcher_close(queue);
+    assert(allblue_hid_discovery_state_next(state, 1, &event) == 0 && event == 0);
+    allblue_hid_discovery_state_stop(state);
+    assert(allblue_hid_discovery_state_next(state, 1, &event) == 0 && event == -1);
+    allblue_hid_discovery_state_free(state);
     return 0;
 }

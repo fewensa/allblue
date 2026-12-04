@@ -283,3 +283,36 @@ C11 callers acquire a watcher using `allblue_watch_discovery_state`, then read
 the initial state and transitions with `allblue_discovery_state_next`. A waiting
 read wakes when another thread calls `allblue_discovery_state_stop`. Free the
 watcher after its readers return. Querying `allblue_is_discovering` is passive.
+
+
+A vendor-managed GATT connection can set the trailing `gatt` pointer on
+`allblue_custom_driver_v2_t` before calling `allblue_open_custom_v2`. Supply
+the resolved profile, a single-read callback, and an MTU snapshot. The read
+callback receives service UUID (or NULL), characteristic UUID, timeout in ms,
+destination, capacity and output count. The MTU callback receives the shared
+flow controller’s peer limit (zero if unavailable). Set `observes_mtu` only
+when successive snapshots can observe the live connection. Both tables are
+copied at open. Synchronize concurrent operations and wake pending reads when
+detaching. See the [public C adapter test](tests/custom_gatt.h).
+
+### BLE observations, GATT and paced writes
+
+```cpp
+using namespace allblue;
+using namespace std::chrono_literals;
+auto states = ble::watch_adapter_state();
+auto initial = states.next(2s);
+auto ep = BleEndpoint(device.id)
+    .profile_candidates({{BleUuidMatch::prefix("0000fff0"), BleUuidMatch::exact("fff1")}})
+    .inter_chunk_delay(8ms).preferred_mtu(247).write_stall_timeout(3s);
+auto channel = ALLBlue::open(ep);
+auto gatt = channel.ble().value();
+auto profile = gatt.profile_info();
+auto status = gatt.read_characteristic("2a19", "180f", 2s);
+auto limits = gatt.mtu();
+states.cancel();
+```
+
+The same operations have `_nothrow` counterparts returning `Result<T>`. The observer owns its native subscription. Cancel it to wake a pending `next` and join the caller before destroying the observer. The BLE capability shares the channel handle and observes close. A custom endpoint supplying a GATT table exposes the same capability. Each active read allocates an ATT-sized buffer and issues one native call. `watch_mtu()` reports unsupported on a backend without observable limit changes. For IVT, enable `ivt_fallback_on_credit_timeout(true)` to continue a stalled write with its unsent suffix.
+
+C11 consumers use the versioned fields on `allblue_ble_open_opts_t` and the matching `allblue_ble_*` calls. Advertising accessors borrow the original device. Copy bytes before releasing it. C++ device values already own these copies.

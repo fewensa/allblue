@@ -15,7 +15,9 @@ use std::{
 type Task<T> = Pin<Box<dyn Future<Output = Result<T>> + Send + Sync>>;
 pub type OpenFuture = Pin<Box<dyn Future<Output = Result<AsyncChannel>> + Send>>;
 
-fn submit<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<Task<T>> {
+pub(crate) fn submit<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<Task<T>> {
     let (send, receive) = oneshot::channel();
     std::thread::Builder::new()
         .spawn(move || {
@@ -58,9 +60,8 @@ impl From<Channel> for AsyncChannel {
 }
 
 impl AsyncChannel {
-    #[cfg(feature = "ble")]
     pub fn ble(&self) -> Option<AsyncBleChannel> {
-        allblue_ble::BleChannel::from_channel(&self.core.clone().into_inner()).map(AsyncBleChannel)
+        allblue_core::BleChannel::from_channel(&self.core.clone().into_inner()).map(AsyncBleChannel)
     }
     pub fn state(&self) -> crate::ConnectionState {
         self.core.state()
@@ -227,27 +228,25 @@ impl AsyncWrite for AsyncChannel {
     }
 }
 
-#[cfg(feature = "ble")]
-pub struct AsyncBleChannel(allblue_ble::BleChannel);
-#[cfg(feature = "ble")]
+pub struct AsyncBleChannel(allblue_core::BleChannel);
 impl AsyncBleChannel {
     pub async fn read_characteristic(
         &self,
-        characteristic: allblue_ble::Uuid,
-        service: Option<allblue_ble::Uuid>,
+        characteristic: allblue_core::Uuid,
+        service: Option<allblue_core::Uuid>,
         timeout: std::time::Duration,
     ) -> Result<Vec<u8>> {
         let channel = self.0.clone();
         submit(move || channel.read_characteristic(characteristic, service, timeout))?.await
     }
-    pub async fn mtu(&self) -> Result<allblue_ble::BleMtu> {
+    pub async fn mtu(&self) -> Result<allblue_core::BleMtu> {
         let channel = self.0.clone();
         submit(move || channel.mtu())?.await
     }
-    pub fn profile_info(&self) -> Result<allblue_ble::ResolvedProfile> {
+    pub fn profile_info(&self) -> Result<allblue_core::ResolvedProfile> {
         self.0.profile_info()
     }
-    pub fn watch_mtu(&self) -> Result<allblue_ble::BleObserver<allblue_ble::BleMtu>> {
+    pub fn watch_mtu(&self) -> Result<allblue_core::BleObserver<allblue_core::BleMtu>> {
         self.0.watch_mtu()
     }
 }

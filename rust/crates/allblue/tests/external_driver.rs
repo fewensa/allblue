@@ -82,6 +82,7 @@ impl CustomDriver for DatagramDriver {
 fn public_custom_endpoint_preserves_framing_ownership_and_attachment_identity() -> Result<()> {
     let driver = Arc::new(DatagramDriver::default());
     let channel = ALLBlue::open(CustomEndpoint::new(driver.clone()))?;
+    assert!(channel.ble().is_none());
     let old = driver.sink()?;
     assert!(
         matches!(ALLBlue::open(CustomEndpoint::new(driver.clone())), Err(e) if e.code() == ErrorCode::Busy)

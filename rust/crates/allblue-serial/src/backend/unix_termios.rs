@@ -5,6 +5,7 @@ use crate::{
 };
 use allblue_core::{
     ALLBlueDevice, DiscoveryBackend, DiscoverySink, Error, ErrorCode, InboundSink, Result,
+    WriteCancellation, WriteCapabilities, WriteConfirmation,
 };
 use allblue_pal::unix::{poll_fd_interruptible, PollOutcome, WakePipe};
 use rustix::termios::{self, ControlModes as C, InputModes as I, SpecialCodeIndex as V};
@@ -13,6 +14,7 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 pub struct UnixTermiosBackend;
 struct Port {
@@ -165,27 +167,47 @@ fn configure(file: &File, e: &SerialEndpoint) -> Result<()> {
     Ok(())
 }
 impl Port {
-    fn transfer(&self, event: i16, mut op: impl FnMut() -> io::Result<usize>) -> Result<usize> {
+    fn transfer(
+        &self,
+        event: i16,
+        cancel: Option<&WriteCancellation>,
+        mut op: impl FnMut() -> io::Result<usize>,
+    ) -> Result<usize> {
         let deadline = self
             .write_timeout
             .filter(|_| event == libc::POLLOUT)
             .and_then(|d| std::time::Instant::now().checked_add(d));
         loop {
-            match poll_fd_interruptible(self.file.as_fd(), self.wake.read_fd(), event, deadline)
+            let wait_until = if let Some(cancel) = cancel {
+                cancel.check()?;
+                let next_check = Instant::now() + Duration::from_millis(25);
+                Some(deadline.map_or(next_check, |end| end.min(next_check)))
+            } else {
+                deadline
+            };
+            match poll_fd_interruptible(self.file.as_fd(), self.wake.read_fd(), event, wait_until)
                 .map_err(pal_error)?
             {
-                PollOutcome::Ready(flags) if flags & event != 0 => match op() {
-                    Ok(n) => return Ok(n),
-                    Err(e)
-                        if matches!(
-                            e.kind(),
-                            io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
-                        ) =>
-                    {
-                        continue
+                PollOutcome::Ready(flags) if flags & event != 0 => {
+                    if let Some(cancel) = cancel {
+                        cancel.check()?;
                     }
-                    Err(e) => return Err(io_error(e)),
-                },
+                    match op() {
+                        Ok(n) => return Ok(n),
+                        Err(e)
+                            if matches!(
+                                e.kind(),
+                                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                            ) =>
+                        {
+                            continue
+                        }
+                        Err(e) => return Err(io_error(e)),
+                    }
+                }
+                PollOutcome::TimedOut if deadline.is_none_or(|end| Instant::now() < end) => {
+                    continue
+                }
                 PollOutcome::TimedOut => return Err(Error::timeout()),
                 _ => return Err(Error::disconnected()),
             }
@@ -202,10 +224,29 @@ impl Port {
 }
 impl Duplex for Port {
     fn read(&self, bytes: &mut [u8]) -> Result<usize> {
-        self.transfer(libc::POLLIN, || (&self.file).read(bytes))
+        self.transfer(libc::POLLIN, None, || (&self.file).read(bytes))
     }
     fn write(&self, bytes: &[u8]) -> Result<usize> {
-        self.transfer(libc::POLLOUT, || (&self.file).write(bytes))
+        self.transfer(libc::POLLOUT, None, || (&self.file).write(bytes))
+    }
+    fn write_capabilities(&self) -> WriteCapabilities {
+        WriteCapabilities {
+            confirmation: WriteConfirmation::OsAccepted,
+            observes_submission: true,
+            datagram: false,
+        }
+    }
+    fn write_tracked(
+        &self,
+        bytes: &[u8],
+        cancel: &WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        let n = self.transfer(libc::POLLOUT, Some(cancel), || (&self.file).write(bytes))?;
+        if n == bytes.len() {
+            submitted();
+        }
+        Ok(n)
     }
     fn cancel(&self) -> Result<()> {
         self.wake.wake().map_err(pal_error)

@@ -1,9 +1,10 @@
-use allblue_core::{Error, ErrorCode, Result};
+use crate::{Error, ErrorCode, Result};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::Duration;
 
 /// An initial snapshot followed by changes sampled from the same observation source.
 pub struct BleObserver<T> {
+    worker: Option<std::thread::JoinHandle<()>>,
     stop: Arc<(Mutex<bool>, Condvar)>,
     interrupt: mpsc::Sender<Result<T>>,
     values: Mutex<mpsc::Receiver<Result<T>>>,
@@ -19,7 +20,7 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
         let interrupt = send.clone();
         let stop = Arc::new((Mutex::new(false), Condvar::new()));
         let wake = stop.clone();
-        allblue_core::spawn_worker(
+        let worker = crate::spawn_worker(
             Some("ble-observer"),
             Box::new(move || loop {
                 let lock = wake.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -48,6 +49,7 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
         )
         .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
         Ok(Self {
+            worker: Some(worker),
             stop,
             interrupt,
             values: Mutex::new(receive),
@@ -89,5 +91,10 @@ impl<T> BleObserver<T> {
 impl<T> Drop for BleObserver<T> {
     fn drop(&mut self) {
         self.cancel();
+        if let Some(worker) = self.worker.take() {
+            if worker.thread().id() != std::thread::current().id() {
+                let _ = worker.join();
+            }
+        }
     }
 }

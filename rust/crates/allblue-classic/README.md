@@ -233,3 +233,63 @@ fn insecure_vendor_endpoint(addr: &str) -> Result<ClassicEndpoint, uuid::Error> 
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### MFi accessory setup
+
+Declare the app's protocols in `UISupportedExternalAccessoryProtocols`. Subscribe
+before reading the connected snapshot so attachments and removals during selection
+are queued. Each notification includes the connection ID and advertised protocols.
+On iOS call the picker off the main thread while the app runs its UI loop. The
+default deadline is 60 seconds. A timeout ends the caller's wait; iOS retains
+control of the system picker until the user finishes.
+
+```rust,ignore
+let changes = classic::watch_accessories()?;
+classic::show_accessory_picker()?;
+let devices = ALLBlue::devices(Transport::Classic, None)?;
+let selected = devices.iter().find(|d| d.id == selected_id).ok_or_else(Error::disconnected)?;
+let mut endpoint = ClassicEndpoint::new(&selected.id);
+endpoint.mfi_protocol = Some(declared_protocol.to_owned());
+let channel = ALLBlue::open(endpoint)?;
+channel.close()?;
+changes.stop();
+```
+
+A successful picker also covers an already connected accessory. Refresh the
+snapshot and use the exact ID chosen by the app. Cancellation returns
+`Cancelled`, an unsuccessful search returns `NotFound`, and absent protocol
+declarations return `Permission`. Native macOS can observe attachments and
+open MFi protocols. Apple's picker availability lists iOS and Mac Catalyst.
+Other native hosts return `Unsupported` for ExternalAccessory operations.
+[Picker availability](https://developer.apple.com/documentation/externalaccessory/eaaccessorymanager/showbluetoothaccessorypicker(withnamefilter:completion:))
+· [Notifications](https://developer.apple.com/documentation/externalaccessory/eaaccessorymanager/registerforlocalnotifications())
+
+### Classic pairing providers
+
+The shared access dispatcher passes a Classic endpoint and one operation deadline
+to the platform provider. Querying Pair is passive. Requesting Pair, or opening
+a secure endpoint interactively, can start an OS bond. A ready result keeps
+the caller's exact target. On iOS, refresh the connected list after the accessory
+picker and choose the app's intended connection ID and MFi protocol.
+
+| Host | Interaction and identity |
+| --- | --- |
+| Android | Uses `BluetoothDevice.createBond()` and listens for `ACTION_BOND_STATE_CHANGED` for the target MAC. Android owns the PIN dialog. A transition back to unbonded has no public reason in API 35 and is reported as unknown. The wait ends at the deadline and unregisters the receiver. |
+| Windows | Uses the matching Classic association endpoint. The default uses WinRT pairing. A per-request handler registers only on that endpoint's custom pairing object and answers each PIN/confirmation deferral once. |
+| Linux | Uses the exact BlueZ Device1 object. The default uses the system agent. An optional caller handler registers a KeyboardDisplay agent on a private D-Bus connection for this request. It checks the daemon owner and peer object path on every challenge. |
+| macOS | The system pairing panel filters by the target address. A caller handler uses an IOBluetoothDevicePair delegate scoped to one pair. MFi endpoints use the attached accessory and declared protocol. |
+| iOS | ExternalAccessory provides system selection for declared MFi protocols. Access is ready only when the target is present and the protocol matches. |
+| Web / MiniApp | Browser Web Bluetooth exposes GATT. The WeChat, UniApp and Taro host BLE APIs expose low-energy discovery and GATT connection, without Classic bonding, RFCOMM or ExternalAccessory operations. |
+
+Per-request handlers run synchronously. Return one answer for the challenge and
+keep the handler bounded by the request deadline. The providers discard replies
+after expiry. OS-owned dialogs can outlive a caller timeout. Physical pairing
+and accessory I/O require a compatible host and peripheral.
+
+[Android bonding](https://developer.android.com/reference/android/bluetooth/BluetoothDevice#createBond())
+· [WinRT custom pairing](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.deviceinformationcustompairing)
+· [BlueZ Device](https://bluez.readthedocs.io/en/latest/device-api/)
+· [BlueZ Agent](https://bluez.readthedocs.io/en/latest/agent-api/)
+· [Apple device pairing](https://developer.apple.com/documentation/iobluetooth/iobluetoothdevicepair)
+· [Web Bluetooth](https://webbluetoothcg.github.io/web-bluetooth/)
+· [WeChat BLE](https://developers.weixin.qq.com/miniprogram/en/dev/api/device/bluetooth-ble/wx.createBLEConnection.html)

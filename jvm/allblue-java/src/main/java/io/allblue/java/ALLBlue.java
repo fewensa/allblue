@@ -1,6 +1,7 @@
 package io.allblue.java;
 
 import io.allblue.core.*;
+import io.allblue.core.endpoint.CustomEndpoint;
 import io.allblue.core.endpoint.Endpoint;
 import io.allblue.core.endpoint.BleEndpoint;
 import io.allblue.jni.*;
@@ -15,8 +16,10 @@ public final class ALLBlue {
         return Desktop.call(() -> new NativeBleChannel(Desktop.open(endpoint)));
     }
     public static ALLBlueChannel open(Endpoint endpoint) {
+        if (endpoint instanceof CustomEndpoint)
+            return Desktop.call(() -> CustomChannels.open((CustomEndpoint) endpoint));
         if (endpoint instanceof BleEndpoint) return open((BleEndpoint)endpoint);
-        return Desktop.call(() -> new NativeChannel(Desktop.open(endpoint)));
+        return Desktop.call(() -> new NativeChannel(Desktop.open(endpoint), endpoint instanceof io.allblue.core.endpoint.TcpEndpoint));
     }
     public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint) {
         return CompletableFuture.supplyAsync(() -> open(endpoint), Desktop.IO);
