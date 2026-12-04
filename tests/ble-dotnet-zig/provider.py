@@ -19,11 +19,12 @@ class Peer:
         self.bus = bus
         self.objects = {ADAPTER: {"org.bluez.Adapter1": {"Powered": Variant("b", True)}}}
         self.frames = []
+        self.targeted = []
         self.reads = 0
         self.paths = {}
         for device, service_id, chars in [
             (DEVICE, "fff0", {"fff1": ["write"], "fff2": ["notify"], "fff3": ["read"],
-                              "fff4": ["read"], "fff5": ["read"]}),
+                              "fff4": ["read"], "fff5": ["read"], "fff6": ["write", "write-without-response"]}),
             (DEVICE, "180f", {"fff3": ["read"]}),
             (IVT, "ff00", {"ff01": ["notify"], "ff02": ["write-without-response"], "ff03": ["notify"], "ff04": ["read"], "ff05": ["read"]}),
         ]:
@@ -66,7 +67,12 @@ class Peer:
                 self.reads += 1
             return Message.new_method_return(msg, "ay", [bytes(range(256)) * 2])
         if msg.member == "WriteValue":
-            self.frames.append((msg.path[-4:], bytes(msg.body[0]), time.monotonic()))
+            uuid, data = msg.path[-4:], bytes(msg.body[0])
+            if uuid == "fff6":
+                if not self.targeted:
+                    self.notify("fff2", [0xA7])
+                self.targeted.append((msg.body[1]["type"].value, data))
+            self.frames.append((uuid, data, time.monotonic()))
             return Message.new_method_return(msg)
 
 
@@ -94,7 +100,13 @@ async def main():
     assert [len(frame) for frame in ivt[:3]] == [11, 11, 3], ivt
     assert b"".join(ivt[:3]) == bytes(range(25)), ivt
     assert len(ivt[3]) == 11 and b"".join(ivt[3:]) == bytes(range(128, 153)), ivt
-    print("Private BlueZ provider verified one long read, paced chunks and exact IVT delivery")
+    prefix = peer.targeted[:-2]
+    assert prefix and all(mode == "command" and data and set(data) == {0x5A} for mode, data in prefix), prefix
+    received = sum(len(data) for _, data in prefix)
+    assert received < 4096
+    receipt = b"\xa1" + received.to_bytes(2, "little")
+    assert peer.targeted[-2:] == [("request", receipt), ("command", b"\xc1")], peer.targeted
+    print("Private BlueZ provider verified long read, paced chunks, targeted request/command cutoff and IVT delivery")
 
 
 if __name__ == "__main__":
