@@ -69,7 +69,7 @@ def available(sdk, group, name, text):
         "go": rf"^func (?:\(\w+ \*(?:Channel|Device)\) )?{upper}\(",
         "swift": rf"^    public (?:static )?(?:func|var) {name}[( :]",
         "dart": rf"^  (?:static )?[\w<(][\w<>, ?()]*\s(?:get )?{name}[;(]",
-        "dotnet": rf"^    public [^;=\n]*?\s{upper}(?:Async)?[ (]",
+        "dotnet": rf"^    public [^;=\n]*?\s{upper}(?:Async)?(?=\s*(?:\(|{{|=>))",
         "jvm": rf"^    (?:@Override )?(?:public |static |default )*[\w<>.\[\], ?]+ {name}\(",
     }
     if sdk == "dotnet" and name == "close" and group == "channel":

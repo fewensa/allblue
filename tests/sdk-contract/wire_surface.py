@@ -149,7 +149,7 @@ def audit_wire(root, wire):
 
     # Go uses iota and aliases imported from the shared model.
     for path, group, prefix in [("go/channel.go","WriteMode","Write"), ("go/channel.go","ConnectionState","State"),
-                                ("go/ble/endpoint.go","BleProfile","Profile")]:
+                                ("go/internal/model/ble.go","BleProfile","Profile")]:
         text = read(path)
         values = {}
         for body in re.findall(r"const \(\s*(.*?)\n\)", text, re.S):
@@ -158,6 +158,10 @@ def audit_wire(root, wire):
                 if match:
                     name, value = match.groups()
                     values[key(name)] = index if value in (None, "iota") else int(value)
+        if group == "BleProfile":
+            path = "go/ble/endpoint.go"
+            aliases = re.findall(r"^\s*Profile(\w+)\s*=\s*model\.Profile(\w+)\s*$", read(path), re.M)
+            values = {key(public): values[key(model)] for public, model in aliases if key(model) in values}
         check(path, group, values)
     path = "go/internal/model/errors.go"
     value = wire["Status"]["Cancelled"]

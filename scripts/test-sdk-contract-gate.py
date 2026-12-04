@@ -125,6 +125,10 @@ class GateTests(unittest.TestCase):
                 return text.replace("public struct UdpEndpoint", "private struct UdpEndpoint")
             if path == ROOT / "ts/packages/core/src/device.ts":
                 return text.replace("net: 5", "net: 6")
+            if path == ROOT / "go/ble/endpoint.go":
+                return text.replace("= model.ProfileIvtFF00", "= model.ProfileAuto")
+            if path == ROOT / "dotnet/src/ALLBlue/ALLBlueChannel.cs":
+                return text.replace("public ConnectionState State\n", "public ConnectionState LastState\n")
             if path == ROOT / "ts/packages/miniapp/src/channel.ts":
                 return text.replace("async clearReadBuffer(", "async clearOtherBuffer(")
             return text
@@ -132,7 +136,9 @@ class GateTests(unittest.TestCase):
         schema = json.loads((CONTRACT / "surface-schema.json").read_text())
         with patch.object(Path, "read_text", mutated):
             errors = surface["audit"](ROOT, schema)
-        self.assertEqual(len(errors), 5, errors)
+        self.assertEqual(len(errors), 7, errors)
+        self.assertTrue(any("BleProfile.IvtFf00 expected 1, got 0" in e for e in errors))
+        self.assertTrue(any("dotnet channel.state: missing public declaration" in e for e in errors))
         self.assertTrue(any("Status.Cancelled expected -11, got -12" in e for e in errors))
         self.assertTrue(any("swift net.UdpEndpoint" in e for e in errors))
         self.assertTrue(any("Transport.Net expected 5, got 6" in e for e in errors))
