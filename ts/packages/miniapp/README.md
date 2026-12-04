@@ -217,6 +217,36 @@ order, up to 254 hosts, spaced 50 ms apart by default (minimum 25 ms), within
 30 seconds of its scheduled start. A matching UDP reply closes this discovery's
 UDP sockets and cancels its pending sends. TCP candidate checks run independently.
 
+### Browse DNS-SD services on the host
+
+Set `mdnsServiceTypes` to browse DNS-SD through a host that implements
+`startLocalServiceDiscovery` and its result and stop callbacks. The same
+`ALLBlue.discover` call can include UDP probes or TCP candidates. Stopping UDP
+after a matching reply leaves the host DNS-SD scan running.
+
+```ts
+const reader = ALLBlue.discover({
+  transport: "net",
+  net: { mdnsServiceTypes: ["_pdl-datastream._tcp"] },
+}).getReader();
+try {
+  const { value: printer } = await reader.read();
+  if (printer) usePrinter(printer.toEndpoint());
+} finally {
+  await reader.cancel();
+}
+```
+
+WeChat provides this API on supported Android clients, limits the host to one
+service scan at a time, and ends each scan after 30 seconds. The adapter queues
+scans on the same host object. The published WeChat API is unavailable on iOS
+WeChat 7.0.18 and later. UniApp and Taro hosts can use this path when they expose
+the same callbacks. Hosts that lack the API and custom mDNS destinations report
+`UnsupportedError`. Results carry the resolved address, port, name, and type.
+The host event omits TXT records and interface identity.
+
+[WeChat DNS-SD](https://developers.weixin.qq.com/miniprogram/dev/api/network/mdns/wx.startLocalServiceDiscovery.html)
+
 `await tcp.netInfo()` returns the last observed TCP addresses and ports.
 Fields appear as the host reports `localInfo` or `remoteInfo` in socket message
 events. The snapshot stays readable after close.
