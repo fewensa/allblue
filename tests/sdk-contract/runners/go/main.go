@@ -118,6 +118,31 @@ func (f *fixture) execute(op string, a []string) {
 		})
 		must(err)
 		f.ch = channel
+	case "OPEN_ACCESS_TCP":
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		endpoint := cfg.TcpEndpoint{
+			Host: "127.0.0.1", Port: uint16(number(a[0])), Bind: cfg.NetworkBinding{LocalIP: "127.0.0.1"},
+		}
+		request := ab.OpenAccessRequest(endpoint)
+		passive, err := ab.AccessStatus(ctx, request)
+		must(err)
+		defer passive.Close()
+		equal(passive.Status, ab.AccessReady)
+		equal(passive.Endpoint, ab.Endpoint(endpoint))
+		prepared, err := ab.RequestAccess(ctx, request)
+		must(err)
+		defer prepared.Close()
+		equal(prepared.Status, ab.AccessReady)
+		equal(prepared.Endpoint, ab.Endpoint(endpoint))
+		f.ch, err = ab.OpenWithOptions(ctx, prepared.Endpoint, ab.OpenOptions{Interactive: false})
+		must(err)
+	case "ASSERT_ACCESS_UNSUPPORTED":
+		result, err := ab.RequestAccess(context.Background(), ab.SelectAccessRequest(cfg.TcpEndpoint{Host: "127.0.0.1", Port: 9}))
+		must(err)
+		defer result.Close()
+		equal(result.Status, ab.AccessUnsupported)
+		equal(result.Endpoint == nil, true)
 	case "OPEN_UDP", "OPEN_MDNS", "OPEN_PROBE":
 		const host = "127.0.0.1"
 		f.port = uint16(number(a[0]))

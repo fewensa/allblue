@@ -447,3 +447,25 @@ with allblue.classic.watch_accessories() as updates:
 ```
 
 The async flow awaits `show_accessory_picker_async()` and `open_async()`. Declare the protocol in `UISupportedExternalAccessoryProtocols`. Set `rfcomm_channel` only for an endpoint with a direct RFCOMM listener.
+
+### Check and request access
+
+`access_status()` reads readiness without prompting. Call `request_access()` in the user's Authorize action. Its result has an endpoint when ready and resolved. Use `interactive=True` on the explicit `open()` or `discover()` if access requires the actual operation.
+
+```python
+request = allblue.AccessRequest.open(endpoint)
+status = allblue.access_status(request)
+show_status(status.status)
+status.close()
+
+# In the user's Authorize action.
+prepared = await allblue.request_access_async(request, timeout=10)
+try:
+    if prepared.status == allblue.AccessStatus.READY and prepared.endpoint is not None:
+        async with await allblue.open_async(prepared.endpoint, interactive=False) as channel:
+            await channel.write(payload)
+finally:
+    prepared.close()
+```
+
+The same request type supports `AccessRequest.discover(transport)` and `AccessRequest.select(template)`. The async discovery starter is `await discover_async(transport, interactive=True)`. Close the watcher or use an `async with` block.

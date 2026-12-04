@@ -469,3 +469,33 @@ defer channel.Close()
 ```
 
 Declare the MFi string in `UISupportedExternalAccessoryProtocols` for the host app. A direct RFCOMM server channel is configured separately with `classic.Endpoint.RFCOMMChannel`.
+
+### Check and request access
+
+Use `AccessStatus` for background readiness checks. Gate `RequestAccess` or `Interactive: true` on a user action. `AccessRequiresOperation` means the OS can ask for consent only while performing the actual scan or open.
+
+```go
+request := allblue.OpenAccessRequest(endpoint)
+status, err := allblue.AccessStatus(ctx, request)
+if err != nil {
+    return err
+}
+defer status.Close()
+showStatus(status.Status)
+
+// In the user's Authorize action, use the exact returned endpoint.
+prepared, err := allblue.RequestAccess(ctx, request)
+if err != nil {
+    return err
+}
+defer prepared.Close()
+if prepared.Status == allblue.AccessReady && prepared.Endpoint != nil {
+    channel, err := allblue.OpenWithOptions(ctx, prepared.Endpoint, allblue.OpenOptions{Interactive: false})
+    if err != nil {
+        return err
+    }
+    defer channel.Close()
+}
+```
+
+Use `DiscoverAccessRequest(transport)` before `DiscoverWithOptions` when authorizing a scan separately. Use `SelectAccessRequest(template)` when the host can choose a first-time device. The native backend determines supported operations and readiness.

@@ -1,13 +1,16 @@
 import asyncio
+import os
 import sys
 import threading
 
+import allblue
 import pytest
 
 from allblue import ALLBlueCancelledError, UnsupportedError, classic
 from allblue._cdefs import ffi
 
 
+@pytest.mark.skipif(bool(os.getenv("ALLBLUE_MFI_FIXTURE")), reason="fixture models an ExternalAccessory host")
 def test_accessory_host_capability():
     if sys.platform != "ios":
         with pytest.raises(UnsupportedError):
@@ -82,5 +85,29 @@ def test_accessory_event_ownership_and_cancellation(monkeypatch):
                 await pending
             assert await asyncio.to_thread(fixture.freed.wait, 2)
             assert fixture.stopped.is_set()
+
+    asyncio.run(consume())
+
+
+@pytest.mark.skipif(not os.getenv("ALLBLUE_MFI_FIXTURE"), reason="requires MFi ABI fixture in a fresh process")
+def test_accessory_fixture():
+    with pytest.raises(ALLBlueCancelledError):
+        classic.show_accessory_picker()
+
+    async def consume():
+        async with classic.watch_accessories() as watcher:
+            await classic.show_accessory_picker_async()
+            attached = await watcher.__anext__()
+            detached = await watcher.__anext__()
+            assert attached.attached and not detached.attached
+            assert attached.device.id == detached.device.id == "73"
+            assert attached.device.detail.service_uuids == ("com.example.meter",)
+            selected, = (device for device in allblue.devices(allblue.Transport.CLASSIC) if device.id == "73")
+            endpoint = allblue.ClassicEndpoint(device_id=selected.id, mfi_protocol="com.example.meter")
+            async with await allblue.open_async(endpoint, interactive=False) as channel:
+                await channel.write(b"A")
+                assert await channel.read_exact(1) == b"A"
+        with classic.watch_accessories():
+            pass
 
     asyncio.run(consume())

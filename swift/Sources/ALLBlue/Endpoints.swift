@@ -46,17 +46,27 @@ final class Strings {
     deinit { for buffer in buffers { free(buffer) } }
 }
 
+typealias NativeEndpointCall = (NativeEndpointKind, UnsafeRawPointer) throws -> Void
+
 extension ALLBlueEndpoint {
     func open(using open: NativeOpen) throws -> ALLBlueChannel {
+        var pointer: OpaquePointer?
+        let parser = try withNative { kind, typed in try check(open(kind, typed, &pointer)) }
+        guard let pointer else {
+            parser?.release()
+            throw ALLBlueError(code: .internalError, message: "Missing native channel")
+        }
+        if case .tcp = self { return ALLBlueChannel(pointer, netInfo: NetInfo(pointer)) }
+        if case .ble = self { return ALLBlueBleChannel(pointer, parser: parser) }
+        return ALLBlueChannel(pointer, parser: parser)
+    }
+
+    func withNative(_ apply: NativeEndpointCall) throws -> Unmanaged<FlowBox>? {
         let strings = Strings()
         defer { withExtendedLifetime(strings) {} }
-        var pointer: OpaquePointer?
-        var parser: Unmanaged<FlowBox>?
         switch self {
-        case .tcp(let endpoint):
-            try endpoint.open(strings, &pointer, using: open)
-            return ALLBlueChannel(pointer!, netInfo: NetInfo(pointer!))
-        case .udp(let endpoint): try endpoint.open(strings, &pointer, using: open)
+        case .tcp(let endpoint): try endpoint.withNative(strings, apply)
+        case .udp(let endpoint): try endpoint.withNative(strings, apply)
         case let .ble(id, profile, service, write, notify, flow, response, mode, chunk, config, timeout, order,
                       preferred, stall, fallback, candidates, delay):
             guard chunk >= 0 else { throw ALLBlueError.invalid("Negative chunk size") }
@@ -79,15 +89,14 @@ extension ALLBlueEndpoint {
             options.ivt_fallback_on_credit_timeout = fallback ? 1 : 0
             options.inter_chunk_delay_ms = try milliseconds(delay)
             let nativeCandidates = try candidates.map { try $0.native(strings) }
-            parser = try withFlow(config) { descriptor in
+            return try withFlow(config) { descriptor in
                 options.custom_flow = descriptor
                 try nativeCandidates.withUnsafeBufferPointer {
                     options.profile_candidates = $0.baseAddress
                     options.profile_candidate_count = $0.count
-                    try check(open(.ble, &options, &pointer))
+                    try apply(.ble, &options)
                 }
             }
-            return ALLBlueBleChannel(pointer!, parser: parser)
         case let .classic(id, uuid, mfi, secure, timeout, capacity, policy, channel):
             if let channel, !(1...30).contains(channel) {
                 throw ALLBlueError.invalid("RFCOMM channel must be 1 through 30")
@@ -103,7 +112,7 @@ extension ALLBlueEndpoint {
             options.mfi_protocol = try strings.copy(mfi)
             options.secure = secure ? 1 : 0
             options.connect_timeout_ms = try milliseconds(timeout)
-            try check(open(.classic, &options, &pointer))
+            try apply(.classic, &options)
         case let .usb(vid, pid, serial, interface, input, output, backend, timeout, id, configuration, alternate, detach, zlp):
             var options = allblue_usb_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
@@ -123,7 +132,7 @@ extension ALLBlueEndpoint {
             options.zero_length_in_policy = zlp.rawValue
             options.backend = backend.rawValue
             options.open_timeout_ms = try milliseconds(timeout)
-            try check(open(.usb, &options, &pointer))
+            try apply(.usb, &options)
         case let .serial(path, rate, bits, parity, stops, flow):
             var options = allblue_serial_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
@@ -134,8 +143,8 @@ extension ALLBlueEndpoint {
             options.stop_bits = stops.rawValue
             options.flow_control = flow.rawValue
             options.android_fd = -1
-            try check(open(.serial, &options, &pointer))
+            try apply(.serial, &options)
         }
-        return ALLBlueChannel(pointer!, parser: parser)
+        return nil
     }
 }

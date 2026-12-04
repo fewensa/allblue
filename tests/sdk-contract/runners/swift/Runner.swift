@@ -124,6 +124,24 @@ final class Fixture {
         case "OPEN_TCP":
             ch = try await ALLBlue.open(TcpEndpoint(host: "127.0.0.1", port: UInt16(n(0)),
                                                     bind: NetworkBinding(localIp: "127.0.0.1")))
+        case "OPEN_ACCESS_TCP":
+            let endpoint = TcpEndpoint(host: "127.0.0.1", port: UInt16(n(0)), bind: NetworkBinding(localIp: "127.0.0.1"))
+            let request = AccessRequest.open(.tcp(endpoint))
+            let passive = try await ALLBlue.accessStatus(request)
+            let prepared = try await ALLBlue.requestAccess(request, timeout: 3)
+            for outcome in [passive, prepared] {
+                try equal(outcome.status, .ready)
+                guard case .tcp(let target) = outcome.endpoint else { throw Failure("Expected prepared TCP endpoint") }
+                try equal(target.host, endpoint.host)
+                try equal(target.port, endpoint.port)
+                try equal(target.bind?.localIp, endpoint.bind?.localIp)
+            }
+            guard let target = prepared.endpoint else { throw Failure("Missing prepared target") }
+            ch = try await ALLBlue.open(target, interactive: false)
+        case "ASSERT_ACCESS_UNSUPPORTED":
+            let outcome = try await ALLBlue.requestAccess(.select(.tcp(TcpEndpoint(host: "127.0.0.1", port: 9))))
+            try equal(outcome.status, .unsupported)
+            try equal(outcome.endpoint == nil, true)
         case "OPEN_UDP":
             port = UInt16(n(0))
             ch = try await ALLBlue.open(UdpEndpoint(remoteHost: "127.0.0.1", remotePort: port))

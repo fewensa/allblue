@@ -102,13 +102,14 @@ def prepare(blocks):
         for block in blocks:
             lines = block.splitlines()
             op, *args = lines[1].split()
-            if op in ("OPEN_TCP", "OPEN_UDP", "OPEN_PROBE", "OPEN_MDNS"):
-                kind = socket.SOCK_STREAM if op == "OPEN_TCP" else socket.SOCK_DGRAM
+            tcp = op in ("OPEN_TCP", "OPEN_ACCESS_TCP")
+            if tcp or op in ("OPEN_UDP", "OPEN_PROBE", "OPEN_MDNS"):
+                kind = socket.SOCK_STREAM if tcp else socket.SOCK_DGRAM
                 sock = stack.enter_context(socket.socket(socket.AF_INET, kind))
                 sock.bind((HOST, 0))
                 sock.settimeout(90)
                 local_port = None
-                if op == "OPEN_TCP":
+                if tcp:
                     sock.listen(1)
                     future = serve(tcp_peer, sock, args[0], lines[2:])
                 else:
