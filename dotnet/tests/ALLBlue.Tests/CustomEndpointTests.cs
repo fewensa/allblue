@@ -11,6 +11,7 @@ public class CustomEndpointTests
         internal CustomSink? Sink;
         internal int Attaches, Detaches, Closes;
         internal bool FailAttach, FailSecondPacket;
+        internal Action? OnAttach;
         internal ManualResetEventSlim? BlockWrite;
         public DriverFraming Framing { get; init; }
         public WriteConfirmation Confirmation => WriteConfirmation.PeerAcknowledged;
@@ -20,6 +21,7 @@ public class CustomEndpointTests
         {
             Attaches++;
             Sink = sink;
+            OnAttach?.Invoke();
             if (FailAttach) throw new ALLBlueException(ErrorCode.Busy, "Attach fixture failure");
         }
         public void Detach(CustomSink sink) { Assert.Same(Sink, sink); Sink = null; Detaches++; }
@@ -137,11 +139,29 @@ public class CustomEndpointTests
     public void PartialAttachDetachesAndClosesOnlyTransferredDriver(DriverOwnership ownership)
     {
         var driver = new Driver { FailAttach = true };
-        var ex = Assert.Throws<ALLBlueException>(() => ALLBlue.Open(new CustomEndpoint(driver, ownership)));
+        var retry = new OpenRetry(4, TimeSpan.Zero, TimeSpan.FromSeconds(3));
+        var ex = Assert.Throws<ALLBlueException>(() => ALLBlue.Open(new CustomEndpoint(driver, ownership), retry));
         Assert.Equal(ErrorCode.Busy, ex.Code);
         Assert.Null(driver.Sink);
         Assert.Equal((1, 1, ownership == DriverOwnership.Transferred ? 1 : 0),
             (driver.Attaches, driver.Detaches, driver.Closes));
+    }
+
+    [Theory]
+    [InlineData(DriverOwnership.Borrowed)]
+    [InlineData(DriverOwnership.Transferred)]
+    public async Task CancelDuringCustomAttachDisposesLateChannel(DriverOwnership ownership)
+    {
+        using var stop = new CancellationTokenSource();
+        var driver = new Driver { OnAttach = stop.Cancel };
+        var endpoint = new CustomEndpoint(driver, ownership);
+        var options = new OpenOptions(Retry: new OpenRetry(4, TimeSpan.Zero, TimeSpan.FromSeconds(3)));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ALLBlue.OpenAsync(endpoint, options, stop.Token).AsTask());
+        Assert.Null(driver.Sink);
+        Assert.Equal((1, 1, ownership == DriverOwnership.Transferred ? 1 : 0),
+            (driver.Attaches, driver.Detaches, driver.Closes));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ALLBlue.OpenAsync(endpoint, options, stop.Token).AsTask());
+        Assert.Equal(1, driver.Attaches);
     }
 
     [Fact]

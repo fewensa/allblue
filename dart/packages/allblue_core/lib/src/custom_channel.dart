@@ -17,7 +17,12 @@ part 'custom_receive.dart';
 
 final _inUse = Expando<bool>('custom driver ownership');
 
-Future<ALLBlueChannel> openCustomDriver(CustomEndpoint endpoint) async {
+Future<ALLBlueChannel> openCustomDriver(CustomEndpoint endpoint, {OpenRetry? retry, OpenCancelToken? cancelToken}) {
+  if (retry == null && cancelToken == null) return _attachDriver(endpoint);
+  return HostOpenScope.run(retry, cancelToken, () => _attachDriver(endpoint));
+}
+
+Future<ALLBlueChannel> _attachDriver(CustomEndpoint endpoint) async {
   final driver = endpoint.driver;
   if (endpoint.ringCapacity < 0 || driver.maxPacketSize < 1) {
     throw const ALLBlueInvalidArgException('Invalid custom driver capacity');

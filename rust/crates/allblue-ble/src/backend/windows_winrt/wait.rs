@@ -1,4 +1,6 @@
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result, WriteControl};
+use allblue_core::{
+    DisconnectKind, DisconnectReason, Error, ErrorCode, InboundSink, Result, WriteControl,
+};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 use windows::{
@@ -45,7 +47,7 @@ impl Link {
         state.sink = Some(sink);
         Ok(())
     }
-    pub fn disconnect(&self) {
+    pub fn disconnect(&self, kind: DisconnectKind) {
         let sink = {
             let mut s = lock(&self.state);
             s.closed = true;
@@ -53,7 +55,7 @@ impl Link {
             s.sink.take()
         };
         if let Some(s) = sink {
-            s.notify_state_changed(ConnectionState::Disconnected);
+            s.disconnect(DisconnectReason::new(kind));
         }
     }
     pub fn open(&self) -> bool {

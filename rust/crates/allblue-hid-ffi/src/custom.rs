@@ -109,6 +109,22 @@ impl HidTransport for Driver {
             count(n, bytes.len())
         })
     }
+    fn output_tracked(
+        &self,
+        id: u8,
+        bytes: &[u8],
+        op: &mut allblue_hid::HidOutputControl<'_>,
+    ) -> HidResult<usize> {
+        self.call(|| {
+            let mut n = 0;
+            op.attempting()?;
+            let status = (self.write)(self.ctx.ptr(), id, bytes.as_ptr(), bytes.len(), &mut n);
+            let accepted = count(n, bytes.len())?;
+            op.confirm_prefix(accepted);
+            returned(status)?;
+            Ok(accepted)
+        })
+    }
     fn send_feature(&self, id: u8, bytes: &[u8]) -> HidResult<()> {
         self.call(|| {
             let f = self

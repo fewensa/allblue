@@ -46,7 +46,9 @@ pub(super) fn receive(
                     break;
                 }
             }
-            link.end(true);
+            link.end(Some(allblue_core::DisconnectReason::new(
+                allblue_core::DisconnectKind::Unknown,
+            )));
         }),
     )
     .map_err(bus::io)
@@ -84,7 +86,9 @@ impl Writer {
                         break;
                     }
                     if !matches!(ready, Ok(true)) {
-                        link.end(true);
+                        link.end(Some(allblue_core::DisconnectReason::new(
+                            allblue_core::DisconnectKind::Unknown,
+                        )));
                         break;
                     }
                     link.ready();

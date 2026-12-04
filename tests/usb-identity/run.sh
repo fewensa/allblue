@@ -5,6 +5,10 @@ suite=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$suite/../.." && pwd)
 cd "$root"
 lane=${1:?expected c, cpp, go, python, dart, node, jvm, zig, or dotnet}
+scenario=${2:-identity}
+if [[ $scenario != identity && !( $scenario == access && $lane == c ) ]]; then
+    echo "Unknown USB test: $lane $scenario" >&2; exit 2
+fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export CMAKE_BUILD_PARALLEL_LEVEL=${CMAKE_BUILD_PARALLEL_LEVEL:-3}
@@ -12,9 +16,22 @@ export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-3}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$root/rust/target"}
 cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features --features usb
 cp "$CARGO_TARGET_DIR/debug/liballblue.so" "$tmp/liballblue_core_fixture.so"
-cc -std=c11 -Wall -Wextra -Werror -fPIC -shared -I c/include "$suite/provider.c" "$suite/android_events.c" \
+cc -std=c11 -Wall -Wextra -Werror -fPIC -shared -I c/include "$suite/provider.c" "$suite/android_events.c" "$suite/access_provider.c" \
     -L"$tmp" -lallblue_core_fixture '-Wl,-rpath,$ORIGIN' -o "$tmp/liballblue.so"
 export ALLBLUE_LIB_DIR="$tmp" LD_LIBRARY_PATH="$tmp${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+if [[ $scenario == access ]]; then
+    cc -std=c11 -Wall -Wextra -Werror -I c/include "$suite/native_access.c" \
+        -L"$CARGO_TARGET_DIR/debug" -lallblue -o "$tmp/native-access"
+    LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug" "$tmp/native-access"
+    cc -std=c11 -Wall -Wextra -Werror -I c/include "$suite/access.c" \
+        -L"$tmp" -lallblue -lallblue_core_fixture -o "$tmp/access"
+    export USB_FIXTURE_ACCESS=1
+    env -u USB_FIXTURE_REPLY "$tmp/access"
+    USB_FIXTURE_REPLY=denied "$tmp/access"
+    USB_FIXTURE_REPLY=timeout "$tmp/access"
+    exit
+fi
+unset USB_FIXTURE_ACCESS USB_FIXTURE_REPLY
 repeat() {
     env -u USB_FIXTURE_SERIAL "$@"
     USB_FIXTURE_SERIAL=DUPLICATE "$@"

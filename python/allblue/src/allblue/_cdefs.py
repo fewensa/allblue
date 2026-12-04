@@ -450,3 +450,16 @@ allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *);
 allblue_status_t allblue_channel_disconnect_reason(const allblue_channel_t *, int32_t *);
 allblue_status_t allblue_channel_disconnect_diagnostic(const allblue_channel_t *);
 """)
+
+ffi.cdef("""
+typedef struct allblue_open_retry_t {
+    uint32_t struct_size, max_attempts, delay_ms, timeout_ms;
+} allblue_open_retry_t;
+typedef struct allblue_open_control_t allblue_open_control_t;
+allblue_status_t allblue_open_control_new(const allblue_open_retry_t *, allblue_open_control_t **);
+void allblue_open_control_cancel(const allblue_open_control_t *);
+void allblue_open_control_free(allblue_open_control_t *);
+typedef struct allblue_endpoint_t { uint32_t struct_size; int32_t kind; const void *options; } allblue_endpoint_t;
+typedef struct allblue_open_options_t { uint32_t struct_size; uint8_t interactive; const allblue_open_control_t *control; } allblue_open_options_t;
+allblue_status_t allblue_open_with_options(const allblue_endpoint_t *endpoint, const allblue_open_options_t *options, allblue_channel_t **out_ch);
+""")

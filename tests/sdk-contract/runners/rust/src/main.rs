@@ -295,6 +295,7 @@ fn discovery_case(steps: &[Vec<&str>]) {
                 target: net::UdpProbeTarget::Unicast(host.into()),
                 port,
                 response_port: Some(local),
+                start_after: Duration::ZERO,
                 interval: Duration::from_secs(5),
                 payload: vec![query],
             })

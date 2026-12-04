@@ -9,8 +9,10 @@ final class BleTests: XCTestCase, @unchecked Sendable {
             ivtFallbackOnCreditTimeout: true,
             profileCandidates: [.init(service: .prefix("0000ff00"), write: .pattern("0000ff02-*"))],
             interChunkDelay: 0.008)
-        XCTAssertThrowsError(try endpoint.open { ptr, _ in
-            guard let opts = ptr?.pointee, let candidate = opts.profile_candidates?.pointee else {
+        XCTAssertThrowsError(try endpoint.open { kind, ptr, _ in
+            XCTAssertEqual(kind, .ble)
+            let opts = ptr.assumingMemoryBound(to: allblue_ble_open_opts_t.self).pointee
+            guard let candidate = opts.profile_candidates?.pointee else {
                 XCTFail("Missing native options")
                 return ALLBLUE_ERR_INVALID_ARG
             }
