@@ -19,6 +19,7 @@ jni-sys = { version = "0.4" }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.6"
+objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "CBManager"], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"

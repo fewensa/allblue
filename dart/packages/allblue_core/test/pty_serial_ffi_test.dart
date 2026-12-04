@@ -202,7 +202,19 @@ void main() {
 
       // Outbound: Dart channel.write -> Linux kernel PTY -> master fd read.
       final outbound = Uint8List.fromList([0xDE, 0xAD, 0xBE, 0xEF, 0x01, 0x02]);
-      await channel.write(outbound);
+      var submitted = false;
+      final report = await channel.writeReport(outbound,
+          onSubmitted: () => submitted = true);
+      expect(submitted, isTrue);
+      expect([
+        report.outcome,
+        report.confirmation,
+        report.confirmedBytes
+      ], [
+        WriteOutcome.success,
+        WriteConfirmation.osAccepted,
+        outbound.length
+      ]);
       final receivedOnMaster = pty.readMasterExact(outbound.length);
       expect(receivedOnMaster, outbound);
 

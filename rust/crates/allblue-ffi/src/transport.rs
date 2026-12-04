@@ -303,6 +303,27 @@ pub unsafe extern "C" fn allblue_open_serial(
 #[path = "../tests/unit/partial_discovery.rs"]
 mod partial_discovery;
 
+#[cfg(feature = "ble")]
+pub(crate) unsafe fn ble_write_request(
+    characteristic: *const std::ffi::c_char,
+    response: i32,
+    mode: allblue_core::WriteMode,
+) -> Result<allblue_ble::BleWriteRequest> {
+    Ok(allblue_ble::BleWriteRequest {
+                characteristic_uuid: // SAFETY: the caller borrows a NUL-terminated UUID, or passes null.
+                unsafe { options::string(characteristic) }?
+                    .map(|s| s.parse())
+                    .transpose()?,
+                with_response: match response {
+                    -1 => None,
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => return Err(invalid("Invalid response mode")),
+                },
+                mode,
+            })
+}
+
 /// Write within the selected service. response is -1 for automatic, 0 for unacknowledged, 1 for acknowledged.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_ble_write_characteristic(
@@ -318,18 +339,7 @@ pub unsafe extern "C" fn allblue_ble_write_characteristic(
         // SAFETY: all pointers are borrowed for this synchronous write.
         unsafe {
             use crate::boundary::{handle, input, mode};
-            let req = allblue_ble::BleWriteRequest {
-                characteristic_uuid: options::string(characteristic)?
-                    .map(|s| s.parse())
-                    .transpose()?,
-                with_response: match response {
-                    -1 => None,
-                    0 => Some(false),
-                    1 => Some(true),
-                    _ => return Err(invalid("Invalid response mode")),
-                },
-                mode: mode(write_mode)?,
-            };
+            let req = ble_write_request(characteristic, response, mode(write_mode)?)?;
             allblue_ble::BleChannelDriver::write_characteristic(
                 &handle(ch)?.core,
                 input(data, len)?,

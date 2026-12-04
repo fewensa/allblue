@@ -6,16 +6,17 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-import '../hid_device.dart';
 import '../hid_exception.dart';
 import '../hid_info.dart';
+import '../hid_write_report.dart';
 import 'ffi_hid_device.dart';
 import 'hid_bindings.dart';
 import 'hid_library_loader.dart';
+import 'hid_output.dart';
 import 'worker_start.dart';
 
 /// Hardware-free native HID loopback device backed by `allblue_hid_open_custom`.
-final class CustomHidLoopbackDevice implements ALLBlueHidDevice {
+final class CustomHidLoopbackDevice implements HidOutputReportingDevice {
   CustomHidLoopbackDevice._({
     required FfiALLBlueHidDevice inner,
     required Pointer<AllblueHidInputSink> sink,
@@ -137,6 +138,7 @@ final class CustomHidLoopbackDevice implements ALLBlueHidDevice {
     final inner = FfiALLBlueHidDevice.fromAddress(
       reply.devAddress,
       customHooks: CustomHidHooks(
+        reportOutput: sendCmd,
         writeOutputReport: (int reportId, Uint8List payload) async {
           final t = TransferableTypedData.fromList(<TypedData>[payload]);
           final raw = (await sendCmd(<Object>['writeOutput', reportId, t]))!
@@ -225,6 +227,12 @@ final class CustomHidLoopbackDevice implements ALLBlueHidDevice {
     }
     AllblueHidNativeLibrary.instance.bindings.inputSinkDisconnect(_sink);
   }
+
+  @override
+  Future<HidWriteReport> writeReport(int id, Uint8List payload, {void Function()? onSubmitted}) =>
+      _inner.writeReport(id,payload,onSubmitted:onSubmitted);
+  @override
+  Future<void> cancelWrites() => _inner.cancelWrites();
 
   @override
   Future<int> writeOutputReport(int reportId, Uint8List payload) =>
@@ -420,6 +428,10 @@ void _hidDriverIsolateMain(List<Object> init) {
       final cmd = item[1] as List<Object>;
       final op = cmd[0] as String;
 
+      if (op == 'report') {
+        parentPort.send(<Object>['reply',id,executeOutput(cmd)]);
+        continue;
+      }
       if (op == 'writeOutput') {
         final reportId = cmd[1] as int;
         final bytes =

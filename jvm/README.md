@@ -458,3 +458,19 @@ Java and Kotlin TCP channels expose `channel.netInfo()`. It retains the
 observed local and remote IP, port, and IPv6 scope after close. Missing fields,
 non-TCP channels, and older libraries without the native query return null
 for the respective field or snapshot.
+
+### Standalone HID discovery state
+
+Java observers receive the current state when they subscribe. Closing the last
+discovery subscription releases the shared native monitor.
+
+```java
+try (HidSubscription state = ALLBlueHidDevice.watchDiscoveryState(System.out::println);
+     HidSubscription search = ALLBlueHidDevice.discover(info -> System.out.println(info.id()))) {
+    boolean searching = ALLBlueHidDevice.isDiscovering();
+    search.checkStatus(); // Throws on a terminal provider error.
+}
+```
+
+Kotlin collectors can use `ALLBlueHid.watchDiscoveryState()` and read a snapshot
+with `ALLBlueHid.isDiscovering()`. Cancelling a collector releases its observer.

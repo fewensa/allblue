@@ -7,6 +7,7 @@ use {
     std::{ffi::CString, time::Duration},
 };
 
+#[derive(Clone)]
 pub struct WifiCancellation {
     #[cfg(feature = "net")]
     token: WifiJoinCancellation,
