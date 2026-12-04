@@ -62,6 +62,7 @@ pub const TcpEndpoint = struct {
     host: [:0]const u8,
     port: u16,
     bind: ?NetworkBinding = null,
+    wifi: ?@import("hotspot.zig").WifiHotspotConfig = null,
     connect_timeout_ms: u32 = 0,
     nodelay: bool = true,
     keepalive: ?TcpKeepalive = .{},
@@ -77,11 +78,13 @@ pub const TcpEndpoint = struct {
     pub fn withNative(self: TcpEndpoint, apply: anytype) c.allblue_status_t {
         const k = self.keepalive orelse TcpKeepalive{};
         const b = if (self.bind) |v| v.native() else null;
+        const wifi = if (self.wifi) |cfg| cfg.native() else null;
         const opts: c.allblue_tcp_endpoint_t = .{
             .struct_size = @sizeOf(c.allblue_tcp_endpoint_t),
             .host = self.host.ptr,
             .port = self.port,
             .bind = if (b) |*v| v else null,
+            .wifi = if (wifi) |*v| v else null,
             .enable_nagle = @intFromBool(!self.nodelay),
             .disable_keepalive = @intFromBool(self.keepalive == null),
             .connect_timeout_ms = self.connect_timeout_ms,
@@ -101,6 +104,7 @@ pub const UdpEndpoint = struct {
     remote_host: [:0]const u8 = "",
     remote_port: u16 = 0,
     bind: ?NetworkBinding = null,
+    wifi: ?@import("hotspot.zig").WifiHotspotConfig = null,
     local_port: u16 = 0,
     max_datagram_size: u16 = 0,
     broadcast: bool = false,
@@ -111,11 +115,13 @@ pub const UdpEndpoint = struct {
 
     pub fn withNative(self: UdpEndpoint, apply: anytype) c.allblue_status_t {
         const b = if (self.bind) |v| v.native() else null;
+        const wifi = if (self.wifi) |cfg| cfg.native() else null;
         const opts: c.allblue_udp_endpoint_t = .{
             .struct_size = @sizeOf(c.allblue_udp_endpoint_t),
             .remote_host = self.remote_host.ptr,
             .remote_port = self.remote_port,
             .bind = if (b) |*v| v else null,
+            .wifi = if (wifi) |*v| v else null,
             .local_port = self.local_port,
             .max_datagram_size = self.max_datagram_size,
             .broadcast = @intFromBool(self.broadcast),

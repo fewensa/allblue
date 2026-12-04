@@ -82,9 +82,7 @@ public static unsafe class WifiHotspot
         if (config.Security == WifiSecurity.Unsupported)
             throw new ALLBlueException(ErrorCode.Unsupported, "Unsupported Wi-Fi security");
         using var scope = new OpenChannel();
-        var options = new HotspotOptions { Size = (uint)sizeof(HotspotOptions), Ssid = scope.Text(config.Ssid),
-            Prefix = (byte)(config.Match == SsidMatch.Prefix ? 1 : 0), Persistent = (byte)(config.JoinOnce ? 0 : 1),
-            Security = config.Security, Passphrase = scope.Text(config.Passphrase), Timeout = OpenChannel.TimeoutMs(config.Timeout) };
+        var options = scope.Hotspot(config);
         var result = new Result();
         var context = GCHandle.Alloc(result);
         try
