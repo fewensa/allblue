@@ -20,12 +20,22 @@ final class BleDetail extends DeviceDetail {
     required this.connectable,
     this.serviceUuids = const [],
     this.manufacturerData = const [],
+    this.localName,
+    this.address,
+    this.txPowerDbm,
+    this.serviceData = const [],
   });
 
   final int rssi;
   final bool connectable;
   final List<String> serviceUuids;
+  /// Frames in advertising order, including repeated company IDs.
   final List<(int companyId, Uint8List data)> manufacturerData;
+  final String? localName;
+  /// Observed address, when supplied separately from the openable device ID.
+  final String? address;
+  final int? txPowerDbm;
+  final List<(String uuid, Uint8List data)> serviceData;
 }
 
 /// Discovery metadata for a Bluetooth Classic device.

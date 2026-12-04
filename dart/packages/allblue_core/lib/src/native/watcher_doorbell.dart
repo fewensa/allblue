@@ -300,7 +300,7 @@ Stream<ALLBlueDevice> openDiscoveryStream({
       }
       final ALLBlueDevice device;
       try {
-        device = marshalNativeDevice(devPtr.ref);
+        device = marshalNativeDevice(devPtr);
       } finally {
         lib.bindings.devicesFree(devPtr, 1);
       }

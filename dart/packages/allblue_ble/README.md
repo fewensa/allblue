@@ -199,3 +199,18 @@ Native builds resolve `liballblue` via `allblue_core/hook/build.dart` (`ALLBLUE_
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+Use the platform ID from `device.toEndpoint()` to reopen a discovered device.
+The display name can differ from `BleDetail.localName`. An observed radio
+address is optional. For example, an Apple peripheral UUID remains an ID.
+Native discovery preserves every manufacturer frame in order, even when a
+company ID repeats. Service and manufacturer payloads are read-only copies.
+`txPowerDbm` is null when the advertisement omits TX power.
+
+```dart
+for (final device in await ALLBlueBle.devices()) {
+  final detail = device.detail as BleDetail;
+  showAdvertisement(device.name, detail.localName, detail.address,
+      detail.manufacturerData, detail.serviceData, detail.txPowerDbm);
+}
+```
