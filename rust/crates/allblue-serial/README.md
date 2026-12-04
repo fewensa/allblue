@@ -187,3 +187,14 @@ fn open_android_usb_serial(
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+On a Unix termios port, write reports count the bytes accepted by the operating
+system. A full-payload submission callback runs once after the final write
+system call accepts its bytes. Cancellation interrupts a pending readiness wait
+and preserves the accepted prefix. A new write on the same live port can
+proceed. A serial port supplies no acknowledgement from a remote application.
+
+The default inbound ring retains the latest bytes. An explicit blocking ring
+keeps bounded recent history while the watcher is the only consumer. Once a
+pull reader starts, it participates in backpressure. Clearing the read buffer
+leaves watcher queues intact.

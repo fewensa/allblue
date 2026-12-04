@@ -2,7 +2,7 @@
 use crate::SerialEndpoint;
 use allblue_core::{
     ALLBlueDevice, Channel, ConnectionState, DiscoveryBackend, DiscoverySink, Error, ErrorCode,
-    InboundSink, RawDriver, Result, Transport,
+    InboundSink, RawDriver, Result, Transport, WriteCancellation, WriteCapabilities,
 };
 use std::any::Any;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -36,6 +36,18 @@ pub enum InputLine {
 pub trait SerialPortIo: Send + Sync {
     fn is_write_ready(&self) -> bool;
     fn write_packet(&self, bytes: &[u8]) -> Result<usize>;
+    fn write_capabilities(&self) -> WriteCapabilities {
+        WriteCapabilities::default()
+    }
+    fn write_packet_tracked(
+        &self,
+        bytes: &[u8],
+        cancel: &WriteCancellation,
+        _submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        cancel.check()?;
+        self.write_packet(bytes)
+    }
     fn close(&self) -> Result<()>;
     fn set_line(&self, _line: OutputLine, _enabled: bool) -> Result<()> {
         Err(unsupported())
@@ -61,6 +73,18 @@ fn unsupported() -> Error {
 pub(crate) trait Duplex: Send + Sync {
     fn read(&self, bytes: &mut [u8]) -> Result<usize>;
     fn write(&self, bytes: &[u8]) -> Result<usize>;
+    fn write_capabilities(&self) -> WriteCapabilities {
+        WriteCapabilities::default()
+    }
+    fn write_tracked(
+        &self,
+        bytes: &[u8],
+        cancel: &WriteCancellation,
+        _submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        cancel.check()?;
+        self.write(bytes)
+    }
     /// Sticky cancellation must interrupt pending and future reads and writes.
     fn cancel(&self) -> Result<()>;
     fn set_line(&self, line: OutputLine, enabled: bool) -> Result<()>;
@@ -73,7 +97,10 @@ struct Active {
     io: Arc<dyn Duplex>,
     reader: JoinHandle<()>,
 }
-struct ReaderPort(Mutex<Option<Active>>);
+struct ReaderPort {
+    active: Mutex<Option<Active>>,
+    capabilities: WriteCapabilities,
+}
 
 pub(crate) fn start_reader(
     io: Arc<dyn Duplex>,
@@ -97,14 +124,14 @@ pub(crate) fn start_reader(
             sink.notify_state_changed(ConnectionState::Disconnected);
         })
         .map_err(io_error)?;
-    Ok(Arc::new(ReaderPort(Mutex::new(Some(Active {
-        io,
-        reader,
-    })))))
+    Ok(Arc::new(ReaderPort {
+        capabilities: io.write_capabilities(),
+        active: Mutex::new(Some(Active { io, reader })),
+    }))
 }
 impl ReaderPort {
     fn io(&self) -> Result<Arc<dyn Duplex>> {
-        self.0
+        self.active
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
@@ -114,13 +141,24 @@ impl ReaderPort {
 }
 impl SerialPortIo for ReaderPort {
     fn is_write_ready(&self) -> bool {
-        self.0
+        self.active
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .is_some()
     }
     fn write_packet(&self, bytes: &[u8]) -> Result<usize> {
         self.io()?.write(bytes)
+    }
+    fn write_capabilities(&self) -> WriteCapabilities {
+        self.capabilities
+    }
+    fn write_packet_tracked(
+        &self,
+        bytes: &[u8],
+        cancel: &WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        self.io()?.write_tracked(bytes, cancel, submitted)
     }
     fn set_line(&self, line: OutputLine, enabled: bool) -> Result<()> {
         self.io()?.set_line(line, enabled)
@@ -135,7 +173,11 @@ impl SerialPortIo for ReaderPort {
         self.io()?.flush()
     }
     fn close(&self) -> Result<()> {
-        let active = self.0.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let active = self
+            .active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
         if let Some(port) = active {
             port.io.cancel()?;
             // Link loss or a user callback can close the channel on this reader.
@@ -208,6 +250,17 @@ impl RawDriver for SerialChannelDriver {
     }
     fn write_packet(&self, bytes: &[u8]) -> Result<usize> {
         self.port.write_packet(bytes)
+    }
+    fn write_capabilities(&self) -> WriteCapabilities {
+        self.port.write_capabilities()
+    }
+    fn write_packet_tracked(
+        &self,
+        bytes: &[u8],
+        cancel: &WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        self.port.write_packet_tracked(bytes, cancel, submitted)
     }
     fn close(&self) -> Result<()> {
         self.port.close()
