@@ -11,6 +11,12 @@ using namespace std::chrono_literals;
 #include "ble_fixture.hpp"
 
 int main() {
+    auto invalid_picker = classic::show_accessory_picker_nothrow(0ms);
+    assert(!invalid_picker.ok() && invalid_picker.error().status == Status::InvalidArg);
+#if !defined(__APPLE__)
+    auto accessories = classic::watch_accessories_nothrow();
+    assert(!accessories.ok() && accessories.error().status == Status::Unsupported);
+#endif
     test_ble_fixture();
     auto control = allblue::OpenControl::create_nothrow(allblue::OpenRetry{2, 20ms, 1s});
     assert(control.ok());
