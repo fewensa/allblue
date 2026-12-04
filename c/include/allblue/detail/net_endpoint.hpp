@@ -18,6 +18,21 @@ struct NetworkBinding {
     }
 };
 
+enum class WifiSecurity { Open, Wpa2Personal, Wpa3Personal, Unsupported = ALLBLUE_WIFI_SECURITY_UNSUPPORTED };
+struct WifiHotspotConfig {
+    std::string ssid;
+    bool match_prefix = false, join_once = true;
+    WifiSecurity security = WifiSecurity::Open;
+    std::optional<std::string> passphrase;
+    const allblue_wifi_cancellation_t* cancellation = nullptr;
+    detail::Milliseconds timeout{30000};
+    allblue_wifi_config_t native() const noexcept {
+        return {sizeof(allblue_wifi_config_t), ssid.c_str(), match_prefix, static_cast<uint8_t>(!join_once),
+                static_cast<int32_t>(security), passphrase ? passphrase->c_str() : nullptr,
+                static_cast<uint32_t>(timeout.count()), cancellation};
+    }
+};
+
 struct TcpKeepalive {
     uint32_t idle_seconds = 10, interval_seconds = 3, retries = 3;
 };
@@ -45,7 +60,13 @@ class TcpEndpoint {
         opts.recv_buffer_size = recv_buffer_size;
         opts.send_buffer_size = send_buffer_size;
         auto binding = bind.native();
-        opts.bind = &binding;
+        opts.bind = (binding.interface_name || binding.interface_index || binding.local_ip || binding.network_handle) ? &binding : nullptr;
+        allblue_wifi_config_t hotspot{};
+        if (wifi) {
+            if (!detail::valid_timeout(wifi->timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid hotspot timeout");
+            hotspot = wifi->native();
+            opts.wifi = &hotspot;
+        }
         return detail::checked(allblue_open_tcp(&opts, out));
     }
 public:
@@ -53,6 +74,7 @@ public:
     std::string host;
     uint16_t port;
     NetworkBinding bind;
+    std::optional<WifiHotspotConfig> wifi;
     detail::Milliseconds connect_timeout{5000};
     bool nodelay = true;
     std::optional<TcpKeepalive> keepalive{TcpKeepalive{}};
@@ -73,7 +95,13 @@ class UdpEndpoint {
         opts.max_datagram_size = max_datagram_size;
         opts.multicast_group = multicast_group.empty() ? nullptr : multicast_group.c_str();
         auto binding = bind.native();
-        opts.bind = &binding;
+        opts.bind = (binding.interface_name || binding.interface_index || binding.local_ip || binding.network_handle) ? &binding : nullptr;
+        allblue_wifi_config_t hotspot{};
+        if (wifi) {
+            if (!detail::valid_timeout(wifi->timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid hotspot timeout");
+            hotspot = wifi->native();
+            opts.wifi = &hotspot;
+        }
         return detail::checked(allblue_open_udp(&opts, out));
     }
 public:
@@ -82,6 +110,7 @@ public:
     uint16_t remote_port, local_port = 0, max_datagram_size = 1472;
     bool broadcast = false;
     NetworkBinding bind;
+    std::optional<WifiHotspotConfig> wifi;
 };
 
 enum class NetProtocol { Tcp, Udp };

@@ -1,5 +1,6 @@
 //! Standalone C bindings for discrete HID reports.
 mod abi;
+mod activity;
 mod boundary;
 mod custom;
 mod device;

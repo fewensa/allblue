@@ -15,7 +15,9 @@ use std::{
 type Task<T> = Pin<Box<dyn Future<Output = Result<T>> + Send + Sync>>;
 pub type OpenFuture = Pin<Box<dyn Future<Output = Result<AsyncChannel>> + Send>>;
 
-fn submit<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<Task<T>> {
+pub(crate) fn submit<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<Task<T>> {
     let (send, receive) = oneshot::channel();
     std::thread::Builder::new()
         .spawn(move || {

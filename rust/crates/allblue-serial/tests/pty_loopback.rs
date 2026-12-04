@@ -15,6 +15,13 @@ const LIMIT: Duration = Duration::from_secs(2);
 const CLOSE: Duration = Duration::from_millis(20);
 
 fn pair(baud: u32) -> TestResult<(File, Channel, String)> {
+    pair_with_policy(baud, allblue_core::OverflowPolicy::TransportDefault)
+}
+
+fn pair_with_policy(
+    baud: u32,
+    policy: allblue_core::OverflowPolicy,
+) -> TestResult<(File, Channel, String)> {
     let pty = openpty(None, None)?;
     let path = ttyname(&pty.slave)?
         .into_os_string()
@@ -23,6 +30,7 @@ fn pair(baud: u32) -> TestResult<(File, Channel, String)> {
     let mut endpoint = SerialEndpoint::new(&path);
     endpoint.baud_rate = baud;
     endpoint.channel.ring_capacity = 1024;
+    endpoint.channel.overflow_policy = policy;
     let channel = SerialChannelDriver::open(&UnixTermiosBackend, endpoint)?;
     #[cfg(target_os = "linux")]
     assert_eq!(rustix::termios::tcgetattr(&pty.slave)?.output_speed(), baud);
@@ -229,5 +237,98 @@ fn native_selector_routes_paths_and_prefers_an_explicit_descriptor() -> TestResu
             .map(|e| e.code()),
         Some(ErrorCode::InvalidArg)
     );
+    Ok(())
+}
+
+#[test]
+fn watch_only_serial_receives_eight_times_the_pull_capacity() -> TestResult {
+    use allblue_core::OverflowPolicy;
+    for policy in [OverflowPolicy::TransportDefault, OverflowPolicy::Block] {
+        let (mut master, ch, _) = pair_with_policy(115200, policy)?;
+        let watcher = ch.watch();
+        for n in 0..8 {
+            let frame = [n; 1024];
+            master.write_all(&frame)?;
+            let deadline = Instant::now() + LIMIT;
+            let mut observed = [0; 1024];
+            let mut offset = 0;
+            while offset < observed.len() {
+                offset += watcher.try_read(&mut observed[offset..])?;
+                assert!(
+                    Instant::now() < deadline,
+                    "serial watcher stalled at frame {n} with {policy:?}"
+                );
+                thread::yield_now();
+            }
+            assert_eq!(frame, observed);
+        }
+        let mut history = [0; 1024];
+        ch.read_exact(&mut history, LIMIT)?;
+        // The watcher is published just before the same data enters the pull ring.
+        assert!(history.iter().all(|n| (6..=7).contains(n)));
+        ch.close()?;
+    }
+    Ok(())
+}
+
+#[test]
+fn cancelling_a_pressured_serial_write_preserves_the_accepted_prefix() -> TestResult {
+    use allblue_core::{WriteConfirmation, WriteOutcome};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let (mut peer, ch, _) = pair(115200)?;
+    let writer = ch.clone();
+    let (complete, result) = mpsc::channel();
+    const LEN: usize = 2 * 1024 * 1024;
+    let worker = thread::spawn(move || {
+        let calls = AtomicUsize::new(0);
+        let report = writer.write_report_with(
+            &vec![0x6a; LEN],
+            WriteMode::Default,
+            Some(&|| {
+                calls.fetch_add(1, Ordering::Relaxed);
+            }),
+        );
+        complete.send((report, calls.into_inner())).is_ok()
+    });
+    let wake = WakePipe::new()?;
+    assert!(matches!(
+        poll_fd_interruptible(
+            peer.as_fd(),
+            wake.read_fd(),
+            libc::POLLIN,
+            Some(Instant::now() + LIMIT)
+        )?,
+        PollOutcome::Ready(_)
+    ));
+    // Keep the accepted bytes in the small tty queue while the writer waits on POLLOUT.
+    assert!(matches!(
+        result.recv_timeout(Duration::from_millis(100)),
+        Err(mpsc::RecvTimeoutError::Timeout)
+    ));
+    ch.cancel_writes();
+    let (report, calls) = result.recv_timeout(LIMIT)?;
+    assert!(worker.join().map_err(|_| "serial writer panicked")?);
+    assert_eq!(report.outcome, WriteOutcome::Cancelled);
+    assert_eq!(report.confirmation, WriteConfirmation::OsAccepted);
+    assert_eq!(report.submitted_unknown_bytes, Some(0));
+    assert_eq!(calls, 0);
+    assert!((1..LEN).contains(&report.confirmed_bytes));
+    assert_eq!(report.unsubmitted_bytes, LEN - report.confirmed_bytes);
+    let mut prefix = vec![0; report.confirmed_bytes];
+    peer.read_exact(&mut prefix)?;
+    assert!(prefix.iter().all(|&b| b == 0x6a));
+    let calls = AtomicUsize::new(0);
+    let fresh = ch.write_report_with(
+        b"X",
+        WriteMode::Default,
+        Some(&|| {
+            calls.fetch_add(1, Ordering::Relaxed);
+        }),
+    );
+    assert_eq!(fresh.outcome, WriteOutcome::Success);
+    assert_eq!(calls.into_inner(), 1);
+    let mut marker = [0];
+    peer.read_exact(&mut marker)?;
+    assert_eq!(&marker, b"X");
     Ok(())
 }

@@ -235,7 +235,10 @@ static void hid_reports() {
 }
 #endif
 
+#include "ble_fixture.hpp"
+
 int main() {
+    test_ble_fixture();
     loopback();
 #ifdef __linux__
     serial();

@@ -294,3 +294,25 @@ flow controller’s peer limit (zero if unavailable). Set `observes_mtu` only
 when successive snapshots can observe the live connection. Both tables are
 copied at open. Synchronize concurrent operations and wake pending reads when
 detaching. See the [public C adapter test](tests/custom_gatt.h).
+
+### BLE observations, GATT and paced writes
+
+```cpp
+using namespace allblue;
+using namespace std::chrono_literals;
+auto states = ble::watch_adapter_state();
+auto initial = states.next(2s);
+auto ep = BleEndpoint(device.id)
+    .profile_candidates({{BleUuidMatch::prefix("0000fff0"), BleUuidMatch::exact("fff1")}})
+    .inter_chunk_delay(8ms).preferred_mtu(247).write_stall_timeout(3s);
+auto channel = ALLBlue::open(ep);
+auto gatt = channel.ble().value();
+auto profile = gatt.profile_info();
+auto status = gatt.read_characteristic("2a19", "180f", 2s);
+auto limits = gatt.mtu();
+states.cancel();
+```
+
+The same operations have `_nothrow` counterparts returning `Result<T>`. The observer owns its native subscription. Cancel it to wake a pending `next` and join the caller before destroying the observer. The BLE capability shares the channel handle and observes close. A custom endpoint supplying a GATT table exposes the same capability. Each active read allocates an ATT-sized buffer and issues one native call. `watch_mtu()` reports unsupported on a backend without observable limit changes. For IVT, enable `ivt_fallback_on_credit_timeout(true)` to continue a stalled write with its unsent suffix.
+
+C11 consumers use the versioned fields on `allblue_ble_open_opts_t` and the matching `allblue_ble_*` calls. Advertising accessors borrow the original device. Copy bytes before releasing it. C++ device values already own these copies.

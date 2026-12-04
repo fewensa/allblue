@@ -2,6 +2,7 @@
 
 #include <allblue/allblue_hid.h>
 #include "flow.hpp"
+#include "hid_discovery_state.hpp"
 
 namespace allblue::hid {
 struct ALLBlueHidInfo {
@@ -80,6 +81,22 @@ public:
             auto status = allblue_hid_devices(accept, pin.context(), &list, &count);
             if (status != ALLBLUE_HID_OK) return error(status);
             return detail::snapshot<ALLBlueHidInfo>(list, count, info_from_native, allblue_hid_devices_free);
+        });
+    }
+    static Result<bool> is_discovering_nothrow() noexcept {
+        return detail::attempt([]() -> Result<bool> {
+            uint8_t active = 0;
+            auto status = allblue_hid_is_discovering(&active);
+            if (status != ALLBLUE_HID_OK) return error(status);
+            return active != 0;
+        });
+    }
+    static Result<HidDiscoveryStateWatcher> watch_discovery_state_nothrow() noexcept {
+        return detail::attempt([]() -> Result<HidDiscoveryStateWatcher> {
+            allblue_hid_discovery_state_watcher_t* watch = nullptr;
+            auto status = allblue_hid_watch_discovery_state(&watch);
+            if (status != ALLBLUE_HID_OK) return error(status);
+            return HidDiscoveryStateWatcher(watch);
         });
     }
     static Result<HidDiscoverSubscription> discover_nothrow(HidDiscoveryCallback on_device, HidPredicate filter = {}) noexcept {
@@ -192,6 +209,8 @@ public:
     static std::vector<ALLBlueHidInfo> devices(HidPredicate filter = {}) {
         return devices_nothrow(std::move(filter)).unwrap();
     }
+    static bool is_discovering() { return is_discovering_nothrow().unwrap(); }
+    static HidDiscoveryStateWatcher watch_discovery_state() { return watch_discovery_state_nothrow().unwrap(); }
     static HidDiscoverSubscription discover(HidDiscoveryCallback on_device, HidPredicate filter = {}) {
         return discover_nothrow(std::move(on_device), std::move(filter)).unwrap();
     }

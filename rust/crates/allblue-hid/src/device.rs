@@ -83,7 +83,7 @@ impl ALLBlueHidDevice {
     pub fn discover(
         filter: Option<impl Fn(&ALLBlueHidInfo) -> bool + Send + 'static>,
     ) -> HidResult<HidDeviceWatcher> {
-        crate::backend::platform::discover(filter)
+        crate::discovery::subscribe(filter)
     }
 
     pub fn open(info: &ALLBlueHidInfo) -> HidResult<Self> {

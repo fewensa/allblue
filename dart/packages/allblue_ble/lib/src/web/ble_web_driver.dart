@@ -31,9 +31,46 @@ abstract interface class BleWebHostAdapter {
   Future<BleWebGattAdapter> connect(BleEndpoint endpoint);
 }
 
+/// Reports when the host actually starts watching advertisements.
+abstract interface class BleWebTrackedAdvertisementSource implements BleWebAdvertisementSource {
+  Stream<ALLBlueDevice> watchAdvertisementsWithActivity(void Function() Function() begin);
+}
+
 /// Web Bluetooth (`navigator.bluetooth`) + `allblue_wasm.wasm` runtime driver.
-final class BleWebDriver implements ALLBlueRuntime {
+final class BleWebDriver implements ALLBlueRuntime, DiscoveryStateRuntime {
   const BleWebDriver({required this.wasm, required this.host});
+
+  static final _registries = Expando<WebDiscoveryState>();
+  WebDiscoveryState get _activity => _registries[host] ??= WebDiscoveryState();
+
+  @override
+  Future<bool> isDiscovering(Transport transport) async {
+    if (transport != Transport.all && transport != Transport.ble) {
+      throw const ALLBlueUnsupportedException('Only Web Bluetooth discovery is available');
+    }
+    return _activity.isActive(Transport.ble);
+  }
+
+  @override
+  Stream<bool> watchDiscoveryState(Transport transport) {
+    if (transport != Transport.all && transport != Transport.ble) {
+      return Stream.error(const ALLBlueUnsupportedException('Only Web Bluetooth discovery is available'));
+    }
+    return _activity.watch(Transport.ble);
+  }
+
+  Stream<ALLBlueDevice> discoverUsing(WebDiscoveryState activity) {
+    final source = host;
+    if (source is BleWebTrackedAdvertisementSource) {
+      return activity.monitor(Transport.ble, () =>
+          (source as BleWebTrackedAdvertisementSource).watchAdvertisementsWithActivity(() => activity.begin(Transport.ble)),
+          trackOnListen: false);
+    }
+    if (source is BleWebAdvertisementSource) {
+      return activity.monitor(Transport.ble, (source as BleWebAdvertisementSource).watchAdvertisements);
+    }
+    return Stream.fromFuture(devices(transport: Transport.ble)).expand((rows) => rows);
+  }
 
   final BleWasmAbi wasm;
   final BleWebHostAdapter host;
@@ -119,14 +156,8 @@ final class BleWebDriver implements ALLBlueRuntime {
     if (transport != Transport.all && transport != Transport.ble) {
       return const Stream.empty();
     }
-    final source = host;
-    if (source is BleWebAdvertisementSource) {
-      final stream =
-          (source as BleWebAdvertisementSource).watchAdvertisements();
-      return filter == null ? stream : stream.where(filter);
-    }
-    return Stream.fromFuture(devices(transport: transport, filter: filter))
-        .expand((rows) => rows);
+    final stream = discoverUsing(_activity);
+    return filter == null ? stream : stream.where(filter);
   }
 }
 

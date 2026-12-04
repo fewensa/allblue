@@ -19,11 +19,29 @@ extension type _AdMap(JSObject _) implements JSObject {
 }
 
 Stream<ALLBlueDevice> _advertisementStream(
-    _JsBluetooth bt, Map<String, ALLBlueDevice> cache) {
+    _JsBluetooth bt, Map<String, ALLBlueDevice> cache, {void Function() Function()? begin}) {
   late final StreamController<ALLBlueDevice> controller;
   final abort = _Abort();
   final listeners = <(_JsBluetoothDevice, JSFunction)>[];
   var cancelled = false;
+  void Function()? end;
+
+  void stop() {
+    if (cancelled) return;
+    cancelled = true;
+    abort.abort();
+    end?.call();
+    for (final (device, listener) in listeners) {
+      device.removeEventListener('advertisementreceived', listener);
+    }
+  }
+
+  void fail(Object error, StackTrace stack) {
+    if (cancelled) return;
+    stop();
+    controller.addError(error, stack);
+    unawaited(controller.close());
+  }
 
   Future<void> start() async {
     try {
@@ -73,25 +91,16 @@ Stream<ALLBlueDevice> _advertisementStream(
         unawaited(device
             .watchAdvertisements(options)
             .toALLBlueFuture
-            .then<void>((_) {}, onError: (Object e, StackTrace st) {
-          if (!cancelled) controller.addError(e, st);
-        }));
+            .then<void>((_) {
+          if (!cancelled) end ??= begin?.call();
+        }, onError: fail));
       }
       if (listeners.isEmpty) unawaited(controller.close());
     } catch (e, st) {
-      if (!cancelled) controller.addError(e, st);
-      unawaited(controller.close());
+      fail(e, st);
     }
   }
 
-  controller = StreamController(
-      onListen: start,
-      onCancel: () {
-        cancelled = true;
-        abort.abort();
-        for (final (device, listener) in listeners) {
-          device.removeEventListener('advertisementreceived', listener);
-        }
-      });
+  controller = StreamController(onListen: start, onCancel: stop);
   return controller.stream;
 }

@@ -50,6 +50,8 @@ typedef struct allblue_hid_prepared_write allblue_hid_prepared_write;
 
 typedef struct allblue_hid_watcher allblue_hid_watcher;
 
+typedef struct allblue_hid_discovery_state_watcher_t allblue_hid_discovery_state_watcher_t;
+
 typedef int32_t allblue_hid_status_t;
 
 typedef struct allblue_hid_input_sink allblue_hid_input_sink_t;
@@ -123,6 +125,30 @@ typedef struct allblue_hid_watcher allblue_hid_watcher_t;
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+allblue_hid_status_t allblue_hid_is_discovering(uint8_t *active);
+
+/**
+ * The first event is the current state. This observer never starts HID discovery.
+ */
+allblue_hid_status_t allblue_hid_watch_discovery_state(struct allblue_hid_discovery_state_watcher_t **out);
+
+/**
+ * State 0 or 1. Returns -1 in the output when stopped or empty without waiting.
+ */
+allblue_hid_status_t allblue_hid_discovery_state_next(const struct allblue_hid_discovery_state_watcher_t *w,
+                                                      uint8_t wait,
+                                                      int32_t *state);
+
+/**
+ * Wake pending reads before releasing the handle.
+ */
+void allblue_hid_discovery_state_stop(const struct allblue_hid_discovery_state_watcher_t *w);
+
+/**
+ * Free once, after all reads and stops have returned.
+ */
+void allblue_hid_discovery_state_free(struct allblue_hid_discovery_state_watcher_t *w);
 
 /**
  * Last failure on this thread. Copy before the next HID call on this thread.
@@ -212,6 +238,11 @@ allblue_hid_status_t allblue_hid_discover(allblue_hid_filter_fn filter,
                                           allblue_hid_discover_fn on_device,
                                           void *user_data,
                                           allblue_hid_discoverer_t **out);
+
+/**
+ * Return the terminal provider error, or OK while discovery is healthy.
+ */
+allblue_hid_status_t allblue_hid_discover_status(const allblue_hid_discoverer_t *p);
 
 /**
  * Release once. External stop waits for active callbacks to return.
