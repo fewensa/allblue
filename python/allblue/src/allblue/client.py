@@ -13,9 +13,9 @@ from .discovery_state import is_discovering, watch_discovery_state
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
                         BleManufacturerRecord, BleProfileCandidate, DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
 from .errors import check
-from .net import _open_tcp, _open_udp
+from .net import _open_tcp, _open_udp, discover_net
 from .open_retry import OpenRetry, _OpenControl
-from .net_types import TcpEndpoint, UdpEndpoint
+from .net_types import NetDiscoveryOptions, TcpEndpoint, UdpEndpoint
 from .types import ClassicDiscoveryOptions, Transport
 from .watcher import DeviceWatcher, _Inbox
 
@@ -183,7 +183,12 @@ class ALLBlue:
     @staticmethod
     def discover(transport: Transport = Transport.ALL,
                  filter: Callable[[ALLBlueDevice], bool] | None = None, *,
-                 classic: ClassicDiscoveryOptions | None = None) -> DeviceWatcher:
+                 classic: ClassicDiscoveryOptions | None = None,
+                 net: NetDiscoveryOptions | None = None) -> DeviceWatcher:
+        if net is not None:
+            if transport not in (Transport.NET, Transport.ALL) or classic is not None:
+                raise ValueError("Network discovery options require the network transport")
+            return discover_net(net, filter)
         box: _Inbox[ALLBlueDevice] = _Inbox()
         ctx = ffi.new_handle(box)
         callback = ffi.callback("allblue_discover_fn", _discovered)

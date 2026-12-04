@@ -378,6 +378,17 @@ fn onState(channel: *allblue.Channel, state: allblue.ConnectionState) void {
 }
 ```
 
+Set `ble_target` on a write report to select its characteristic and response
+mode. Use the resulting confirmed prefix and unsubmitted count when cancelling
+a chunked transfer.
+
+```zig
+const report = try channel.writeReport(payload, .{
+    .ble_target = .{ .characteristic_uuid = "fff6", .with_response = false },
+    .mode = .chunked,
+});
+```
+
 Use `ALLBlueBle.adapterState()` for passive readiness or
 `ALLBlueBle.watchAdapterState()` to observe it. Open an ordered profile through
 the ordinary facade and use the channel's optional BLE capability.

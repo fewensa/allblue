@@ -13,7 +13,9 @@ tests/ble-dotnet-zig/run.sh zig
 Each consumer starts with a passive adapter snapshot, observes off/on changes,
 inspects a discovered advertisement, and opens the selected device. The private
 BlueZ provider validates a single long GATT read, resolved profile selection,
-paced chunk order, and the confirmed prefix after credit exhaustion. The IVT
+paced chunk order, and the confirmed prefix after credit exhaustion. For a second writable characteristic the provider checks command and request
+frames, cancellation after the first command chunk, and fresh writes following
+the cutoff. The IVT
 peer sends a synthetic FF03 size announcement and explicit credits. A second
 connection enables fallback and the provider checks the complete byte sequence
 for duplicates.

@@ -286,6 +286,15 @@ var report = channel.WriteReport(payload, onSubmitted: () => Console.WriteLine("
 Console.WriteLine($"{report.Outcome}: {report.ConfirmedBytes} bytes at {report.Confirmation}");
 ```
 
+Pass a BLE target to select a characteristic and its write property for one
+report. The cancellation cutoff applies to targeted writes as soon as the
+async call returns its pending operation.
+
+```csharp
+var target = new BleWriteTarget("fff6", WithResponse: false);
+var sent = await channel.WriteReportAsync(payload, target, onSubmitted: ShowSubmitted, ct: ct);
+```
+
 When a state watcher reports a disconnect, inspect the channel's first terminal
 cause. It stays available after close.
 
