@@ -3,6 +3,9 @@
 #include "flow.hpp"
 
 namespace allblue {
+namespace detail {
+using EndpointOperation = std::function<Result<void>(const allblue_endpoint_t&)>;
+}
 struct NetworkBinding {
     std::string interface_name, local_ip;
     uint32_t interface_index = 0;
@@ -40,7 +43,7 @@ struct TcpKeepalive {
 enum class OverflowPolicy { Default, Block, DropOldest, DropNewest };
 class TcpEndpoint {
     friend class ALLBlue;
-    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+    Result<void> with_options(std::unique_ptr<detail::FlowBox>&, const detail::EndpointOperation& operation) const {
         if (!detail::valid_timeout(connect_timeout))
             return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid TCP connect timeout");
         allblue_tcp_endpoint_t opts{};
@@ -67,7 +70,7 @@ class TcpEndpoint {
             hotspot = wifi->native();
             opts.wifi = &hotspot;
         }
-        return detail::checked(allblue_open_tcp(&opts, out));
+        return operation({sizeof(allblue_endpoint_t), 5, &opts});
     }
 public:
     TcpEndpoint(std::string host, uint16_t port) : host(std::move(host)), port(port) {}
@@ -85,7 +88,7 @@ public:
 
 class UdpEndpoint {
     friend class ALLBlue;
-    Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
+    Result<void> with_options(std::unique_ptr<detail::FlowBox>&, const detail::EndpointOperation& operation) const {
         allblue_udp_endpoint_t opts{};
         opts.struct_size = sizeof(opts);
         opts.remote_host = remote_host.c_str();
@@ -102,7 +105,7 @@ class UdpEndpoint {
             hotspot = wifi->native();
             opts.wifi = &hotspot;
         }
-        return detail::checked(allblue_open_udp(&opts, out));
+        return operation({sizeof(allblue_endpoint_t), 6, &opts});
     }
 public:
     UdpEndpoint(std::string host, uint16_t port) : remote_host(std::move(host)), remote_port(port) {}

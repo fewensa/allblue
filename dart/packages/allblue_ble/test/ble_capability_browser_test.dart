@@ -130,14 +130,14 @@ void main() {
     final times = <Duration>[];
     final clock = Stopwatch()..start();
     _Target characteristic(String id,
-        {bool write = false, bool notify = false}) {
+        {bool write = false, bool notify = false, bool command = false}) {
       final c = _Target()..['uuid'] = uuid(id).toJS;
       c['properties'] = {
         'read': true,
         'write': write,
         'notify': notify,
         'indicate': false,
-        'writeWithoutResponse': false
+        'writeWithoutResponse': command
       }.jsify();
       c['readValue'] = (() {
         reads++;
@@ -151,6 +151,7 @@ void main() {
         frames.add(bytes.toDart.toList());
         return Future.value(JSObject()).toJS;
       }).toJS;
+      c['writeValueWithoutResponse'] = c['writeValueWithResponse'];
       c['startNotifications'] =
           c['stopNotifications'] = (() => Future.value(c).toJS).toJS;
       return c;
@@ -163,6 +164,7 @@ void main() {
       service('fff0', [
         characteristic('fff1', write: true),
         characteristic('fff2', notify: true),
+        characteristic('fff3', command: true),
         characteristic('180f')
       ]),
       service('ffe0', [characteristic('180f')])
@@ -233,6 +235,37 @@ void main() {
       // Dart's browser timers have millisecond resolution.
       expect((times[i] - times[i - 1]).inMilliseconds, greaterThanOrEqualTo(7));
     }
+    var callbacks = 0;
+    final pending = channel.writeCharacteristicReport(
+        Uint8List.fromList([0xde]),
+        characteristicUuid: 'fff3',
+        withResponse: false,
+        onSubmitted: () => callbacks++);
+    await channel.cancelWrites();
+    expect((await pending).outcome, WriteOutcome.cancelled);
+    final tracked = await channel.writeCharacteristicReport(
+        Uint8List.fromList([1, 2]),
+        characteristicUuid: 'fff3',
+        withResponse: false,
+        onSubmitted: () => callbacks++);
+    expect([tracked.confirmation, tracked.confirmedBytes],
+        [WriteConfirmation.osAccepted, 2]);
+    final ack = await channel.writeCharacteristicReport(Uint8List.fromList([3]),
+        characteristicUuid: 'fff1',
+        withResponse: true,
+        onSubmitted: () => callbacks++);
+    expect(ack.confirmation, WriteConfirmation.peerAcknowledged);
+    expect(callbacks, 2);
+    expect(frames.sublist(3), [
+      [1, 2],
+      [3]
+    ]);
+    final unsupported = await channel.writeCharacteristicReport(Uint8List(1),
+        characteristicUuid: 'fff3', withResponse: true);
+    expect(unsupported.error, isA<ALLBlueUnsupportedException>());
+    final missing = await channel.writeCharacteristicReport(Uint8List(1),
+        characteristicUuid: 'ffe2');
+    expect(missing.error, isA<ALLBlueNotFoundException>());
     await channel.close();
     services.add(services.first);
     await expectLater(

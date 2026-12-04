@@ -24,35 +24,48 @@ internal sealed unsafe partial class OpenChannel : IDisposable
 
     internal ALLBlueChannel Open(Endpoint endpoint, OpenControl control, bool interactive, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(endpoint);
         nint channel;
         GCHandle context = default;
+        if (endpoint is CustomEndpoint custom)
+        {
+            control.CheckRemaining(ct);
+            channel = ExternalDriver.Open(custom);
+            try { control.CheckRemaining(ct); }
+            catch { Native.Free(channel); throw; }
+        }
+        else
+        {
+            channel = WithEndpoint(endpoint, (kind, typed) => control.Open(kind, typed, interactive, ct), out context);
+        }
+        var handle = new SafeChannelHandle(channel, context);
+        bool hasBle = endpoint is BleEndpoint or CustomEndpoint { Driver: ICustomGattDriver };
+        return new ALLBlueChannel(handle, hasBle) { NetInfo = endpoint is TcpEndpoint ? NetInfoReader.Snapshot(handle) : null };
+    }
+
+    internal delegate T EndpointCall<T>(int kind, void* options);
+
+    internal T WithEndpoint<T>(Endpoint endpoint, EndpointCall<T> apply, out GCHandle context)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        context = default;
         try
         {
             switch (endpoint)
             {
-                case CustomEndpoint custom:
-                    control.CheckRemaining(ct);
-                    channel = ExternalDriver.Open(custom);
-                    try { control.CheckRemaining(ct); }
-                    catch { Native.Free(channel); throw; }
-                    break;
-                case TcpEndpoint tcp: channel = OpenTcp(tcp, control, interactive, ct); break;
-                case UdpEndpoint udp: channel = OpenUdp(udp, control, interactive, ct); break;
+                case TcpEndpoint tcp: return WithTcp(tcp, apply);
+                case UdpEndpoint udp: return WithUdp(udp, apply);
                 case BleEndpoint b:
                     FlowOptions flow = default;
                     if (b.CustomFlow != null) flow = FlowParser.Create(b.CustomFlow, out context);
                     var ble = BleOptions(b, context.IsAllocated ? &flow : null);
-                    channel = control.Open(1, &ble, interactive, ct);
-                    break;
+                    return apply(1, &ble);
                 case ClassicEndpoint c:
                     if (c.RfcommChannel is 0 or > 30)
                         throw new ArgumentOutOfRangeException(nameof(c.RfcommChannel));
                     var classic = new ClassicOptions { Size = (uint)sizeof(ClassicOptions), DeviceId = Utf8(c.DeviceId),
                         RfcommChannel = c.RfcommChannel ?? 0, Spp = Utf8(c.SppUuid), Protocol = Utf8(c.MfiProtocol), Secure = (byte)(c.Secure ? 1 : 0),
                         Timeout = Milliseconds(c.ConnectTimeout), OverflowPolicy = (nuint)c.OverflowPolicy, Ring = c.RingCapacity };
-                    channel = control.Open(2, &classic, interactive, ct);
-                    break;
+                    return apply(2, &classic);
                 case UsbEndpoint u:
                     var usb = new UsbOptions { Size = (uint)sizeof(UsbOptions), Vid = u.Vid, Pid = u.Pid,
                         Serial = Utf8(u.SerialNumber), Interface = u.InterfaceNumber, In = u.InEndpoint,
@@ -63,20 +76,15 @@ internal sealed unsafe partial class OpenChannel : IDisposable
                         HasAlternateSetting = (byte)(u.AlternateSetting.HasValue ? 1 : 0),
                         AlternateSetting = u.AlternateSetting ?? 0,
                         DetachKernelDriver = u.DetachKernelDriver switch { true => 1, false => -1, null => 0 } };
-                    channel = control.Open(3, &usb, interactive, ct);
-                    break;
+                    return apply(3, &usb);
                 case SerialEndpoint s:
                     var serial = new SerialOptions { Size = (uint)sizeof(SerialOptions), Path = Utf8(s.Path),
                         Baud = s.BaudRate, Bits = s.DataBits, Parity = s.Parity, Stop = s.StopBits, Flow = s.FlowControl,
                         Fd = s.AndroidFd, Vid = s.Vid, Pid = s.Pid, Ring = s.RingCapacity };
-                    channel = control.Open(4, &serial, interactive, ct);
-                    break;
+                    return apply(4, &serial);
                 default: throw new ArgumentException("Unknown endpoint type.", nameof(endpoint));
             }
         }
         catch { if (context.IsAllocated) context.Free(); throw; }
-        var handle = new SafeChannelHandle(channel, context);
-        bool hasBle = endpoint is BleEndpoint or CustomEndpoint { Driver: ICustomGattDriver };
-        return new ALLBlueChannel(handle, hasBle) { NetInfo = endpoint is TcpEndpoint ? NetInfoReader.Snapshot(handle) : null };
     }
 }

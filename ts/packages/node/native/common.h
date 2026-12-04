@@ -42,7 +42,7 @@ typedef struct {
 
 typedef enum { OPEN, LOOPBACK, DEVICES, WRITE, READ, EXACT, TRY_READ, CLEAR,
                SET_FLOW, CLOSE, WIFI_SCAN, WIFI_CURRENT, WIFI_CONNECT, WIFI_CLOSE, BLE_ADAPTER, BLE_READ, BLE_MTU,
-               BLE_PROFILE, BLE_WATCH_ADAPTER, BLE_WATCH_MTU } Operation;
+               BLE_PROFILE, BLE_WATCH_ADAPTER, BLE_WATCH_MTU, ACCESS } Operation;
 typedef struct {
     napi_async_work work;
     napi_deferred promise;
@@ -65,6 +65,8 @@ typedef struct {
     bool ble_write;
     const char *characteristic;
     allblue_device_t *devices;
+    int32_t access_operation;
+    allblue_access_result_t *access_result;
     allblue_custom_flow_t flow;
     Parser *parser;
     union {
@@ -103,6 +105,10 @@ napi_value open_token(napi_env env, napi_callback_info info);
 napi_value cancel_open(napi_env env, napi_callback_info info);
 int prepare_open_control(napi_env env, Job *job, napi_value endpoint);
 int open_controlled_channel(Job *job);
+allblue_endpoint_t job_endpoint(const Job *job);
+int prepare_access(napi_env env, Job *job, napi_value request);
+void execute_access(Job *job);
+napi_value access_value(napi_env env, Job *job);
 int parse_endpoint(napi_env env, Job *job, napi_value obj);
 int parse_flow(napi_env env, Job *job, napi_value obj);
 void release_parser(Parser *parser);
@@ -111,7 +117,12 @@ bool track_channel(napi_env env, Channel *c);
 void abandon_channel(Channel *c);
 int open_channel(Job *job);
 napi_value run_job(napi_env env, napi_callback_info info);
+napi_value net_interfaces(napi_env env, napi_callback_info info);
+napi_value accept_udp(napi_env env, napi_callback_info info);
 napi_value channel_net_info(napi_env env, napi_callback_info info);
+napi_value accessory_start(napi_env env, napi_callback_info info);
+napi_value accessory_next(napi_env env, napi_callback_info info);
+napi_value accessory_close(napi_env env, napi_callback_info info);
 napi_value wifi_token(napi_env env, napi_callback_info info);
 napi_value wifi_cancel(napi_env env, napi_callback_info info);
 napi_value observe(napi_env env, napi_callback_info info);
@@ -131,7 +142,7 @@ char *net_string(napi_env env, Arena *a, napi_value value);
 uint32_t net_number(napi_env env, napi_value obj, const char *key, uint32_t max);
 allblue_network_binding_t *net_bind(napi_env env, Arena *a, napi_value obj);
 int parse_net(napi_env env, Job *j, napi_value obj);
-int start_net(napi_env env, Api *api, napi_value obj, allblue_net_device_fn cb, void *ctx, allblue_discoverer_t **out);
+int start_net(napi_env env, Api *api, napi_value obj, allblue_net_device_fn cb, allblue_net_finished_fn finished, void *ctx, allblue_discoverer_t **out);
 allblue_net_detail_t *copy_net(Arena *a, const allblue_net_detail_t *src);
 napi_value net_value(napi_env env, const allblue_net_detail_t *d);
 napi_value binding_value(napi_env env, const allblue_network_binding_t *b);

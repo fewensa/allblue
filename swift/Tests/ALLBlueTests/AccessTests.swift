@@ -1,0 +1,36 @@
+import XCTest
+@testable import ALLBlue
+
+final class AccessTests: XCTestCase {
+    @MainActor
+    func testReadinessAndExactEndpoint() async throws {
+        let endpoint = TcpEndpoint(host: "127.0.0.1", port: 9)
+        let request = AccessRequest.open(.tcp(endpoint))
+        let status = try await ALLBlue.accessStatus(request)
+        let prepared = try await ALLBlue.requestAccess(request, timeout: 1)
+        for outcome in [status, prepared] {
+            XCTAssertEqual(outcome.status, .ready)
+            guard case .tcp(let target) = outcome.endpoint else {
+                return XCTFail("Missing resolved TCP endpoint")
+            }
+            XCTAssertEqual(target.host, endpoint.host)
+            XCTAssertEqual(target.port, endpoint.port)
+        }
+        let selection = try await ALLBlue.requestAccess(.select(.tcp(endpoint)))
+        XCTAssertEqual(selection.status, .unsupported)
+        XCTAssertNil(selection.endpoint)
+    }
+
+    @MainActor
+    func testCancelledTask() async throws {
+        let request = AccessRequest.discover(.net)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await ALLBlue.requestAccess(request)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("Expected cancellation")
+        } catch is CancellationError {}
+    }
+}

@@ -64,7 +64,17 @@ public final class ProcessNetworkBinding implements AutoCloseable {
         catch (RuntimeException ex) { return -9; }
     }
 
-    /** Resolve a confirmed Wi-Fi link on Android 21–22, before numeric Network handles. */
+    /** Use the exact Network object held by the native hotspot lease on Android 21–22. */
+    public static int acquireBorrowed(int session) {
+        try {
+            Network selected = ALLBlueWifiHotspotBridge.borrowedNetwork(session);
+            return selected == null ? -5 : OWNER.acquire(selected);
+        } catch (SecurityException ex) { return -3; }
+        catch (RuntimeException ex) { return -9; }
+    }
+
+    /** Compatibility entry for earlier native bridges that passed link details. */
+    @Deprecated
     public static int acquireWifiLink(String ssid, String iface, String ip) {
         try {
             ConnectivityManager cm = ALLBlueNetBridge.connectivity();

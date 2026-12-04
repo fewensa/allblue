@@ -32,53 +32,64 @@ Pointer<NativeBinding> nativeBinding(Arena arena, NetworkBinding? bind) {
   return ptr;
 }
 
-Future<int> openNet(NetEndpoint endpoint, {NativeOpenRequest? request}) => Isolate.run(() => using((arena) {
-      final lib = AllblueNativeLibrary.instance;
-      final out = arena<Pointer<AllblueChannel>>();
-      switch (endpoint) {
-        case TcpEndpoint():
-          final opts = arena<NativeTcp>();
-          opts.ref
-            ..structSize = sizeOf<NativeTcp>()
-            ..host = nativeText(arena, endpoint.host)
-            ..port = u16(endpoint.port)
-            ..enableNagle = endpoint.nodelay ? 0 : 1
-            ..disableKeepalive = endpoint.keepalive == null ? 1 : 0
-            ..timeoutMs = u32(endpoint.connectTimeout.inMilliseconds)
-            ..idleSecs = u32(endpoint.keepalive?.idle.inSeconds ?? 0)
-            ..intervalSecs = u32(endpoint.keepalive?.interval.inSeconds ?? 0)
-            ..retries = u32(endpoint.keepalive?.retries ?? 0)
-            ..readBufferCapacity =
-                RangeError.checkNotNegative(endpoint.readBufferCapacity)
-            ..overflowPolicy = endpoint.overflowPolicy.index
-            ..recvBufferSize =
-                RangeError.checkNotNegative(endpoint.recvBufferSize ?? 0)
-            ..sendBufferSize =
-                RangeError.checkNotNegative(endpoint.sendBufferSize ?? 0)
-            ..bind = nativeBinding(arena, endpoint.bind);
-          final open = lib.library.lookupFunction<
-              Int32 Function(
-                  Pointer<NativeTcp>, Pointer<Pointer<AllblueChannel>>),
-              int Function(Pointer<NativeTcp>,
-                  Pointer<Pointer<AllblueChannel>>)>('allblue_open_tcp');
-          lib.checkStatus(openNativeEndpoint(lib, 5, opts.cast(), request, out, () => open(opts, out)));
-        case UdpEndpoint():
-          final opts = arena<NativeUdp>();
-          opts.ref
-            ..structSize = sizeOf<NativeUdp>()
-            ..remoteHost = nativeText(arena, endpoint.remoteHost)
-            ..remotePort = u16(endpoint.remotePort)
-            ..localPort = u16(endpoint.localPort ?? 0)
-            ..maxDatagramSize = u16(endpoint.maxDatagramSize)
-            ..broadcast = endpoint.broadcast ? 1 : 0
-            ..multicastGroup = nativeText(arena, endpoint.multicastGroup)
-            ..bind = nativeBinding(arena, endpoint.bind);
-          final open = lib.library.lookupFunction<
-              Int32 Function(
-                  Pointer<NativeUdp>, Pointer<Pointer<AllblueChannel>>),
-              int Function(Pointer<NativeUdp>,
-                  Pointer<Pointer<AllblueChannel>>)>('allblue_open_udp');
-          lib.checkStatus(openNativeEndpoint(lib, 6, opts.cast(), request, out, () => open(opts, out)));
-      }
-      return out.value.address;
-    }));
+Future<T> withNativeNet<T>(
+  NetEndpoint endpoint,
+  NativeEndpointCall<T> call,
+) =>
+    Isolate.run(
+      () => using((arena) {
+        final lib = AllblueNativeLibrary.instance;
+        switch (endpoint) {
+          case TcpEndpoint():
+            final opts = arena<NativeTcp>();
+            opts.ref
+              ..structSize = sizeOf<NativeTcp>()
+              ..host = nativeText(arena, endpoint.host)
+              ..port = u16(endpoint.port)
+              ..enableNagle = endpoint.nodelay ? 0 : 1
+              ..disableKeepalive = endpoint.keepalive == null ? 1 : 0
+              ..timeoutMs = u32(endpoint.connectTimeout.inMilliseconds)
+              ..idleSecs = u32(endpoint.keepalive?.idle.inSeconds ?? 0)
+              ..intervalSecs = u32(endpoint.keepalive?.interval.inSeconds ?? 0)
+              ..retries = u32(endpoint.keepalive?.retries ?? 0)
+              ..readBufferCapacity = RangeError.checkNotNegative(
+                endpoint.readBufferCapacity,
+              )
+              ..overflowPolicy = endpoint.overflowPolicy.index
+              ..recvBufferSize = RangeError.checkNotNegative(
+                endpoint.recvBufferSize ?? 0,
+              )
+              ..sendBufferSize = RangeError.checkNotNegative(
+                endpoint.sendBufferSize ?? 0,
+              )
+              ..bind = nativeBinding(arena, endpoint.bind);
+            final open = lib.library.lookupFunction<
+                Int32 Function(
+                  Pointer<NativeTcp>,
+                  Pointer<Pointer<AllblueChannel>>,
+                ),
+                int Function(Pointer<NativeTcp>,
+                    Pointer<Pointer<AllblueChannel>>)>('allblue_open_tcp');
+            return call(lib, 5, opts.cast(), (out) => open(opts, out));
+          case UdpEndpoint():
+            final opts = arena<NativeUdp>();
+            opts.ref
+              ..structSize = sizeOf<NativeUdp>()
+              ..remoteHost = nativeText(arena, endpoint.remoteHost)
+              ..remotePort = u16(endpoint.remotePort)
+              ..localPort = u16(endpoint.localPort ?? 0)
+              ..maxDatagramSize = u16(endpoint.maxDatagramSize)
+              ..broadcast = endpoint.broadcast ? 1 : 0
+              ..multicastGroup = nativeText(arena, endpoint.multicastGroup)
+              ..bind = nativeBinding(arena, endpoint.bind);
+            final open = lib.library.lookupFunction<
+                Int32 Function(
+                  Pointer<NativeUdp>,
+                  Pointer<Pointer<AllblueChannel>>,
+                ),
+                int Function(Pointer<NativeUdp>,
+                    Pointer<Pointer<AllblueChannel>>)>('allblue_open_udp');
+            return call(lib, 6, opts.cast(), (out) => open(opts, out));
+        }
+      }),
+    );

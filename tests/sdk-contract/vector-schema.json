@@ -24,6 +24,7 @@
               "miniapp_radio",
               "web_scan",
               "native_net",
+              "peer_access",
               "wifi_band",
               "write_stall_timeout"
             ]
@@ -47,6 +48,8 @@
                   {"type": "object", "properties": {"op": {"const": "assert_datagram"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "hex"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "assert_probe_response"}, "hex": {"$ref": "#/$defs/hex"}}, "required": ["op", "hex"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "assert_dns_sd"}, "instance_hex": {"$ref": "#/$defs/hex"}, "hostname": {"type": "string", "pattern": "[a-z.]+"}, "service_type": {"type": "string", "pattern": "[_a-z.-]+"}}, "required": ["op", "instance_hex", "hostname", "service_type"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "open_access_tcp"}, "peer": {"const": "echo"}}, "required": ["op", "peer"], "additionalProperties": false},
+                  {"type": "object", "properties": {"op": {"const": "assert_access_unsupported"}}, "required": ["op"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "open_tcp"}, "peer": {"enum": ["echo", "burst", "fin", "reset"]}}, "required": ["op", "peer"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "delay_read"}, "delay_ms": {"$ref": "#/$defs/uint"}}, "required": ["op", "delay_ms"], "additionalProperties": false},
                   {"type": "object", "properties": {"op": {"const": "assert_watch_burst"}, "id": {"$ref": "#/$defs/uint"}, "length": {"type": "integer", "minimum": 1, "maximum": 65536}}, "required": ["op", "id", "length"], "additionalProperties": false},

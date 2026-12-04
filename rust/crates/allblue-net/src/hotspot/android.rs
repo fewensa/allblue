@@ -344,6 +344,7 @@ fn session(v: &[String]) -> Result<WifiHotspotSession> {
         }
     };
     let mut session = WifiHotspotSession::new(info, release);
+    session.framework_session = Some(id);
     session.observer = Some(Box::new(move || {
         let env = RADIO.attach().map_err(err)?;
         // SAFETY: sessionDetailed takes the integer request ID returned above.

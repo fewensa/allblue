@@ -238,6 +238,33 @@ class ALLBlueBleBridgeTest {
     }
 
     @Test
+    void releasedTrackedWriteKeepsGattSlotUntilItsOwnCallback() {
+        ALLBlueAndroidHost.setSdkIntForTesting(33);
+        long handle = 32L;
+        RecordingCallbacks callbacks = new RecordingCallbacks();
+        FakeGattTransport gatt = new FakeGattTransport(sampleServices());
+        BleGattSession session = connectedSession(handle, callbacks, gatt);
+        ALLBlueBleBridge.registerSessionForTesting(handle, session);
+        gatt.events.clear();
+
+        assertEquals(0, BleGattTrackedWrite.submit(handle, 1, SVC_FF00, CHR_FF02, true, new byte[] {1}));
+        BleGattTrackedWrite.release(handle, 1);
+        assertEquals(BleGattTrackedWrite.PENDING,
+                BleGattTrackedWrite.submit(handle, 2, SVC_FF00, CHR_FF02, false, new byte[] {2, 3}));
+        assertEquals(List.of("write:" + CHR_FF02 + ":type2:len1:sdk33"), gatt.events);
+
+        session.handleCharacteristicWrite(133);
+        assertEquals(0, BleGattTrackedWrite.submit(handle, 2, SVC_FF00, CHR_FF02, false, new byte[] {2, 3}));
+        assertEquals(BleGattTrackedWrite.PENDING, BleGattTrackedWrite.await(handle, 2));
+        session.handleCharacteristicWrite(5);
+        assertEquals(5, BleGattTrackedWrite.await(handle, 2));
+        BleGattTrackedWrite.release(handle, 2);
+        assertEquals(List.of("write:" + CHR_FF02 + ":type2:len1:sdk33",
+                "write:" + CHR_FF02 + ":type1:len2:sdk33"), gatt.events);
+        assertTrue(callbacks.writeStatuses.isEmpty());
+    }
+
+    @Test
     @SuppressWarnings("deprecation")
     void inboundNotificationsDispatchOncePerApiLevelWithoutDuplicates() {
         RecordingCallbacks cb = new RecordingCallbacks();

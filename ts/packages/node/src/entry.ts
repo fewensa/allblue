@@ -1,10 +1,13 @@
-import { throwIfAborted, netDevice, type OpenOptions, type BleEndpoint, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
+import { throwIfAborted, type OpenOptions, type ClassicAccessories, type BleEndpoint, type NetInterface, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
+import { nativeAccess } from "./access.js";
+import { classicAccessories } from "./accessory.js";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
 import { ble, NodeBleChannel } from "./ble.js";
 import { NodeALLBlueChannel } from "./channel.js";
 import { controlledOpen } from "./controlled-open.js";
 import { discoveryState } from "./discovery-state.js";
 import { type NativeEndpoint } from "./endpoint.js";
+import { networkDiscovery } from "./network-discovery.js";
 import { stream } from "./stream.js";
 import { toDevice, type RawDevice } from "./device.js";
 import { resolveLibrary } from "./resolver.js";
@@ -27,8 +30,16 @@ function open(endpoint: NativeEndpoint, options?: OpenOptions) {
     endpoint.transport === "ble" ? new NodeBleChannel(handle) : new NodeALLBlueChannel(handle));
 }
 export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>, "open"> &
-  ReturnType<typeof discoveryState> & { open: typeof open; ble: typeof ble } = {
+  ReturnType<typeof discoveryState> & ReturnType<typeof nativeAccess> & {
+    open: typeof open;
+    ble: typeof ble;
+    classic: ClassicAccessories;
+    net: { interfaces(): Promise<NetInterface[]> };
+  } = {
   ...discoveryState(load),
+  ...nativeAccess(load),
+  classic: classicAccessories(load),
+  net: { async interfaces() { await load(); return nativeCall(async () => addon().netInterfaces()); } },
   ble,
   open,
   devices({ transport = "all", filter, signal } = {}) {
@@ -44,21 +55,7 @@ export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>,
     return stream<ALLBlueDevice>(signal, async sink => {
       await load();
       if (sink.done) return () => {};
-      if (transport === "net") {
-        const udpProbes = net?.udpProbes?.map(probe => {
-          const target = typeof probe.target === "string" ? { kind: "unicast", host: probe.target } : probe.target;
-          return { ...probe, responsePort: probe.localPort ?? probe.responsePort, intervalMs: probe.intervalMs ?? 1000, target: ["subnetBroadcast", "globalBroadcast", "multicast", "unicast"].indexOf(target.kind),
-            host: "host" in target ? target.host : undefined };
-        });
-        const token = addon().observe<NetDetail>(StreamKind.Net, null, { ...net, udpProbes, repeatResponses: +(net?.deduplicateResponses === false) }, detail => {
-          if (sink.done) return;
-          try {
-            const device = netDevice(detail);
-            if (filter?.(device) ?? true) sink.push(device);
-          } catch (error) { sink.fail(error); }
-        });
-        return () => addon().stop(token);
-      }
+      if (transport === "net") return networkDiscovery(sink, net, filter);
       const token = addon().observe<RawDevice | null>(classic ? StreamKind.Classic : StreamKind.Discover, null,
         classic ? +(classic.includeCached !== false) : transports[transport], raw => {
         if (raw === null) { sink.finish(); return; }

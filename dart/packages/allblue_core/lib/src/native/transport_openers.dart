@@ -8,12 +8,10 @@ import '../exception.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
 import 'open_control.dart';
-import 'worker_isolate.dart';
 
-/// Opens a native BLE channel on a background Isolate.
-Future<int> runOpenBle(
-  BleEndpoint endpoint, {
-  NativeOpenRequest? request,
+Future<T> withNativeBle<T>(
+  BleEndpoint endpoint,
+  NativeEndpointCall<T> call, {
   int? customFlowParseAddress,
 }) async {
   endpoint.validateBleOptions();
@@ -41,11 +39,10 @@ Future<int> runOpenBle(
   final connectTimeoutMs = endpoint.connectTimeout.inMilliseconds;
   final ringCapacity = endpoint.ringCapacity;
 
-  final result = await Isolate.run<WorkerCallResult<int>>(() {
+  return Isolate.run<T>(() {
     final lib = AllblueNativeLibrary.instance;
     final opts = calloc<AllblueBleOpenOpts>();
-    final outCh = calloc<Pointer<AllblueChannel>>();
-    final allocated = <Pointer<NativeType>>[opts, outCh];
+    final allocated = <Pointer<NativeType>>[opts];
     Pointer<Utf8> allocStr(String? s) {
       if (s == null) {
         return nullptr;
@@ -74,7 +71,8 @@ Future<int> runOpenBle(
       if (candidates.isNotEmpty || delayMs != 0) {
         if (!lib.library.providesSymbol('allblue_ble_profile_info')) {
           throw const ALLBlueUnsupportedException(
-              'Native library lacks BLE profile selection and pacing');
+            'Native library lacks BLE profile selection and pacing',
+          );
         }
       }
       if (candidates.isNotEmpty) {
@@ -116,23 +114,24 @@ Future<int> runOpenBle(
         ..connectTimeoutMs = connectTimeoutMs
         ..ringCapacity = ringCapacity;
 
-      final status = openNativeEndpoint(lib, 1, opts.cast(), request, outCh,
-          () => lib.bindings.openBle(opts, outCh));
-      if (status != 0) {
-        return WorkerCallResult<int>.err(status, lib.lastErrorMessage());
-      }
-      return WorkerCallResult<int>.ok(outCh.value.address);
+      return call(
+        lib,
+        1,
+        opts.cast(),
+        (out) => lib.bindings.openBle(opts, out),
+      );
     } finally {
       for (final ptr in allocated) {
         calloc.free(ptr);
       }
     }
   });
-  return result.unwrap();
 }
 
-/// Opens a native Bluetooth Classic channel on a background Isolate.
-Future<int> runOpenClassic(ClassicEndpoint endpoint, {NativeOpenRequest? request}) async {
+Future<T> withNativeClassic<T>(
+  ClassicEndpoint endpoint,
+  NativeEndpointCall<T> call,
+) async {
   final deviceId = endpoint.deviceId;
   final sppUuid = endpoint.sppUuid;
   final channel = endpoint.rfcommChannel;
@@ -145,11 +144,10 @@ Future<int> runOpenClassic(ClassicEndpoint endpoint, {NativeOpenRequest? request
   final connectTimeoutMs = endpoint.connectTimeout.inMilliseconds;
   final ringCapacity = endpoint.ringCapacity;
 
-  final result = await Isolate.run<WorkerCallResult<int>>(() {
+  return Isolate.run<T>(() {
     final lib = AllblueNativeLibrary.instance;
     final opts = calloc<AllblueClassicOpenOpts>();
-    final outCh = calloc<Pointer<AllblueChannel>>();
-    final allocated = <Pointer<NativeType>>[opts, outCh];
+    final allocated = <Pointer<NativeType>>[opts];
     Pointer<Utf8> allocStr(String? s) {
       if (s == null) {
         return nullptr;
@@ -171,23 +169,24 @@ Future<int> runOpenClassic(ClassicEndpoint endpoint, {NativeOpenRequest? request
         ..connectTimeoutMs = connectTimeoutMs
         ..ringCapacity = ringCapacity;
 
-      final status = openNativeEndpoint(lib, 2, opts.cast(), request, outCh,
-          () => lib.bindings.openClassic(opts, outCh));
-      if (status != 0) {
-        return WorkerCallResult<int>.err(status, lib.lastErrorMessage());
-      }
-      return WorkerCallResult<int>.ok(outCh.value.address);
+      return call(
+        lib,
+        2,
+        opts.cast(),
+        (out) => lib.bindings.openClassic(opts, out),
+      );
     } finally {
       for (final ptr in allocated) {
         calloc.free(ptr);
       }
     }
   });
-  return result.unwrap();
 }
 
-/// Opens a native USB channel on a background Isolate.
-Future<int> runOpenUsb(UsbEndpoint endpoint, {NativeOpenRequest? request}) async {
+Future<T> withNativeUsb<T>(
+  UsbEndpoint endpoint,
+  NativeEndpointCall<T> call,
+) async {
   final vid = endpoint.vid;
   final pid = endpoint.pid;
   final serialNumber = endpoint.serialNumber;
@@ -207,11 +206,10 @@ Future<int> runOpenUsb(UsbEndpoint endpoint, {NativeOpenRequest? request}) async
   final openTimeoutMs = endpoint.openTimeout.inMilliseconds;
   final ringCapacity = endpoint.ringCapacity;
 
-  final result = await Isolate.run<WorkerCallResult<int>>(() {
+  return Isolate.run<T>(() {
     final lib = AllblueNativeLibrary.instance;
     final opts = calloc<AllblueUsbOpenOpts>();
-    final outCh = calloc<Pointer<AllblueChannel>>();
-    final allocated = <Pointer<NativeType>>[opts, outCh];
+    final allocated = <Pointer<NativeType>>[opts];
     Pointer<Utf8> allocStr(String? s) {
       if (s == null) {
         return nullptr;
@@ -242,23 +240,24 @@ Future<int> runOpenUsb(UsbEndpoint endpoint, {NativeOpenRequest? request}) async
         ..openTimeoutMs = openTimeoutMs
         ..ringCapacity = ringCapacity;
 
-      final status = openNativeEndpoint(lib, 3, opts.cast(), request, outCh,
-          () => lib.bindings.openUsb(opts, outCh));
-      if (status != 0) {
-        return WorkerCallResult<int>.err(status, lib.lastErrorMessage());
-      }
-      return WorkerCallResult<int>.ok(outCh.value.address);
+      return call(
+        lib,
+        3,
+        opts.cast(),
+        (out) => lib.bindings.openUsb(opts, out),
+      );
     } finally {
       for (final ptr in allocated) {
         calloc.free(ptr);
       }
     }
   });
-  return result.unwrap();
 }
 
-/// Opens a native Serial / UART channel on a background Isolate.
-Future<int> runOpenSerial(SerialEndpoint endpoint, {NativeOpenRequest? request}) async {
+Future<T> withNativeSerial<T>(
+  SerialEndpoint endpoint,
+  NativeEndpointCall<T> call,
+) async {
   final path = endpoint.path;
   final baudRate = endpoint.baudRate;
   final dataBits = endpoint.dataBits;
@@ -270,10 +269,9 @@ Future<int> runOpenSerial(SerialEndpoint endpoint, {NativeOpenRequest? request})
   final pid = endpoint.pid ?? 0;
   final ringCapacity = endpoint.ringCapacity;
 
-  final result = await Isolate.run<WorkerCallResult<int>>(() {
+  return Isolate.run<T>(() {
     final lib = AllblueNativeLibrary.instance;
     final opts = calloc<AllblueSerialOpenOpts>();
-    final outCh = calloc<Pointer<AllblueChannel>>();
     final pathPtr = path.toNativeUtf8();
     try {
       opts.ref
@@ -289,17 +287,15 @@ Future<int> runOpenSerial(SerialEndpoint endpoint, {NativeOpenRequest? request})
         ..pid = pid
         ..ringCapacity = ringCapacity;
 
-      final status = openNativeEndpoint(lib, 4, opts.cast(), request, outCh,
-          () => lib.bindings.openSerial(opts, outCh));
-      if (status != 0) {
-        return WorkerCallResult<int>.err(status, lib.lastErrorMessage());
-      }
-      return WorkerCallResult<int>.ok(outCh.value.address);
+      return call(
+        lib,
+        4,
+        opts.cast(),
+        (out) => lib.bindings.openSerial(opts, out),
+      );
     } finally {
       calloc.free(pathPtr);
       calloc.free(opts);
-      calloc.free(outCh);
     }
   });
-  return result.unwrap();
 }
