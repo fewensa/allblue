@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ALLBlueHidDevice,
+  CancelledError,
   HidInvalidArgumentError,
   HidPacketTooBigError,
   HidTimeoutError,
@@ -46,6 +47,42 @@ test("Node N-API liballblue_hid loopback supports Report ID 0x00 and 0x02 plus f
 
   // Timeout when queue is empty.
   await assert.rejects(() => hid.readInputReport(64, { timeoutMs: 30 }), HidTimeoutError);
+});
+
+test("Node HID reports preserve report IDs and cut off previously admitted output", async () => {
+  await using hid = await openCustomHidLoopback();
+  const payload = new Uint8Array([0x19, 0x37]);
+  let submissions = 0;
+  const onSubmitted = () => { submissions += 1; };
+
+  // Occupy the native worker pool so cancellation cuts off both queued jobs.
+  const reads = Array.from({ length: Number(process.env.UV_THREADPOOL_SIZE) || 4 }, () =>
+    assert.rejects(hid.readInputReport(64, { timeoutMs: 100 }), HidTimeoutError),
+  );
+  const cancelledWrite = assert.rejects(hid.writeOutputReport(0, payload), CancelledError);
+  const queuedReport = hid.writeReport(2, payload, { onSubmitted });
+  hid.cancelWrites();
+
+  await Promise.all([...reads, cancelledWrite]);
+  const cancelled = await queuedReport;
+  assert.equal(cancelled.reportId, 2);
+  assert.equal(cancelled.outcome, "cancelled");
+  assert.equal(cancelled.confirmedBytes, 0);
+  assert.equal(cancelled.submittedUnknownBytes, 0);
+  assert.equal(cancelled.unsubmittedBytes, payload.length);
+  assert.ok(cancelled.error instanceof CancelledError);
+
+  assert.deepEqual(await hid.writeReport(3, payload, { onSubmitted }), {
+    reportId: 3,
+    outcome: "success",
+    confirmation: "driverAccepted",
+    confirmedBytes: payload.length,
+    submittedUnknownBytes: 0,
+    unsubmittedBytes: 0,
+    observesSubmission: false,
+  });
+  assert.equal(submissions, 0);
+  assert.deepEqual(await hid.readInputReport(64, { timeoutMs: 2000 }), { reportId: 3, data: payload });
 });
 
 test("Node N-API liballblue_hid Broadcast-Tee isolates watchInputReports from clearReadBuffer", async () => {
@@ -117,6 +154,7 @@ test("HID framing helpers and WebHID driver enforce Report ID 0x00 vs 0x01..0xFF
   // Exercise WebHID driver end-to-end with a spec-compliant mock navigator.hid.
   const features = new Map();
   const listeners = new Set();
+  let heldOutput;
   const mockDevice = {
     opened: false,
     vendorId: 0x1209,
@@ -130,6 +168,7 @@ test("HID framing helpers and WebHID driver enforce Report ID 0x00 vs 0x01..0xFF
       this.opened = false;
     },
     async sendReport(reportId, data) {
+      if (heldOutput) await heldOutput;
       const bytes = new Uint8Array(data instanceof ArrayBuffer ? data : data.buffer);
       const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       for (const fn of listeners) {
@@ -207,6 +246,50 @@ test("HID framing helpers and WebHID driver enforce Report ID 0x00 vs 0x01..0xFF
     assert.equal(seen.length, 2);
     assert.equal(seen[0].reportId, 0x00);
     assert.equal(seen[1].reportId, 0x02);
+
+    const payload = new Uint8Array([0x62, 0x63]);
+    const hostWrite = Promise.withResolvers();
+    heldOutput = hostWrite.promise;
+    let submissions = 0;
+    const onSubmitted = () => { submissions += 1; };
+    const active = hid.writeReport(3, payload, { onSubmitted });
+    await Promise.resolve();
+    const queued = hid.writeReport(4, payload, { onSubmitted });
+    const queuedWrite = assert.rejects(hid.writeOutputReport(0, payload), CancelledError);
+    hid.cancelWrites();
+
+    const skipped = await queued;
+    await queuedWrite;
+    assert.equal(skipped.reportId, 4);
+    assert.equal(skipped.outcome, "cancelled");
+    assert.equal(skipped.confirmedBytes, 0);
+    assert.equal(skipped.unsubmittedBytes, payload.length);
+    await hid.sendFeatureReport(0, payload);
+    assert.deepEqual(await hid.getFeatureReport(0, 32), payload);
+
+    const mutable = Uint8Array.of(0x71);
+    const next = hid.writeOutputReport(0, mutable);
+    mutable[0] = 0xff;
+    heldOutput = undefined;
+    hostWrite.resolve();
+    const accepted = await active;
+    assert.equal(accepted.reportId, 3);
+    assert.equal(accepted.outcome, "cancelled");
+    assert.equal(accepted.confirmation, "driverAccepted");
+    assert.equal(accepted.confirmedBytes, payload.length);
+    assert.equal(accepted.submittedUnknownBytes, 0);
+    assert.equal(accepted.unsubmittedBytes, 0);
+    assert.equal(accepted.observesSubmission, false);
+    assert.deepEqual(await hid.readInputReport(64, { timeoutMs: 1000 }), { reportId: 3, data: payload });
+
+    assert.equal(await next, 1);
+    assert.deepEqual(await hid.readInputReport(64, { timeoutMs: 1000 }), { reportId: 0, data: Uint8Array.of(0x71) });
+
+    const fresh = await hid.writeReport(5, payload, { onSubmitted });
+    assert.equal(fresh.outcome, "success");
+    assert.equal(fresh.confirmedBytes, payload.length);
+    assert.equal(submissions, 0);
+    assert.deepEqual(await hid.readInputReport(64, { timeoutMs: 1000 }), { reportId: 5, data: payload });
   } finally {
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,
