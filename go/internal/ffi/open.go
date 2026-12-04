@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/fewensa/allblue/go/classic"
 	"github.com/fewensa/allblue/go/internal/model"
 	"github.com/fewensa/allblue/go/serial"
 	"github.com/fewensa/allblue/go/usb"
@@ -86,7 +85,7 @@ func Open(ep model.Endpoint, timeout uint32, control *OpenControl, interactive b
 			o.custom_flow = p
 		}
 		run = func() C.allblue_status_t { return control.open(1, unsafe.Pointer(&o), interactive, &raw) }
-	case classic.Endpoint:
+	case model.ClassicOptions:
 		if e.RFCOMMChannel > 30 {
 			return nil, model.ErrInvalidArg
 		}

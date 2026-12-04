@@ -16,6 +16,10 @@ export interface Binding {
   run(op: Op.WifiCurrent, handle: null, arg: null, aux: number): Promise<import("@allbluex/core").WifiHotspotInfo | null>;
   run(op: Op.WifiConnect, handle: null, arg: object, aux: number): Promise<{info: import("@allbluex/core").WifiHotspotInfo; handle: Handle}>;
   run(op: Op.WifiClose, handle: null, arg: Handle, aux: number): Promise<void>;
+  accessoryStart(watch: false, timeoutMs: number): Promise<void>;
+  accessoryStart(watch: true, timeoutMs: number): Promise<Handle>;
+  accessoryNext(token: Handle): { attached: boolean; device: RawDevice } | null;
+  accessoryClose(token: Handle): void;
   run(op: Op.BleAdapter, handle: null, arg: null, aux: number): Promise<number>;
   run(op: Op.BleWatchAdapter | Op.BleWatchMtu, handle: Handle | null, arg: null, aux: number): Promise<Handle>;
   run(op: Op.BleRead, handle: Handle, arg: object, aux: number): Promise<Uint8Array>;
@@ -23,6 +27,11 @@ export interface Binding {
   run(op: Op.BleProfile, handle: Handle, arg: null, aux: number): Promise<Omit<import("@allbluex/core").BleProfileInfo, "writeMode"> & {mode: number}>;
   bleNext<T>(token: Handle): T | null | undefined;
   bleStop(token: Handle): void;
+  openToken(retry: import("@allbluex/core").OpenRetry | null): Handle | undefined;
+  cancelOpen(token: Handle): void;
+  discoveryCurrent(transport: number): boolean;
+  discoveryObserve(transport: number, notify: (value: boolean | Error) => void): Handle;
+  discoveryStop(token: Handle): void;
   wifiToken(): Handle | undefined;
   wifiCancel(token: Handle): void;
   netInfo(handle: Handle): import("@allbluex/core").NetInfo;

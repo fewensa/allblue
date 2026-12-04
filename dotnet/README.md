@@ -335,3 +335,29 @@ in advertisement order, including repeated company IDs.
 For TCP, `channel.NetInfo` retains the socket’s observed local and remote IP,
 port, and IPv6 scope after disposal. Missing fields are null. Other channels
 have a null snapshot.
+
+### Classic accessory preparation
+
+`ALLBlueClassic.WatchAccessoriesAsync(ct)` is an async sequence of attach and detach changes on macOS. Dispose the enumerator or cancel its token when observation ends. The shipped Apple RID is macOS. The picker requires an iOS ExternalAccessory native library and returns `ErrorCode.Unsupported` on the desktop RIDs. Hosts without ExternalAccessory also return that error for the watcher.
+
+```csharp
+using var stop = new CancellationTokenSource();
+await using var watcher = ALLBlueClassic.WatchAccessoriesAsync(stop.Token).GetAsyncEnumerator();
+var next = watcher.MoveNextAsync(); // Register before the picker and refreshed snapshot.
+try
+{
+    await ALLBlueClassic.ShowAccessoryPickerAsync(ct: ct);
+    var devices = await ALLBlue.DevicesAsync(Transport.Classic, ct: ct);
+    var selected = devices.Single(device => device.Id == selectedId);
+    await using var channel = await ALLBlue.OpenAsync(
+        new ClassicEndpoint(selected.Id, MfiProtocol: declaredProtocol), ct);
+    await channel.WriteAsync(payload, ct);
+}
+finally
+{
+    stop.Cancel();
+    try { await next; } catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+}
+```
+
+Declare the MFi protocol in `UISupportedExternalAccessoryProtocols` on the host. A direct RFCOMM listener uses the endpoint's separate `RfcommChannel` option.
