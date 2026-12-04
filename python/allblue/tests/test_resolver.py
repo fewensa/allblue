@@ -130,7 +130,7 @@ def test_release_pin_sync(tmp_path):
             if asset in pins:
                 targets[target] = {"asset": asset, "sha256": pins[asset]}
         packages[pkg] = {"targets": targets}
-    info = {"version": "0.2.4", "schema_version": 1, "base_download_url": "https://example.test",
+    info = {"version": "0.2.5", "schema_version": 1, "base_download_url": "https://example.test",
             "packages": packages}
     manifest.write_text(json.dumps(info))
     cmd = [sys.executable, str(script), "--manifest", str(manifest), "--repo-root", str(tmp_path)]
@@ -138,7 +138,7 @@ def test_release_pin_sync(tmp_path):
     for pkg in packages:
         target = "linux-x86_64-gnu"
         packages[pkg]["targets"] = {
-            target: {"asset": f"{pkg}-v0.2.4-{target}.tar.gz", "sha256": "a" * 64}
+            target: {"asset": f"{pkg}-v0.2.5-{target}.tar.gz", "sha256": "a" * 64}
         }
     manifest.write_text(json.dumps(info))
     subprocess.run(cmd, check=True)
@@ -146,4 +146,4 @@ def test_release_pin_sync(tmp_path):
     for pkg in packages:
         file = tmp_path / "python" / pkg / "src" / pkg.replace("-", "_") / "_native_hashes.py"
         assert file.read_text().count(".tar.gz") == 1
-        assert f'"{pkg}-v0.2.4-' in file.read_text()
+        assert f'"{pkg}-v0.2.5-' in file.read_text()

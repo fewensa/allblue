@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const Version = "0.2.4"
+const Version = "0.2.5"
 
 var ErrChecksum = errors.New("native archive checksum mismatch")
 var ErrOffline = errors.New("no verified offline native archive")

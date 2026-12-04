@@ -10,7 +10,10 @@ pub mod discovery;
 pub mod driver;
 pub mod mac_parser;
 pub mod profile_resolver;
+mod read_control;
 mod read_operation;
+#[cfg(test)]
+mod read_operation_tests;
 
 pub use allblue_core::{BleDetail, WriteControl};
 pub use config::{
@@ -23,4 +26,5 @@ pub use mac_parser::{MacAddress, MacExtractor};
 pub use profile_resolver::{
     resolve_gatt_profile, Characteristic, DiscoveredService, ResolvedProfile,
 };
+pub use read_control::{BleReadControl, BleReadMatcher};
 pub use read_operation::{BleReadOperation, BleReadPolicy};

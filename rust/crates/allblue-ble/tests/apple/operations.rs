@@ -25,9 +25,7 @@ fn matching() -> Option<BleReadPolicy> {
 
 fn deliver_read(action: Action) {
     match action {
-        Action::Complete(reply, result) => {
-            let _ = reply.send(result);
-        }
+        Action::Complete(reply, result) => reply.complete(result),
         action => panic!("expected read completion, got {action:?}"),
     }
 }
@@ -278,4 +276,52 @@ fn no_response_write_waits_for_capacity_then_reuses_characteristic() {
     assert!(!error.delivery_unknown());
     assert_eq!(replacement.wait().unwrap(), 2);
     assert!(writes.next(true).is_none());
+}
+
+#[test]
+fn same_characteristic_deadline_does_not_submit_b_after_a_drains() {
+    let mut writes = Writes::default();
+    let control = || WriteControl::new(Instant::now() + Duration::from_secs(3));
+    let cancelled = control();
+    let (a, first) = write(1, true, Some(cancelled.clone()));
+    assert!(a.completion.submit());
+    writes.submitted(&a);
+    cancelled.cancel();
+    assert!(first.wait().unwrap_err().delivery_unknown());
+
+    let (b, second) = write(
+        1,
+        true,
+        Some(WriteControl::new(
+            Instant::now() + Duration::from_millis(250),
+        )),
+    );
+    writes.push(b);
+    assert!(writes.next(true).is_none());
+    let error = second.wait().unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Timeout);
+    assert!(!error.delivery_unknown());
+    writes.acknowledge(1, Ok(()));
+    assert!(writes.next(true).is_none());
+
+    let (c, third) = write(1, true, Some(control()));
+    writes.push(c);
+    let next = writes.next(true).unwrap();
+    assert!(next.completion.submit());
+    writes.submitted(&next);
+    writes.acknowledge(1, Ok(()));
+    assert_eq!(third.wait().unwrap(), 2);
+}
+
+#[test]
+fn failed_native_acknowledgement_keeps_delivery_unknown() {
+    let control = WriteControl::new(Instant::now() + Duration::from_secs(3));
+    let (write, result) = write(1, true, Some(control));
+    assert!(write.completion.submit());
+    let mut writes = Writes::default();
+    writes.submitted(&write);
+    writes.acknowledge(1, Err(Error::new(ErrorCode::Io, "write failure")));
+    let error = result.wait().unwrap_err();
+    assert_eq!(error.code(), ErrorCode::Io);
+    assert!(error.delivery_unknown());
 }

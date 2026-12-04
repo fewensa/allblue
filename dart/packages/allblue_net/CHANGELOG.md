@@ -1,3 +1,7 @@
+## 0.2.5
+
+- Synchronize package versions for ALLBlue 0.2.5.
+
 ## 0.2.4
 
 - Release completed Dart TCP write callbacks when `Socket.flush()` settles.

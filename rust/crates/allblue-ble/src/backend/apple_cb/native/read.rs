@@ -1,9 +1,24 @@
-use crate::BleReadPolicy;
+use crate::{BleReadControl, BleReadMatcher, BleReadPolicy};
 use allblue_core::{Error, ErrorCode, Result};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Sender;
 
-pub(super) type Reply = Sender<Result<Vec<u8>>>;
+#[derive(Debug)]
+pub(super) enum Reply {
+    Legacy(Sender<Result<Vec<u8>>>),
+    Controlled(BleReadControl),
+}
+
+impl Reply {
+    pub fn complete(self, value: Result<Vec<u8>>) {
+        match self {
+            Self::Legacy(sender) => {
+                let _ = sender.send(value);
+            }
+            Self::Controlled(control) => control.complete(value),
+        }
+    }
+}
 
 // All transitions take place on the peripheral's serial delegate queue. Keep each
 // native slot until its reply drains, even when the caller drops the receiver.
@@ -21,7 +36,7 @@ struct Read {
 enum Phase {
     Pausing,
     Reading { restore: bool },
-    Matching(Vec<u8>),
+    Matching(BleReadMatcher),
     Restoring(Result<Vec<u8>>),
 }
 
@@ -51,31 +66,55 @@ impl Reads {
         i: usize,
         notifying: bool,
         policy: Option<BleReadPolicy>,
+        reply: Sender<Result<Vec<u8>>>,
+    ) -> Result<Action> {
+        let legacy = policy.is_none();
+        let matcher = match policy {
+            Some(BleReadPolicy::MatchResponsePrefix(prefix)) => {
+                Some(BleReadMatcher::new(0, prefix, None)?)
+            }
+            _ => None,
+        };
+        self.start(i, notifying, legacy, matcher, Reply::Legacy(reply))
+    }
+
+    pub fn begin_controlled(
+        &mut self,
+        i: usize,
+        notifying: bool,
+        matcher: Option<BleReadMatcher>,
+        control: BleReadControl,
+    ) -> Result<Action> {
+        self.start(i, notifying, false, matcher, Reply::Controlled(control))
+    }
+
+    fn start(
+        &mut self,
+        i: usize,
+        notifying: bool,
+        legacy: bool,
+        matcher: Option<BleReadMatcher>,
         reply: Reply,
     ) -> Result<Action> {
         if self.pending.contains_key(&i) || self.subscribing.contains(&i) {
             return Err(busy());
         }
-        if matches!(&policy, Some(BleReadPolicy::MatchResponsePrefix(prefix)) if prefix.is_empty())
-        {
-            return Err(Error::new(
-                ErrorCode::InvalidArg,
-                "Read reply prefix is empty",
-            ));
-        }
-        let (phase, action) = match (notifying, policy) {
-            (false, _) => (Phase::Reading { restore: false }, Action::Read),
-            (true, None) => (Phase::Pausing, Action::Notify(false)),
-            (true, Some(BleReadPolicy::MatchResponsePrefix(prefix))) => {
-                (Phase::Matching(prefix), Action::Read)
-            }
-            (true, Some(BleReadPolicy::PreserveNotifications)) => {
+        let (phase, action) = match (notifying, legacy, matcher) {
+            (false, _, _) => (Phase::Reading { restore: false }, Action::Read),
+            (true, true, _) => (Phase::Pausing, Action::Notify(false)),
+            (true, false, Some(matcher)) => (Phase::Matching(matcher), Action::Read),
+            (true, false, None) => {
                 return Err(Error::new(
                     ErrorCode::Unsupported,
                     "CoreBluetooth needs a reply discriminator on a subscribed characteristic",
                 ));
             }
         };
+        if let Reply::Controlled(control) = &reply {
+            // Reserve the callback slot immediately before the native call.
+            // Cancellation after this boundary must keep the slot for the callback.
+            control.submit()?;
+        }
         self.pending.insert(i, Read { reply, phase });
         Ok(action)
     }
@@ -131,9 +170,9 @@ impl Reads {
                 ..
             }) => {}
             Some(Read {
-                phase: Phase::Matching(prefix),
+                phase: Phase::Matching(matcher),
                 ..
-            }) if value.as_ref().is_ok_and(|bytes| bytes.starts_with(prefix)) => {}
+            }) if value.as_ref().is_ok_and(|bytes| matcher.matches(bytes)) => {}
             _ => return Action::Notification(value),
         }
         match self.pending.remove(&i) {
@@ -144,7 +183,7 @@ impl Reads {
 
     pub fn close(&mut self, error: &Error) {
         for (_, read) in self.pending.drain() {
-            let _ = read.reply.send(Err(error.clone()));
+            read.reply.complete(Err(error.clone()));
         }
         self.subscribing.clear();
     }

@@ -1,7 +1,7 @@
 .{
     .name = .allblue,
     .fingerprint = 0x2c2bd8eae4fba66f,
-    .version = "0.2.4",
+    .version = "0.2.5",
     .minimum_zig_version = "0.14.1",
     .paths = .{ "build.zig", "build.zig.zon", "src", "tests", "README.md" },
     .allblue_native_hashes = .{

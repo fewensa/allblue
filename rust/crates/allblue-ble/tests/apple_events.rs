@@ -1,6 +1,4 @@
-use allblue_ble::{
-    Advertisement, BleDetail, BleReadOperation, BleReadPolicy, NotificationHandler, ScanSink, Uuid,
-};
+use allblue_ble::{Advertisement, BleDetail, NotificationHandler, ScanSink, Uuid};
 use allblue_core::{Error, ErrorCode};
 use std::sync::{atomic::Ordering, mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -105,6 +103,13 @@ fn scan_callback_preserves_peripheral_identity_and_expands_service_ids(
     Ok(())
 }
 
+#[path = "../src/read_control.rs"]
+mod read_control;
+#[path = "../src/read_operation.rs"]
+mod read_operation;
+use read_control::{BleReadControl, BleReadMatcher};
+use read_operation::{BleReadOperation, BleReadPolicy};
+
 #[path = "../src/backend/apple_cb/native/read.rs"]
 mod read;
 
@@ -113,3 +118,6 @@ mod write;
 
 #[path = "apple/operations.rs"]
 mod apple_operations;
+
+#[path = "apple/controlled_reads.rs"]
+mod controlled_reads;

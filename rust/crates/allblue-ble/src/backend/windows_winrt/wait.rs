@@ -67,12 +67,16 @@ impl Link {
         self.wait_operation(op, deadline, None)
     }
 
-    pub fn wait_write<T: RuntimeType + 'static>(
+    pub fn write<T: RuntimeType + 'static>(
         self: &Arc<Self>,
-        op: windows::core::Result<IAsyncOperation<T>>,
         control: &WriteControl,
+        submit: impl FnOnce() -> windows::core::Result<IAsyncOperation<T>>,
     ) -> Result<T> {
-        self.wait_operation(op, Some(control.deadline()), Some(control))
+        if !self.open() {
+            return Err(disconnected());
+        }
+        control.check()?;
+        self.wait_operation(submit(), None, Some(control))
     }
 
     fn wait_operation<T: RuntimeType + 'static>(
@@ -117,8 +121,8 @@ impl Link {
     ) -> AsyncOperationCompletedHandler<T> {
         let link = self.clone();
         AsyncOperationCompletedHandler::new(move |_, _| {
-            let _guard = lock(&link.state);
             let _ = done.set(Instant::now());
+            let _guard = lock(&link.state);
             link.changed.notify_all();
             Ok(())
         })

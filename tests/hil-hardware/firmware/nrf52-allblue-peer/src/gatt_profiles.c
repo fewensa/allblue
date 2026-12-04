@@ -70,6 +70,60 @@ static atomic_t flow_subscribed;
 static atomic_t ordered;
 static atomic_t bad_ccc_order;
 
+#if defined(CONFIG_PEER_NATIVE_TIMING)
+static atomic_t timing_reads;
+
+static ssize_t timing_write(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			    const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	if (flags == 0 && offset == 0 && len >= 5 && !memcmp(buf, "ABH-A", 5)) {
+		LOG_INF("ABH-A received");
+		k_sleep(K_MSEC(1200));
+		LOG_INF("ABH-A responding");
+	}
+	if (flags == 0 && offset == 0 && len == 5 && !memcmp(buf, "ABH-E", 5)) {
+		LOG_INF("ABH-E received");
+		k_sleep(K_MSEC(60));
+		return BT_GATT_ERR(BT_ATT_ERR_WRITE_NOT_PERMITTED);
+	}
+	return echo_write(conn, attr, buf, len, offset, flags);
+}
+
+static ssize_t timing_read(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			   void *buf, uint16_t len, uint16_t offset)
+{
+	atomic_val_t attempt = atomic_inc(&timing_reads);
+	uint8_t note[] = {'N', (attempt == 0 ? '1' : '2' + attempt)};
+	uint8_t reply[] = {'R', '1' + attempt};
+	int err = bt_gatt_notify(conn, attr, note, sizeof(note));
+
+	LOG_INF("Read %c received, notify result %d", reply[1], err);
+	k_sleep(K_MSEC(attempt == 0 ? 150 : 1100));
+	LOG_INF("Read %c responding", reply[1]);
+	return bt_gatt_attr_read(conn, attr, buf, len, offset, reply, sizeof(reply));
+}
+
+static ssize_t timing_sink(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+			   const void *buf, uint16_t len, uint16_t offset, uint8_t flags)
+{
+	atomic_add(&sink_bytes, len);
+	return len;
+}
+
+#define IVT_WRITE timing_write
+#define IVT_NOTIFY_PROPS (BT_GATT_CHRC_NOTIFY | BT_GATT_CHRC_READ)
+#define IVT_NOTIFY_PERMS BT_GATT_PERM_READ
+#define IVT_READ timing_read
+#define IVT_TIMING_SINK BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_16(0xff04), \
+	BT_GATT_CHRC_WRITE_WITHOUT_RESP, BT_GATT_PERM_WRITE, NULL, timing_sink, NULL)
+#else
+#define IVT_WRITE echo_write
+#define IVT_NOTIFY_PROPS BT_GATT_CHRC_NOTIFY
+#define IVT_NOTIFY_PERMS BT_GATT_PERM_NONE
+#define IVT_READ NULL
+#define IVT_TIMING_SINK
+#endif
+
 static void flow_ccc(const struct bt_gatt_attr *attr, uint16_t value)
 {
 	atomic_set(&flow_subscribed, value == BT_GATT_CCC_NOTIFY);
@@ -94,13 +148,14 @@ static void echo_ccc(const struct bt_gatt_attr *attr, uint16_t value)
 BT_GATT_SERVICE_DEFINE(ivt,
 	BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_16(0xff00)),
 	BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_16(0xff02), WRITE_BOTH,
-			       BT_GATT_PERM_WRITE, NULL, echo_write, &ivt_target),
-	BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_16(0xff01), BT_GATT_CHRC_NOTIFY,
-			       BT_GATT_PERM_NONE, NULL, NULL, NULL),
+			       BT_GATT_PERM_WRITE, NULL, IVT_WRITE, &ivt_target),
+	BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_16(0xff01), IVT_NOTIFY_PROPS,
+			       IVT_NOTIFY_PERMS, IVT_READ, NULL, NULL),
 	BT_GATT_CCC(echo_ccc, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
 	BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_16(0xff03), BT_GATT_CHRC_NOTIFY,
 			       BT_GATT_PERM_NONE, NULL, NULL, NULL),
-	BT_GATT_CCC(flow_ccc, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE)
+	BT_GATT_CCC(flow_ccc, BT_GATT_PERM_READ | BT_GATT_PERM_WRITE),
+	IVT_TIMING_SINK
 );
 
 enum {
@@ -324,6 +379,9 @@ void peer_profiles_connected(void)
 	atomic_clear(&flow_subscribed);
 	atomic_clear(&ordered);
 	atomic_clear(&bad_ccc_order);
+#endif
+#if defined(CONFIG_PEER_NATIVE_TIMING)
+	atomic_clear(&timing_reads);
 #endif
 #if defined(CONFIG_PEER_CUSTOM)
 	atomic_clear(&already_read);

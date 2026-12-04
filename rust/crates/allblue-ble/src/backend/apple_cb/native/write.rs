@@ -75,16 +75,17 @@ impl Completion {
             return;
         }
         let result = if matches!(*phase, Phase::Submitted) && self.control.is_some() {
-            if result
+            // CoreBluetooth errors do not establish that the submitted packet
+            // had no side effects on the peripheral.
+            let result = if result
                 .as_ref()
                 .is_err_and(|e| e.code() == ErrorCode::Disconnected)
             {
-                result.map_err(Error::with_delivery_unknown)
+                result
             } else {
-                self.check(at)
-                    .map_err(Error::with_delivery_unknown)
-                    .and(result)
-            }
+                self.check(at).and(result)
+            };
+            result.map_err(Error::with_delivery_unknown)
         } else {
             result
         };

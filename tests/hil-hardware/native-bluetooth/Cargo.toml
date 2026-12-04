@@ -1,0 +1,25 @@
+[package]
+name = "allblue-native-bluetooth-hil"
+version = "0.1.0"
+edition = "2021"
+publish = false
+default-run = "allblue-native-bluetooth-hil"
+
+[[bin]]
+name = "windows_classic_probe"
+path = "src/windows_classic_probe/main.rs"
+
+[dependencies]
+allblue-ble = { path = "../../../rust/crates/allblue-ble" }
+allblue-core = { path = "../../../rust/crates/allblue-core" }
+
+[target.'cfg(windows)'.dependencies]
+allblue-classic = { path = "../../../rust/crates/allblue-classic" }
+windows = { version = "0.58", features = [
+    "Devices_Bluetooth", "Devices_Enumeration", "Foundation_Collections",
+    "Win32_System_WinRT", "implement",
+] }
+windows-sys = { version = "0.59", features = [
+    "Win32_Devices_Bluetooth", "Win32_Foundation", "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging",
+] }

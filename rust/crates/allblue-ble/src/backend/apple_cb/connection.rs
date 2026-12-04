@@ -2,8 +2,8 @@
 
 use super::{adapter::Session, state::lock};
 use crate::{
-    BleConnection, BleReadOperation, BleReadPolicy, Characteristic, DiscoveredService,
-    NotificationHandler, Uuid, WriteControl, WritePropertyMode,
+    BleConnection, BleReadControl, BleReadMatcher, BleReadOperation, BleReadPolicy, Characteristic,
+    DiscoveredService, NotificationHandler, Uuid, WriteControl, WritePropertyMode,
 };
 use allblue_core::{Error, ErrorCode, InboundSink, Result};
 use std::{
@@ -112,6 +112,18 @@ impl BleConnection for Connection {
 
     fn begin_read(&self, s: Uuid, c: Uuid, policy: BleReadPolicy) -> Result<BleReadOperation> {
         self.session.central.read(self.handle(s, c)?, Some(policy))
+    }
+
+    fn begin_read_with_control(
+        &self,
+        s: Uuid,
+        c: Uuid,
+        matcher: Option<BleReadMatcher>,
+        control: &BleReadControl,
+    ) -> Result<BleReadOperation> {
+        self.session
+            .central
+            .read_with_control(self.handle(s, c)?, matcher, control)
     }
 
     fn read_rssi(&self) -> Result<i16> {
