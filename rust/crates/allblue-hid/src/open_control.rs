@@ -1,35 +1,36 @@
 use crate::{ALLBlueHidDevice, ALLBlueHidInfo, HidError, HidErrorCode, HidResult};
-use allblue_core::{Error, ErrorCode, OpenControl};
+use allblue_open::{OpenError, RetryControl};
 use std::time::Duration;
 
-pub use allblue_core::OpenRetry;
+pub use allblue_open::OpenRetry;
 
 /// Start before permission or selection. The same deadline covers every attempt.
 #[derive(Clone)]
-pub struct HidOpenControl(OpenControl);
+pub struct HidOpenControl(RetryControl);
 
-fn control_error(error: Error) -> HidError {
-    let code = match error.code() {
-        ErrorCode::InvalidArg => HidErrorCode::InvalidArg,
-        ErrorCode::Busy => HidErrorCode::Busy,
-        ErrorCode::Timeout => HidErrorCode::Timeout,
-        ErrorCode::Cancelled => HidErrorCode::Cancelled,
-        ErrorCode::Io => HidErrorCode::Io,
-        _ => HidErrorCode::Internal,
-    };
-    HidError {
-        code,
-        message: error.message().into(),
-        os_error: error.os_error(),
+impl From<OpenError> for HidError {
+    fn from(error: OpenError) -> Self {
+        let code = match error {
+            OpenError::InvalidPolicy | OpenError::DeadlineOutOfRange => HidErrorCode::InvalidArg,
+            OpenError::Cancelled => HidErrorCode::Cancelled,
+            OpenError::Timeout => HidErrorCode::Timeout,
+            OpenError::WorkerPanicked => HidErrorCode::Internal,
+            OpenError::Spawn(_) => HidErrorCode::Io,
+        };
+        Self {
+            code,
+            message: error.to_string(),
+            os_error: None,
+        }
     }
 }
 
 impl HidOpenControl {
     pub fn new(retry: Option<OpenRetry>) -> HidResult<Self> {
-        OpenControl::new(retry).map(Self).map_err(control_error)
+        Ok(Self(RetryControl::new(retry)?))
     }
     pub fn remaining(&self) -> HidResult<Option<Duration>> {
-        self.0.remaining().map_err(control_error)
+        Ok(self.0.remaining()?)
     }
     pub fn cancel(&self) {
         self.0.cancel();
@@ -39,33 +40,27 @@ impl HidOpenControl {
         &self,
         mut open: impl FnMut(&mut bool) -> HidResult<T> + Send + 'static,
     ) -> HidResult<T> {
-        self.0
-            .run(true, move |_| {
-                let mut transient = false;
-                match open(&mut transient) {
-                    Err(err) if transient => {
-                        let mut failure =
-                            Error::new(ErrorCode::Busy, err.message).with_transient_open();
-                        if let Some(os) = err.os_error {
-                            failure = failure.with_os_error(os);
-                        }
-                        Err(failure)
-                    }
-                    terminal => Ok(terminal),
+        self.0.run(move |_| {
+            let mut transient = false;
+            open(&mut transient).map_err(|mut error| {
+                if transient {
+                    error.code = HidErrorCode::Busy;
                 }
+                (error, transient)
             })
-            .map_err(control_error)?
+        })
     }
 
     /// Resolve once, then retry only this selected collection.
     pub fn open(&self, id_or_path: &str) -> HidResult<ALLBlueHidDevice> {
         let key = id_or_path.to_owned();
-        let info = self.0.run(false, move |_| {
-            Ok(crate::backend::platform::devices()
-                .map(|list| list.into_iter().find(|d| d.path == key || d.id == key)))
-        });
-        let info = info
-            .map_err(control_error)??
+        let info = self
+            .0
+            .run(move |_| {
+                crate::backend::platform::devices()
+                    .map(|list| list.into_iter().find(|d| d.path == key || d.id == key))
+                    .map_err(|error| (error, false))
+            })?
             .ok_or_else(|| HidError::new(HidErrorCode::NotFound, "HID device not found"))?;
         ALLBlueHidDevice::open_with_control(&info, self)
     }
