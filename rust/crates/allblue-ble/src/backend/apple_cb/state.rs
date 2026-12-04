@@ -24,6 +24,7 @@ pub(super) fn advertisement(p: Peripheral) -> Advertisement {
         id: p.id,
         name: p.name,
         detail: BleDetail {
+            address: None,
             local_name: p.local_name,
             tx_power_level: p.tx_power_level,
             service_data: p.service_data,

@@ -78,14 +78,17 @@ fn merge(
             }
         }
     }
+    let mut records = Vec::new();
     for field in packet.ManufacturerData()? {
-        let id = field.CompanyId()?;
-        let data = bytes(field.Data()?)?;
-        if let Some((_, prev)) = ad.detail.manufacturer_data.iter_mut().find(|x| x.0 == id) {
-            *prev = data;
-        } else {
-            ad.detail.manufacturer_data.push((id, data));
-        }
+        records.push((field.CompanyId()?, bytes(field.Data()?)?));
+    }
+    // A scan response can supplement the advertisement. Replace that company's
+    // previous batch, retaining distinct frames in this event and their order.
+    if !records.is_empty() {
+        ad.detail
+            .manufacturer_data
+            .retain(|(id, _)| !records.iter().any(|(new_id, _)| id == new_id));
+        ad.detail.manufacturer_data.extend(records);
     }
     Ok(ad.clone())
 }

@@ -180,6 +180,18 @@ typedef struct allblue_ble_service_data_t {
   size_t data_len;
 } allblue_ble_service_data_t;
 
+typedef struct allblue_ble_advertisement_t {
+  struct allblue_ble_metadata_t metadata;
+  const char *address;
+  size_t manufacturer_record_count;
+} allblue_ble_advertisement_t;
+
+typedef struct allblue_ble_manufacturer_record_t {
+  uint16_t company_id;
+  const uint8_t *data;
+  size_t data_len;
+} allblue_ble_manufacturer_record_t;
+
 typedef uint8_t (*allblue_device_filter_fn)(const struct allblue_device_t*, void*);
 
 typedef void (*allblue_discover_fn)(const struct allblue_device_t*, void*);
@@ -493,6 +505,12 @@ allblue_status_t allblue_device_ble_metadata(const struct allblue_device_t *devi
 
 // Read one service-data record. UUID is UTF-8 of uuid_len bytes. All pointers borrow device.
 allblue_status_t allblue_device_ble_service_data(const struct allblue_device_t *device, size_t index, struct allblue_ble_service_data_t *out);
+
+// Query a library-owned BLE device. Returned fields borrow its discovery record.
+allblue_status_t allblue_device_ble_advertisement(const struct allblue_device_t *device, struct allblue_ble_advertisement_t *out);
+
+// Borrow one manufacturer frame in advertisement order, including repeated company IDs.
+allblue_status_t allblue_device_ble_manufacturer_record(const struct allblue_device_t *device, size_t index, struct allblue_ble_manufacturer_record_t *out);
 
 allblue_status_t allblue_devices(int32_t transport, allblue_device_filter_fn filter, void *user_data, struct allblue_device_t **out_devices, size_t *out_count);
 

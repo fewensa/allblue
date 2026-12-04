@@ -13,7 +13,8 @@ fn device_array_owns_advertising_and_serial_fields() -> Result<()> {
             rssi: -55,
             connectable: true,
             service_uuids: vec!["service".into()],
-            manufacturer_data: vec![(42, vec![1, 2, 3])],
+            address: None,
+            manufacturer_data: vec![(42, vec![1, 2, 3]), (19, vec![]), (42, vec![0, 255])],
             local_name: Some("advertised".into()),
             tx_power_level: Some(0),
             service_data: vec![("ff00".into(), vec![0, 7])],
@@ -74,6 +75,34 @@ fn device_array_owns_advertising_and_serial_fields() -> Result<()> {
         assert_eq!(
             std::slice::from_raw_parts(service.data, service.data_len),
             [0, 7]
+        );
+        use crate::device::metadata::{
+            allblue_device_ble_advertisement, allblue_device_ble_manufacturer_record,
+        };
+        let mut ad = std::mem::MaybeUninit::uninit();
+        assert_eq!(allblue_device_ble_advertisement(first, ad.as_mut_ptr()), 0);
+        let ad = ad.assume_init();
+        assert!(ad.address.is_null());
+        assert_eq!(ad.manufacturer_record_count, 3);
+        let mut record = std::mem::MaybeUninit::uninit();
+        for (index, (id, expected)) in [(42, &[1, 2, 3][..]), (19, &[]), (42, &[0, 255])]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(
+                allblue_device_ble_manufacturer_record(first, index, record.as_mut_ptr()),
+                0
+            );
+            let record = record.assume_init_ref();
+            assert_eq!(record.company_id, id);
+            assert_eq!(
+                std::slice::from_raw_parts(record.data, record.data_len),
+                expected
+            );
+        }
+        assert_ne!(
+            allblue_device_ble_manufacturer_record(first, 3, record.as_mut_ptr()),
+            0
         );
         let port = &*array.add(1);
         assert_eq!((port.vid, port.pid), (12, 34));

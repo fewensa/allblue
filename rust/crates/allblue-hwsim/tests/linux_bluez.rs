@@ -36,6 +36,8 @@ fn discovery_merges_live_properties_and_releases_the_scan() -> TestResult {
     assert_eq!(initial.id, ADDRESS);
     assert_eq!(initial.name.as_deref(), Some("Sample device"));
     assert_eq!(initial.detail.rssi, -57);
+    assert_eq!(initial.detail.address.as_deref(), Some(ADDRESS));
+    assert_eq!(initial.detail.service_data, [("180f".into(), vec![0, 100])]);
     assert!(initial.detail.connectable);
     assert_eq!(initial.detail.service_uuids, ["ff00"]);
     assert_eq!(initial.detail.manufacturer_data, [(42, vec![1, 2, 3])]);

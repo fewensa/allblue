@@ -24,6 +24,7 @@ pub(super) fn snapshot(address: u64) -> Advertisement {
         id: format_address(address),
         name: None,
         detail: BleDetail {
+            address: Some(format_address(address)),
             rssi: 0,
             connectable: true,
             service_uuids: vec![],

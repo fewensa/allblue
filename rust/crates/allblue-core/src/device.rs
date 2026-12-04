@@ -12,6 +12,8 @@ pub enum Transport {
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BleDetail {
+    /// Address reported by the OS. An opaque platform ID is never an address.
+    pub address: Option<String>,
     pub local_name: Option<String>,
     pub tx_power_level: Option<i16>,
     pub service_data: Vec<(String, Vec<u8>)>,

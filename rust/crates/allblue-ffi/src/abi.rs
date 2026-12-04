@@ -189,6 +189,20 @@ pub struct allblue_ble_metadata_t {
 }
 
 #[repr(C)]
+pub struct allblue_ble_advertisement_t {
+    pub metadata: allblue_ble_metadata_t,
+    pub address: *const c_char,
+    pub manufacturer_record_count: usize,
+}
+
+#[repr(C)]
+pub struct allblue_ble_manufacturer_record_t {
+    pub company_id: u16,
+    pub data: *const u8,
+    pub data_len: usize,
+}
+
+#[repr(C)]
 pub struct allblue_ble_service_data_t {
     pub uuid: *const c_char,
     pub uuid_len: usize,
