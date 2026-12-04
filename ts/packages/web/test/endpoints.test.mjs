@@ -20,9 +20,11 @@ function navigatorFor(t, navigator) {
 
 test("WebUSB uses the granted unit, requested configuration and alternate", async t => {
   const calls = [];
+  let deliver;
   const alt = alternateSetting => ({
     alternateSetting, interfaceClass: 7,
-    endpoints: [{ type: "bulk", direction: "out", endpointNumber: alternateSetting + 1 }],
+    endpoints: [{ type: "bulk", direction: "out", endpointNumber: alternateSetting + 1 },
+      { type: "bulk", direction: "in", endpointNumber: 5 }],
   });
   const granted = {
     vendorId: 7, productId: 8, opened: true,
@@ -37,25 +39,50 @@ test("WebUSB uses the granted unit, requested configuration and alternate", asyn
     async claimInterface(n) { calls.push(["claim", n]); },
     async selectAlternateInterface(n, a) { calls.push(["alternate", n, a]); },
     async transferOut(n) { calls.push(["out", n]); return { status: "ok" }; },
+    transferIn() { return new Promise(resolve => { deliver = resolve; }); },
     async releaseInterface() {}, async close() {},
   };
   let scans = 0;
-  navigatorFor(t, { usb: {
+  const usb = Object.assign(new EventTarget(), {
     async getDevices() {
       assert.equal(scans++, 0, "opening a discovered handle must bypass enumeration");
       return [{ vendorId: 7, productId: 8 }, granted];
     },
     async requestDevice() { assert.fail("supplied handle must bypass chooser"); },
-  } });
+  });
+  navigatorFor(t, { usb });
   const [, selected] = await ALLBlue.devices({ transport: "usb" });
   const endpoint = selected.toEndpoint();
   assert.equal(endpoint.device, granted);
   assert.equal(endpoint.deviceId, selected.id);
   const channel = await ALLBlue.open({ ...endpoint,
-    configurationValue: 4, interfaceNumber: 3, alternateSetting: 0 });
+    configurationValue: 4, interfaceNumber: 3, alternateSetting: 0, ringCapacity: 32 });
+  t.after(() => channel.close());
   await channel.write(Uint8Array.of(42));
-  await channel.close();
   assert.deepEqual(calls, [["configuration", 4], ["claim", 3], ["alternate", 3, 0], ["out", 1]]);
+  const watch = channel.watch().getReader();
+  const data = Uint8Array.from({ length: 512 }, (_, index) => index % 251);
+  deliver({ status: "ok", data: new DataView(data.buffer) });
+  assert.deepEqual((await watch.read()).value, data);
+  assert.equal((await channel.tryRead()).length, 32);
+
+  granted.transferOut = async () => ({ status: "stall", bytesWritten: 1 });
+  const partial = await channel.writeReport(Uint8Array.of(1, 2, 3));
+  assert.equal(partial.outcome, "failure");
+  assert.equal(partial.confirmation, "osAccepted");
+  assert.equal(partial.confirmedBytes, 1);
+  assert.equal(partial.unsubmittedBytes, 2);
+  assert.equal(partial.submittedUnknownBytes, 0);
+  assert.equal(partial.observesSubmission, false);
+
+  const states = channel.watchState().getReader();
+  usb.dispatchEvent(Object.assign(new Event("disconnect"), { device: granted }));
+  assert.deepEqual(await states.read(), { value: "disconnected", done: false });
+  assert.equal(channel.disconnectReason?.kind, "deviceRemoved");
+  assert.equal((await states.read()).done, true);
+  assert.equal((await watch.read()).done, true);
+  await channel.close();
+  assert.equal(channel.disconnectReason?.kind, "deviceRemoved");
 });
 
 for (const combined of [false, true]) {

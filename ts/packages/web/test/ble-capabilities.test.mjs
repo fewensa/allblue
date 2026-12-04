@@ -33,10 +33,45 @@ function host(t, table) {
       return service;
     } };
   const device = Object.assign(new EventTarget(), { id: "printer", gatt });
-  return { writes, times, starts, async char(service, id) {
+  return { device, writes, times, starts, async char(service, id) {
     return (await gatt.getPrimaryService(canonicalBleUuid(service))).getCharacteristic(canonicalBleUuid(id));
   }, open: options => ALLBlue.open({ transport: "ble", device, ...options }) };
 }
+
+test("targeted acknowledged Web Bluetooth write retains progress through a cutoff", { timeout: 5000 }, async t => {
+  const f = host(t, { FF00: {
+    FF02: { writeWithoutResponse: true }, FF01: { notify: true }, FF03: { indicate: true }, FF04: { write: true },
+  } });
+  const ch = await f.open({ profile: "ivt-ff00", overrideChunkSize: 2 });
+  t.after(() => ch.close());
+  const target = await f.char("ff00", "ff04");
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const packets = [];
+  target.writeValueWithResponse = async data => {
+    packets.push([...new Uint8Array(data)]);
+    if (packets.length === 1) { started.resolve(); await release.promise; }
+  };
+  const options = { characteristicUuid: "FF04", withResponse: true, mode: "chunked",
+    onSubmitted: () => assert.fail("Web Bluetooth does not supply a separate submission event") };
+  const writing = ch.writeReport(Uint8Array.of(1, 2, 3, 4, 5), options);
+  await started.promise;
+  const queued = ch.writeReport(Uint8Array.of(0xff), options);
+  ch.cancelWrites();
+  assert.equal((await queued).unsubmittedBytes, 1);
+  release.resolve();
+  const report = await writing;
+  assert.equal(report.outcome, "cancelled");
+  assert.equal(report.confirmation, "peerAcknowledged");
+  assert.equal(report.confirmedBytes, 2);
+  assert.equal(report.unsubmittedBytes, 3);
+  assert.deepEqual(packets, [[1, 2]]);
+  const next = await ch.writeReport(Uint8Array.of(6), options);
+  assert.equal(next.outcome, "success");
+  assert.deepEqual(packets, [[1, 2], [6]]);
+  f.device.dispatchEvent(new Event("gattserverdisconnected"));
+  assert.equal(ch.disconnectReason?.kind, "bluetoothLinkLost");
+});
 
 test("granted services support profile diagnostics, paced writes and a single targeted status read", async t => {
   const f = host(t, vector.services);

@@ -1,6 +1,6 @@
 import { unsupportedAccessories } from "@allbluex/core";
 import { miniAppAccess, requireSocketAccess } from "./access.js";
-import { openWithRetry, type OpenOptions, UnsupportedError, type ALLBlueChannel,
+import { openWithRetry, openCustomEndpoint, type OpenOptions, UnsupportedError, type ALLBlueChannel, type CustomEndpoint,
   type ALLBlueDevice as CoreDevice, type DeviceOptions as CoreOptions } from "@allbluex/core";
 import { discoveryState } from "./discovery-state.js";
 import { bleState } from "./ble-state.js";
@@ -21,7 +21,9 @@ function namespace(config: () => MiniAppConfig) {
   function open(ep: UdpEndpoint, options?: OpenOptions): Promise<MiniAppUdpDriver>;
   function open(ep: TcpEndpoint | UdpEndpoint, options?: OpenOptions): Promise<MiniAppTcpDriver | MiniAppUdpDriver>;
   function open(ep: Endpoint, options?: OpenOptions): Promise<ALLBlueChannel>;
-  async function open(ep: Endpoint, options?: OpenOptions) {
+  function open(ep: CustomEndpoint, options?: OpenOptions): Promise<ALLBlueChannel>;
+  async function open(ep: Endpoint | CustomEndpoint, options?: OpenOptions) {
+    if (ep.transport === "custom") return openCustomEndpoint(ep, options);
     const settings = config();
     if (ep.transport !== "net") return openBle(settings, ep, options);
     const api = host(settings);

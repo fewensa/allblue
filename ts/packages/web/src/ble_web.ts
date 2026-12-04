@@ -3,15 +3,18 @@ import { canonicalBleUuid, selectBleCandidate } from "@allbluex/core";
 import { connectError } from "./open-attempt.js";
 import {
   throwIfAborted,
+  DisconnectedError,
   InvalidArgumentError,
   NotFoundError,
   UnsupportedError,
   type ALLBlueDevice,
   type BleEndpoint,
   type WriteMode,
+  type WriteOptions,
 } from "@allbluex/core";
 import {
   WebALLBlueChannel,
+  type WebPacketWriter,
   type WebTransportAdapter,
   type WebTransportCallbacks,
 } from "./web_channel.js";
@@ -269,7 +272,7 @@ class WebBleAdapter implements WebTransportAdapter {
   async start(callbacks: WebTransportCallbacks): Promise<void> {
     this.onDisconnectEvent = () => {
       this.lifetime.abort();
-      callbacks.onDisconnected();
+      callbacks.onDisconnected({ kind: "bluetoothLinkLost" });
     };
     this.device.addEventListener("gattserverdisconnected", this.onDisconnectEvent);
 
@@ -302,32 +305,47 @@ class WebBleAdapter implements WebTransportAdapter {
     }
   }
 
-  async sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void> {
-    const buffer = toArrayBuffer(slice);
-    const char = this.handles.writeChar;
-    let op: Promise<void>;
-    if (this.useWriteWithResponse) {
-      if (typeof char.writeValueWithResponse === "function") {
-        op = char.writeValueWithResponse(buffer);
-      } else if (typeof char.writeValue === "function") {
-        op = char.writeValue(buffer);
+  async prepareWrite({ characteristicUuid, withResponse }: WriteOptions, signal: AbortSignal): Promise<WebPacketWriter> {
+    let char = this.handles.writeChar;
+    if (characteristicUuid !== undefined && canonicalBleUuid(characteristicUuid) !== canonicalBleUuid(char.uuid)) {
+      const gatt = this.device.gatt;
+      if (!gatt?.connected) throw new DisconnectedError("Bluetooth device disconnected");
+      try {
+        const service = await raceAbort(signal, gatt.getPrimaryService(this.handles.serviceUuid));
+        char = await raceAbort(signal, service.getCharacteristic(canonicalBleUuid(characteristicUuid)));
+      } catch (error) { throw mapWebError(error, "Web Bluetooth characteristic unavailable"); }
+    }
+    const response = withResponse ?? (char === this.handles.writeChar
+      ? this.useWriteWithResponse : Boolean(char.properties?.write && !char.properties?.writeWithoutResponse));
+    const explicit = withResponse !== undefined || characteristicUuid !== undefined;
+    const preferred = response ? char.writeValueWithResponse : char.writeValueWithoutResponse;
+    const supportsPreferred = response ? char.properties?.write : char.properties?.writeWithoutResponse;
+    let confirmation: WebPacketWriter["confirmation"] = response ? "peerAcknowledged" : "osAccepted";
+    let write = supportsPreferred === false && explicit ? undefined : preferred;
+    if (!write && !explicit) {
+      if (!response && char.writeValueWithResponse) {
+        confirmation = "peerAcknowledged";
+        write = char.writeValueWithResponse;
       } else {
-        throw new UnsupportedError("Web Bluetooth characteristic does not support write");
+        confirmation = "driverAccepted";
+        write = char.writeValue;
       }
-    } else if (typeof char.writeValueWithoutResponse === "function") {
-      op = char.writeValueWithoutResponse(buffer);
-    } else if (typeof char.writeValueWithResponse === "function") {
-      op = char.writeValueWithResponse(buffer);
-    } else if (typeof char.writeValue === "function") {
-      op = char.writeValue(buffer);
-    } else {
-      throw new UnsupportedError("Web Bluetooth characteristic does not support write");
     }
-    try {
-      await raceAbort(signal, op);
-    } catch (error) {
-      throw mapWebError(error, "Web Bluetooth characteristic write failed");
-    }
+    if (!write) throw new UnsupportedError("Web Bluetooth characteristic does not support the requested write property");
+    const submit = write.bind(char);
+    return {
+      confirmation,
+      async sendPacket(slice, lifetime, beforeSubmit) {
+        throwIfAborted(beforeSubmit);
+        try { await raceAbort(lifetime, submit(toArrayBuffer(slice))); }
+        catch (error) { throw mapWebError(error, "Web Bluetooth characteristic write failed"); }
+      },
+    };
+  }
+
+  async sendPacket(slice: Uint8Array, lifetime?: AbortSignal, beforeSubmit?: AbortSignal): Promise<void> {
+    const writer = await this.prepareWrite({}, beforeSubmit ?? this.lifetime.signal);
+    await writer.sendPacket(slice, lifetime, beforeSubmit);
   }
 
   async close(): Promise<void> {

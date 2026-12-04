@@ -10,6 +10,7 @@ import {
   type WriteMode,
 } from "@allbluex/core";
 import {
+  PartialPacketWriteError,
   WebALLBlueChannel,
   type WebTransportAdapter,
   type WebTransportCallbacks,
@@ -111,6 +112,7 @@ function selectUsbPipe(device: WebUsbDevice, endpoint: UsbEndpoint): SelectedUsb
 class WebUsbAdapter implements WebTransportAdapter {
   readonly initialMaxPacketSize = DEFAULT_USB_MAX_PACKET;
   readonly defaultWriteMode: WriteMode = "chunked";
+  readonly writeConfirmation = "osAccepted";
 
   private closed = false;
   private reading = false;
@@ -130,7 +132,7 @@ class WebUsbAdapter implements WebTransportAdapter {
       this.onDisconnectEvent = event => {
         if (event.device === this.device) {
           this.closed = true;
-          callbacks.onDisconnected();
+          callbacks.onDisconnected({ kind: "deviceRemoved" });
         }
       };
       usb.addEventListener("disconnect", this.onDisconnectEvent);
@@ -164,7 +166,7 @@ class WebUsbAdapter implements WebTransportAdapter {
     } catch (error) {
       if (!this.closed) {
         const mapped = mapWebError(error, "WebUSB transferIn failed");
-        if (mapped instanceof DisconnectedError) callbacks.onDisconnected();
+        if (mapped instanceof DisconnectedError) callbacks.onDisconnected({ kind: "transportError", message: mapped.message });
         else callbacks.onReadError(mapped);
       }
       return;
@@ -174,10 +176,11 @@ class WebUsbAdapter implements WebTransportAdapter {
     if (!this.pullMode) this.requestRead();
   }
 
-  async sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void> {
+  async sendPacket(slice: Uint8Array, signal?: AbortSignal, beforeSubmit?: AbortSignal): Promise<number> {
     if (this.closed) {
       throw new DisconnectedError("WebUSB device closed");
     }
+    throwIfAborted(beforeSubmit);
     try {
       const result = await raceAbort(
         signal,
@@ -187,8 +190,11 @@ class WebUsbAdapter implements WebTransportAdapter {
         if (result.status === "stall") {
           await this.device.clearHalt?.("out", this.pipe.outEndpoint.endpointNumber).catch(() => {});
         }
-        throw new IoError(`WebUSB transferOut failed with status ${result.status}`);
+        const message = `WebUSB transferOut failed with status ${result.status}`;
+        if (result.bytesWritten !== undefined) throw new PartialPacketWriteError(message, result.bytesWritten);
+        throw new IoError(message);
       }
+      return result.bytesWritten ?? slice.length;
     } catch (error) {
       throw mapWebError(error, "WebUSB transferOut failed");
     }
