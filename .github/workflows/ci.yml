@@ -97,6 +97,18 @@ jobs:
           workspaces: "rust -> target"
       - name: Run Clippy
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
+      - name: Prepare the private Linux BLE simulator for SDK clients
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --manifest-path rust/Cargo.toml -p allblue-hwsim --example ble_sdk_fixture
+          cp rust/target/debug/examples/ble_sdk_fixture "$RUNNER_TEMP/ble_sdk_fixture"
+          strip "$RUNNER_TEMP/ble_sdk_fixture"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: linux-ble-sdk-fixture
+          path: ${{ runner.temp }}/ble_sdk_fixture
+          if-no-files-found: error
       - name: Run workspace unit tests
         shell: bash
         env:
@@ -419,7 +431,7 @@ jobs:
 
   sdk-loopback-matrix:
     name: SDK Loopback (${{ matrix.lang }})
-    needs: [native-build-and-size-gate]
+    needs: [native-build-and-size-gate, rust-core-matrix]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -512,6 +524,28 @@ jobs:
         env:
           SDK_LANE: ${{ matrix.lang }}
         run: bash tests/vhil-polyglot/ci/sdk-lane.sh
+      - uses: actions/download-artifact@v8
+        if: contains(fromJSON('["c_cpp", "go", "python", "ts", "swift"]'), matrix.lang)
+        with:
+          name: linux-ble-sdk-fixture
+          path: ${{ runner.temp }}/ble-simulator
+      - name: Exercise public BLE clients on the Linux simulator
+        if: contains(fromJSON('["c_cpp", "go", "python", "ts", "swift"]'), matrix.lang)
+        env:
+          SDK_LANE: ${{ matrix.lang }}
+        run: |
+          fixture="$RUNNER_TEMP/ble-simulator/ble_sdk_fixture"
+          chmod +x "$fixture"
+          case "$SDK_LANE" in
+            c_cpp)
+              for linkage in shared static; do
+                "$fixture" ctest --test-dir "build-c-$linkage" --output-on-failure
+              done ;;
+            go) (cd go && GOEXPERIMENT=cgocheck2 "$fixture" go test -race -v -count=1 -run '^TestBluez' .) ;;
+            python) "$fixture" .venv-py/bin/pytest -q python/allblue/tests/test_ble.py ;;
+            ts) "$fixture" node --test ts/packages/node/test/ble.test.mjs ;;
+            swift) "$fixture" swift test --package-path swift --skip-build --filter BleTests ;;
+          esac
       - name: Exercise the BLE SDK against a private BlueZ service
         if: matrix.lang == 'dotnet' || matrix.lang == 'zig' || matrix.lang == 'jvm'
         env:
