@@ -20,6 +20,48 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 30)
 public class WifiHotspotTest {
     @Test
+    @Config(sdk = {21, 22})
+    public void borrowedNetworkStaysPinnedUntilReleased() throws Exception {
+        Application app = RuntimeEnvironment.getApplication();
+        ALLBlueAndroidHost.initialize(app);
+        try {
+            org.robolectric.shadows.ShadowConnectivityManager cm = shadowOf(ALLBlueNetBridge.connectivity());
+            cm.clearAllNetworks();
+            Network first = org.robolectric.shadows.ShadowNetwork.newInstance(41);
+            Network next = org.robolectric.shadows.ShadowNetwork.newInstance(42);
+            NetworkCapabilities caps = org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+            shadowOf(caps).addTransportType(NetworkCapabilities.TRANSPORT_WIFI);
+            android.net.LinkProperties props = new android.net.LinkProperties();
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(props, "setInterfaceName",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(String.class, "lo"));
+            org.robolectric.util.ReflectionHelpers.callInstanceMethod(props, "addLinkAddress",
+                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(android.net.LinkAddress.class,
+                            org.robolectric.util.ReflectionHelpers.callConstructor(android.net.LinkAddress.class,
+                                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(java.net.InetAddress.class, java.net.InetAddress.getByName("127.0.0.1")),
+                                    org.robolectric.util.ReflectionHelpers.ClassParameter.from(int.class, 8))));
+            cm.addNetwork(first, null);
+            cm.setNetworkCapabilities(first, caps);
+            cm.setLinkProperties(first, props);
+            shadowOf(ALLBlueNetBridge.radio().getConnectionInfo()).setSSID("Printer");
+            String[] borrowed = ALLBlueWifiHotspotBridge.borrowDetailed("Printer", false);
+            org.junit.Assert.assertEquals(12, borrowed.length);
+            org.junit.Assert.assertEquals("", borrowed[7]);
+            int id = Integer.parseInt(borrowed[11]);
+            org.junit.Assert.assertEquals("Printer", ALLBlueWifiHotspotBridge.sessionDetailed(id)[1]);
+            cm.removeNetwork(first);
+            cm.setNetworkCapabilities(first, null);
+            cm.addNetwork(next, null);
+            cm.setNetworkCapabilities(next, caps);
+            cm.setLinkProperties(next, props);
+            assertArrayEquals(new String[]{"-5"}, ALLBlueWifiHotspotBridge.sessionDetailed(id));
+            org.junit.Assert.assertEquals(0, ALLBlueWifiHotspotBridge.close(id));
+            org.junit.Assert.assertEquals("Printer", ALLBlueWifiHotspotBridge.matchingDetailed("Printer", false)[1]);
+        } finally {
+            ALLBlueAndroidHost.resetForTesting();
+        }
+    }
+
+    @Test
     public void lossBelongsOnlyToTheSelectedNetworkAndCannotBeReversed() {
         Network hotspot = org.robolectric.shadows.ShadowNetwork.newInstance(41);
         Network other = org.robolectric.shadows.ShadowNetwork.newInstance(42);

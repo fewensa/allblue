@@ -6,7 +6,7 @@ root=$(cd "$suite/../.." && pwd)
 cd "$root"
 lane=${1:?expected c, cpp, go, python, dart, node, jvm, zig, or dotnet}
 scenario=${2:-identity}
-if [[ $scenario != identity && !( $scenario == access && $lane == c ) ]]; then
+if [[ $scenario != identity && !( $scenario == access && $lane =~ ^(c|go|zig)$ ) ]]; then
     echo "Unknown USB test: $lane $scenario" >&2; exit 2
 fi
 tmp=$(mktemp -d)
@@ -17,29 +17,34 @@ export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-"$root/rust/target"}
 cargo build --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features --features usb
 cp "$CARGO_TARGET_DIR/debug/liballblue.so" "$tmp/liballblue_core_fixture.so"
 cc -std=c11 -Wall -Wextra -Werror -fPIC -shared -I c/include "$suite/provider.c" "$suite/android_events.c" "$suite/access_provider.c" \
-    -L"$tmp" -lallblue_core_fixture '-Wl,-rpath,$ORIGIN' -o "$tmp/liballblue.so"
+    -L"$tmp" -lallblue_core_fixture -Wl,-soname,liballblue.so '-Wl,-rpath,$ORIGIN' -o "$tmp/liballblue.so"
 export ALLBLUE_LIB_DIR="$tmp" LD_LIBRARY_PATH="$tmp${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-if [[ $scenario == access ]]; then
-    cc -std=c11 -Wall -Wextra -Werror -I c/include "$suite/native_access.c" \
-        -L"$CARGO_TARGET_DIR/debug" -lallblue -o "$tmp/native-access"
-    LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug" "$tmp/native-access"
-    cc -std=c11 -Wall -Wextra -Werror -I c/include "$suite/access.c" \
-        -L"$tmp" -lallblue -lallblue_core_fixture -o "$tmp/access"
-    export USB_FIXTURE_ACCESS=1
-    env -u USB_FIXTURE_REPLY "$tmp/access"
-    USB_FIXTURE_REPLY=denied "$tmp/access"
-    USB_FIXTURE_REPLY=timeout "$tmp/access"
-    exit
-fi
 unset USB_FIXTURE_ACCESS USB_FIXTURE_REPLY
+if [[ $scenario == access ]]; then
+    export USB_FIXTURE_ACCESS=1
+    if [[ $lane == c ]]; then
+        cc -std=c11 -Wall -Wextra -Werror -I c/include "$suite/native_access.c" \
+            -L"$CARGO_TARGET_DIR/debug" -lallblue -o "$tmp/native-access"
+        LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug" "$tmp/native-access"
+    fi
+fi
 repeat() {
-    env -u USB_FIXTURE_SERIAL "$@"
-    USB_FIXTURE_SERIAL=DUPLICATE "$@"
+    if [[ $scenario == access ]]; then
+        "$@"
+        USB_FIXTURE_REPLY=denied "$@"
+        USB_FIXTURE_REPLY=timeout "$@"
+        if [[ $lane == go || $lane == zig ]]; then
+            LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug:$LD_LIBRARY_PATH" "$@" --native-fd
+        fi
+    else
+        env -u USB_FIXTURE_SERIAL "$@"
+        USB_FIXTURE_SERIAL=DUPLICATE "$@"
+    fi
 }
 case "$lane" in
     c|cpp)
         if [[ $lane == c ]]; then compiler=cc; dialect=c11; else compiler=c++; dialect=c++17; fi
-        "$compiler" -std="$dialect" -Wall -Wextra -Werror -I c/include "$suite/identity.$lane" \
+        "$compiler" -std="$dialect" -Wall -Wextra -Werror -I c/include "$suite/$scenario.$lane" \
             -L"$tmp" -lallblue -lallblue_core_fixture -pthread -o "$tmp/probe"
         repeat "$tmp/probe"
         if [[ $lane == cpp ]]; then
@@ -49,7 +54,7 @@ case "$lane" in
         fi ;;
     go)
         cd go
-        CGO_LDFLAGS="-L$tmp -lallblue -lallblue_core_fixture" go build -p 3 -o "$tmp/probe" "$suite/identity.go"
+        CGO_LDFLAGS="-L$tmp -lallblue -lallblue_core_fixture" go build -p 3 -o "$tmp/probe" "$suite/$scenario.go"
         repeat "$tmp/probe" ;;
     python)
         export PYTHONPATH="$root/python/allblue/src"
@@ -66,7 +71,7 @@ case "$lane" in
         repeat node "$suite/identity.mjs" ;;
     zig)
         "${ZIG:-zig}" build-exe -lc -L"$tmp" -lallblue -lallblue_core_fixture \
-            --dep allblue -Mroot="$suite/identity.zig" -I c/include -Mallblue=zig/src/root.zig \
+            --dep allblue -Mroot="$suite/$scenario.zig" -I c/include -Mallblue=zig/src/root.zig \
             -femit-bin="$tmp/probe"
         repeat "$tmp/probe" ;;
     dotnet)
