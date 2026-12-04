@@ -95,6 +95,37 @@ impl FlowGate {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn wait_between_chunks(
+        &self,
+        delay: Duration,
+        control: Option<&WriteControl>,
+    ) -> Result<()> {
+        let start = Instant::now();
+        let mut inner = self.lock();
+        loop {
+            if inner.disconnected {
+                return Err(Error::disconnected());
+            }
+            if let Some(control) = control {
+                control.check()?;
+            }
+            let remaining = delay.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                return Ok(());
+            }
+            let wait = control.map_or(remaining, |c| remaining.min(c.wait_slice()));
+            inner = self
+                .changed
+                .wait_timeout(inner, wait)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+
+    pub(crate) fn ivt_peer_limit(&self) -> Option<usize> {
+        self.lock().ivt.mtu
+    }
+
     pub fn set_write_ready(&self, ready: bool) {
         self.lock().ready = ready;
         self.changed.notify_all();

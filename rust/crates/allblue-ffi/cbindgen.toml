@@ -118,6 +118,7 @@ args = "horizontal"
 "WifiSession" = "allblue_wifi_session_t"
 "ChannelHandle" = "allblue_channel"
 "WatcherHandle" = "allblue_watcher"
+"Observer" = "allblue_ble_observer"
 "Discoverer" = "allblue_discoverer"
 "DiscoverWatcher" = "allblue_discover_watcher"
 

@@ -40,6 +40,42 @@ pub(super) unsafe fn endpoint(opts: allblue_ble_open_opts_t) -> Result<(BleEndpo
             1 => allblue_ble::BleServiceSelectionOrder::DeclarationOrder,
             _ => return Err(invalid("Invalid service order")),
         };
+        ep.inter_chunk_delay = Duration::from_millis(opts.inter_chunk_delay_ms.into());
+        if opts.profile_candidate_count != 0 {
+            use allblue_ble::{BleProfileCandidate, BleUuidMatch};
+            if opts.profile_candidates.is_null()
+                || opts.profile_candidate_count
+                    > isize::MAX as usize / size_of::<allblue_ble_profile_candidate_t>()
+            {
+                return Err(invalid("Invalid BLE candidate list"));
+            }
+            let selector = |value: allblue_ble_uuid_match_t| -> Result<Option<BleUuidMatch>> {
+                let Some(text) = string(value.value)? else {
+                    return Ok(None);
+                };
+                Ok(Some(match value.kind {
+                    0 => BleUuidMatch::exact(&text)?,
+                    1 => BleUuidMatch::prefix(&text)?,
+                    2 => BleUuidMatch::pattern(&text)?,
+                    _ => return Err(invalid("Invalid BLE selector kind")),
+                }))
+            };
+            for candidate in
+                std::slice::from_raw_parts(opts.profile_candidates, opts.profile_candidate_count)
+            {
+                ep.profile_candidates.push(BleProfileCandidate {
+                    service: selector(candidate.service)?
+                        .ok_or_else(|| invalid("Missing service selector"))?,
+                    write: selector(candidate.write)?
+                        .ok_or_else(|| invalid("Missing write selector"))?,
+                    notify: selector(candidate.notify)?,
+                    flow: selector(candidate.flow)?,
+                });
+            }
+        }
+        if opts.preferred_mtu != 0 && !(23..=517).contains(&opts.preferred_mtu) {
+            return Err(invalid("Expected ATT MTU between 23 and 517"));
+        }
         ep.preferred_mtu = (opts.preferred_mtu != 0).then_some(opts.preferred_mtu);
         ep.channel.ivt_fallback_on_credit_timeout = opts.ivt_fallback_on_credit_timeout != 0;
         ep.channel.write_stall_timeout = (opts.write_stall_timeout_ms != 0)
@@ -57,6 +93,7 @@ pub(super) unsafe fn endpoint(opts: allblue_ble_open_opts_t) -> Result<(BleEndpo
             1 => WritePropertyMode::WithResponse,
             _ => return Err(invalid("Invalid write response mode")),
         };
+        ep.write_property = write_property;
         if ep.profile == BleProfile::Custom
             || (ep.profile == BleProfile::Auto && !opts.service_uuid.is_null())
         {

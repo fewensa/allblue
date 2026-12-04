@@ -413,3 +413,115 @@ fn select_service_in_declaration_order_and_override_individual_writes() -> Resul
     assert_eq!(link(&backend).writes(), [vec![1], vec![2]]);
     Ok(())
 }
+
+#[test]
+fn ordered_candidates_and_optional_service_read_use_the_connection_table() -> Result<()> {
+    let mut peripheral = peripheral(true);
+    let status = Uuid::assigned(0x2a19);
+    let fsc = Uuid::assigned(0xfff0);
+    peripheral.services.push(DiscoveredService {
+        uuid: fsc,
+        characteristics: vec![
+            Characteristic {
+                uuid: Uuid::assigned(0xfff1),
+                properties: Characteristic::WRITE,
+            },
+            Characteristic {
+                uuid: Uuid::assigned(0xfff2),
+                properties: Characteristic::NOTIFY,
+            },
+            Characteristic {
+                uuid: status,
+                properties: Characteristic::READ,
+            },
+        ],
+    });
+    let candidates = vec![
+        BleProfileCandidate {
+            service: BleUuidMatch::exact("ff00")?,
+            write: BleUuidMatch::exact("ff02")?,
+            notify: Some(BleUuidMatch::exact("ff01")?),
+            flow: Some(BleUuidMatch::exact("ff03")?),
+        },
+        BleProfileCandidate {
+            service: BleUuidMatch::prefix("0000FFF0-")?,
+            write: BleUuidMatch::pattern("0000fff?-*")?,
+            notify: Some(BleUuidMatch::exact("fff2")?),
+            flow: None,
+        },
+    ];
+    let mut ep = endpoint();
+    ep.profile_candidates = candidates;
+    let backend = MockBleBackend::new(peripheral.clone());
+    let channel = BleChannelDriver::open(&backend, ep.clone())?;
+    let capability =
+        BleChannel::from_channel(&channel).ok_or_else(allblue_core::Error::disconnected)?;
+    assert_eq!(capability.profile_info()?.service_uuid, SERVICE);
+    let connection = link(&backend);
+    connection.set_read_value(fsc, status, vec![7; 512]);
+    assert_eq!(
+        capability.read_characteristic(status, None, LIMIT)?,
+        [7; 512]
+    );
+    let changes = capability.watch_mtu()?;
+    assert_eq!(changes.next(LIMIT)?.att_mtu, Some(23));
+    connection.set_att_mtu(100);
+    connection.notify(SERVICE, FLOW, &[2, 8, 0])?;
+    assert_eq!(changes.next(LIMIT)?.effective_payload, 8);
+    assert_eq!(capability.mtu()?.att_mtu, Some(100));
+    changes.cancel();
+    assert_eq!(
+        changes.next(LIMIT).err().map(|e| e.code()),
+        Some(ErrorCode::Cancelled)
+    );
+    channel.close()?;
+    assert!(capability.mtu().is_err());
+    peripheral.services.remove(0);
+    let found = resolve_gatt_profile(&peripheral.services, &ep)?;
+    assert_eq!(
+        (found.service_uuid, found.write_uuid, found.notify_uuid),
+        (fsc, Uuid::assigned(0xfff1), Some(Uuid::assigned(0xfff2)))
+    );
+    peripheral.services[0].characteristics.push(Characteristic {
+        uuid: Uuid::assigned(0xfff3),
+        properties: Characteristic::WRITE,
+    });
+    assert_eq!(
+        resolve_gatt_profile(&peripheral.services, &ep)
+            .err()
+            .map(|e| e.code()),
+        Some(ErrorCode::InvalidArg)
+    );
+    Ok(())
+}
+
+#[test]
+fn closing_wakes_inter_chunk_pacing_before_the_second_submission() -> Result<()> {
+    let backend = MockBleBackend::new(peripheral(false));
+    let mut ep = endpoint();
+    ep.inter_chunk_delay = Duration::from_secs(30);
+    let ch = BleChannelDriver::open(&backend, ep)?;
+    let link = link(&backend);
+    let sender = ch.clone();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(sender.write(&[7; 50], WriteMode::Chunked));
+    });
+    let start = std::time::Instant::now();
+    while link.writes().is_empty() && start.elapsed() < LIMIT {
+        thread::yield_now();
+    }
+    assert_eq!(link.writes(), [vec![7; 20]]);
+    ch.close()?;
+    let error = rx
+        .recv_timeout(LIMIT)
+        .ok()
+        .and_then(Result::err)
+        .ok_or_else(allblue_core::Error::timeout)?;
+    assert_eq!(
+        (error.code(), error.bytes_written()),
+        (ErrorCode::Disconnected, 20)
+    );
+    assert_eq!(link.writes(), [vec![7; 20]]);
+    Ok(())
+}

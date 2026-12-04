@@ -32,6 +32,7 @@ fn discovery_merges_live_properties_and_releases_the_scan() -> TestResult {
     let f = Fixture::new(false)?;
     let ads = f.backend.devices()?;
     assert_eq!(ads.len(), 1);
+    assert_eq!(f.backend.adapter_state()?, allblue_ble::BleAdapterState::On);
     let initial = &ads[0];
     assert_eq!(initial.id, ADDRESS);
     assert_eq!(initial.name.as_deref(), Some("Sample device"));
@@ -71,6 +72,10 @@ fn absent_bus_and_powered_off_adapter_have_distinct_errors() -> TestResult {
     );
     let f = Fixture::new(false)?;
     f.state.powered.store(false, Ordering::Release);
+    assert_eq!(
+        f.backend.adapter_state()?,
+        allblue_ble::BleAdapterState::Off
+    );
     let error = f
         .backend
         .devices()
@@ -79,6 +84,10 @@ fn absent_bus_and_powered_off_adapter_have_distinct_errors() -> TestResult {
     assert_eq!(error.code(), ErrorCode::Io);
     assert_eq!(error.message(), "Bluetooth adapter is powered off");
     f.remove_adapter()?;
+    assert_eq!(
+        f.backend.adapter_state()?,
+        allblue_ble::BleAdapterState::Unsupported
+    );
     assert_eq!(
         f.backend
             .devices()

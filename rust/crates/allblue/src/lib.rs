@@ -29,6 +29,8 @@ pub use allblue_core::{
     PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher,
     WatcherOptions, WriteMode,
 };
+#[cfg(all(feature = "async", feature = "ble"))]
+pub use async_channel::AsyncBleChannel;
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};
 pub use client::{ALLBlue, Channel};
