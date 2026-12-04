@@ -20,6 +20,7 @@ int start_net(napi_env env, Api *api, napi_value obj, allblue_net_device_fn cb, 
     opts.on_finished = finished;
     opts.stop_udp_on_first_match = net_number(env, obj, "stopUdpOnFirstMatch", 1);
     opts.defer_udp_match = net_number(env, obj, "deferUdpMatch", 1);
+    uint8_t interactive = net_number(env, obj, "interactive", 1);
     bool needs_schedule = opts.stop_udp_on_first_match != 0;
     opts.bind = net_bind(env, &a, property(env, obj, "bind"));
     opts.mdns_destination = net_string(env, &a, property(env, obj, "mdnsDestination"));
@@ -65,6 +66,9 @@ int start_net(napi_env env, Api *api, napi_value obj, allblue_net_device_fn cb, 
     napi_is_exception_pending(env, &pending);
     int status = pending ? ALLBLUE_ERR_INVALID_ARG : a.failed ? ALLBLUE_ERR_INTERNAL
         : needs_schedule && !api->allblue_net_accept_udp ? ALLBLUE_ERR_UNSUPPORTED
+        : api->allblue_discover_net_with_access
+            ? api->allblue_discover_net_with_access(&opts, interactive, NULL, cb, ctx, out)
+        : interactive ? ALLBLUE_ERR_UNSUPPORTED
         : api->allblue_discover_net(&opts, cb, ctx, out);
     arena_free(&a);
     return status;

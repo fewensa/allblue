@@ -93,7 +93,7 @@ final class NetTests: XCTestCase, @unchecked Sendable {
             .init(port: port, payload: query, target: .hostSweep("(local)/32", maxHosts: 1),
                   interval: 0.1, startAfter: delay)
         }
-        var stream = ALLBlue.discover(options) { device in
+        var stream = ALLBlue.discover(options, interactive: true) { device in
             if case .net(let detail) = device.detail { return detail.rawProbeResponse == valid }
             return false
         }.makeAsyncIterator()

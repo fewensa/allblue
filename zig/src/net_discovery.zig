@@ -27,6 +27,7 @@ pub const NetDiscoveryOptions = struct {
     bind: ?net.NetworkBinding = null,
     deduplicate_responses: bool = true,
     stop_udp_on_first_match: bool = false,
+    interactive: bool = false,
     udp_probes: []const UdpProbeSpec = &.{},
     mdns_service_types: []const [:0]const u8 = &.{},
     tcp_candidates: []const TcpCandidate = &.{},
@@ -162,6 +163,7 @@ pub fn discoverNetWithObserver(a: std.mem.Allocator, opts: NetDiscoveryOptions, 
         .stop_udp_on_first_match = @intFromBool(opts.stop_udp_on_first_match),
     };
     var handle: ?*c.allblue_discoverer_t = null;
-    try errors.check(c.allblue_discover_net(&raw, Callback.found, @constCast(ctx), &handle));
+    try errors.check(c.allblue_discover_net_with_access(&raw, @intFromBool(opts.interactive), null,
+        Callback.found, @constCast(ctx), &handle));
     return .{ .raw = handle };
 }

@@ -81,7 +81,17 @@ internal sealed unsafe partial class OpenChannel
             var handle = new SafeDiscovererHandle(events);
             try
             {
-                Errors.Check(Native.DiscoverNet(&options, &NetEvents.Receive, handle.Context, out var scan));
+                nint scan;
+                try
+                {
+                    Errors.Check(Native.DiscoverNetWithAccess(&options, (byte)(request.Interactive ? 1 : 0), 0,
+                        &NetEvents.Receive, handle.Context, out scan));
+                }
+                catch (EntryPointNotFoundException e)
+                {
+                    if (request.Interactive) throw new ALLBlueException(ErrorCode.Unsupported, e.Message);
+                    Errors.Check(Native.DiscoverNet(&options, &NetEvents.Receive, handle.Context, out scan));
+                }
                 handle.Attach(scan);
                 return handle;
             }

@@ -1,3 +1,4 @@
+use crate::transport::allblue_open_control_t;
 use crate::{abi::*, boundary::*, net_abi::*};
 #[cfg(feature = "net")]
 use allblue_core::Result;
@@ -168,6 +169,40 @@ pub unsafe extern "C" fn allblue_discover_net(
     user_data: *mut c_void,
     out: *mut *mut allblue_discoverer_t,
 ) -> allblue_status_t {
+    // SAFETY: the legacy entry borrows the caller's options and output for this call.
+    unsafe { discover_net(opts, None, on_device, user_data, out) }
+}
+
+/// Prepare common host access, then start the configured network discovery operation.
+/// The optional startup control is borrowed only until this function returns.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover_net_with_access(
+    opts: *const allblue_net_discovery_options_t,
+    interactive: u8,
+    control: *const allblue_open_control_t,
+    on_device: allblue_net_device_fn,
+    user_data: *mut c_void,
+    out: *mut *mut allblue_discoverer_t,
+) -> allblue_status_t {
+    // SAFETY: forward the options, live startup control and exclusive output slot.
+    unsafe {
+        discover_net(
+            opts,
+            Some((interactive != 0, control)),
+            on_device,
+            user_data,
+            out,
+        )
+    }
+}
+
+unsafe fn discover_net(
+    opts: *const allblue_net_discovery_options_t,
+    access: Option<(bool, *const allblue_open_control_t)>,
+    on_device: allblue_net_device_fn,
+    user_data: *mut c_void,
+    out: *mut *mut allblue_discoverer_t,
+) -> allblue_status_t {
     status(|| {
         // SAFETY: the caller supplies versioned inputs and an exclusive output slot.
         unsafe {
@@ -176,12 +211,34 @@ pub unsafe extern "C" fn allblue_discover_net(
             #[cfg(feature = "net")]
             {
                 let cfg = options::discovery(opts)?;
+                let control = if let Some((interactive, control)) = access {
+                    let control = crate::transport::clone_control(control)?;
+                    control.remaining()?;
+                    allblue_sdk::ALLBlue::access_with_control(
+                        allblue_sdk::AccessRequest::discover(allblue_core::Transport::Net),
+                        interactive,
+                        &control,
+                    )?
+                    .status
+                    .require(interactive)?;
+                    control.remaining()?;
+                    Some(control)
+                } else {
+                    None
+                };
                 let backend = receiver::start(cfg, on_device, Context(user_data), &opts)?;
+                if let Some(control) = control {
+                    if let Err(error) = control.remaining() {
+                        backend.calls.stop();
+                        backend.backend.stop();
+                        return Err(error);
+                    }
+                }
                 output(out, Box::into_raw(Box::new(backend)))
             }
             #[cfg(not(feature = "net"))]
             {
-                let _ = (opts, on_device, user_data);
+                let _ = (opts, access, on_device, user_data);
                 Err(unavailable())
             }
         }

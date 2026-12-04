@@ -219,8 +219,13 @@ public final class ALLBlueAndroid {
 
     public static WatchSubscription discover(io.allblue.core.NetDiscoveryOptions options, Predicate<ALLBlueDevice> filter,
             Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
+        return discover(options, false, filter, listener, onComplete, onError);
+    }
+
+    public static WatchSubscription discover(io.allblue.core.NetDiscoveryOptions options, boolean interactive,
+            Predicate<ALLBlueDevice> filter, Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
         requireInitialized();
-        return io.allblue.java.ALLBlue.discover(options, filter, listener, onComplete, onError);
+        return io.allblue.java.ALLBlue.discover(options, interactive, filter, listener, onComplete, onError);
     }
 
     public static WatchSubscription discover(io.allblue.core.ClassicDiscoveryOptions options,

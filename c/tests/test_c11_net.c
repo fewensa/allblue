@@ -62,6 +62,14 @@ static void legacy_discovery(void) {
     assert(allblue_discover_net(&options, ignore_device, NULL, &scan) == ALLBLUE_OK && scan);
     assert(allblue_net_accept_udp(scan) == ALLBLUE_ERR_INVALID_ARG);
     allblue_discover_stop(scan);
+    struct allblue_open_control_t *control = NULL;
+    assert(allblue_open_control_new(NULL, &control) == ALLBLUE_OK && control);
+    allblue_open_control_cancel(control);
+    assert(allblue_discover_net_with_access(&options, 1, control, ignore_device, NULL, &scan)
+           == ALLBLUE_ERR_CANCELLED && !scan);
+    allblue_open_control_free(control);
+    assert(allblue_discover_net_with_access(&options, 1, NULL, ignore_device, NULL, &scan) == ALLBLUE_OK && scan);
+    allblue_discover_stop(scan);
     assert(allblue_net_interfaces(NULL, NULL) == ALLBLUE_ERR_INVALID_ARG);
 }
 

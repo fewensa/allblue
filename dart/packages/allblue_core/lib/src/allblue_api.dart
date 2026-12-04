@@ -101,7 +101,7 @@ abstract final class ALLBlue {
       return filter == null ? devices : devices.where(filter);
     }
     if (net != null) {
-      return network.discoverNet(net, filter: filter);
+      return network.discoverNet(net, filter: filter, interactive: interactive);
     }
     final runtime = _runtime;
     if (runtime is InteractiveDiscoveryRuntime) {

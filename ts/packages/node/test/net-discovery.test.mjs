@@ -33,6 +33,7 @@ test("bound discovery stops delayed probes after the first accepted reply", { ti
   const replies = [];
   const reader = ALLBlue.discover({
     transport: "net",
+    interactive: true,
     signal: abort.signal,
     net: {
       bind,

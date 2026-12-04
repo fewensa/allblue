@@ -51,6 +51,7 @@ void main() {
     final results = StreamIterator(
       ALLBlue.discover(
         transport: Transport.net,
+        interactive: true,
         filter: (device) {
           final detail = device.detail as NetDetail;
           final reply = String.fromCharCodes(detail.rawProbeResponse);

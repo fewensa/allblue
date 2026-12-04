@@ -38,7 +38,9 @@ class NetDiscoveryTest {
                     val options = NetDiscoveryOptions(binding, listOf(probe(peer, 0), probe(late, 800)),
                         emptyList(), emptyList(), null, true, true)
                     val devices = withTimeout(3000) {
-                        ALLBlue.discover(options) { (it.detail() as NetDetail).rawProbeResponse().contentEquals(reply) }.toList()
+                        ALLBlue.discover(options, interactive = true) {
+                            (it.detail() as NetDetail).rawProbeResponse().contentEquals(reply)
+                        }.toList()
                     }
                     responder.await()
                     assertEquals(peer.localPort, (devices.single().detail() as NetDetail).port())

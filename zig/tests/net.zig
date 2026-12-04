@@ -91,6 +91,7 @@ test "bound discovery stops after an accepted reply" {
     var scan = try sdk.discoverNetWithObserver(t.allocator, .{
         .bind = bind,
         .stop_udp_on_first_match = true,
+        .interactive = true,
         .udp_probes = &.{
             .{ .target = target, .port = first.port, .payload = query, .interval_ms = 100 },
             .{ .target = target, .port = second.port, .payload = query, .interval_ms = 100, .start_after_ms = 100 },

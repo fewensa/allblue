@@ -24,6 +24,7 @@ struct NetDiscoveryConfig {
     std::string mdns_destination;
     bool deduplicate_responses = true;
     bool stop_udp_on_first_match = false;
+    bool interactive = false;
 };
 
 enum class InterfaceKind { Unknown, Wifi, Ethernet, Cellular, Loopback, Tunnel };
@@ -115,7 +116,8 @@ Result<Subscription> discover_net(const NetDiscoveryConfig& config,
         return discover<Subscription, allblue_discoverer_t>(
             NetDiscoveryCallbacks{std::move(filter), std::move(callback), std::move(finished)}, [&](auto predicate, auto notify, void* ctx, auto out) {
                 options.filter = predicate;
-                return allblue_discover_net(&options, notify, ctx, out);
+                return allblue_discover_net_with_access(&options, static_cast<uint8_t>(config.interactive), nullptr,
+                                                        notify, ctx, out);
             }, allblue_discover_stop, allblue_last_error_message);
     });
 }
