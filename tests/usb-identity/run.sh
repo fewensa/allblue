@@ -6,7 +6,7 @@ root=$(cd "$suite/../.." && pwd)
 cd "$root"
 lane=${1:?expected c, cpp, go, python, dart, node, jvm, zig, or dotnet}
 scenario=${2:-identity}
-if [[ $scenario != identity && !( $scenario == access && $lane =~ ^(c|dart|go|jvm|node|zig)$ ) ]]; then
+if [[ $scenario != identity && !( $scenario == access && $lane =~ ^(c|cpp|dart|go|jvm|node|zig)$ ) ]]; then
     echo "Unknown USB test: $lane $scenario" >&2; exit 2
 fi
 tmp=$(mktemp -d)
@@ -33,9 +33,9 @@ repeat() {
         "$@"
         USB_FIXTURE_REPLY=denied "$@"
         USB_FIXTURE_REPLY=timeout "$@"
-        if [[ $lane == go || $lane == zig ]]; then
+        if [[ $lane == cpp || $lane == go || $lane == zig ]]; then
             LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug:$LD_LIBRARY_PATH" "$@" --native-fd
-        elif [[ $lane == jvm ]]; then
+        elif [[ $lane == dart || $lane == jvm ]]; then
             ALLBLUE_LIB_DIR="$CARGO_TARGET_DIR/debug" LD_LIBRARY_PATH="$CARGO_TARGET_DIR/debug:$LD_LIBRARY_PATH" \
                 USB_NATIVE_FD=8 "$@" --native-fd 8</dev/null
         fi
@@ -51,7 +51,9 @@ case "$lane" in
             -L"$tmp" -lallblue -lallblue_core_fixture -pthread -o "$tmp/probe"
         repeat "$tmp/probe"
         if [[ $lane == cpp ]]; then
-            c++ -std=c++17 -fno-exceptions -fno-rtti -I c/include "$suite/nothrow.cpp" \
+            source=nothrow.cpp
+            [[ $scenario != access ]] || source=access.cpp
+            c++ -std=c++17 -fno-exceptions -fno-rtti -I c/include "$suite/$source" \
                 -L"$tmp" -lallblue -lallblue_core_fixture -pthread -o "$tmp/noexcept"
             repeat "$tmp/noexcept"
         fi ;;
