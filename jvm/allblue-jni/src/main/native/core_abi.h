@@ -24,6 +24,9 @@ typedef struct {
     void (*custom_sink_notify_write_ready)(const allblue_custom_sink_t *p);
     void (*custom_sink_notify_state)(const allblue_custom_sink_t *p, int32_t state);
     void (*custom_sink_free)(allblue_custom_sink_t *p);
+    allblue_status_t (*device_ble_advertisement)(const allblue_device_t *, allblue_ble_advertisement_t *);
+    allblue_status_t (*device_ble_service_data)(const allblue_device_t *, size_t, allblue_ble_service_data_t *);
+    allblue_status_t (*device_ble_manufacturer_record)(const allblue_device_t *, size_t, allblue_ble_manufacturer_record_t *);
     void (*devices_free)(struct allblue_device_t *p, size_t count);
     allblue_status_t (*devices)(int32_t transport, allblue_device_filter_fn filter, void *user_data, struct allblue_device_t **out_devices, size_t *out_count);
     allblue_status_t (*discover)(int32_t transport, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);

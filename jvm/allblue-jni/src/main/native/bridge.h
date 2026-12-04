@@ -26,6 +26,8 @@ typedef struct {
     subscription *parser;
 } channel;
 
+extern jmethodID advertisement_method, manufacturer_method, service_data_method;
+void copy_advertisement(JNIEnv *env, const allblue_device_t *device, jobject record);
 extern JavaVM *vm;
 extern jclass record_class, bytes_class;
 extern jmethodID record_ctor, packet_method, detail_method, complete_method, received_packet_method, state_method, device_method, flow_method;

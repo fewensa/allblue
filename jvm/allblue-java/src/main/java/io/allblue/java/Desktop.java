@@ -57,13 +57,24 @@ final class Desktop {
         Transport transport = Transport.values()[n[0]];
         DeviceDetail detail;
         switch (transport) {
-            case BLE: detail = new BleDetail(n[1], n[2] != 0, n[7], record.manufacturerData, Arrays.asList(record.services)); break;
+            case BLE: detail = bleDetail(record); break;
             case CLASSIC: detail = new ClassicDetail(n[3] != 0, n[1], Arrays.asList(record.services)); break;
             case USB: detail = new UsbDetail(n[4], n[5], n[6], t[2]); break;
             case SERIAL: detail = new SerialDetail(t[3] == null ? t[0] : t[3], n[4], n[5], t[2]); break;
             default: throw new IllegalArgumentException("Unknown device transport");
         }
         return new ALLBlueDevice(t[0], t[1], transport, detail);
+    }
+
+    private static BleDetail bleDetail(DeviceRecord record) {
+        int[] n = record.numbers;
+        if (record.manufacturerRecords == null)
+            return new BleDetail(n[1], n[2] != 0, n[7], record.manufacturerData, Arrays.asList(record.services));
+        java.util.List<BleDetail.ManufacturerRecord> records = new java.util.ArrayList<>();
+        for (int i = 0; i < record.manufacturerRecords.size(); i++)
+            records.add(new BleDetail.ManufacturerRecord(record.companyIds.get(i), record.manufacturerRecords.get(i)));
+        return new BleDetail(n[1], n[2] != 0, n[7], record.manufacturerData, Arrays.asList(record.services),
+                record.localName, record.address, record.txPowerDbm, records, record.serviceData);
     }
 
     static long open(Endpoint endpoint) {
