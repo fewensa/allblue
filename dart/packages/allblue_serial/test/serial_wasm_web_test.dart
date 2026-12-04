@@ -55,8 +55,9 @@ final class _TrackedSerialPort extends _FakeSerialPortAdapter
       Uint8List bytes, void Function() submitted) async {
     submitted();
     await writeChunk(bytes);
-    if (++frames == 2)
+    if (++frames == 2) {
       throw const FrameWriteFailure(1, ALLBlueIoException('partial transfer'));
+    }
     return bytes.length;
   }
 }

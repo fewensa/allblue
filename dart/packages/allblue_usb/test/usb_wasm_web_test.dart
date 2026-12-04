@@ -55,8 +55,9 @@ final class _TrackedUsbDevice extends _FakeUsbDeviceAdapter
       Uint8List bytes, void Function() submitted) async {
     submitted();
     await transferOut(bytes);
-    if (++frames == 2)
+    if (++frames == 2) {
       throw const FrameWriteFailure(1, ALLBlueIoException('partial transfer'));
+    }
     return bytes.length;
   }
 }

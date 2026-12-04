@@ -99,7 +99,7 @@ showWriteProgress(report.outcome, report.confirmation, report.confirmedBytes,
 The cutoff includes writes queued on this channel at the instant of cancellation.
 A new write has its own admission. The report states the backend's confirmation
 level. A null submitted-unknown count means that the host could not observe
-submission. A PSDK-style `sendDone` option controls whether the caller waits
+submission. A `sendDone` option controls whether the caller waits
 for the last packet of that write. Use `onSubmitted` for the whole-call
 submission milestone when the backend observes it, and await the report for the
 final result. Printer application completion requires a device-level response.
