@@ -34,9 +34,6 @@ fn dropping_prepared_future_cancels_control() -> Result<()> {
         endpoint,
         control.clone(),
     ));
-    assert_eq!(
-        control.remaining().unwrap_err().code(),
-        ErrorCode::Cancelled
-    );
+    assert!(matches!(control.remaining(), Err(e) if e.code() == ErrorCode::Cancelled));
     Ok(())
 }

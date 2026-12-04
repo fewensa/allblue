@@ -74,8 +74,8 @@ pub unsafe extern "C" fn allblue_discovery_state_stop(
     watcher: *const allblue_discovery_state_watcher_t,
 ) {
     if !watcher.is_null() {
-        // SAFETY: the caller keeps the watcher live throughout stop.
         guard((), || {
+            // SAFETY: the caller keeps the watcher live throughout stop.
             unsafe { handle(watcher)? }.0.close();
             Ok(())
         });
