@@ -134,3 +134,14 @@ test "unicast UDP probe discovery retains the binary response" {
 test "TCP candidate discovery retains the reachable endpoint" {
     try discover(false);
 }
+
+test "UDP local close retains its cause through repeated cleanup" {
+    const peer = try Peer.init(true);
+    defer peer.socket.close();
+    var ch = try sdk.open(.{ .udp = .{ .remote_host = host, .remote_port = peer.port } });
+    defer ch.close();
+    try t.expect((try ch.disconnectReason()) == null);
+    ch.close();
+    ch.close();
+    try t.expectEqual(sdk.DisconnectKind.local_close, (try ch.disconnectReason()).?.kind);
+}

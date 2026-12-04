@@ -1,6 +1,8 @@
 #include "net_peer.h"
 #include <allblue/allblue.h>
 
+static void on_submitted(void *ctx) { ++*(int *)ctx; }
+
 static void exchange(int type) {
     uint16_t port;
     peer_fd peer = peer_open(type, &port);
@@ -28,7 +30,15 @@ static void exchange(int type) {
     }
     const uint8_t request = 'Q';
     uint8_t reply = 0;
-    assert(allblue_channel_write(channel, &request, 1, ALLBLUE_WRITE_DEFAULT) == ALLBLUE_OK);
+    allblue_write_report_t report = {0};
+    int submitted = 0;
+    assert(allblue_channel_write_report_v2(channel, &request, 1, ALLBLUE_WRITE_DEFAULT, on_submitted, &submitted, &report) == ALLBLUE_ERR_INVALID_ARG);
+    assert(submitted == 0);
+    report.struct_size = sizeof(report);
+    assert(allblue_channel_write_report_v2(channel, &request, 1, ALLBLUE_WRITE_DEFAULT, on_submitted, &submitted, &report) == ALLBLUE_OK);
+    assert(submitted == 1 && report.outcome == ALLBLUE_WRITE_SUCCESS && report.confirmation == ALLBLUE_WRITE_OS_ACCEPTED);
+    assert(report.confirmed_bytes == 1 && report.submitted_unknown_bytes == 0 && report.unsubmitted_bytes == 0);
+    assert(allblue_channel_cancel_writes(channel) == ALLBLUE_OK);
     peer_reply(peer, type);
     assert(allblue_channel_read_exact(channel, &reply, 1, 3000) == ALLBLUE_OK && reply == 'R');
     allblue_channel_free(channel);
@@ -50,6 +60,15 @@ int main(void) {
     cfg.cancellation = NULL;
     cfg.security = ALLBLUE_WIFI_SECURITY_UNSUPPORTED;
     assert(allblue_wifi_connect(&cfg, NULL, NULL, &session) == ALLBLUE_ERR_UNSUPPORTED);
+    allblue_discovery_state_watcher_t *state = NULL;
+    int32_t event = -1;
+    assert(allblue_watch_discovery_state(ALLBLUE_TRANSPORT_ALL, &state) == ALLBLUE_OK);
+    assert(allblue_discovery_state_next(state, 1, &event) == ALLBLUE_OK && event == 0);
+    assert(allblue_discovery_state_next(state, 0, &event) == ALLBLUE_OK && event == -1);
+    allblue_discovery_state_stop(state);
+    assert(allblue_discovery_state_next(state, 1, &event) == ALLBLUE_OK && event == -1);
+    allblue_discovery_state_free(state);
+    assert(allblue_watch_discovery_state(-1, &state) == ALLBLUE_ERR_INVALID_ARG && state == NULL);
     peer_init();
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);

@@ -22,7 +22,7 @@ public enum ALLBlueEndpoint: Sendable {
              serviceSelectionOrder: BleServiceSelectionOrder = .auto)
     case classic(deviceId: String, sppUuid: String? = nil, mfiProtocol: String? = nil,
                  secure: Bool = true, connectTimeout: TimeInterval = 0, readBufferCapacity: Int = 0,
-                 overflowPolicy: OverflowPolicy = .default)
+                 overflowPolicy: OverflowPolicy = .default, rfcommChannel: UInt8? = nil)
     case usb(vid: UInt16, pid: UInt16, serialNumber: String? = nil, interfaceNumber: UInt8? = nil,
              inEndpoint: UInt8? = nil, outEndpoint: UInt8? = nil, backend: UsbBackend = .auto,
              openTimeout: TimeInterval = 0, deviceId: String? = nil, configurationValue: UInt8? = nil,
@@ -73,7 +73,10 @@ extension ALLBlueEndpoint {
                 options.custom_flow = descriptor
                 try check(bleOpen(&options, &pointer))
             }
-        case let .classic(id, uuid, mfi, secure, timeout, capacity, policy):
+        case let .classic(id, uuid, mfi, secure, timeout, capacity, policy, channel):
+            if let channel, !(1...30).contains(channel) {
+                throw ALLBlueError.invalid("RFCOMM channel must be 1 through 30")
+            }
             guard capacity >= 0 else { throw ALLBlueError.invalid("Negative read capacity") }
             var options = allblue_classic_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
@@ -81,6 +84,7 @@ extension ALLBlueEndpoint {
             options.ring_capacity = capacity
             options.overflow_policy = policy.rawValue
             options.spp_uuid = try strings.copy(uuid)
+            options.rfcomm_channel = channel ?? 0
             options.mfi_protocol = try strings.copy(mfi)
             options.secure = secure ? 1 : 0
             options.connect_timeout_ms = try milliseconds(timeout)

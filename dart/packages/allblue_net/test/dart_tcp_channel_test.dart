@@ -37,6 +37,10 @@ void main() {
     addTearDown(peer.destroy);
     expect(identical(channel.socket, supplied), isTrue);
     expect(accepts, 1);
+    expect(channel.netInfo.localPort, peer.remotePort);
+    expect(channel.netInfo.remotePort, peer.port);
+    expect(channel.netInfo.localIp, peer.remoteAddress.address);
+    expect(channel.netInfo.remoteIp, peer.address.address);
     expect(channel.socket.remoteAddress.address, host);
     expect(channel.socket.remotePort, server.port);
     expect(channel.socket.setOption(SocketOption.tcpNoDelay, true), isTrue);
@@ -67,7 +71,13 @@ void main() {
     final peer = await accepted.future.timeout(wait);
     addTearDown(peer.destroy);
     final states = <ConnectionState>[];
-    channel.watchState().listen(states.add);
+    expect(channel.disconnectReason, isNull);
+    channel.watchState().listen((state) {
+      states.add(state);
+      if (state == ConnectionState.disconnected) {
+        expect(channel.disconnectReason!.kind, DisconnectKind.peerClosed);
+      }
+    });
     final clientBytes = <int>[];
     final clientDone = Completer<void>();
     peer.listen(clientBytes.addAll, onDone: clientDone.complete);
@@ -86,9 +96,11 @@ void main() {
     expect(await first, [10, 11, 12, 13]);
     expect(await channel.read(timeout: wait), isEmpty);
     expect(channel.state, ConnectionState.disconnected);
-    expect(states, contains(ConnectionState.disconnected));
+    expect(
+        states.where((s) => s == ConnectionState.disconnected), hasLength(1));
     await channel.close();
     await channel.close();
+    expect(channel.disconnectReason!.kind, DisconnectKind.peerClosed);
     await clientDone.future.timeout(wait);
     expect(accepts, 1);
     expect(() => channel.socket.setOption(SocketOption.tcpNoDelay, true),
@@ -418,6 +430,8 @@ void main() {
     await disconnected;
     await failure.timeout(wait);
     expect(channel.terminalError, isA<SocketException>());
+    expect(channel.disconnectReason!.kind, DisconnectKind.transportError);
+    expect(channel.disconnectReason!.message, isNotEmpty);
     gate.releaseFlush.completeError(StateError('late flush error'));
     await Future<void>.delayed(Duration.zero);
   });
@@ -502,6 +516,15 @@ void main() {
 final class _FlushGateSocket implements Socket {
   _FlushGateSocket(this.inner);
   final Socket inner;
+  @override
+  InternetAddress get address => inner.address;
+  @override
+  int get port => inner.port;
+  @override
+  InternetAddress get remoteAddress => inner.remoteAddress;
+  @override
+  int get remotePort => inner.remotePort;
+
   final Completer<void> flushStarted = Completer<void>();
   final Completer<void> releaseFlush = Completer<void>();
   Object? nextFlushError;

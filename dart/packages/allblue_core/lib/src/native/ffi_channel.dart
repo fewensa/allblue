@@ -7,10 +7,12 @@ import 'package:ffi/ffi.dart';
 import '../channel.dart';
 import '../connection_state.dart';
 import '../exception.dart';
+import '../net_info.dart';
 import '../write_mode.dart';
 import 'bindings.dart';
 import 'custom_flow_bridge.dart';
 import 'library_loader.dart';
+import 'net_info.dart';
 import 'packet_watcher.dart';
 import 'watcher_doorbell.dart';
 import 'worker_isolate.dart';
@@ -33,7 +35,12 @@ final class CustomChannelHooks {
 
 /// Native `dart:ffi` implementation of the 11-member [ALLBlueChannel] contract.
 final class FfiALLBlueChannel
-    implements ALLBluePacketChannel, BleCharacteristicChannel, Finalizable {
+    implements
+        ALLBluePacketChannel,
+        BleCharacteristicChannel,
+        NetInfoChannel,
+        DisconnectReasonChannel,
+        Finalizable {
   FfiALLBlueChannel._({
     required Pointer<AllblueChannel> channel,
     required this.tcp,
@@ -45,6 +52,7 @@ final class FfiALLBlueChannel
     if (customHooks == null) {
       _finalizer.attach(this, channel.cast<Void>(), detach: this);
     }
+    netInfo = tcp ? readNetInfo(channel) : null;
   }
 
   /// Wraps a newly opened native `allblue_channel_t*` handle.
@@ -65,6 +73,9 @@ final class FfiALLBlueChannel
       customHooks: customHooks,
     );
   }
+
+  @override
+  late final NetInfo? netInfo;
 
   static final NativeFinalizer _finalizer = NativeFinalizer(
     AllblueNativeLibrary.instance.bindings.channelFreeNative,
@@ -118,6 +129,41 @@ final class FfiALLBlueChannel
     }
     final raw = AllblueNativeLibrary.instance.bindings.channelState(_channel);
     return ConnectionState.fromCode(raw);
+  }
+
+  DisconnectReason? _terminalReason;
+
+  @override
+  DisconnectReason? get disconnectReason {
+    if (_terminalReason != null || _channel == nullptr) return _terminalReason;
+    if (state != ConnectionState.disconnected) return null;
+    final lib = AllblueNativeLibrary.instance;
+    if (!lib.library.providesSymbol('allblue_channel_disconnect_reason')) {
+      // A caller can load an older ABI-v1 library.
+      return _terminalReason = const DisconnectReason(DisconnectKind.unknown);
+    }
+    final kind = calloc<Int32>();
+    try {
+      final getKind = lib.library.lookupFunction<
+          Int32 Function(Pointer<AllblueChannel>, Pointer<Int32>),
+          int Function(Pointer<AllblueChannel>,
+              Pointer<Int32>)>('allblue_channel_disconnect_reason');
+      lib.checkStatus(getKind(_channel, kind));
+      final status = lib.library.lookupFunction<
+              Int32 Function(Pointer<AllblueChannel>),
+              int Function(Pointer<AllblueChannel>)>(
+          'allblue_channel_disconnect_diagnostic')(_channel);
+      final code = kind.value;
+      return _terminalReason = DisconnectReason(
+        code >= 1 && code <= DisconnectKind.values.length
+            ? DisconnectKind.values[code - 1]
+            : DisconnectKind.unknown,
+        status: status == 0 ? null : status,
+        message: status == 0 ? null : lib.lastErrorMessage(),
+      );
+    } finally {
+      calloc.free(kind);
+    }
   }
 
   @override
@@ -331,7 +377,7 @@ final class FfiALLBlueChannel
       await hooks.onBeforeClose();
     }
 
-    // 1. Close Track A watchers and state watchers before closing/freeing ch.
+    // 1. Close Track A watchers before closing/freeing ch.
     for (final stop in _packetWatchers.toList()) {
       stop();
     }
@@ -339,10 +385,6 @@ final class FfiALLBlueChannel
       await watcher.close();
     }
     _dataWatchers.clear();
-    for (final watcher in _stateWatchers.toList()) {
-      await watcher.close();
-    }
-    _stateWatchers.clear();
 
     // 2. Signal native channel close on a background isolate so any blocked
     //    read/write wakes up immediately.
@@ -353,6 +395,14 @@ final class FfiALLBlueChannel
         // Channel may already be disconnected; continue deterministic cleanup.
       }
     }
+
+    // Capture the cause and finish state streams while the handle is valid.
+    final reason = disconnectReason;
+    for (final watcher in _stateWatchers.toList()) {
+      if (reason != null) watcher.publishDisconnected();
+      await watcher.close();
+    }
+    _stateWatchers.clear();
 
     // 3. Wait for all in-flight read/write operations to return before freeing.
     if (_inFlightOps > 0) {

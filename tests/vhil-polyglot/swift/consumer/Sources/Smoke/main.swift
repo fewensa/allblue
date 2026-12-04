@@ -20,7 +20,8 @@ func bus(_ kind: String) async throws {
     let endpoint: ALLBlueEndpoint
     switch kind {
     case "ble": endpoint = .ble(deviceId: env["VHIL_BLE_ADDR"]!)
-    case "spp": endpoint = .classic(deviceId: env["VHIL_SPP_ADDR"]!, secure: false)
+    case "spp": endpoint = .classic(deviceId: env["VHIL_SPP_ADDR"]!, secure: false,
+                                    rfcommChannel: env["VHIL_RFCOMM_CHANNEL"].flatMap(UInt8.init))
     case "usb": endpoint = .usb(vid: UInt16(env["VHIL_USB_VID"]!)!, pid: UInt16(env["VHIL_USB_PID"]!)!)
     default: fatalError("unknown transport")
     }

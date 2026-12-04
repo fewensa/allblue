@@ -64,3 +64,5 @@ pub const PacketKind = @import("types.zig").PacketKind;
 pub const ClassicDiscoveryOptions = @import("discovery.zig").ClassicDiscoveryOptions;
 pub const WifiBand = @import("hotspot.zig").WifiBand;
 pub const WifiConnectToken = @import("hotspot.zig").WifiConnectToken;
+pub const DisconnectKind = @import("channel.zig").DisconnectKind;
+pub const DisconnectReason = @import("channel.zig").DisconnectReason;

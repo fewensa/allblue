@@ -241,6 +241,7 @@ int serial_query(void) {
   - **Open & Custom Drivers**: `allblue_open_ble`, `allblue_open_classic`, `allblue_open_usb`, `allblue_open_serial`, `allblue_open_custom` (`allblue_custom_driver_vtable_t` + `allblue_custom_sink_*`).
   - **Discovery**: `allblue_devices` / `allblue_devices_free`, callback-based `allblue_discover` / `allblue_discover_stop`, and doorbell-based `allblue_discover_watcher_open` / `try_next` / `close`.
   - **Channel (11 Operations + Lifecycle)**: `allblue_channel_state`, `allblue_channel_max_packet_size`, `allblue_channel_write`, `allblue_channel_read`, `allblue_channel_read_exact`, `allblue_channel_try_read`, `allblue_channel_clear_read_buffer`, `allblue_channel_watch` / `watch_state` / `unwatch` (plus doorbell `allblue_watcher_open` / `try_read` / `close`), `allblue_channel_set_custom_flow`, `allblue_channel_close`, `allblue_channel_free`.
+  - For a final write report, initialize `allblue_write_report_t report = {0}` and `report.struct_size = sizeof(report)`, then call `allblue_channel_write_report_v2(channel, data, len, mode, on_submitted, context, &report)`. On success of the ABI call, inspect `report.outcome` and `report.status`, including for partial or cancelled writes. `SIZE_MAX` in `submitted_unknown_bytes` means the backend could not establish how many bytes from the attempted packet were submitted. `allblue_channel_cancel_writes(channel)` targets pending writes on this channel. In C++ use `channel.write_report(bytes, on_submitted)` and `channel.cancel_writes()`.
   - A disconnected state callback can call `allblue_channel_disconnect_reason(channel, &kind)`. An open channel returns `ALLBLUE_DISCONNECT_NONE`. After disconnection the first cause persists until the handle is freed. Use `allblue_channel_disconnect_diagnostic` for the optional driver error. In C++ use `channel.disconnect_reason()` or `disconnect_reason_nothrow()`. Native TCP EOF reports `PeerClosed`. Closing a UDP channel locally reports `LocalClose`.
 - **C11 HID (`allblue_hid.h`)**: `allblue_hid_devices` / `devices_free`, `allblue_hid_discover` / `discover_stop`, `allblue_hid_open`, `allblue_hid_open_android_fd`, `allblue_hid_open_custom`, `allblue_hid_write_output_report`, `allblue_hid_read_input_report`, `allblue_hid_clear_read_buffer`, `allblue_hid_send_feature_report`, `allblue_hid_get_feature_report`, `allblue_hid_watch_input_reports` / `unwatch`, `allblue_hid_close`, `allblue_hid_free`.
 - **C++17 (`allblue.hpp` & `allblue_hid.hpp`)**:
@@ -265,3 +266,19 @@ Each setting can be passed either as `-D<NAME>=...` to CMake or as an environmen
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Discovery activity
+
+```cpp
+auto state = allblue::ALLBlue::watch_discovery_state(allblue::Transport::Net);
+auto initial = state.next();  // Current Boolean.
+auto scan = allblue::ALLBlue::discover_net(config, on_service);
+bool running = allblue::ALLBlue::is_discovering(allblue::Transport::Net);
+scan.cancel();
+state.stop();
+```
+
+C11 callers acquire a watcher using `allblue_watch_discovery_state`, then read
+the initial state and transitions with `allblue_discovery_state_next`. A waiting
+read wakes when another thread calls `allblue_discovery_state_stop`. Free the
+watcher after its readers return. Querying `allblue_is_discovering` is passive.

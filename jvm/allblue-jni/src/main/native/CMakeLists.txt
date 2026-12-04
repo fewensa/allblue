@@ -6,8 +6,8 @@ set(CMAKE_C_EXTENSIONS OFF)
 if(NOT ANDROID)
     find_package(JNI REQUIRED)
 endif()
-add_library(allblue_jni SHARED runtime.c channel.c discovery.c callbacks.c hid.c loopback.c
-    net_args.c net_open.c net_discover.c net_results.c wifi_hotspot.c usb_hotplug.c)
+add_library(allblue_jni SHARED runtime.c channel.c discovery.c advertisement.c callbacks.c hid.c loopback.c
+    write_report.c net_args.c net_open.c net_discover.c net_results.c wifi_hotspot.c usb_hotplug.c)
 target_include_directories(allblue_jni PRIVATE ${JNI_INCLUDE_DIRS} ../../../../../c/include)
 target_link_libraries(allblue_jni PRIVATE ${CMAKE_DL_LIBS})
 if(MSVC)

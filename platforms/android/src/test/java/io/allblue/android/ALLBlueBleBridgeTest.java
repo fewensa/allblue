@@ -50,6 +50,22 @@ class ALLBlueBleBridgeTest {
     }
 
     @Test
+    void manufacturerFramesPreserveRepeatedCompanyIdsAndIgnoreTruncatedTail() {
+        // tests/sdk-contract/fixtures/ble-advertisement.json, encoded as BLE AD structures.
+        byte[] raw = {7, -1, 76, 0, 2, 21, 0, -1,
+                      5, -1, 0x34, 0x12, 0, -128,
+                      5, -1, 76, 0, 16, 0,
+                      5, -1};
+        ALLBlueBleBridge.ManufacturerFrames frames = new ALLBlueBleBridge.ManufacturerFrames(raw, null);
+        assertArrayEquals(new int[]{76, 4660, 76}, frames.companyIds());
+        Arrays.fill(raw, (byte)0);
+        assertArrayEquals(new byte[]{2, 21, 0, -1}, frames.data.get(0));
+        assertArrayEquals(new byte[]{0, -128}, frames.data.get(1));
+        assertArrayEquals(new byte[]{16, 0}, frames.data.get(2));
+        assertEquals(0, new ALLBlueBleBridge.ManufacturerFrames(null, null).companyIds().length);
+    }
+
+    @Test
     void preflightReturnsStructuredErrorCodesWithoutThrowing() {
         ALLBlueAndroidHost.setSdkIntForTesting(33);
 

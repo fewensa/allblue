@@ -37,6 +37,21 @@ pub trait RawDriver: Send + Sync + Any {
     fn max_packet_size(&self) -> usize;
     fn is_write_ready(&self) -> bool;
     fn write_packet(&self, packet: &[u8]) -> Result<usize>;
+    fn write_capabilities(&self) -> crate::WriteCapabilities {
+        crate::WriteCapabilities::default()
+    }
+    /// Call submitted only when the entire packet has crossed the driver
+    /// submission boundary, before returning. Observe cancellation during any
+    /// native wait that can be interrupted without affecting later writes.
+    fn write_packet_tracked(
+        &self,
+        packet: &[u8],
+        cancellation: &crate::WriteCancellation,
+        _submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        cancellation.check()?;
+        self.write_packet(packet)
+    }
     fn close(&self) -> Result<()>;
     fn as_any(&self) -> &dyn Any;
 }

@@ -13,8 +13,13 @@ import 'package:allblue_core/allblue_core.dart';
 /// independently close it while channel operations are pending. Drain inbound
 /// bytes with [watch], [read], or [readExact]. Until the first pull read, a
 /// live watcher receives the stream and the read buffer keeps its newest tail.
-final class DartTcpChannel implements ALLBlueChannel {
-  DartTcpChannel._(this.socket, this._readBufferCapacity) {
+final class DartTcpChannel implements NetInfoChannel, DisconnectReasonChannel {
+  DartTcpChannel._(this.socket, this._readBufferCapacity)
+      : netInfo = NetInfo(
+            localIp: socket.address.address,
+            localPort: socket.port,
+            remoteIp: socket.remoteAddress.address,
+            remotePort: socket.remotePort) {
     // Socket.listen throws StateError if another reader already owns it.
     // No socket option or close is attempted before that failure, so an
     // unsuccessful adoption leaves the caller's Socket in their possession.
@@ -90,6 +95,11 @@ final class DartTcpChannel implements ALLBlueChannel {
   /// The exact live socket used for this channel, including its peer metadata
   /// and public socket options. It becomes unusable after [close].
   final Socket socket;
+  @override
+  final NetInfo netInfo;
+  DisconnectReason? _reason;
+  @override
+  DisconnectReason? get disconnectReason => _reason;
   final int _readBufferCapacity;
   late final StreamSubscription<Uint8List> _subscription;
   final ListQueue<Uint8List> _buffer = ListQueue<Uint8List>();
@@ -323,7 +333,9 @@ final class DartTcpChannel implements ALLBlueChannel {
 
   Future<void> _performClose() async {
     if (_closed) return;
-    _setState(ConnectionState.disconnecting);
+    if (_state != ConnectionState.disconnected) {
+      _setState(ConnectionState.disconnecting);
+    }
     _closed = true;
     _interruptWrite(
         const ALLBlueDisconnectedException('TCP channel closed during write'));
@@ -331,7 +343,10 @@ final class DartTcpChannel implements ALLBlueChannel {
     await _subscription.cancel();
     _failReads(const ALLBlueDisconnectedException('TCP channel is closed'));
     _finishStreams();
-    _setState(ConnectionState.disconnected);
+    _reason ??= const DisconnectReason(DisconnectKind.localClose);
+    if (_state != ConnectionState.disconnected) {
+      _setState(ConnectionState.disconnected);
+    }
     for (final controller in _stateWatchers.toList()) {
       unawaited(controller.close());
     }
@@ -365,6 +380,8 @@ final class DartTcpChannel implements ALLBlueChannel {
       watcher.addError(error, stack);
     }
     _finishStreams();
+    _reason = DisconnectReason(DisconnectKind.transportError,
+        message: error.toString());
     _setState(ConnectionState.disconnected);
     for (final controller in _stateWatchers.toList()) {
       unawaited(controller.close());
@@ -380,6 +397,7 @@ final class DartTcpChannel implements ALLBlueChannel {
         const ALLBlueDisconnectedException('TCP peer closed during write'));
     _drainReads();
     _finishStreams();
+    _reason = const DisconnectReason(DisconnectKind.peerClosed);
     _setState(ConnectionState.disconnected);
     for (final controller in _stateWatchers.toList()) {
       unawaited(controller.close());

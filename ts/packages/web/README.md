@@ -168,3 +168,23 @@ Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LI
 Use `await ALLBlue.ble.adapterState()` and `ALLBlue.ble.watchAdapterState()` to observe explicit permission denial. Cancel the reader when finished. Web Bluetooth exposes adapter availability independently of power, so power is `unknown` when the API is present. A missing Bluetooth API reports `unsupported`. [Web Bluetooth specification](https://webbluetoothcg.github.io/web-bluetooth/#privacy)
 
 `ALLBlue.devices({ transport: "ble" })` lists granted devices by opaque ID and display name. During discovery, browsers that support advertisement watching can also supply `detail.localName`, `serviceData`, `manufacturerData` and `txPowerDbm`. The browser's manufacturer map contains at most one entry per company ID. Physical addresses are unavailable. Open the selected device with `ALLBlue.open(device.toEndpoint())`.
+
+### Bounded open retry
+
+```ts
+const channel = await ALLBlue.open(endpoint, {
+  interactive: true,
+  retry: { maxAttempts: 2, delayMs: 300, timeoutMs: 8000 },
+});
+try {
+  await channel.write(bytes);
+} finally {
+  await channel.close();
+}
+```
+
+The timeout includes device selection. All attempts reuse the selected object.
+Web retries an explicit busy or timeout error from native acquisition. Ambiguous
+network errors can indicate a detached device and end the operation. Without a
+retry policy the SDK makes one attempt. A cancelled acquisition keeps the target
+reserved until the browser finishes and the SDK releases any late handle.

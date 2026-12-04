@@ -9,12 +9,25 @@ import java.util.function.Consumer;
 
 public interface ALLBlueChannel extends AutoCloseable {
     ConnectionState state();
+    /** Null before disconnect. Drivers without an observed cause report UNKNOWN. */
+    default DisconnectReason disconnectReason() {
+        return state() == ConnectionState.DISCONNECTED ? new DisconnectReason(DisconnectReason.Kind.UNKNOWN, null) : null;
+    }
     int maxPacketSize();
 
     default void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {
         throw new UnsupportedOperationException("This channel does not support GATT writes");
     }
     default void checkTerminalError() {}
+    default WriteReport writeReport(byte[] data, Runnable onSubmitted) {
+        return writeReport(data, WriteMode.DEFAULT, onSubmitted);
+    }
+    default WriteReport writeReport(byte[] data, WriteMode mode, Runnable onSubmitted) {
+        throw new UnsupportedOperationException("This driver does not implement write reports");
+    }
+    default void cancelWrites() {
+        throw new UnsupportedOperationException("This driver does not implement write cancellation");
+    }
     void write(byte[] data);
     void write(byte[] data, WriteMode mode);
     void write(byte[] data, int offset, int length, WriteMode mode);

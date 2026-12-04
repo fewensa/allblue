@@ -13,8 +13,32 @@ final class NativeChannel implements ALLBlueChannel {
     private static final int WRITE = 0, READ = 1, EXACT = 2, TRY = 3;
     private final NativeResource handle;
 
+    private final Terminal terminal;
+
+    // Retained by the cleanup action independently of the channel owner.
+    private static final class Terminal {
+        DisconnectReason reason;
+
+        static DisconnectReason read(long token) {
+            int code = CoreNative.disconnectKind(token);
+            if (code == 0) return null;
+            DisconnectReason.Kind[] kinds = DisconnectReason.Kind.values();
+            DisconnectReason.Kind kind = code > 0 && code <= kinds.length ? kinds[code - 1] : DisconnectReason.Kind.UNKNOWN;
+            ALLBlueException diagnostic = null;
+            try { CoreNative.checkDisconnectDiagnostic(token); }
+            catch (NativeFailure error) { diagnostic = ALLBlueException.fromStatus(error.code, error.getMessage()); }
+            return new DisconnectReason(kind, diagnostic);
+        }
+
+        void close(long token) {
+            try { CoreNative.close(token); }
+            finally { reason = read(token); }
+        }
+    }
+
     NativeChannel(long token) {
-        handle = new NativeResource(token, CoreNative::close, CoreNative::free,
+        terminal = new Terminal();
+        handle = new NativeResource(token, terminal::close, CoreNative::free,
                 e -> ALLBlueException.fromStatus(e.code, e.getMessage()));
     }
 
@@ -51,7 +75,10 @@ final class NativeChannel implements ALLBlueChannel {
         return n == size ? array : Arrays.copyOf(array, n);
     }
 
-    @Override public ConnectionState state() { return ConnectionState.values()[handle.use(CoreNative::state)]; }
+    @Override public ConnectionState state() { return handle.inspect(h -> ConnectionState.values()[CoreNative.state(h)], () -> ConnectionState.DISCONNECTED); }
+    @Override public DisconnectReason disconnectReason() {
+        return handle.inspect(Terminal::read, () -> terminal.reason);
+    }
     @Override public int maxPacketSize() { return handle.use(CoreNative::maxPacketSize); }
 
     @Override public void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {
@@ -65,6 +92,38 @@ final class NativeChannel implements ALLBlueChannel {
 
     @Override public void checkTerminalError() {
         handle.use(h -> { CoreNative.checkTerminalError(h); return null; });
+    }
+
+    private static final class Submitted extends Events {
+        final Runnable callback;
+        volatile CompletableFuture<Void> delivery;
+        Submitted(Runnable callback) { this.callback = callback; }
+        @Override public void complete() {
+            // A listener can close or cancel the channel without waiting inside the native write gate.
+            delivery = CompletableFuture.runAsync(callback, Desktop.IO);
+        }
+    }
+
+    @Override public WriteReport writeReport(byte[] data, WriteMode mode, Runnable onSubmitted) {
+        Objects.requireNonNull(data);
+        Objects.requireNonNull(mode);
+        Submitted submitted = onSubmitted == null ? null : new Submitted(onSubmitted);
+        WriteReport report = handle.inspect(h -> {
+            long[] fields = new long[7];
+            byte[] message = CoreNative.writeReport(h, data, mode.code(), submitted, fields);
+            ALLBlueException error = fields[2] == 0 ? null : ALLBlueException.fromStatus((int)fields[2],
+                    message == null ? "Write failed" : new String(message, java.nio.charset.StandardCharsets.UTF_8));
+            return new WriteReport(WriteReport.Outcome.values()[(int)fields[0]],
+                    WriteReport.Confirmation.values()[(int)fields[1]], fields[3], fields[4] < 0 ? null : fields[4],
+                    fields[5], fields[6] != 0, error);
+        }, () -> new WriteReport(WriteReport.Outcome.FAILURE, WriteReport.Confirmation.DRIVER_ACCEPTED,
+                0, 0L, data.length, false, new ALLBlueException.Disconnected("Channel closed")));
+        if (submitted != null && submitted.delivery != null) submitted.delivery.join();
+        return report;
+    }
+
+    @Override public void cancelWrites() {
+        handle.inspect(h -> { CoreNative.cancelWrites(h); return null; }, () -> null);
     }
 
     @Override public void write(byte[] data) {

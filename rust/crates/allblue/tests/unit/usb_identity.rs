@@ -1,0 +1,82 @@
+//! Use the normal public facade and channel with an in-process USB bus in unit tests.
+use crate::{ALLBlue, ALLBlueDeviceExt, ErrorCode, Result, Transport, UsbDetail, WriteMode};
+use allblue_usb::{
+    backend::{MockUsbBackend, UsbInterface},
+    UsbChannelDriver, UsbEndpoint, UsbTransportBackend,
+};
+use std::{sync::LazyLock, time::Duration};
+
+static BUS: LazyLock<MockUsbBackend> = LazyLock::new(MockUsbBackend::default);
+pub(super) fn usb() -> Result<&'static dyn UsbTransportBackend> {
+    Ok(&*BUS)
+}
+pub(crate) fn open_usb(endpoint: UsbEndpoint) -> Result<allblue_core::Channel> {
+    UsbChannelDriver::open(&*BUS, endpoint)
+}
+
+#[test]
+fn public_usb_selector_survives_open_and_detach() -> Result<()> {
+    let ids = [
+        r"USB\VID_1209&PID_0001&MI_01\7&AAA&0&0001",
+        r"USB\VID_1209&PID_0001&MI_01\7&BBB&0&0001",
+    ];
+    let timeout = Duration::from_secs(2);
+    for serial in [None, Some("DUPLICATE")] {
+        for id in ids {
+            BUS.plug(
+                id,
+                UsbDetail {
+                    vid: 0x1209,
+                    pid: 1,
+                    serial_number: serial.map(str::to_owned),
+                    interface_number: Some(1),
+                    ..Default::default()
+                },
+                vec![UsbInterface {
+                    number: 1,
+                    alternate: 0,
+                    class: 7,
+                    bulk_endpoints: vec![1, 0x81],
+                }],
+            )?;
+        }
+        let rows = ALLBlue::devices(Transport::Usb, None)?;
+        assert_eq!(rows.len(), 2);
+        for id in ids {
+            let selected = rows
+                .iter()
+                .find(|r| r.id == id)
+                .ok_or_else(|| crate::Error::new(ErrorCode::NotFound, "fixture missing"))?;
+            let ch = ALLBlue::open(selected.to_endpoint()?)?;
+            let mut receipt = [0];
+            BUS.push(id, b"R")?;
+            ch.read_exact(&mut receipt, timeout)?;
+            assert_eq!(receipt, *b"R");
+            ch.write(b"S", WriteMode::Default)?;
+            ch.close()?;
+            #[cfg(feature = "async")]
+            futures_lite::future::block_on(async {
+                let ch = ALLBlue::open_async(selected.to_endpoint()?).await?;
+                BUS.push(id, b"A")?;
+                ch.read_exact(&mut receipt, timeout).await?;
+                assert_eq!(receipt, *b"A");
+                ch.write(b"S", WriteMode::Default).await?;
+                ch.close().await
+            })?;
+            let retained = selected.to_endpoint()?;
+            BUS.unplug(id)?;
+            assert_eq!(
+                ALLBlue::open(retained).err().map(|e| e.code()),
+                Some(ErrorCode::NotFound)
+            );
+            #[cfg(feature = "async")]
+            assert_eq!(
+                futures_lite::future::block_on(ALLBlue::open_async(selected.to_endpoint()?))
+                    .err()
+                    .map(|e| e.code()),
+                Some(ErrorCode::NotFound)
+            );
+        }
+    }
+    Ok(())
+}

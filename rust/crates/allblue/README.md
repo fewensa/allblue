@@ -117,6 +117,8 @@ When `Transport::All` is passed to `devices` or `discover`, `allblue` queries ev
 | `watch(&self) -> Watcher` | Track A (Push) | Independent push subscription (`Iterator<Item = Vec<u8>>` + `Stream`); auto-unregisters on `Drop` |
 | `watch_state(&self) -> StateWatcher` | Track A (Push) | Streams `ConnectionState` transitions including terminal `Disconnected` |
 | `set_custom_flow(&self, flow: impl Into<Option<CustomFlowConfig>>) -> Result<()>` | Flow Control | Installs, replaces, or clears (`None`) the `WriteMode::CustomFlow` controller |
+| `write_report(bytes, mode, on_submitted)` | Write | Reports the confirmed prefix, bytes with uncertain delivery, and known unsent suffix. TCP and UDP confirm OS acceptance. A driver that observes full submission calls the optional callback once before returning the final report. |
+| `cancel_writes()` | Write | Cancels writes active or queued on this channel at the cutoff. Subsequent writes use a new cancellation token. |
 | `disconnect_reason(&self) -> Option<DisconnectReason>` | Lifecycle | Available by the first disconnected event. Its stable `kind` and optional driver diagnostic survive later close calls. |
 | `close(&self) -> Result<()>` | Lifecycle | Idempotently closes the underlying driver and wakes all blocked readers/watchers |
 | `stdio(&self)` / `stdio_builder(&self)` | Rust I/O | Wraps Track B + `write` in `StdIoChannel` (`std::io::Read` + `std::io::Write`) |
@@ -259,3 +261,22 @@ fn send_with_vendor_flow(ch: &allblue::Channel, payload: &[u8]) -> Result<()> {
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Discovery activity
+
+```rust,no_run
+use allblue::{ALLBlue, Transport};
+
+let mut state = ALLBlue::watch_discovery_state(Transport::Serial)?;
+let current = state.next();
+let results = ALLBlue::discover(Transport::Serial, None)?;
+assert!(ALLBlue::is_discovering(Transport::Serial)?);
+results.stop();
+state.close();
+# Ok::<(), allblue::Error>(())
+```
+
+The watcher delivers its current Boolean first. Compatible simultaneous scans
+share one backend until their last result subscription stops. Observing activity
+and reading device snapshots do not start discovery. `Transport::All` observes
+activity across the enabled selectors, including configured network probes.

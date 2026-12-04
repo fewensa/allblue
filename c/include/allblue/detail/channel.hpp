@@ -63,6 +63,25 @@ public:
     Result<void> write_nothrow(const std::vector<uint8_t>& data, WriteMode mode = WriteMode::Default) noexcept {
         return write_nothrow(data.data(), data.size(), mode);
     }
+    Result<WriteReport> write_report_nothrow(const std::vector<uint8_t>& data, SubmittedCallback submitted = {},
+                                              WriteMode mode = WriteMode::Default) noexcept {
+        auto keep = handle_;
+        return detail::attempt([&]() -> Result<WriteReport> {
+            detail::CallbackPin<SubmittedCallback> pin(std::move(submitted));
+            allblue_write_report_t out{};
+            out.struct_size = sizeof(out);
+            auto status = allblue_channel_write_report_v2(raw(), data.data(), data.size(), static_cast<int32_t>(mode),
+                [](void* ctx) noexcept { detail::callback<SubmittedCallback>(ctx, [](auto& fn) { if (fn) fn(); }); },
+                pin.context(), &out);
+            if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+            WriteReport report{static_cast<WriteOutcome>(out.outcome), static_cast<WriteConfirmation>(out.confirmation),
+                out.confirmed_bytes, {}, out.unsubmitted_bytes, out.observes_submission != 0, {}};
+            if (out.submitted_unknown_bytes != SIZE_MAX) report.submitted_unknown_bytes = out.submitted_unknown_bytes;
+            if (out.status != ALLBLUE_OK) report.error = detail::failure(out.status, allblue_last_error_message());
+            return report;
+        });
+    }
+    Result<void> cancel_writes_nothrow() noexcept { return detail::checked(allblue_channel_cancel_writes(raw())); }
     Result<size_t> read_nothrow(uint8_t* buf, size_t cap, detail::Milliseconds timeout = detail::Milliseconds{2000}) noexcept {
         if (!detail::valid_timeout(timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid timeout");
         size_t count = 0;
@@ -165,6 +184,10 @@ public:
 
 #ifdef ALLBLUE_HAS_EXCEPTIONS
     allblue_net_info_t net_info() const { return net_info_nothrow().unwrap(); }
+    WriteReport write_report(const std::vector<uint8_t>& data, SubmittedCallback submitted = {}, WriteMode mode = WriteMode::Default) {
+        return write_report_nothrow(data, std::move(submitted), mode).unwrap();
+    }
+    void cancel_writes() { cancel_writes_nothrow().unwrap(); }
     void write(const uint8_t* data, size_t len, WriteMode mode = WriteMode::Default) {
         return write_nothrow(data, len, mode).unwrap();
     }

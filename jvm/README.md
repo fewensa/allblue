@@ -323,3 +323,43 @@ On Desktop JVM (`linux-{x86_64-gnu,aarch64-gnu,armv7-gnueabihf}`, `macos-univers
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Disconnect reason
+
+Java and Kotlin can inspect the first observed cause as soon as the state changes to disconnected.
+The reason is absent while connected and stays available after close. A native diagnostic, when present,
+contains the backend status and message.
+
+```java
+try (WatchSubscription events = channel.watchState(state -> {
+    if (state == ConnectionState.DISCONNECTED) showCause(channel.disconnectReason().kind());
+})) {
+    // Use the connection while listening for its terminal event.
+}
+```
+
+```kotlin
+channel.watchState().first { it == ConnectionState.DISCONNECTED }
+showCause(channel.disconnectReason!!.kind())
+```
+
+### BLE advertisements
+
+For BLE discovery results, use `device.id()` or `device.toEndpoint()` to reopen a device.
+`device.name()` is its display name. `BleDetail.localName()` is the advertised name,
+and `address()` is present only when the OS reports an address.
+`manufacturerRecords()` preserves every raw frame in order, including repeated company IDs.
+`manufacturerData()` and `manufacturerCompanyId()` retain the legacy first-frame view.
+`serviceData()` maps service UUIDs to payloads and `txPowerDbm()` returns the signed
+advertised power or null. Kotlin callers can use the same detail methods on devices from the discovery flow.
+
+### Write progress and cancellation
+
+Java `channel.writeReport(payload, onSubmitted)` and Kotlin `channel.writeReport(payload) { ... }`
+return the confirmed prefix, the count submitted with unknown delivery (nullable), and the unsent suffix.
+The report carries the backend's confirmation level and any operational error.
+When supported, the submission callback runs once before the report returns.
+OS acceptance means the host accepted the bytes. A PSDK-style per-write last-packet wait
+(`sendDone`) concerns this write milestone; application-level acknowledgement requires a peer response.
+Call `channel.cancelWrites()` from another thread or coroutine to cut off active and queued native writes.
+Subsequent writes on the live channel can proceed.

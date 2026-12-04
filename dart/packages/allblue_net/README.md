@@ -89,3 +89,8 @@ The existing `ALLBlueNet.open(TcpEndpoint(...))` and `ALLBlue.open(...)` paths s
 Open a `UdpEndpoint(remoteHost: host, remotePort: port)` and subscribe to `channel.watchPackets()` before writing. Each `ALLBluePacket.data` contains one received datagram. The byte stream from `watch()` and buffered reads remain available independently.
 
 `ALLBlueNet.discover(options)` returns a Dart stream. Use `NetDiscoveryOptions` to supply probe bytes, DNS-SD service types or known TCP candidates. Call `device.toEndpoint()` to carry the discovered interface into the connection. For a device SoftAP, keep the `WifiHotspotSession` returned by `WifiHotspot.connect` alive until the socket closes. Flutter Android apps also need the [Android host plugin](https://pub.dev/packages/allblue_flutter).
+
+`final info = tcp.netInfo;` returns the connected socket's observed
+`localIp`, `localPort`, `remoteIp` and `remotePort` on native TCP and
+`DartTcpChannel`. This snapshot remains readable after close. Other channels
+and native assets predating the query return null.

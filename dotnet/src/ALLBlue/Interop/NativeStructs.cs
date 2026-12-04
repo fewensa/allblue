@@ -104,15 +104,14 @@ internal unsafe struct DeviceInfo
     internal nint* Services;
     internal nuint ServiceCount;
 
-    internal readonly ALLBlueDevice Copy()
+    internal readonly ALLBlueDevice Copy(Advertisement advertisement = default)
     {
         string[] services = new string[checked((int)ServiceCount)];
         for (int i = 0; i < services.Length; i++) services[i] = Marshal.PtrToStringUTF8(Services[i])!;
         string? serial = Marshal.PtrToStringUTF8(Serial);
         DeviceDetail detail = Transport switch
         {
-            Transport.Ble => new DeviceDetail.BleDetail(Rssi, Connectable != 0, services, Manufacturer == null ? [] :
-                [(Company, new ReadOnlySpan<byte>(Manufacturer, checked((int)ManufacturerLength)).ToArray())]),
+            Transport.Ble => advertisement.Copy(this, services),
             Transport.Classic => new DeviceDetail.ClassicDetail(Paired != 0, Rssi == 0 ? null : Rssi,
                 services.Where(s => Guid.TryParse(s, out _)).ToArray(),
                 services.Where(s => !Guid.TryParse(s, out _)).ToArray()),

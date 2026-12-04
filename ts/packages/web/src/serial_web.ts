@@ -1,5 +1,7 @@
+import { connectError } from "./open-attempt.js";
 import {
   DisconnectedError,
+  throwIfAborted,
   type ALLBlueDevice,
   type SerialEndpoint,
   type WriteMode,
@@ -169,7 +171,12 @@ export async function openWebSerial(
     flowControl: endpoint.flowControl === "rts-cts" ? "hardware" : "none",
   };
   try {
-    await raceAbort(signal, port.open(openOpts));
+    await port.open(openOpts);
+  } catch (error) {
+    throw connectError(error, "Failed to open Web Serial port");
+  }
+  try {
+    throwIfAborted(signal);
     const adapter = new WebSerialAdapter(port);
     return await WebALLBlueChannel.create(
       adapter,

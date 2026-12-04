@@ -22,7 +22,7 @@ val buildBridge by tasks.registering(Exec::class) {
     inputs.dir("src/main/native")
     inputs.dir("../../c/include")
     outputs.dir(destination)
-    commandLine("cmake", "--build", nativeDir.get().asFile, "--config", "Release", "--parallel", "4")
+    commandLine("cmake", "--build", nativeDir.get().asFile, "--config", "Release", "--parallel", System.getenv("CMAKE_BUILD_PARALLEL_LEVEL") ?: "4")
 }
 val prebuilt = providers.gradleProperty("allblueJniResourcesDir")
 if (prebuilt.isPresent) {

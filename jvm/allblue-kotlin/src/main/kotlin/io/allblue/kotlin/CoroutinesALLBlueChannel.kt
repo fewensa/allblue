@@ -4,7 +4,9 @@ import io.allblue.core.ALLBlueChannel
 import io.allblue.core.ALLBlueException
 import io.allblue.core.ALLBluePacket
 import io.allblue.core.ConnectionState
+import io.allblue.core.DisconnectReason
 import io.allblue.core.CustomFlowConfig
+import io.allblue.core.WriteReport
 import io.allblue.core.WriteMode
 import java.nio.ByteBuffer
 import java.time.Duration as JavaDuration
@@ -34,9 +36,19 @@ class CoroutinesALLBlueChannel(
     val state: ConnectionState
         get() = raw.state()
 
+    val disconnectReason: DisconnectReason?
+        get() = raw.disconnectReason()
+
     /** Effective maximum single-write packet size in bytes. */
     val maxPacketSize: Int
         get() = raw.maxPacketSize()
+
+    suspend fun writeReport(data: ByteArray, mode: WriteMode = WriteMode.DEFAULT,
+                            onSubmitted: (() -> Unit)? = null): WriteReport = withContext(dispatcher) {
+        raw.writeReport(data, mode, onSubmitted?.let { Runnable(it) })
+    }
+
+    fun cancelWrites() = raw.cancelWrites()
 
     /** Writes [data] using [mode]. */
     suspend fun write(data: ByteArray, mode: WriteMode = WriteMode.DEFAULT) {

@@ -1,12 +1,18 @@
 export 'package:allblue_core/allblue_core.dart'
     show
         ALLBlueChannel,
+        ChannelDisconnectReason,
+        DisconnectKind,
+        DisconnectReason,
+        ConnectionState,
         ALLBlueErrorCode,
         ALLBlueCancelledException,
         ALLBluePacketWatching,
         ALLBluePacket,
         ALLBlueDevice,
         NetEndpoint,
+        NetInfo,
+        ConnectedSocketInfo,
         NetProtocol,
         NetworkBinding,
         TcpKeepalive,

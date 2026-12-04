@@ -5,7 +5,8 @@ import 'package:allblue_core/allblue_core.dart';
 import 'package:allblue_usb/allblue_usb.dart';
 import 'package:test/test.dart';
 
-final class _FakeUsbDeviceAdapter implements UsbWebDeviceAdapter {
+final class _FakeUsbDeviceAdapter
+    implements UsbWebDeviceAdapter, DisconnectReasonSource {
   _FakeUsbDeviceAdapter({this.maxPacketSize = 16});
 
   @override
@@ -16,6 +17,8 @@ final class _FakeUsbDeviceAdapter implements UsbWebDeviceAdapter {
       StreamController<Uint8List>.broadcast();
   final StreamController<void> _disconnects =
       StreamController<void>.broadcast();
+  @override
+  DisconnectReason? disconnectReason;
   bool closed = false;
 
   void emitBulkIn(Uint8List bytes) => _bulkIn.add(bytes);
@@ -61,6 +64,28 @@ final class _FakeUsbHost implements UsbWebHostAdapter {
 }
 
 void main() {
+  test(
+      'device removal is visible in the first terminal event and survives close',
+      () async {
+    final adapter = _FakeUsbDeviceAdapter();
+    final host = _FakeUsbHost([], adapter);
+    addTearDown(host.close);
+    final driver = UsbWebDriver(wasm: UsbInMemoryWasmAbi(), host: host);
+    final channel = await driver.open(const UsbEndpoint(vid: 1, pid: 2));
+    expect(channel.disconnectReason, isNull);
+    final reason = channel
+        .watchState()
+        .where((s) => s == ConnectionState.disconnected)
+        .map((_) => channel.disconnectReason!.kind)
+        .first;
+    adapter.disconnectReason =
+        const DisconnectReason(DisconnectKind.deviceRemoved);
+    adapter._disconnects.add(null);
+    expect(await reason.timeout(const Duration(seconds: 2)),
+        DisconnectKind.deviceRemoved);
+    await channel.close();
+    expect(channel.disconnectReason!.kind, DisconnectKind.deviceRemoved);
+  });
   group('UsbWebDriver & UsbWasmChannel (WebUSB + 26 allblue_wasm_* exports)',
       () {
     test('supports Broadcast-Tee zero byte theft, bulk slicing & discovery',

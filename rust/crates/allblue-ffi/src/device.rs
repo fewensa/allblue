@@ -62,12 +62,18 @@ impl allblue_device_t {
                 item.rssi = b.rssi;
                 item.connectable = b.connectable.into();
                 // ABI v1 carries one manufacturer record in advertisement order.
-                if let Some((id, data)) = b.manufacturer_data.into_iter().next() {
-                    item.manufacturer_company_id = id;
+                if let Some((id, data)) = b.manufacturer_data.first() {
+                    item.manufacturer_company_id = *id;
                     item.manufacturer_data_len = data.len();
-                    item.manufacturer_data = owned_slice(data);
+                    item.manufacturer_data = owned_slice(data.clone());
                 }
-                metadata = Metadata::new(b.local_name, b.tx_power_level, b.service_data)?;
+                metadata = Metadata::new(
+                    b.local_name,
+                    b.address,
+                    b.manufacturer_data,
+                    b.tx_power_level,
+                    b.service_data,
+                )?;
                 b.service_uuids
             }
             DeviceDetail::Classic(c) => {

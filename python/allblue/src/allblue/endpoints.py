@@ -35,6 +35,13 @@ class ClassicEndpoint:
     ring_capacity: int = 0
     overflow_policy: OverflowPolicy = OverflowPolicy.DEFAULT
     read_buffer_capacity: int | None = None
+    rfcomm_channel: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.rfcomm_channel is not None and (
+            type(self.rfcomm_channel) is not int or not 1 <= self.rfcomm_channel <= 30
+        ):
+            raise ValueError("rfcomm_channel must be in the range 1 through 30")
 
 
 @dataclass(frozen=True)

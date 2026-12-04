@@ -62,8 +62,11 @@ jobject core_record(JNIEnv *env, const allblue_device_t *d) {
             return row;
         }
     }
-    return record(env, names, 4, fields, 8, d->manufacturer_data, d->manufacturer_data_len,
+    jobject result = record(env, names, 4, fields, 8, d->manufacturer_data, d->manufacturer_data_len,
                   d->service_uuids, d->service_uuids_len);
+    if (result && d->transport == ALLBLUE_TRANSPORT_BLE)
+        copy_advertisement(env, d, result);
+    return (*env)->ExceptionCheck(env) ? NULL : result;
 }
 
 jobject hid_record(JNIEnv *env, const allblue_hid_info_t *d) {

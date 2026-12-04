@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
 
 const here = dirname(fileURLToPath(import.meta.url));
+const published = process.argv.includes("--published");
 const repoRoot = resolve(here, "../..");
 const outDir = resolve(here, "build");
 mkdirSync(outDir, { recursive: true });
@@ -16,8 +17,8 @@ await esbuild.build({
   platform: "browser",
   target: ["es2022"],
   conditions: ["browser", "import", "default"],
-  nodePaths: [resolve(repoRoot, "ts/node_modules")],
-  alias: {
+  nodePaths: published ? [] : [resolve(repoRoot, "ts/node_modules")],
+  alias: published ? {} : {
     allbluex: resolve(repoRoot, "ts/packages/allblue/build/web/index.web.js"),
     "@allbluex/web": resolve(repoRoot, "ts/packages/web/build/esm/index.js"),
     "@allbluex/core": resolve(repoRoot, "ts/packages/core/build/index.js"),
@@ -25,7 +26,7 @@ await esbuild.build({
   },
 });
 
-const wasmCandidates = [
+const wasmCandidates = published ? [fileURLToPath(import.meta.resolve("@allbluex/web/allblue_wasm.wasm"))] : [
   resolve(repoRoot, "ts/packages/web/build/allblue_wasm.wasm"),
   resolve(repoRoot, "rust/target/wasm32-unknown-unknown/release-ffi/allblue_wasm.wasm"),
   resolve(repoRoot, "rust/target/wasm32-unknown-unknown/release/allblue_wasm.wasm"),

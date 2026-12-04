@@ -1,5 +1,6 @@
 import { InvalidArgumentError, IoError, TimeoutError, UnsupportedError, type ALLBlueChannel,
   type ALLBlueDevice as CoreDevice, type DeviceOptions as CoreOptions, type Endpoint as CoreEndpoint, type SignalOptions } from "@allbluex/core";
+import { discoveryState } from "./discovery-state.js";
 import { bleState } from "./ble-state.js";
 import { MiniAppBleChannel, type MiniAppBleEndpoint } from "./channel.js";
 import { devices, discover, scan } from "./discovery.js";
@@ -8,6 +9,7 @@ import { resolveProfile } from "./profile.js";
 import { router } from "./router.js";
 import { bounded, check } from "./wait.js";
 import { MiniAppTcpDriver, MiniAppUdpDriver } from "./net-sockets.js";
+import { interfaces } from "./interfaces.js";
 import { discoverNet } from "./net-discovery.js";
 import type { ALLBlueDevice, DeviceOptions, Endpoint, NetDevice, NetDeviceOptions, TcpEndpoint, UdpEndpoint } from "./net-types.js";
 
@@ -87,7 +89,9 @@ function namespace(config: () => MiniAppConfig) {
     return options?.transport === "net" ? discoverNet(api, { ...options, transport: "net" }) : discover(api, settings, options);
   }
   return {
+    net: { interfaces: () => interfaces(host(config())) },
     ble: bleState(config),
+    ...discoveryState(config),
     open: open,
     devices: async (options?: CoreOptions) => devices(host(config()), options),
     discover: find,

@@ -95,6 +95,10 @@ Future<int> runOpenBle(
 Future<int> runOpenClassic(ClassicEndpoint endpoint) async {
   final deviceId = endpoint.deviceId;
   final sppUuid = endpoint.sppUuid;
+  final channel = endpoint.rfcommChannel;
+  if (channel != null && (channel < 1 || channel > 30)) {
+    throw RangeError.range(channel, 1, 30, 'rfcommChannel');
+  }
   final mfiProtocol = endpoint.mfiProtocol;
   final overflow = endpoint.overflowPolicy.index;
   final secure = endpoint.secure ? 1 : 0;
@@ -120,6 +124,7 @@ Future<int> runOpenClassic(ClassicEndpoint endpoint) async {
         ..structSize = sizeOf<AllblueClassicOpenOpts>()
         ..deviceId = allocStr(deviceId)
         ..sppUuid = allocStr(sppUuid)
+        ..rfcommChannel = channel ?? 0
         ..mfiProtocol = allocStr(mfiProtocol)
         ..overflowPolicy = overflow
         ..secure = secure

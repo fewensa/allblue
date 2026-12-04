@@ -56,6 +56,21 @@ dart pub add allblue_classic
 
 ## Quick Start
 
+### Selecting an RFCOMM server channel
+
+On Linux, Windows, and macOS, pass a known server channel from 1 through 30 to bypass service discovery:
+
+```dart
+final ch = await ALLBlue.open(ClassicEndpoint(deviceId: peerId, rfcommChannel: 17));
+try {
+  await ch.write(payload);
+} finally {
+  await ch.close();
+}
+```
+
+Omit `rfcommChannel` to discover the channel by service UUID. A custom UUID or an MFi protocol string conflicts with an explicit channel. Android's public RFCOMM socket API selects a UUID. On iOS, ExternalAccessory opens a protocol declared by the application. An explicit channel on either platform returns unsupported. Web and MiniApp have no Classic backend.
+
 ### 1. Enumerate Paired Classic / MFi Devices & Open an RFCOMM Channel
 
 ```dart
