@@ -105,6 +105,10 @@ int main() {
 #ifndef __ANDROID__
     auto process = ProcessNetworkBinding::acquire_nothrow(NetworkBinding{});
     assert(!process.ok() && process.error().status == Status::Unsupported);
+    WifiHotspotConfig station;
+    station.ssid = "Station";
+    auto joined = ProcessNetworkBinding::acquire_nothrow(station, true);
+    assert(!joined.ok() && joined.error().status == Status::Unsupported);
 #endif
     peer_init();
     virtual_network_fixture();
