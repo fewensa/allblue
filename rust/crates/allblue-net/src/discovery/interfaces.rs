@@ -3,17 +3,32 @@ use crate::NetworkBinding;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 
+/// Link technology reported by the host. Unknown when identity is unavailable.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(i32)]
+pub enum InterfaceKind {
+    Unknown,
+    Wifi,
+    Ethernet,
+    Cellular,
+    Loopback,
+    Tunnel,
+}
+
 #[derive(Clone, Debug)]
 pub struct Interface {
     pub binding: NetworkBinding,
+    pub kind: InterfaceKind,
     pub prefix_len: u8,
     pub broadcast: Option<Ipv4Addr>,
     pub gateway: Option<IpAddr>,
 }
 impl Interface {
     pub(crate) fn matches(&self, b: &NetworkBinding) -> bool {
-        b.interface_index
-            .is_none_or(|i| self.binding.interface_index == Some(i))
+        b.android_network_handle
+            .is_none_or(|h| self.binding.android_network_handle == Some(h))
+            && b.interface_index
+                .is_none_or(|i| self.binding.interface_index == Some(i))
             && b.interface_name
                 .as_ref()
                 .is_none_or(|s| self.binding.interface_name.as_ref() == Some(s))

@@ -14,6 +14,22 @@
 
 ---
 
+## Bounded WebHID open
+
+```dart
+final handle = await ALLBlueHidDevice.open(info, retry: const HidOpenRetry(
+  maxAttempts: 2, delay: Duration(milliseconds: 300), timeout: Duration(seconds: 8),
+));
+try {
+  // Read or write reports on handle.
+} finally {
+  await handle.close();
+}
+```
+
+The same options apply to `openPath`. Supply a `HidOpenCancelToken` to cancel
+a pending acquisition. The default makes one attempt on the selected device.
+
 ## WebHID discovery activity
 
 ```dart

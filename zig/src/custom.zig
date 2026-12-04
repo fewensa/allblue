@@ -77,12 +77,36 @@ pub const Driver = struct {
 };
 
 pub const Endpoint = struct {
+    open_options: @import("open_options.zig").OpenOptions = .{},
     driver: Driver,
     ownership: Ownership = .borrowed,
     ring_capacity: usize = 0,
     write_mode: WriteMode = .default,
 
     pub fn open(self: Endpoint, out: *?*c.allblue_channel_t) i32 {
+        const opts = self.open_options;
+        if (opts.retry != null and opts.control != null) return c.ALLBLUE_ERR_INVALID_ARG;
+        var owned: ?*c.allblue_open_control_t = null;
+        if (opts.control == null) {
+            const status = @import("open_options.zig").createControl(opts.retry, &owned);
+            if (status != c.ALLBLUE_OK) return status;
+        }
+        defer if (owned) |raw| c.allblue_open_control_free(raw);
+        const control = if (opts.control) |borrowed| borrowed.raw else owned.?;
+        var remaining: u32 = undefined;
+        const before = c.allblue_open_control_remaining(control, &remaining);
+        if (before != c.ALLBLUE_OK) return before;
+        const status = self.attach(out);
+        if (status != c.ALLBLUE_OK) return status;
+        const after = c.allblue_open_control_remaining(control, &remaining);
+        if (after != c.ALLBLUE_OK) {
+            c.allblue_channel_free(out.*);
+            out.* = null;
+        }
+        return after;
+    }
+
+    fn attach(self: Endpoint, out: *?*c.allblue_channel_t) i32 {
         const bridge = heap.create(Bridge) catch return c.ALLBLUE_ERR_INTERNAL;
         bridge.* = .{ .driver = self.driver };
         defer bridge.release();

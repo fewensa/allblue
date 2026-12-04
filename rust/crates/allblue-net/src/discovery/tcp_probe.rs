@@ -17,7 +17,6 @@ pub(super) fn start(
     candidates: Vec<(String, u16)>,
     links: Vec<Interface>,
     scan: Arc<Scan>,
-    finite: bool,
 ) -> io::Result<()> {
     let count = candidates.len();
     let candidates = Arc::new(candidates);
@@ -63,8 +62,8 @@ pub(super) fn start(
                         }
                     }
                 }
-                if finite && remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
-                    scan.complete();
+                if remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
+                    scan.source_done();
                 }
             }),
         )?;
