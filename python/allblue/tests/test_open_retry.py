@@ -1,4 +1,6 @@
 import asyncio
+import os
+import sys
 import socket
 from threading import Timer
 
@@ -91,3 +93,14 @@ def test_sync_retry_reopens_a_refused_target():
         finally:
             opener.cancel()
             opener.join()
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Uses the Linux serial path permission check")
+@pytest.mark.parametrize("interactive", [False, True])
+def test_denied_serial_access_ends_the_open(tmp_path, interactive):
+    target = tmp_path / "denied"
+    target.touch(mode=0)
+    if os.access(target, os.R_OK | os.W_OK):
+        pytest.skip("This identity can bypass the file's permission bits")
+    with pytest.raises(ab.PermissionError, match="Access denied"):
+        ab.open(ab.SerialEndpoint(path=str(target)), interactive=interactive,
+                retry=ab.OpenRetry(4, 1, 0.1))
