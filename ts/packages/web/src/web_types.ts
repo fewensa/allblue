@@ -13,6 +13,7 @@ import {
 } from "@allbluex/core";
 
 export interface WebBluetoothCharacteristicProperties {
+  readonly read?: boolean;
   readonly write?: boolean;
   readonly writeWithoutResponse?: boolean;
   readonly notify?: boolean;
@@ -23,6 +24,7 @@ export interface WebBluetoothCharacteristic {
   readonly uuid: string;
   readonly value?: DataView | null;
   readonly properties?: WebBluetoothCharacteristicProperties;
+  readValue?(): Promise<DataView>;
   startNotifications(): Promise<WebBluetoothCharacteristic>;
   stopNotifications(): Promise<WebBluetoothCharacteristic>;
   writeValueWithResponse?(value: BufferSource): Promise<void>;

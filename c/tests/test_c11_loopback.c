@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdatomic.h>
 #include <time.h>
+#include "custom_gatt.h"
 
 static void watch(const uint8_t *bytes, size_t n, void *ctx) {
     assert(bytes != NULL);
@@ -27,7 +28,41 @@ static void discovery(void) {
     allblue_discover_watcher_close(watcher);
 }
 
+static void increment(void *ctx) { ++*(int *)ctx; }
+
+static void external_driver(int32_t ownership, int fail_attach) {
+    struct loopback_driver d = {0};
+    d.fail_attach = fail_attach;
+    allblue_custom_driver_v2_t table = external_table(&d, ALLBLUE_DRIVER_DATAGRAM);
+    allblue_channel_t *ch = NULL;
+    assert(allblue_open_custom_v2(&table, -1, 0, ALLBLUE_WRITE_DEFAULT, &ch) == ALLBLUE_ERR_INVALID_ARG);
+    assert(!d.sink && !d.destroyed && !d.closed && !d.detached);
+    allblue_status_t status = allblue_open_custom_v2(&table, ownership, 0, ALLBLUE_WRITE_DEFAULT, &ch);
+    if (fail_attach) {
+        assert(status == ALLBLUE_ERR_IO && ch == NULL);
+    } else {
+        assert(status == ALLBLUE_OK && ch);
+        int submitted = 0;
+        allblue_write_report_t report = {0};
+        report.struct_size = sizeof(report);
+        uint8_t data[65] = {1, 2};
+        assert(allblue_channel_write_report_v2(ch, data, 65, ALLBLUE_WRITE_DEFAULT, increment, &submitted, &report) == ALLBLUE_OK);
+        assert(report.status == ALLBLUE_ERR_PACKET_TOO_BIG && !submitted && d.writes == 0);
+        assert(allblue_channel_write_report_v2(ch, data, 2, ALLBLUE_WRITE_DEFAULT, increment, &submitted, &report) == ALLBLUE_OK);
+        assert(report.status == ALLBLUE_OK && report.confirmed_bytes == 2 && submitted == 1);
+        uint8_t recv[2];
+        assert(allblue_channel_read_exact(ch, recv, 2, 1000) == ALLBLUE_OK && memcmp(data, recv, 2) == 0);
+        assert(allblue_custom_sink_disconnect(d.sink, ALLBLUE_DISCONNECT_PEER_CLOSED) == ALLBLUE_OK);
+        assert(allblue_channel_close(ch) == ALLBLUE_OK);
+        int32_t kind;
+        assert(allblue_channel_disconnect_reason(ch, &kind) == ALLBLUE_OK && kind == ALLBLUE_DISCONNECT_PEER_CLOSED);
+        allblue_channel_free(ch);
+    }
+    assert(d.detached == 1 && d.closed == (size_t)(ownership == ALLBLUE_DRIVER_TRANSFERRED) && d.destroyed == 1);
+}
+
 int main(void) {
+    custom_gatt();
     struct loopback_driver d = {0};
     allblue_custom_driver_vtable_t table = loopback_table(&d);
     allblue_channel_t *ch = NULL;
@@ -71,6 +106,10 @@ int main(void) {
     assert(allblue_channel_disconnect_reason(ch, &kind) == ALLBLUE_OK && kind == ALLBLUE_DISCONNECT_DEVICE_REMOVED);
     allblue_channel_free(ch);
     assert(d.destroyed == 1);
+    for (int fail = 0; fail < 2; ++fail) {
+        external_driver(ALLBLUE_DRIVER_BORROWED, fail);
+        external_driver(ALLBLUE_DRIVER_TRANSFERRED, fail);
+    }
     discovery();
     return 0;
 }

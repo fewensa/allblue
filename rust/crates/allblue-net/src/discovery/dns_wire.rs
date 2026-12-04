@@ -127,22 +127,7 @@ pub(super) fn records(data: &[u8]) -> Option<Vec<Record>> {
             (1, AAAA) if len == 16 => Some(Value::Address(
                 Ipv6Addr::from(<[u8; 16]>::try_from(bytes).ok()?).into(),
             )),
-            (1, TXT) => {
-                let mut rest = bytes;
-                let mut pairs = Vec::new();
-                while let Some((&len, tail)) = rest.split_first() {
-                    let part = tail.get(..usize::from(len))?;
-                    let sep = part.iter().position(|b| *b == b'=').unwrap_or(part.len());
-                    if sep > 0 {
-                        pairs.push((
-                            std::str::from_utf8(&part[..sep]).ok()?.to_owned(),
-                            part.get(sep + 1..).unwrap_or_default().to_vec(),
-                        ))
-                    }
-                    rest = &tail[usize::from(len)..];
-                }
-                Some(Value::Text(pairs))
-            }
+            (1, TXT) => Some(Value::Text(crate::discovery::txt::parse(bytes)?)),
             _ => None,
         };
         pos = end;

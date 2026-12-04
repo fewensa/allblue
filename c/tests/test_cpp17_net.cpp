@@ -87,6 +87,10 @@ static void discover_candidate() {
 }
 
 int main() {
+#ifndef __ANDROID__
+    auto process = ProcessNetworkBinding::acquire_nothrow(NetworkBinding{});
+    assert(!process.ok() && process.error().status == Status::Unsupported);
+#endif
     peer_init();
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);

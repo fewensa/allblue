@@ -20,6 +20,8 @@ export async function openBle(config: MiniAppConfig, ep: Endpoint | MiniAppBleEn
       ep.writeStallTimeoutMs < 0 || ep.writeStallTimeoutMs > 2147483647)) {
     throw new InvalidArgumentError("Invalid writeStallTimeoutMs");
   }
+  if (ep.interChunkDelayMs !== undefined && (!Number.isSafeInteger(ep.interChunkDelayMs) ||
+      ep.interChunkDelayMs < 0 || ep.interChunkDelayMs > 2147483647)) throw new InvalidArgumentError("Invalid interChunkDelayMs");
   const perAttempt = ep.connectTimeoutMs ?? 15000;
   if (!Number.isSafeInteger(perAttempt) || perAttempt <= 0 || perAttempt > 0x7fffffff) {
     throw new InvalidArgumentError("Invalid BLE connect timeout");

@@ -72,6 +72,7 @@ pub fn register(env: &Env) -> Result<()> {
             ],
         )
         .map_err(err)?;
+    crate::process_binding::android::register(env)?;
     NET.install(
         env,
         c"io/allblue/android/ALLBlueNetBridge",

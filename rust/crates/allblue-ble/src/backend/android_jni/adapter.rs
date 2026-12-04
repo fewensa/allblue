@@ -69,6 +69,10 @@ impl Drop for AndroidBleConnection {
 }
 
 impl BleBackend for AndroidJniBackend {
+    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+        native::adapter_state()
+    }
+
     fn devices(&self) -> Result<Vec<Advertisement>> {
         native::get_connected_devices()
     }
@@ -176,6 +180,15 @@ impl BleConnection for AndroidBleConnection {
             }
         }
         result
+    }
+
+    fn observed_limits(&self) -> (Option<usize>, Option<usize>) {
+        let mtu = self.state.observed_mtu.load(Ordering::Acquire);
+        ((mtu > 0).then_some(mtu), None)
+    }
+
+    fn supports_mtu_updates(&self) -> bool {
+        true
     }
 
     fn negotiated_mtu(&self) -> usize {

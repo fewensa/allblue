@@ -1,2 +1,2 @@
 export * from "@allbluex/core";
-export { ALLBlue, NodeALLBlueChannel, WifiHotspot, openCustomLoopback } from "@allbluex/node";
+export { ALLBlue, ProcessNetworkBinding, NodeALLBlueChannel, WifiHotspot, openCustomLoopback } from "@allbluex/node";
