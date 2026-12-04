@@ -63,12 +63,16 @@ napi_value cancel_open(napi_env env, napi_callback_info info) {
     if (t) t->cancel(t->control);
     return NULL;
 }
+int retain_open_control(napi_env env, napi_value token, napi_ref *ref, const allblue_open_control_t **control) {
+    OpenToken *t = token_arg(env, token);
+    if (!t || napi_create_reference(env, token, 1, ref) != napi_ok) return 0;
+    *control = t->control;
+    return 1;
+}
 int prepare_open_control(napi_env env, Job *j, napi_value endpoint) {
     napi_value token = property(env, endpoint, "openControl");
     if (!token) return 1;
-    OpenToken *t = token_arg(env, token);
-    if (!t || napi_create_reference(env, token, 1, &j->open_token) != napi_ok) return 0;
-    j->open_control = t->control;
+    if (!retain_open_control(env, token, &j->open_token, &j->open_control)) return 0;
     napi_value interactive = property(env, endpoint, "interactive");
     return !interactive || napi_get_value_bool(env, interactive, &j->interactive) == napi_ok;
 }

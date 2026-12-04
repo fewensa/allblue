@@ -4,8 +4,10 @@ use crate::abi::*;
 use crate::boundary::{invalid, output, status, versioned};
 use crate::channel::ChannelHandle;
 use allblue_core::{
-    ALLBlueDevice, DiscoveryBackend, DiscoverySink, Error, ErrorCode, Result, Transport,
+    ALLBlueDevice, DiscoveryBackend, DiscoverySink, Error, ErrorCode, OpenControl, Result,
+    Transport,
 };
+pub(crate) use open_control::{allblue_open_control_t, clone_control};
 use std::sync::Arc;
 
 fn unsupported() -> Error {
@@ -157,24 +159,27 @@ impl DiscoveryBackend for Sessions {
 static SCANS: std::sync::LazyLock<allblue_core::DiscoverySessions> =
     std::sync::LazyLock::new(Default::default);
 
-pub(crate) fn start(
-    t: Transport,
-    sink: Arc<dyn DiscoverySink>,
-) -> Result<Box<dyn DiscoveryBackend>> {
-    start_with_access(t, sink, false)
-}
-
 pub(crate) fn start_with_access(
     t: Transport,
     sink: Arc<dyn DiscoverySink>,
     interactive: bool,
 ) -> Result<Box<dyn DiscoveryBackend>> {
+    start_with_access_control(t, sink, interactive, &OpenControl::new(None)?)
+}
+
+pub(crate) fn start_with_access_control(
+    t: Transport,
+    sink: Arc<dyn DiscoverySink>,
+    interactive: bool,
+    control: &OpenControl,
+) -> Result<Box<dyn DiscoveryBackend>> {
+    control.remaining()?;
     let mut sessions = Sessions(Vec::new());
     if let Err(e) = visit(t, |transport, h| {
         let state = allblue_sdk::ALLBlue::access_with_control(
             allblue_sdk::AccessRequest::discover(transport),
             interactive,
-            &allblue_core::OpenControl::new(None)?,
+            control,
         )?
         .status;
         if t == Transport::All
@@ -184,6 +189,7 @@ pub(crate) fn start_with_access(
             return Err(unsupported());
         }
         state.require(interactive)?;
+        control.remaining()?;
         let destination: Arc<dyn DiscoverySink> = if t == Transport::All {
             Arc::new(TransportSink {
                 transport,
@@ -196,7 +202,9 @@ pub(crate) fn start_with_access(
             .0
             .push(SCANS.subscribe(transport, true, destination, h.start)?);
         Ok(())
-    }) {
+    })
+    .and_then(|()| control.remaining().map(|_| ()))
+    {
         sessions.stop();
         return Err(e);
     }

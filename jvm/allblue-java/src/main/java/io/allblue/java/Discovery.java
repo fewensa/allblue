@@ -10,6 +10,11 @@ import java.util.function.Supplier;
 final class Discovery {
     static <T> WatchSubscription start(Supplier<T> next, Runnable release,
             Consumer<T> listener, Runnable complete, Consumer<Throwable> error) {
+        return start(next, release, listener, complete, error, () -> {});
+    }
+
+    static <T> WatchSubscription start(Supplier<T> next, Runnable release,
+            Consumer<T> listener, Runnable complete, Consumer<Throwable> error, Runnable cancelStart) {
         CountDownLatch cancelled = new CountDownLatch(1);
         CountDownLatch finished = new CountDownLatch(1);
         Thread worker = new Thread(() -> {
@@ -20,15 +25,15 @@ final class Discovery {
                         T event;
                         try { event = next.get(); }
                         catch (ALLBlueException.Disconnected end) { break; }
-                        if (event != null) listener.accept(event);
-                        else cancelled.await(25, TimeUnit.MILLISECONDS);
+                        if (event == null) cancelled.await(25, TimeUnit.MILLISECONDS);
+                        else if (cancelled.getCount() != 0) listener.accept(event);
                     }
                 } catch (Throwable ex) {
                     failure = ex;
                 } finally {
                     release.run();
                 }
-                if (failure == null) complete.run();
+                if (failure == null || (cancelled.getCount() == 0 && failure instanceof ALLBlueException.Cancelled)) complete.run();
                 else error.accept(failure);
             } finally { finished.countDown(); }
         }, "allblue-discovery");
@@ -36,6 +41,7 @@ final class Discovery {
         worker.start();
         return () -> {
             cancelled.countDown();
+            cancelStart.run();
             if (Thread.currentThread() == worker) return;
             boolean interrupted = false;
             while (true) {
