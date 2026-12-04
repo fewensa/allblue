@@ -5,12 +5,13 @@ export 'src/allblue_api.dart';
 export 'src/ble_channel.dart';
 export 'src/channel.dart';
 export 'src/connection_state.dart';
+export 'src/custom_driver.dart';
 export 'src/device.dart';
 export 'src/endpoint.dart';
 export 'src/exception.dart';
 export 'src/net.dart';
 export 'src/net_info.dart';
-export 'src/open_retry.dart' show OpenRetry, OpenCancelToken, HostOpenScope;
+export 'src/open_retry.dart' show OpenRetry, OpenCancelToken, HostOpenScope, TransientOpenFailure;
 export 'src/options.dart';
 export 'src/platform/ble_state_stub.dart'
     if (dart.library.ffi) 'src/native/ble_observer.dart'

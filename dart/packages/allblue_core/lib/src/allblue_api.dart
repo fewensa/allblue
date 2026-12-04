@@ -1,4 +1,5 @@
 import 'channel.dart';
+import 'custom_channel.dart';
 import 'device.dart';
 import 'endpoint.dart';
 import 'exception.dart';
@@ -31,9 +32,11 @@ abstract final class ALLBlue {
     OpenRetry? retry,
     OpenCancelToken? cancelToken,
   }) {
-    final runtime = _runtime;
-    if (retry == null && cancelToken == null) return runtime.open(endpoint);
-    return HostOpenScope.run(retry, cancelToken, () => runtime.open(endpoint));
+    Future<ALLBlueChannel> openSelected() => endpoint is CustomEndpoint
+        ? openCustomDriver(endpoint)
+        : _runtime.open(endpoint);
+    if (retry == null && cancelToken == null) return openSelected();
+    return HostOpenScope.run(retry, cancelToken, openSelected);
   }
 
   /// Returns an immediate snapshot of discovered devices across [transport].

@@ -1,4 +1,5 @@
 import '../channel.dart';
+import '../custom_channel.dart';
 import '../device.dart';
 import '../endpoint.dart';
 import '../runtime.dart';
@@ -27,9 +28,11 @@ final class NativeALLBlueRuntime implements ALLBlueRuntime, DiscoveryStateRuntim
   @override
   Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) async {
     // Ensure ABI handshake succeeds on the caller isolate before spawning work.
-    AllblueNativeLibrary.instance;
+    if (endpoint is! CustomEndpoint) AllblueNativeLibrary.instance;
 
     switch (endpoint) {
+      case CustomEndpoint():
+        return openCustomDriver(endpoint);
       case NetEndpoint():
         return FfiALLBlueChannel.fromAddress(await openNet(endpoint),
             tcp: endpoint is TcpEndpoint);
