@@ -29,3 +29,15 @@ records through their public bindings. The fixture supplies the same attachment
 ID, device name and interface descriptors across attach, permission grant and
 detach. Serial appears after grant. Android host state transitions are exercised
 by `UsbAttachmentTest` under `platforms/android`.
+
+Run `tests/usb-identity/run.sh c access` for the common C Access operations.
+The hosted grant fixture starts with two ungranted attachments. It exercises
+silent status, denied and timed-out requests, explicit preparation followed by
+noninteractive open, interactive open, the target-specific data receipt and
+stale-target failure. The separate native C probe links the unmodified shared
+library and uses a harmless Linux file descriptor to verify owned prepared
+results and descriptor cleanup on cancellation and invalid-device open.
+
+The Rust sync/async test above also exercises actual Access dispatch over the
+mock USB bus, checking that prepared and interactive opens preserve the
+chosen interface and reject a retained target after unplug.

@@ -1,4 +1,4 @@
-use super::{broadcast, Interface};
+use super::{broadcast, Interface, InterfaceKind};
 use crate::NetworkBinding;
 use std::{
     ffi::CStr,
@@ -33,6 +33,7 @@ pub fn active() -> io::Result<Vec<Interface>> {
         return Err(io::Error::last_os_error());
     }
     let mut out = Vec::new();
+    let mut kinds = std::collections::BTreeMap::new();
     let mut next = first;
     // SAFETY: all pointers used here belong to the list until freeifaddrs.
     unsafe {
@@ -51,6 +52,13 @@ pub fn active() -> io::Result<Vec<Interface>> {
             } as u8;
             let name = CStr::from_ptr(i.ifa_name);
             out.push(Interface {
+                kind: *kinds.entry(name.to_owned()).or_insert_with(|| {
+                    if i.ifa_flags & libc::IFF_LOOPBACK as u32 != 0 {
+                        InterfaceKind::Loopback
+                    } else {
+                        super::super::interface_kind::observe(name)
+                    }
+                }),
                 binding: NetworkBinding {
                     interface_name: Some(name.to_string_lossy().into_owned()),
                     interface_index: Some(libc::if_nametoindex(i.ifa_name)),

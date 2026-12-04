@@ -102,6 +102,7 @@ pub(super) unsafe fn discovery(o: allblue_net_discovery_options_t) -> Result<Net
     // SAFETY: caller supplies immutable arrays and strings for this invocation; copy before returning.
     unsafe {
         let mut cfg = NetDiscoveryConfig {
+            stop_udp_on_first_match: o.stop_udp_on_first_match != 0,
             deduplicate_responses: o.repeat_responses == 0,
             bind: binding(o.bind)?,
             mdns_destination: text(o.mdns_destination)?
@@ -115,18 +116,30 @@ pub(super) unsafe fn discovery(o: allblue_net_discovery_options_t) -> Result<Net
         for c in array(o.tcp_candidates, o.tcp_candidate_count)? {
             cfg.tcp_candidates.push((required(c.host)?, c.port))
         }
-        for p in array(o.udp_probes, o.udp_probe_count)? {
+        let schedules = if o.udp_schedules.is_null() {
+            &[][..]
+        } else {
+            array(o.udp_schedules, o.udp_probe_count)?
+        };
+        for (index, p) in array(o.udp_probes, o.udp_probe_count)?.iter().enumerate() {
+            let schedule = schedules.get(index).copied().unwrap_or_default();
             let target = match p.target {
                 0 => UdpProbeTarget::SubnetBroadcast,
                 1 => UdpProbeTarget::GlobalBroadcast,
                 2 => UdpProbeTarget::Multicast(required(p.host)?),
                 3 => UdpProbeTarget::Unicast(required(p.host)?),
+                4 => UdpProbeTarget::DirectedBroadcast(required(p.host)?),
+                5 => UdpProbeTarget::HostSweep {
+                    cidr: required(p.host)?,
+                    max_hosts: schedule.max_hosts,
+                },
                 _ => return Err(invalid("Unknown UDP probe target")),
             };
             cfg.udp_probes.push(UdpProbeSpec {
                 target,
                 port: p.port,
                 response_port: (p.response_port != 0).then_some(p.response_port),
+                start_after: Duration::from_millis(schedule.start_after_ms.into()),
                 interval: Duration::from_millis(p.interval_ms.into()),
                 payload: input(p.payload, p.payload_len)?.to_vec(),
             });

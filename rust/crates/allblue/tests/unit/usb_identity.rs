@@ -47,6 +47,32 @@ fn public_usb_selector_survives_open_and_detach() -> Result<()> {
                 .iter()
                 .find(|r| r.id == id)
                 .ok_or_else(|| crate::Error::new(ErrorCode::NotFound, "fixture missing"))?;
+            // The public access/controlled-open path must retain the interface
+            // chosen from discovery even when both devices have the same serial.
+            let target = selected.to_endpoint()?;
+            assert_eq!(
+                ALLBlue::access_status(crate::AccessRequest::open(target))?.status,
+                crate::AccessStatus::Ready
+            );
+            let prepared =
+                ALLBlue::request_access(crate::AccessRequest::open(selected.to_endpoint()?))?;
+            assert_eq!(prepared.status, crate::AccessStatus::Ready);
+            let ep = prepared.endpoint.ok_or_else(|| {
+                crate::Error::new(ErrorCode::Internal, "Missing prepared USB target")
+            })?;
+            let crate::Endpoint::Usb(ref usb) = ep else {
+                return Err(crate::Error::new(
+                    ErrorCode::Internal,
+                    "Wrong prepared transport",
+                ));
+            };
+            assert_eq!(usb.device_id.as_deref(), Some(id));
+            let prepared_channel = ALLBlue::open_with_options(ep, crate::OpenOptions::default())?;
+            BUS.push(id, b"P")?;
+            let mut receipt = [0];
+            prepared_channel.read_exact(&mut receipt, timeout)?;
+            assert_eq!(receipt, *b"P");
+            prepared_channel.close()?;
             let ch = ALLBlue::open(selected.to_endpoint()?)?;
             let mut receipt = [0];
             BUS.push(id, b"R")?;
@@ -56,6 +82,21 @@ fn public_usb_selector_survives_open_and_detach() -> Result<()> {
             ch.close()?;
             #[cfg(feature = "async")]
             futures_lite::future::block_on(async {
+                let outcome = ALLBlue::request_access_async(crate::AccessRequest::open(
+                    selected.to_endpoint()?,
+                ))
+                .await?;
+                assert_eq!(outcome.status, crate::AccessStatus::Ready);
+                let options = crate::OpenOptions {
+                    interactive: true,
+                    ..Default::default()
+                };
+                let combined =
+                    ALLBlue::open_with_options_async(selected.to_endpoint()?, options).await?;
+                BUS.push(id, b"I")?;
+                combined.read_exact(&mut receipt, timeout).await?;
+                assert_eq!(receipt, *b"I");
+                combined.close().await?;
                 let ch = ALLBlue::open_async(selected.to_endpoint()?).await?;
                 BUS.push(id, b"A")?;
                 ch.read_exact(&mut receipt, timeout).await?;
@@ -65,6 +106,10 @@ fn public_usb_selector_survives_open_and_detach() -> Result<()> {
             })?;
             let retained = selected.to_endpoint()?;
             BUS.unplug(id)?;
+            assert_eq!(
+                ALLBlue::access_status(crate::AccessRequest::open(selected.to_endpoint()?))?.status,
+                crate::AccessStatus::Unavailable
+            );
             assert_eq!(
                 ALLBlue::open(retained).err().map(|e| e.code()),
                 Some(ErrorCode::NotFound)

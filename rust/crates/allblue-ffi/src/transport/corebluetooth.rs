@@ -76,7 +76,15 @@ pub unsafe extern "C" fn allblue_corebluetooth_discover_with_manager(
                         }
                     }),
                 )?;
-                output(out, Box::into_raw(Box::new(Discoverer { calls, backend })))
+                output(
+                    out,
+                    Box::into_raw(Box::new(Discoverer {
+                        calls,
+                        backend,
+                        #[cfg(feature = "net")]
+                        udp_match: None,
+                    })),
+                )
             }
             #[cfg(not(feature = "ble"))]
             {

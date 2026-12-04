@@ -1,5 +1,6 @@
-import { throwIfAborted, netDevice, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
+import { throwIfAborted, netDevice, type AccessOptions, type BleEndpoint, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
+import { ble, NodeBleChannel } from "./ble.js";
 import { NodeALLBlueChannel } from "./channel.js";
 import { nativeEndpoint, type NativeEndpoint } from "./endpoint.js";
 import { stream } from "./stream.js";
@@ -17,14 +18,19 @@ export async function openCustomLoopback() {
   await load();
   return new NodeALLBlueChannel(await nativeCall(() => addon().run(Op.Loopback, null, null, 0)));
 }
-export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint> = {
-  open(endpoint, { signal } = {}) {
-    return abortable(signal, async () => {
-      await load();
-      throwIfAborted(signal);
-      return new NodeALLBlueChannel(await nativeCall(() => addon().run(Op.Open, null, nativeEndpoint(endpoint), 0)));
-    }, undefined, ch => ch.close());
-  },
+function open(endpoint: BleEndpoint, options?: AccessOptions): Promise<NodeBleChannel>;
+function open(endpoint: NativeEndpoint, options?: AccessOptions): Promise<NodeALLBlueChannel>;
+function open(endpoint: NativeEndpoint, { signal }: AccessOptions = {}) {
+  return abortable(signal, async () => {
+    await load();
+    throwIfAborted(signal);
+    const handle = await nativeCall(() => addon().run(Op.Open, null, nativeEndpoint(endpoint), 0));
+    return endpoint.transport === "ble" ? new NodeBleChannel(handle) : new NodeALLBlueChannel(handle);
+  }, undefined, ch => ch.close());
+}
+export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>, "open"> & { open: typeof open; ble: typeof ble } = {
+  ble,
+  open,
   devices({ transport = "all", filter, signal } = {}) {
     return abortable(signal, async () => {
       await load();
