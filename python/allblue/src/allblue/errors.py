@@ -1,6 +1,6 @@
 import asyncio
 import builtins
-from typing import Awaitable, TypeVar
+from typing import Awaitable, Callable, TypeVar
 from enum import IntEnum
 
 from ._cdefs import ffi
@@ -43,6 +43,18 @@ async def cancellable(operation: Awaitable[T]) -> T:
         raise
     except asyncio.CancelledError as exc:
         raise ALLBlueCancelledError(*exc.args) from exc
+
+
+async def _start_cancellable(start: Callable[[], T], close: Callable[[T], None]) -> T:
+    task = asyncio.create_task(asyncio.to_thread(start))
+    try:
+        return await cancellable(asyncio.shield(task))
+    except asyncio.CancelledError:
+        def discard(done: asyncio.Task[T]) -> None:
+            if not done.cancelled() and done.exception() is None:
+                close(done.result())
+        task.add_done_callback(discard)
+        raise
 
 
 class InvalidArgError(ALLBlueError, ValueError):

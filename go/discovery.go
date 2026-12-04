@@ -78,9 +78,23 @@ func Devices(t Transport, filter func(ALLBlueDevice) bool) ([]ALLBlueDevice, err
 	return out, nil
 }
 
+// DiscoverOptions permits the host to request access for a user-initiated scan.
+type DiscoverOptions struct {
+	Interactive bool
+}
+
 func Discover(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool) (<-chan ALLBlueDevice, error) {
+	return DiscoverWithOptions(ctx, t, filter, DiscoverOptions{})
+}
+
+func DiscoverWithOptions(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool, options DiscoverOptions) (<-chan ALLBlueDevice, error) {
 	return lifetime.Discover(ctx, filter, func(emit func(ALLBlueDevice)) (func(), error) {
-		return ffi.Discover(t, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
+		stop, err := ffi.Discover(t, options.Interactive, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
+		if err == nil && ctx.Err() != nil {
+			stop()
+			return nil, model.ContextError(ctx.Err())
+		}
+		return stop, err
 	})
 }
 

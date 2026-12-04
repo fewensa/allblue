@@ -26,18 +26,9 @@ func Open(ctx context.Context, ep Endpoint, options ...OpenOptions) (*Channel, e
 	if err := model.ContextError(ctx.Err()); err != nil {
 		return nil, err
 	}
-	if ep == nil {
-		return nil, ErrInvalidArg
-	}
-	if v := reflect.ValueOf(ep); v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			return nil, ErrInvalidArg
-		}
-		var ok bool
-		ep, ok = v.Elem().Interface().(Endpoint)
-		if !ok {
-			return nil, ErrInvalidArg
-		}
+	ep, err := endpointValue(ep)
+	if err != nil {
+		return nil, err
 	}
 	if len(options) > 1 {
 		return nil, ErrInvalidArg
@@ -87,4 +78,21 @@ func Open(ctx context.Context, ep Endpoint, options ...OpenOptions) (*Channel, e
 	channel := newChannel(raw)
 	channel.ble = ep.EndpointKind() == model.Ble
 	return channel, nil
+}
+
+func endpointValue(ep Endpoint) (Endpoint, error) {
+	if ep == nil {
+		return nil, ErrInvalidArg
+	}
+	if v := reflect.ValueOf(ep); v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return nil, ErrInvalidArg
+		}
+		var ok bool
+		ep, ok = v.Elem().Interface().(Endpoint)
+		if !ok {
+			return nil, ErrInvalidArg
+		}
+	}
+	return ep, nil
 }

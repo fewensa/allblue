@@ -23,6 +23,10 @@ fn filterDevice(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.
 }
 
 pub const ALLBlue = struct {
+    pub const accessStatus = @import("access.zig").accessStatus;
+    pub const requestAccess = @import("access.zig").requestAccess;
+    pub const accessStatusWithOptions = @import("access.zig").accessStatusWithOptions;
+    pub const requestAccessWithOptions = @import("access.zig").requestAccessWithOptions;
     pub const isDiscovering = @import("discovery_state.zig").isDiscovering;
     pub const watchDiscoveryState = @import("discovery_state.zig").watchDiscoveryState;
     pub const open = Endpoint.open;
@@ -58,6 +62,12 @@ pub const ALLBlue = struct {
     }
 
     pub fn discover(transport: Transport, ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueDevice) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void) errors.Error!DiscoverSubscription {
+        return discoverWithOptions(transport, .{}, ctx, filter, on_device);
+    }
+
+    pub const DiscoverOptions = struct { interactive: bool = false };
+
+    pub fn discoverWithOptions(transport: Transport, options: DiscoverOptions, ctx: anytype, comptime filter: ?fn (@TypeOf(ctx), ALLBlueDevice) bool, comptime on_device: fn (@TypeOf(ctx), ALLBlueDevice) void) errors.Error!DiscoverSubscription {
         const Callback = struct {
             fn accept(raw: [*c]const c.allblue_device_t, user: ?*anyopaque) callconv(.c) u8 {
                 return @intFromBool(filter.?(@ptrCast(@alignCast(user)), ALLBlueDevice.borrowed(@ptrCast(raw))));
@@ -67,7 +77,7 @@ pub const ALLBlue = struct {
             }
         };
         var handle: ?*c.allblue_discoverer_t = null;
-        try errors.check(c.allblue_discover(@intFromEnum(transport), if (filter != null) Callback.accept else null, Callback.found, @constCast(ctx), &handle));
+        try errors.check(c.allblue_discover_with_options(@intFromEnum(transport), @intFromBool(options.interactive), if (filter != null) Callback.accept else null, Callback.found, @constCast(ctx), &handle));
         return .{ .raw = handle };
     }
 };

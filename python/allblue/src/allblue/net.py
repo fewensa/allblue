@@ -51,15 +51,19 @@ def open_tcp(ep: TcpEndpoint) -> Channel:
 
 
 def _open_tcp(ep: TcpEndpoint, control: _OpenControl, interactive: bool) -> Channel:
+    opts = _tcp_options(ep)
+    return Channel(control.open(5, ffi.cast("void *", C.addressof(opts)), interactive))
+
+
+def _tcp_options(ep: TcpEndpoint) -> abi.Tcp:
     k = ep.keepalive
     size_bits = 8 * C.sizeof(C.c_size_t)
-    opts = abi.Tcp(C.sizeof(abi.Tcp), _encode(ep.host), _uint(ep.port, 16), not ep.nodelay,
+    return abi.Tcp(C.sizeof(abi.Tcp), _encode(ep.host), _uint(ep.port, 16), not ep.nodelay,
                    k is None, _uint(_milliseconds(ep.connect_timeout), 32),
                    _uint(k.idle_seconds, 32) if k else 0, _uint(k.interval_seconds, 32) if k else 0,
                    _uint(k.retries, 32) if k else 0, _uint(ep.recv_buffer_size, size_bits),
                    _uint(ep.send_buffer_size, size_bits), _bind(ep.bind),
                    _uint(ep.read_buffer_capacity, size_bits), ep.overflow_policy)
-    return Channel(control.open(5, ffi.cast("void *", C.addressof(opts)), interactive))
 
 
 def open_udp(ep: UdpEndpoint) -> Channel:
@@ -67,10 +71,14 @@ def open_udp(ep: UdpEndpoint) -> Channel:
 
 
 def _open_udp(ep: UdpEndpoint, control: _OpenControl, interactive: bool) -> Channel:
-    opts = abi.Udp(C.sizeof(abi.Udp), _encode(ep.remote_host), _uint(ep.remote_port, 16),
+    opts = _udp_options(ep)
+    return Channel(control.open(6, ffi.cast("void *", C.addressof(opts)), interactive))
+
+
+def _udp_options(ep: UdpEndpoint) -> abi.Udp:
+    return abi.Udp(C.sizeof(abi.Udp), _encode(ep.remote_host), _uint(ep.remote_port, 16),
                    _uint(ep.local_port, 16), _uint(ep.max_datagram_size, 16), ep.broadcast,
                    _encode(ep.multicast_group), _bind(ep.bind))
-    return Channel(control.open(6, ffi.cast("void *", C.addressof(opts)), interactive))
 
 
 def discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:

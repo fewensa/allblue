@@ -69,10 +69,9 @@ func flag(b bool) C.uint8_t {
 	return 0
 }
 
-func openNet(ep model.Endpoint, timeout uint32, control *OpenControl, interactive bool) (*Channel, error) {
+func withNetEndpoint(ep model.Endpoint, timeout uint32, apply nativeEndpointCall) error {
 	var a netArgs
 	defer a.free()
-	var ch *C.allblue_channel_t
 	var run func() C.allblue_status_t
 	switch e := ep.(type) {
 	case model.TcpEndpoint:
@@ -95,7 +94,7 @@ func openNet(ep model.Endpoint, timeout uint32, control *OpenControl, interactiv
 			send_buffer_size:        C.size_t(e.SendBufferSize),
 			bind:                    a.binding(e.Bind),
 		}
-		run = func() C.allblue_status_t { return control.open(5, unsafe.Pointer(&opts), interactive, &ch) }
+		run = func() C.allblue_status_t { return apply(5, unsafe.Pointer(&opts)) }
 	case model.UdpEndpoint:
 		opts := C.allblue_udp_endpoint_t{
 			struct_size:       C.sizeof_allblue_udp_endpoint_t,
@@ -107,17 +106,14 @@ func openNet(ep model.Endpoint, timeout uint32, control *OpenControl, interactiv
 			multicast_group:   a.get(e.MulticastGroup),
 			bind:              a.binding(e.Bind),
 		}
-		run = func() C.allblue_status_t { return control.open(6, unsafe.Pointer(&opts), interactive, &ch) }
+		run = func() C.allblue_status_t { return apply(6, unsafe.Pointer(&opts)) }
 	default:
-		return nil, model.ErrInvalidArg
+		return model.ErrInvalidArg
 	}
 	if a.err != nil {
-		return nil, a.err
+		return a.err
 	}
-	if err := call(run); err != nil {
-		return nil, err
-	}
-	return &Channel{ptr: ch}, nil
+	return call(run)
 }
 
 func (c *Channel) NetInfo() (*model.NetInfo, error) {

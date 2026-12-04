@@ -1,0 +1,169 @@
+const std = @import("std");
+const c = @import("c.zig").abi;
+const errors = @import("error.zig");
+const endpoint = @import("endpoint.zig");
+const OpenControl = @import("open_options.zig").OpenControl;
+const Transport = @import("types.zig").Transport;
+const Allocator = std.mem.Allocator;
+
+pub const AccessStatus = enum(i32) {
+    ready = 0,
+    permission_needed = 1,
+    selection_needed = 2,
+    pairing_needed = 3,
+    powered_off = 4,
+    denied = 5,
+    unsupported = 6,
+    requires_operation = 7,
+    unknown = 8,
+    cancelled = 9,
+    timeout = 10,
+    missing_configuration = 11,
+    unavailable = 12,
+    _,
+};
+
+pub const AccessRequest = union(enum) {
+    discover: Transport,
+    open: endpoint.Endpoint,
+    select: endpoint.Endpoint,
+    pair: endpoint.ClassicEndpoint,
+};
+
+pub const AccessOptions = struct {
+    allocator: Allocator = std.heap.page_allocator,
+    control: ?OpenControl = null,
+};
+
+pub const AccessResult = struct {
+    status: AccessStatus,
+    /// Resolved identity strings are valid through deinit. Other input options
+    /// retain the caller-owned lifetime of the endpoint template.
+    endpoint: ?endpoint.Endpoint = null,
+    identity: ?[:0]const u8 = null,
+    mfi_protocol: ?[:0]const u8 = null,
+    allocator: Allocator,
+
+    pub fn deinit(self: AccessResult) void {
+        if (self.identity) |value| self.allocator.free(value);
+        if (self.mfi_protocol) |value| self.allocator.free(value);
+    }
+
+    fn copyString(self: AccessResult, value: [*c]const u8) Allocator.Error!?[:0]const u8 {
+        if (value == null) return null;
+        return try self.allocator.dupeZ(u8, std.mem.span(value));
+    }
+
+    fn resolve(self: *AccessResult, original: endpoint.Endpoint, raw: *const anyopaque) Allocator.Error!void {
+        var target = original;
+        switch (target) {
+            .ble => |*ep| {
+                const opts: *const c.allblue_ble_open_opts_t = @ptrCast(@alignCast(raw));
+                self.identity = try self.copyString(opts.device_id);
+                ep.device_id = self.identity orelse "";
+            },
+            .classic => |*ep| {
+                const opts: *const c.allblue_classic_open_opts_t = @ptrCast(@alignCast(raw));
+                self.identity = try self.copyString(opts.device_id);
+                self.mfi_protocol = try self.copyString(opts.mfi_protocol);
+                ep.device_id = self.identity orelse "";
+                ep.mfi_protocol = self.mfi_protocol;
+            },
+            .usb => |*ep| {
+                const opts: *const c.allblue_usb_open_opts_t = @ptrCast(@alignCast(raw));
+                self.identity = try self.copyString(opts.device_id);
+                ep.device_id = self.identity;
+            },
+            .serial => |*ep| {
+                const opts: *const c.allblue_serial_open_opts_t = @ptrCast(@alignCast(raw));
+                self.identity = try self.copyString(opts.path);
+                ep.path = self.identity orelse "";
+            },
+            else => {},
+        }
+        self.endpoint = target;
+    }
+};
+
+const AccessError = Allocator.Error || errors.Error;
+
+const Call = struct {
+    request: c.allblue_access_request_t,
+    interactive: bool,
+    kind: *i32,
+    result: *?*c.allblue_access_result_t,
+
+    pub fn call(self: Call, kind: i32, typed: ?*const anyopaque) c.allblue_status_t {
+        const input: c.allblue_endpoint_t = .{ .struct_size = @sizeOf(c.allblue_endpoint_t), .kind = kind, .options = typed };
+        var request = self.request;
+        request.endpoint = if (typed == null) null else &input;
+        self.kind.* = kind;
+        const run = if (self.interactive) c.allblue_request_access else c.allblue_access_status;
+        return run(&request, self.result);
+    }
+};
+
+fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) AccessError!AccessResult {
+    var raw: ?*c.allblue_access_result_t = null;
+    var kind: i32 = 0;
+    const target: ?endpoint.Endpoint = switch (request) {
+        .discover => null,
+        .open, .select => |ep| ep,
+        .pair => |ep| .{ .classic = ep },
+    };
+    const call: Call = .{
+        .request = .{
+            .struct_size = @sizeOf(c.allblue_access_request_t),
+            .operation = switch (request) {
+                .discover => 1,
+                .open => 2,
+                .select => 3,
+                .pair => 4,
+            },
+            .transport = if (request == .discover) @intFromEnum(request.discover) else 0,
+            .control = if (options.control) |control| control.raw else null,
+        },
+        .interactive = interactive,
+        .kind = &kind,
+        .result = &raw,
+    };
+    const status = if (target) |ep| switch (ep) {
+        .ble => |e| call.call(1, &e.toNative()),
+        .classic => |e| call.call(2, &e.toNative()),
+        .usb => |e| call.call(3, &e.toNative()),
+        .serial => |e| call.call(4, &e.toNative()),
+        .tcp => |e| e.withNative(call),
+        .udp => |e| e.withNative(call),
+        else => return error.Unsupported,
+    } else call.call(0, null);
+    try errors.check(status);
+    const handle = raw orelse return error.Internal;
+    defer c.allblue_access_result_free(handle);
+
+    var result: AccessResult = .{ .status = @enumFromInt(c.allblue_access_result_status(handle)), .allocator = options.allocator };
+    errdefer result.deinit();
+    if (result.status == .ready) {
+        const prepared = c.allblue_access_result_endpoint(handle);
+        if (prepared != null) {
+            if (prepared.*.kind != kind) return error.Internal;
+            try result.resolve(target orelse return error.Internal, prepared.*.options orelse return error.Internal);
+        }
+    }
+    return result;
+}
+
+pub fn accessStatus(request: AccessRequest) AccessError!AccessResult {
+    return accessStatusWithOptions(request, .{});
+}
+
+pub fn accessStatusWithOptions(request: AccessRequest, options: AccessOptions) AccessError!AccessResult {
+    return evaluate(request, options, false);
+}
+
+pub fn requestAccess(request: AccessRequest) AccessError!AccessResult {
+    return requestAccessWithOptions(request, .{});
+}
+
+pub fn requestAccessWithOptions(request: AccessRequest, options: AccessOptions) AccessError!AccessResult {
+    return evaluate(request, options, true);
+}

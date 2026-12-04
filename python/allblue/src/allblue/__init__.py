@@ -1,3 +1,7 @@
+from .access import (
+    AccessOperation, AccessRequest, AccessResult, AccessStatus,
+    access_status, access_status_async, request_access, request_access_async,
+)
 from . import ble
 from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
 from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
@@ -45,6 +49,7 @@ from .client import (
     ALLBlue,
     devices,
     discover,
+    discover_async,
     open,
     open_async,
 )
@@ -110,6 +115,8 @@ from .watcher import (
 )
 
 __all__ = [
+    "AccessOperation", "AccessRequest", "AccessResult", "AccessStatus",
+    "access_status", "access_status_async", "request_access", "request_access_async",
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",
@@ -196,6 +203,7 @@ __all__ = [
     "WriteWithResponse",
     "devices",
     "discover",
+    "discover_async",
     "DiscoveryStateWatcher",
     "OpenRetry",
     "is_discovering",
