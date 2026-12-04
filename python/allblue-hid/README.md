@@ -201,6 +201,15 @@ Prebuilt wheels load their bundled `_libs/` shared library directly. When instal
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
 
+### Standalone HID open retry
+
+Pass `retry=OpenRetry(max_attempts=2, delay=0.1, timeout=2.0)` to
+`ALLBlueHidDevice.open(info)` or `await ALLBlueHidDevice.open_async(info)`.
+The durations are in seconds. Omitting retry uses one attempt. Cancelling an
+async open cancels native acquisition and closes a handle that arrives late.
+On Android, the corresponding `open_android_fd` methods borrow a descriptor
+from the device already authorized by the host.
+
 ### HID discovery activity
 
 Read the current state and subsequent changes from a context-managed watcher. It supports both synchronous and asynchronous iteration.
