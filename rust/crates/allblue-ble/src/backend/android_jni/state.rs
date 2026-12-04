@@ -77,6 +77,7 @@ pub(crate) fn decode_connected_devices(entries: &[String]) -> Result<Vec<Adverti
             id: pair[0].clone(),
             name,
             detail: BleDetail {
+                address: Some(pair[0].clone()),
                 rssi: 0,
                 connectable: true,
                 service_uuids: Vec::new(),
@@ -102,9 +103,10 @@ pub(crate) fn build_advertisement(
         .map(|u| u.to_string())
         .collect();
     Advertisement {
-        id: address,
+        id: address.clone(),
         name: (!name.is_empty()).then_some(name),
         detail: BleDetail {
+            address: Some(address),
             rssi,
             connectable,
             service_uuids: normalized_uuids,

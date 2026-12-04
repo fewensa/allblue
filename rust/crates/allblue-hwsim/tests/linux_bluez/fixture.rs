@@ -108,6 +108,10 @@ impl Device {
         .into()]
     }
     #[zbus(property)]
+    fn service_data(&self) -> HashMap<String, Value<'_>> {
+        HashMap::from([("180f".into(), Value::from(vec![0u8, 100]))])
+    }
+    #[zbus(property)]
     fn manufacturer_data(&self) -> HashMap<u16, Value<'_>> {
         HashMap::from([(42, Value::from(vec![1u8, 2, 3]))])
     }

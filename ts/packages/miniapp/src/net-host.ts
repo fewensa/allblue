@@ -4,6 +4,7 @@ export interface MiniAppHostApi {
 }
 export interface SocketMessage {
   message: ArrayBuffer;
+  localInfo?: { address: string; port: number };
   remoteInfo?: { address: string; port: number };
 }
 export interface HostSocket {
@@ -30,6 +31,10 @@ export interface UdpSocket extends HostSocket {
   send(options: { address: string; port: number; message: ArrayBuffer }): void;
 }
 export interface MiniAppNetApi extends MiniAppHostApi {
+  getLocalIPAddress?(options: {
+    success: (value: { localip: string; netmask?: string; errMsg?: string }) => void;
+    fail: (error: unknown) => void;
+  }): unknown;
   createTCPSocket?(): TcpSocket;
   createUDPSocket?(): UdpSocket;
 }

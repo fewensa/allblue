@@ -317,3 +317,7 @@ Native failures return `*allblue.Error{Code, OSError, Message}`, which unwraps t
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+For a live TCP channel, `info, err := ch.NetInfo()` reads the socket's actual
+`LocalIP`, `LocalPort`, `RemoteIP` and `RemotePort`. The returned copy remains
+usable after close. Querying a closed channel returns `ErrDisconnected`.

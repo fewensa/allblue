@@ -136,3 +136,17 @@ test("promise-based socket connect settles once and maps native connection failu
   await assert.rejects(allblue.open(tcpEndpoint), TimeoutError);
   assert.ok(tcp.every(socket => socket.closes === 1 && socket.listeners() === 0));
 });
+
+test("TCP metadata retains socket observations and omits unobserved values", async () => {
+  const { api, tcp } = fixture();
+  const channel = await createMiniAppALLBlue({ api }).open(tcpEndpoint);
+  assert.deepEqual(await channel.netInfo(), {});
+  const remoteInfo = { address: "192.168.4.22", port: 9100 };
+  tcp[0].emit("Message", { ...message(), remoteInfo });
+  assert.deepEqual(await channel.netInfo(), { remoteIp: remoteInfo.address, remotePort: 9100 });
+  tcp[0].emit("Message", { ...message(), localInfo: { address: "192.168.4.7", port: 55000 } });
+  await channel.close();
+  assert.deepEqual(await channel.netInfo(), {
+    localIp: "192.168.4.7", localPort: 55000, remoteIp: "192.168.4.22", remotePort: 9100,
+  });
+});

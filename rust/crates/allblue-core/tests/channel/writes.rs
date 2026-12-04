@@ -311,3 +311,71 @@ fn uncertain_packet_keeps_credit_and_reports_only_confirmed_prefix() -> Result<(
     assert_eq!(ch.state(), ConnectionState::Connected);
     Ok(())
 }
+
+#[test]
+fn report_retains_confirmed_uncertain_and_never_submitted_bytes() -> Result<()> {
+    struct FailsSecondPacket {
+        submitted: bool,
+    }
+    impl RawDriver for FailsSecondPacket {
+        fn transport(&self) -> Option<Transport> {
+            None
+        }
+        fn max_packet_size(&self) -> usize {
+            3
+        }
+        fn is_write_ready(&self) -> bool {
+            true
+        }
+        fn write_capabilities(&self) -> WriteCapabilities {
+            WriteCapabilities {
+                observes_submission: self.submitted,
+                ..Default::default()
+            }
+        }
+        fn write_packet(&self, _: &[u8]) -> Result<usize> {
+            unreachable!()
+        }
+        fn write_packet_tracked(
+            &self,
+            packet: &[u8],
+            _: &WriteCancellation,
+            submitted: &(dyn Fn() + Sync),
+        ) -> Result<usize> {
+            if self.submitted {
+                submitted();
+            }
+            if packet == b"def" {
+                Err(Error::new(ErrorCode::Io, "partial native failure").with_bytes_written(1))
+            } else {
+                Ok(packet.len())
+            }
+        }
+        fn close(&self) -> Result<()> {
+            Ok(())
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+    for submitted in [false, true] {
+        let ch = Channel::open_with(Default::default(), |_| {
+            Ok(Box::new(FailsSecondPacket { submitted }))
+        })?;
+        let whole = AtomicUsize::new(0);
+        let cb = || {
+            whole.fetch_add(1, Ordering::Relaxed);
+        };
+        let report = ch.write_report_with(b"abcdefghi", WriteMode::Default, Some(&cb));
+        assert_eq!(report.outcome, WriteOutcome::Failure);
+        assert_eq!(report.confirmed_bytes, 4);
+        assert_eq!(report.submitted_unknown_bytes, submitted.then_some(2));
+        assert_eq!(report.unsubmitted_bytes, 3);
+        assert_eq!(whole.load(Ordering::Acquire), 0);
+        // Here the second packet is the last one: submission can precede failure.
+        let report = ch.write_report_with(b"abcdef", WriteMode::Default, Some(&cb));
+        assert_eq!(report.outcome, WriteOutcome::Failure);
+        assert_eq!(whole.load(Ordering::Acquire), usize::from(submitted));
+    }
+    Ok(())
+}

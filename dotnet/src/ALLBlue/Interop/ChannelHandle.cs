@@ -32,6 +32,17 @@ internal sealed class SafeChannelHandle : SafeHandleZeroOrMinusOneIsInvalid
         }
     }
 
+    private volatile DisconnectReason? terminal;
+    internal DisconnectReason? DisconnectReason
+    {
+        get
+        {
+            if (terminal is { } known) return known;
+            try { return Native.ReadDisconnectReason(this); }
+            catch (ObjectDisposedException) when (terminal != null) { return terminal; }
+        }
+    }
+
     internal void CloseChannel()
     {
         FlowParser.CheckReentry();
@@ -39,7 +50,12 @@ internal sealed class SafeChannelHandle : SafeHandleZeroOrMinusOneIsInvalid
         {
             if (IsClosed || closing) return;
             closing = true;
-            try { Errors.Check(Native.Close(handle)); }
+            try
+            {
+                Errors.Check(Native.Close(handle));
+                try { terminal = Native.ReadDisconnectReason(this); }
+                catch (EntryPointNotFoundException) { /* Legacy ABI has no terminal detail. */ }
+            }
             finally { Dispose(); }
         }
     }

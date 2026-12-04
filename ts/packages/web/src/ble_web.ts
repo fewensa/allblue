@@ -1,4 +1,6 @@
+import { connectError } from "./open-attempt.js";
 import {
+  throwIfAborted,
   InvalidArgumentError,
   NotFoundError,
   UnsupportedError,
@@ -354,13 +356,15 @@ export async function openWebBle(
   }
   let server: WebBluetoothGattServer;
   try {
-    server = await raceAbort(signal, device.gatt.connect());
+    server = await device.gatt.connect();
   } catch (error) {
-    throw mapWebError(error, "Failed to connect to Web Bluetooth GATT server");
+    throw connectError(error, "Failed to connect to Web Bluetooth GATT server");
   }
   let handles: ResolvedBleHandles;
   try {
-    handles = await raceAbort(signal, resolveBleHandles(server, endpoint));
+    throwIfAborted(signal);
+    handles = await resolveBleHandles(server, endpoint);
+    throwIfAborted(signal);
   } catch (error) {
     server.disconnect();
     throw mapWebError(error, "Failed to resolve BLE GATT services");

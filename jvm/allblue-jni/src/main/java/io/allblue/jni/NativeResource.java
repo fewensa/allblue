@@ -24,6 +24,14 @@ public final class NativeResource implements AutoCloseable {
         finally { state.life.readLock().unlock(); reachable = true; }
     }
 
+    /** A terminal getter may inspect the handle during close, or a retained snapshot after free. */
+    public <T> T inspect(LongFunction<T> op, Supplier<T> afterFree) {
+        state.life.readLock().lock();
+        try { return state.freed ? afterFree.get() : op.apply(state.handle); }
+        catch (NativeFailure e) { throw state.errors.apply(e); }
+        finally { state.life.readLock().unlock(); reachable = true; }
+    }
+
     public void configure(LongConsumer op) {
         synchronized (state) {
             try { op.accept(state.open()); }
@@ -85,6 +93,7 @@ public final class NativeResource implements AutoCloseable {
         final Function<NativeFailure, RuntimeException> errors;
         final long handle;
         volatile boolean closed;
+        boolean freed;
         List<Watch> closing = Collections.emptyList();
 
         State(long handle, LongConsumer close, LongConsumer free, Function<NativeFailure, RuntimeException> errors) {
@@ -117,7 +126,7 @@ public final class NativeResource implements AutoCloseable {
                         });
                         watches.clear();
                         life.writeLock().lock();
-                        try { free.accept(handle); }
+                        try { freed = true; free.accept(handle); }
                         finally { life.writeLock().unlock(); }
                     }
                 }

@@ -6,8 +6,33 @@ const types = @import("types.zig");
 const subscriptions = @import("watch.zig");
 const CustomFlowConfig = @import("flow.zig").CustomFlowConfig;
 
+pub const DisconnectKind = enum(i32) {
+    local_close = c.ALLBLUE_DISCONNECT_LOCAL_CLOSE,
+    device_removed = c.ALLBLUE_DISCONNECT_DEVICE_REMOVED,
+    bluetooth_link_lost = c.ALLBLUE_DISCONNECT_BLUETOOTH_LINK_LOST,
+    network_lost = c.ALLBLUE_DISCONNECT_NETWORK_LOST,
+    peer_closed = c.ALLBLUE_DISCONNECT_PEER_CLOSED,
+    transport_error = c.ALLBLUE_DISCONNECT_TRANSPORT_ERROR,
+    unknown = c.ALLBLUE_DISCONNECT_UNKNOWN,
+    _,
+};
+
+pub const DisconnectReason = struct {
+    kind: DisconnectKind,
+    diagnostic: ?Error,
+};
+
+fn readReason(raw: *c.allblue_channel_t) Error!?DisconnectReason {
+    var kind: i32 = undefined;
+    try errors.check(c.allblue_channel_disconnect_reason(raw, &kind));
+    if (kind == c.ALLBLUE_DISCONNECT_NONE) return null;
+    const diagnostic = c.allblue_channel_disconnect_diagnostic(raw);
+    return .{ .kind = @enumFromInt(kind), .diagnostic = if (errors.check(diagnostic)) null else |err| err };
+}
+
 pub const Channel = struct {
     raw: ?*c.allblue_channel_t,
+    terminal: ?DisconnectReason = null,
     lock: std.Thread.RwLock = .{},
     read_timeout_ms: u32 = 2000,
     default_write_mode: types.WriteMode = .default,
@@ -24,6 +49,13 @@ pub const Channel = struct {
         const raw = self.borrow() catch return .disconnected;
         defer self.lock.unlockShared();
         return @enumFromInt(c.allblue_channel_state(raw));
+    }
+
+    /// Available by the disconnected state callback and retained after close.
+    pub fn disconnectReason(self: *Channel) Error!?DisconnectReason {
+        self.lock.lockShared();
+        defer self.lock.unlockShared();
+        return if (self.raw) |raw| readReason(raw) else self.terminal;
     }
 
     pub fn maxPacketSize(self: *Channel) usize {
@@ -107,6 +139,7 @@ pub const Channel = struct {
         self.lock.lock();
         defer self.lock.unlock();
         if (self.raw) |live| {
+            self.terminal = readReason(live) catch null;
             self.raw = null;
             c.allblue_channel_free(live);
         }

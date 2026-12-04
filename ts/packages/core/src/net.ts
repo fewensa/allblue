@@ -9,6 +9,15 @@ export interface NetworkBinding {
   localIp?: string;
   networkHandle?: bigint;
 }
+/** Observed TCP addresses. Hosts may report only one endpoint, or neither. */
+export interface NetInfo {
+  readonly localIp?: string;
+  readonly localPort?: number;
+  readonly remoteIp?: string;
+  readonly remotePort?: number;
+  readonly localScopeId?: number;
+  readonly remoteScopeId?: number;
+}
 export type NetProtocol = "tcp" | "udp";
 export interface TcpKeepalive {
   idleSecs?: number;

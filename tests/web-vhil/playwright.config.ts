@@ -49,7 +49,7 @@ export default defineConfig({
   webServer: {
     command: `VHIL_PORT=${port} node server.mjs`,
     url: `http://127.0.0.1:${port}/`,
-    reuseExistingServer: true,
+    reuseExistingServer: process.env.ALLBLUE_PUBLISHED_TEST !== "1",
     timeout: 15000,
   },
 });

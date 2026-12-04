@@ -4,6 +4,7 @@ import type { MiniAppNetApi, SocketMessage, UdpSocket } from "./net-host.js";
 import { address, exactBuffer } from "./net-channel.js";
 import { bindUdp, MiniAppTcpDriver, udpSocket } from "./net-sockets.js";
 import type { NetDevice, NetDeviceOptions, NetDetail } from "./net-types.js";
+import { probeTargets, milliseconds } from "./probe-targets.js";
 import { size } from "./ring.js";
 import { activity, requireDiscovery } from "./discovery-state.js";
 import { readable } from "./streams.js";
@@ -23,6 +24,14 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
   return readable<NetDevice>(sink => {
     if (signal?.aborted) return sink.close();
     const sockets = new Map<number, UdpSocket>();
+    const udpCleanup: (() => void)[] = [];
+    let udpStopped = false;
+    let tcpFinished = !tcpCandidates.length;
+    const stopUdp = () => {
+      udpStopped = true;
+      for (const dispose of udpCleanup.splice(0).reverse()) dispose();
+      sockets.clear();
+    };
     let finish: (() => void) | undefined;
     const started = () => { finish ??= activity(api).begin("net"); };
     const seen = new Set<string>();
@@ -39,62 +48,88 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
       if (stopped) return;
       stopped = true;
       signal?.removeEventListener("abort", abort);
-      try { for (const dispose of cleanup.reverse()) dispose(); } finally { finish?.(); }
+      try {
+        stopUdp();
+        for (const dispose of cleanup.reverse()) dispose();
+      } finally { finish?.(); }
     };
     signal?.addEventListener("abort", abort);
     const publish = (device: NetDevice) => {
-      if (stopped || seen.has(device.id) || (filter && !filter(device))) return;
+      if (stopped || (net.deduplicateResponses !== false && seen.has(device.id)) ||
+          (filter && !filter(device))) return false;
       seen.add(device.id);
       sink.enqueue(device);
+      return true;
     };
     const receive = ({ message, remoteInfo }: SocketMessage) => {
-      if (!remoteInfo || stopped) return;
-      try { publish(sighting(remoteInfo.address, remoteInfo.port, "udp", new Uint8Array(message).slice())); }
+      if (!remoteInfo || udpStopped) return;
+      try {
+        const accepted = publish(sighting(remoteInfo.address, remoteInfo.port, "udp", new Uint8Array(message).slice()));
+        if (accepted && net.stopUdpOnFirstMatch) {
+          stopUdp();
+          if (tcpFinished) finish?.();
+        }
+      }
       catch (error) { end(error); }
     };
     const failed = (error: unknown) => end(netError(error));
-    const closed = () => end(new DisconnectedError("UDP discovery socket closed"));
+    const udpFailed = (error: unknown) => { if (!udpStopped) failed(error); };
+    const closed = () => !udpStopped && end(new DisconnectedError("UDP discovery socket closed"));
     function receiver(port: number) {
       const existing = sockets.get(port);
       if (existing) return existing;
       const socket = udpSocket(api);
       sockets.set(port, socket);
-      cleanup.push(() => {
+      udpCleanup.push(() => {
         socket.offMessage?.(receive);
-        socket.offError?.(failed);
+        socket.offError?.(udpFailed);
         socket.offClose?.(closed);
         try { socket.close(); } catch { /* The host may already have closed it. */ }
       });
       socket.onMessage(receive);
-      socket.onError(failed);
+      socket.onError(udpFailed);
       socket.onClose(closed);
       bindUdp(socket, port, true);
       started();
       return socket;
     }
     try {
+      if (net.bind && Object.keys(net.bind).length) {
+        throw new UnsupportedError("MiniApp discovery sockets cannot select a network interface");
+      }
+      if (net.mdnsServiceTypes?.length) throw new UnsupportedError("This host adapter has no DNS-SD browser");
       requireDiscovery(api, "net");
       for (const probe of udpProbes) {
-        const target = typeof probe.target === "string" ? probe.target :
-          "host" in probe.target ? probe.target.host : undefined;
-        if (!target) throw new UnsupportedError("The host requires an explicit broadcast address");
-        address(target, probe.port);
+        const targets = probeTargets(probe.target);
+        address(targets[0], probe.port);
         if (!(probe.payload instanceof Uint8Array)) throw new InvalidArgumentError("UDP probes need a byte payload");
-        if (probe.intervalMs !== undefined) size(probe.intervalMs, 1);
-        const socket = receiver(probe.responsePort ?? 0);
+        const delay = milliseconds(probe.startAfterMs ?? 0);
+        const sweep = typeof probe.target === "object" && probe.target.kind === "hostSweep";
+        const interval = probe.intervalMs === undefined ? undefined : milliseconds(probe.intervalMs, sweep ? 25 : 1);
+        let cursor = 0;
+        const deadline = Date.now() + delay + 30_000;
         const send = () => {
-          if (stopped) return;
+          if (udpStopped) return;
           try {
-            const sent = socket.send({ address: target, port: probe.port, message: exactBuffer(probe.payload) });
-            Promise.resolve(sent).catch(failed);
-          } catch (error) { failed(error); }
+            const socket = receiver(probe.localPort ?? probe.responsePort ?? 0);
+            const sent = socket.send({ address: targets[cursor], port: probe.port, message: exactBuffer(probe.payload) });
+            Promise.resolve(sent).catch(udpFailed);
+          } catch (error) { udpFailed(error); }
         };
-        send();
-        if (stopped) return;
-        if (probe.intervalMs !== undefined) {
-          const timer = setInterval(send, probe.intervalMs);
-          cleanup.push(() => clearInterval(timer));
-        }
+        // One finite sweep, at most one host per tick. Other probe kinds keep their repeat interval.
+        let timer: ReturnType<typeof setTimeout>;
+        const run = () => {
+          if (udpStopped || (sweep && Date.now() > deadline)) return;
+          send();
+          if (udpStopped) return;
+          if (sweep) {
+            if (++cursor < targets.length) timer = setTimeout(run, interval ?? 50);
+          } else if (interval !== undefined) timer = setTimeout(run, interval);
+        };
+        udpCleanup.push(() => clearTimeout(timer));
+        if (delay) timer = setTimeout(run, delay);
+        else run();
+        if (udpStopped) break;
       }
       if (!tcpCandidates.length) { if (!udpProbes.length) end(); return; }
       if (!api.createTCPSocket) throw new UnsupportedError("TCP candidates require createTCPSocket");
@@ -119,7 +154,11 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
       }
       started();
       const workers = Array.from({ length: Math.min(4, tcpCandidates.length) }, probeCandidates);
-      void Promise.all(workers).then(() => { if (!udpProbes.length) end(); }, end);
+      void Promise.all(workers).then(() => {
+        tcpFinished = true;
+        if (!udpProbes.length) end();
+        else if (udpStopped) finish?.();
+      }, end);
     } catch (error) { failed(error); }
   }, () => cancel());
 }

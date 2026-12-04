@@ -13,6 +13,7 @@ type TcpKeepalive = allblue.TcpKeepalive
 type TcpEndpoint = allblue.TcpEndpoint
 type UdpEndpoint = allblue.UdpEndpoint
 type TxtRecord = allblue.TxtRecord
+type NetInfo = allblue.NetInfo
 type NetDetail = allblue.NetDetail
 type UdpProbeTarget = allblue.UdpProbeTarget
 type UdpProbeSpec = allblue.UdpProbeSpec

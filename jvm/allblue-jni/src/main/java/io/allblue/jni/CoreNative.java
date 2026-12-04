@@ -22,6 +22,8 @@ public final class CoreNative {
     public static native void writeCharacteristic(long channel, byte[] data, byte[] uuid, int response, int mode);
     public static native void checkTerminalError(long channel);
     public static native long discoverClassic(boolean includeCached, Events events);
+    public static native int disconnectKind(long channel);
+    public static native void checkDisconnectDiagnostic(long channel);
     public static native int state(long channel);
     public static native int maxPacketSize(long channel);
     public static native void clear(long channel);

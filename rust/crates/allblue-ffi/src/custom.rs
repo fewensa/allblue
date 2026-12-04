@@ -169,6 +169,7 @@ pub unsafe extern "C" fn allblue_custom_sink_notify_write_ready(p: *const allblu
         Ok(())
     });
 }
+/// Report the observed terminal event. Further reports and local close preserve the first cause.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_custom_sink_disconnect(
     p: *const allblue_custom_sink_t,

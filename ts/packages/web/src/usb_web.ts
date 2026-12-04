@@ -1,5 +1,7 @@
+import { connectError } from "./open-attempt.js";
 import {
   DisconnectedError,
+  throwIfAborted,
   IoError,
   NotFoundError,
   UnsupportedError,
@@ -256,20 +258,25 @@ export async function openWebUsb(
   device: WebUsbDevice,
   signal?: AbortSignal,
 ): Promise<WebALLBlueChannel> {
+  if (!device.opened) {
+    try { await device.open(); }
+    catch (error) { throw connectError(error, "Failed to open WebUSB device"); }
+  }
   try {
-    if (!device.opened) {
-      await raceAbort(signal, device.open());
-    }
+    throwIfAborted(signal);
     if (!device.configuration || (endpoint.configurationValue !== undefined &&
         endpoint.configurationValue !== device.configuration.configurationValue)) {
       const configValue = endpoint.configurationValue ?? device.configurations?.[0]?.configurationValue ?? 1;
-      await raceAbort(signal, device.selectConfiguration(configValue));
+      await device.selectConfiguration(configValue);
+      throwIfAborted(signal);
     }
     const pipe = selectUsbPipe(device, endpoint);
-    await raceAbort(signal, device.claimInterface(pipe.interfaceNumber));
+    await device.claimInterface(pipe.interfaceNumber);
+    throwIfAborted(signal);
     if (endpoint.alternateSetting !== undefined || pipe.alternateSetting !== 0) {
       if (!device.selectAlternateInterface) throw new UnsupportedError("USB alternate selection unavailable");
-      await raceAbort(signal, device.selectAlternateInterface(pipe.interfaceNumber, pipe.alternateSetting));
+      await device.selectAlternateInterface(pipe.interfaceNumber, pipe.alternateSetting);
+      throwIfAborted(signal);
     }
     const adapter = new WebUsbAdapter(device, pipe, endpoint.pullMode === true);
     return await WebALLBlueChannel.create(

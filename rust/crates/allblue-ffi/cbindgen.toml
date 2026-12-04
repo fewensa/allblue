@@ -57,6 +57,18 @@ typedef enum allblue_conn_state_t {
     ALLBLUE_STATE_DISCONNECTED  = 3,
 } allblue_conn_state_t;
 
+/* Zero until disconnected. The first terminal cause is retained through close. */
+typedef enum allblue_disconnect_kind_t {
+    ALLBLUE_DISCONNECT_NONE = 0,
+    ALLBLUE_DISCONNECT_LOCAL_CLOSE = 1,
+    ALLBLUE_DISCONNECT_DEVICE_REMOVED = 2,
+    ALLBLUE_DISCONNECT_BLUETOOTH_LINK_LOST = 3,
+    ALLBLUE_DISCONNECT_NETWORK_LOST = 4,
+    ALLBLUE_DISCONNECT_PEER_CLOSED = 5,
+    ALLBLUE_DISCONNECT_TRANSPORT_ERROR = 6,
+    ALLBLUE_DISCONNECT_UNKNOWN = 7,
+} allblue_disconnect_kind_t;
+
 /* Unified Pluggable Write & Flow-Control Modes (1-to-1 with WriteMode; 4..999 reserved for future built-ins) */
 typedef enum allblue_write_mode_t {
     ALLBLUE_WRITE_DEFAULT       = 0,    /* Uses channel's configured write_mode */
@@ -65,6 +77,13 @@ typedef enum allblue_write_mode_t {
     ALLBLUE_WRITE_IVT_FF03      = 3,    /* Built-in IVT FF03 credit (0x01) & LE u16 MTU (0x02) protocol */
     ALLBLUE_WRITE_CUSTOM_FLOW   = 1000, /* User-defined flow-control protocol via allblue_custom_flow_t */
 } allblue_write_mode_t;
+
+typedef enum allblue_write_outcome_t {
+    ALLBLUE_WRITE_SUCCESS = 0, ALLBLUE_WRITE_FAILURE = 1, ALLBLUE_WRITE_CANCELLED = 2,
+} allblue_write_outcome_t;
+typedef enum allblue_write_confirmation_t {
+    ALLBLUE_WRITE_DRIVER_ACCEPTED = 0, ALLBLUE_WRITE_OS_ACCEPTED = 1, ALLBLUE_WRITE_PEER_ACKNOWLEDGED = 2,
+} allblue_write_confirmation_t;
 
 /* BLE GATT Preset Profiles (3..999 reserved for future built-in GATT profiles) */
 typedef enum allblue_ble_profile_t {

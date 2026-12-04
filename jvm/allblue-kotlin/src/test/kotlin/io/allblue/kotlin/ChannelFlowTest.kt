@@ -49,6 +49,15 @@ class ChannelFlowTest {
     }
 
     @Test
+    fun terminalReasonSurvivesClose() = runTest {
+        val ch = TestLoopback.open().asCoroutines()
+        assertEquals(null, ch.disconnectReason)
+        ch.close()
+        assertEquals(ConnectionState.DISCONNECTED, ch.state)
+        assertEquals(io.allblue.core.DisconnectReason.Kind.LOCAL_CLOSE, ch.disconnectReason?.kind())
+    }
+
+    @Test
     fun cancelPendingRead() = kotlinx.coroutines.runBlocking {
         val raw = TestLoopback.open()
         val entered = java.util.concurrent.CountDownLatch(1)
