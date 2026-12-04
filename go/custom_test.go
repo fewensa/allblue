@@ -188,12 +188,21 @@ func TestCustomTransferredOpenCleansUpFailureAndCancellation(t *testing.T) {
 	}
 }
 
-func TestCustomWriteReportsCancelledPrefixAndUnsuppliedSuffix(t *testing.T) {
+func TestCustomWriteReportsCancelledPrefixAndUnsubmittedSuffix(t *testing.T) {
+	t.Run("unknown submission", func(t *testing.T) { testCustomWriteCutoff(t, false) })
+	t.Run("observed submission", func(t *testing.T) { testCustomWriteCutoff(t, true) })
+}
+
+func testCustomWriteCutoff(t *testing.T, observed bool) {
+	t.Helper()
 	active, release := make(chan struct{}), make(chan struct{})
 	attempts := 0
 	driver := &externalDriver{write: func(payload []byte, control ab.DriverWriteControl) (ab.DriverWriteResult, error) {
 		attempts++
 		if attempts == 2 {
+			if observed {
+				control.Submitted()
+			}
 			close(active)
 			<-release
 			if !control.Cancelled() {
@@ -233,8 +242,12 @@ func TestCustomWriteReportsCancelledPrefixAndUnsuppliedSuffix(t *testing.T) {
 	resume()
 	select {
 	case r := <-done:
+		matchesUnknown := r.report.SubmittedUnknownBytes == nil
+		if observed {
+			matchesUnknown = r.report.SubmittedUnknownBytes != nil && *r.report.SubmittedUnknownBytes == 64
+		}
 		if !errors.Is(r.err, context.Canceled) || r.report.ConfirmedBytes != 64 || r.report.UnsubmittedBytes != 2 ||
-			r.report.SubmittedUnknownBytes == nil || *r.report.SubmittedUnknownBytes != 64 || submitted.Load() {
+			!matchesUnknown || submitted.Load() {
 			t.Fatalf("report %+v, callback %v, error %v", r.report, submitted.Load(), r.err)
 		}
 	case <-time.After(3 * time.Second):
