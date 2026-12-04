@@ -60,7 +60,8 @@ char *string_copy(napi_env env, napi_value value) {
 }
 // ABI v1 gained these optional operations after the original release.
 static bool optional_symbol(const char *name) {
-    return strcmp(name, "allblue_channel_watch_packets") == 0 ||
+    return strncmp(name, "allblue_process_network_", 23) == 0 ||
+        strcmp(name, "allblue_channel_watch_packets") == 0 ||
         strcmp(name, "allblue_channel_watch_packet_details") == 0 ||
         strcmp(name, "allblue_channel_terminal_error") == 0 ||
         strcmp(name, "allblue_discover_classic") == 0 ||
