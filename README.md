@@ -40,7 +40,7 @@
 | **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ | — | ✅ |
 | **HID** *(Standalone `allblue-hid` / WebHID)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
 
-MiniApp network discovery supports UDP probes and TCP candidates. MiniApp Wi-Fi scans require an Android host. Browser hardware access depends on the APIs exposed by the browser.
+MiniApp network discovery supports UDP probes, TCP candidates, and DNS-SD when the host exposes service discovery. MiniApp Wi-Fi scans require an Android host. Browser hardware access depends on the APIs exposed by the browser. [MiniApp host capabilities](ts/packages/miniapp/README.md#browse-dns-sd-services-on-the-host)
 
 | Caller operation | Platform or transport behavior |
 | --- | --- |
