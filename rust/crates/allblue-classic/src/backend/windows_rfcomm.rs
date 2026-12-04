@@ -1,3 +1,8 @@
+pub use super::windows_discovery::{
+    WindowsClassicDiscoveryOptions, WindowsClassicEvent, WindowsClassicObservation,
+    WindowsClassicProvenance, WindowsClassicScan,
+};
+
 use crate::{
     config::parse_address, discovery::ScanSink, ClassicBackend, ClassicConnection, ClassicDetail,
     ClassicDevice, ClassicDiscoveryOptions, ClassicEndpoint, Uuid,

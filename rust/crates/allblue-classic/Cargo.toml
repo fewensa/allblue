@@ -22,6 +22,10 @@ libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 allblue-pal = { version = "0.2.4", path = "../allblue-pal" }
+windows = { version = "0.58", features = [
+    "Devices_Bluetooth", "Devices_Enumeration", "Foundation_Collections",
+    "Win32_System_WinRT", "implement",
+] }
 windows-sys = { version = "0.59", features = [
     "Win32_Devices_Bluetooth",
     "Win32_Foundation",
