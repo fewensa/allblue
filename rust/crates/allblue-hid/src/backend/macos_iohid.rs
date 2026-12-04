@@ -27,6 +27,13 @@ pub(crate) fn open(device: &ALLBlueHidInfo, reports: Arc<Reports>) -> HidResult<
 }
 struct Mac(Session);
 impl Transport for Mac {
+    fn output_capabilities(&self) -> crate::HidOutputCapabilities {
+        crate::HidOutputCapabilities {
+            confirmation: crate::HidWriteConfirmation::OsAccepted,
+            observes_submission: false,
+        }
+    }
+
     fn output(&self, id: u8, data: &[u8]) -> HidResult<usize> {
         self.0.set_report(false, id, numbered(id, data))?;
         Ok(data.len())

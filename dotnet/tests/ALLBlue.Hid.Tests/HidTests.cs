@@ -68,7 +68,7 @@ internal sealed unsafe class Loopback
     }
 }
 
-public class HidTests
+public partial class HidTests
 {
     [Fact]
     public async Task ClearDiscardsQueuedInput()

@@ -89,17 +89,28 @@ extern "system" fn changed(
     }
 }
 
+extern "system" fn grant_status(_: *mut sys::JNIEnv, _: sys::jclass) -> sys::jint {
+    super::android_grant_control::status()
+}
+
 pub fn register(env: &Env) -> Result<()> {
     let class = c"io/allblue/android/ALLBlueUsbBridge";
-    // SAFETY: devicesChanged is a static native void method taking an int and a String array.
+    // SAFETY: signatures below match the static native declarations on ALLBlueUsbBridge.
     unsafe {
         env.register(
             class,
-            &[sys::JNINativeMethod {
-                name: c"devicesChanged".as_ptr().cast_mut(),
-                signature: c"(I[Ljava/lang/String;)V".as_ptr().cast_mut(),
-                fnPtr: changed as *mut std::ffi::c_void,
-            }],
+            &[
+                sys::JNINativeMethod {
+                    name: c"devicesChanged".as_ptr().cast_mut(),
+                    signature: c"(I[Ljava/lang/String;)V".as_ptr().cast_mut(),
+                    fnPtr: changed as *mut std::ffi::c_void,
+                },
+                sys::JNINativeMethod {
+                    name: c"grantStatus".as_ptr().cast_mut(),
+                    signature: c"()I".as_ptr().cast_mut(),
+                    fnPtr: grant_status as *mut std::ffi::c_void,
+                },
+            ],
         )
     }
     .map_err(io)?;
@@ -108,7 +119,7 @@ pub fn register(env: &Env) -> Result<()> {
         class,
         &[
             (c"snapshot", c"()[Ljava/lang/String;"),
-            (c"access", c"(Ljava/lang/String;ZJ)I"),
+            (c"accessFromNative", c"(Ljava/lang/String;ZJZ)I"),
             (c"openSelected", c"(Ljava/lang/String;)I"),
             (c"closeConnection", c"(I)V"),
             (c"enableNativeEvents", c"()V"),
@@ -151,6 +162,27 @@ fn id(endpoint: &UsbEndpoint) -> Result<&str> {
 
 /// Check a grant silently, or request it for this attachment on a worker thread.
 pub fn access(endpoint: &UsbEndpoint, interactive: bool, timeout: Duration) -> Result<()> {
+    grant(endpoint, interactive, timeout, false)
+}
+
+/// Prepare an exact USB attachment within an existing open cancellation/deadline scope.
+pub fn access_with_control(
+    endpoint: &UsbEndpoint,
+    interactive: bool,
+    timeout: Duration,
+    control: &allblue_core::OpenControl,
+) -> Result<()> {
+    super::android_grant_control::with_control(control, || {
+        grant(endpoint, interactive, timeout, true)
+    })
+}
+
+fn grant(
+    endpoint: &UsbEndpoint,
+    interactive: bool,
+    timeout: Duration,
+    controlled: bool,
+) -> Result<()> {
     let env = HOST.attach().map_err(io)?;
     let args = [
         env.string_arg(id(endpoint)?).map_err(io)?,
@@ -158,8 +190,9 @@ pub fn access(endpoint: &UsbEndpoint, interactive: bool, timeout: Duration) -> R
         sys::jvalue {
             j: i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX),
         },
+        sys::jvalue { z: controlled },
     ];
-    // SAFETY: method 1 takes String, boolean, long and returns int.
+    // SAFETY: method 1 takes String, boolean, long, boolean and returns int.
     match unsafe { env.invoke(1, &args, Return::Int) }.map_err(io)? {
         Reply::Int(n) => checked(n).map(|_| ()),
         _ => Err(io("Invalid USB access reply")),

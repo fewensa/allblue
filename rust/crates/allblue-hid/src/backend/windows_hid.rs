@@ -78,6 +78,13 @@ pub(crate) fn open(device: &ALLBlueHidInfo, reports: Arc<Reports>) -> HidResult<
 }
 
 impl Transport for Windows {
+    fn output_capabilities(&self) -> crate::HidOutputCapabilities {
+        crate::HidOutputCapabilities {
+            confirmation: crate::HidWriteConfirmation::OsAccepted,
+            observes_submission: true,
+        }
+    }
+
     fn cancel(&self) {
         let _ = self.stop.cancel();
     }
@@ -85,6 +92,28 @@ impl Transport for Windows {
         let raw = padded(self.lengths[1], id, data)?;
         if self.stream.write(&raw, &self.stop, None)? != raw.len() {
             return Err(HidError::new(HidErrorCode::Io, "Short HID report write"));
+        }
+        Ok(data.len())
+    }
+    fn output_tracked(
+        &self,
+        id: u8,
+        data: &[u8],
+        op: &mut crate::HidOutputControl<'_>,
+    ) -> HidResult<usize> {
+        let raw = padded(self.lengths[1], id, data)?;
+        op.check()?;
+        let n = self
+            .stream
+            .write_tracked(&raw, &self.stop, None, op.cancel_flag(), &mut || {
+                op.submitted()
+            })?;
+        if n != raw.len() {
+            op.confirm_prefix(n.saturating_sub(1).min(data.len()));
+            return Err(HidError::new(
+                HidErrorCode::Io,
+                "Short padded HID output report",
+            ));
         }
         Ok(data.len())
     }

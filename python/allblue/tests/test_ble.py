@@ -11,23 +11,24 @@ from allblue._cdefs import ffi
 
 
 @pytest.mark.parametrize("configured", [True, False])
-def test_ble_open_fields(monkeypatch, configured):
-    class Native:
-        def allblue_open_ble(self, opts, out):
-            assert opts.struct_size == ffi.sizeof("allblue_ble_open_opts_t")
-            assert opts.preferred_mtu == (247 if configured else 0)
-            assert opts.write_stall_timeout_ms == (3000 if configured else 0)
-            assert opts.inter_chunk_delay_ms == (8 if configured else 0)
-            assert opts.ivt_fallback_on_credit_timeout == int(configured)
-            assert opts.profile_candidate_count == int(configured)
-            if configured:
-                sel = opts.profile_candidates[0]
-                assert sel.service.kind == 1 and ffi.string(sel.service.value) == b"0000ff00"
-                assert sel.write.kind == 2 and ffi.string(sel.write.value) == b"0000ff02-*"
-                assert not sel.notify.value and not sel.flow.value
-            return -2
+def test_ble_open_fields(intercept_open, configured):
+    def inspect(endpoint, options, out):
+        assert endpoint.kind == 1 and not options.interactive
+        opts = ffi.cast("allblue_ble_open_opts_t *", endpoint.options)
+        assert opts.struct_size == ffi.sizeof("allblue_ble_open_opts_t")
+        assert opts.preferred_mtu == (247 if configured else 0)
+        assert opts.write_stall_timeout_ms == (3000 if configured else 0)
+        assert opts.inter_chunk_delay_ms == (8 if configured else 0)
+        assert opts.ivt_fallback_on_credit_timeout == int(configured)
+        assert opts.profile_candidate_count == int(configured)
+        if configured:
+            sel = opts.profile_candidates[0]
+            assert sel.service.kind == 1 and ffi.string(sel.service.value) == b"0000ff00"
+            assert sel.write.kind == 2 and ffi.string(sel.write.value) == b"0000ff02-*"
+            assert not sel.notify.value and not sel.flow.value
+        return -2
 
-    monkeypatch.setattr(client, "native", Native)
+    intercept_open.side_effect = inspect
     opts = dict(preferred_mtu=247, write_stall_timeout=3, inter_chunk_delay=0.008,
                 ivt_fallback_on_credit_timeout=True, profile_candidates=(candidate(),)) if configured else {}
     with pytest.raises(allblue.NotFoundError):

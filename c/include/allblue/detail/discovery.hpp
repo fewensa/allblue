@@ -154,8 +154,9 @@ public:
         return detail::attempt([&] { return open_nothrow(ep); });
     }
     static Result<DiscoverSubscription> discover_net_nothrow(const NetDiscoveryConfig& config,
-            std::function<void(const NetDetail&)> callback) noexcept {
-        return detail::discover_net<DiscoverSubscription>(config, std::move(callback));
+            std::function<void(const NetDetail&)> callback, std::function<bool(const NetDetail&)> filter = {},
+            NetDiscoveryFinished finished = {}) noexcept {
+        return detail::discover_net<DiscoverSubscription>(config, std::move(callback), std::move(filter), std::move(finished));
     }
     static Result<std::vector<ALLBlueDevice>> devices_nothrow(Transport transport = Transport::All, DevicePredicate filter = {}) noexcept {
         return detail::attempt([&]() -> Result<std::vector<ALLBlueDevice>> {
@@ -184,8 +185,9 @@ public:
     static Channel open_tcp(const TcpEndpoint& ep) { return open_tcp_nothrow(ep).unwrap(); }
     static Channel open_udp(const UdpEndpoint& ep) { return open_udp_nothrow(ep).unwrap(); }
     static DiscoverSubscription discover_net(const NetDiscoveryConfig& config,
-            std::function<void(const NetDetail&)> callback) {
-        return discover_net_nothrow(config, std::move(callback)).unwrap();
+            std::function<void(const NetDetail&)> callback, std::function<bool(const NetDetail&)> filter = {},
+            NetDiscoveryFinished finished = {}) {
+        return discover_net_nothrow(config, std::move(callback), std::move(filter), std::move(finished)).unwrap();
     }
     static Channel open(const Endpoint& ep) {
         return open_nothrow(ep).unwrap();

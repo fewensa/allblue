@@ -85,7 +85,7 @@ pub fn register(env: &Env) -> Result<()> {
         &[
             (c"acquireLocks", c"()I"),
             (c"releaseLocks", c"()V"),
-            (c"interfaces", c"()[Ljava/lang/String;"),
+            (c"interfacesDetailed", c"()[Ljava/lang/String;"),
             (c"bindSocket", c"(JI)I"),
         ],
     )

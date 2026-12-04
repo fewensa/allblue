@@ -30,6 +30,18 @@
 
 HID report I/O uses the standalone companion.
 
+## Bounded open
+
+```go
+channel, err := allblue.Open(ctx, endpoint, allblue.OpenOptions{
+    Retry: &allblue.OpenRetry{MaxAttempts: 2, Delay: 300 * time.Millisecond, Timeout: 8 * time.Second},
+})
+if err != nil { return err }
+defer channel.Close()
+```
+
+The timeout includes preparation and retry waits. A shorter context deadline wins. Set `Interactive: true` only when the caller can request access.
+
 ## Discovery activity
 
 Pass a transport to observe its current activity and subsequent changes. Cancel the context to release the watcher.
@@ -360,3 +372,16 @@ log.Printf("write=%s status=%x", profile.WriteUUID, status)
 ```
 
 `ch.BLE()` narrows a channel opened from a BLE endpoint. `ch.MTU()` returns separate ATT, platform, peer and effective limits. `ch.WatchMTU(ctx)` returns an unsupported error on backends without observable changes. A credit timeout stops the write by default. Set `IVTFallbackOnCreditTimeout` to send only the unsent suffix.
+
+### HID discovery activity
+
+A standalone HID state watcher sends the current state when it opens. Cancel its context to release it.
+
+```go
+ctx, stop := context.WithCancel(context.Background())
+defer stop()
+states, err := hid.WatchDiscoveryState(ctx)
+if err != nil { return err }
+active := <-states
+fmt.Println(active)
+```

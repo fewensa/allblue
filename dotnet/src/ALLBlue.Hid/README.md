@@ -182,3 +182,13 @@ await foreach (ALLBlueHidInfo attached in ALLBlueHidDevice.DiscoverAsync(
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### HID discovery activity
+
+Use a cancellation token to end a state subscription, including while it awaits another change.
+
+```csharp
+bool active = ALLBlueHidDevice.IsDiscovering();
+await foreach (bool state in ALLBlueHidDevice.WatchDiscoveryStateAsync(ct))
+    UpdateIndicator(state);
+```

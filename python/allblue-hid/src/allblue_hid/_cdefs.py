@@ -82,6 +82,13 @@ typedef void (*allblue_hid_watch_report_fn)(uint8_t, const uint8_t*, size_t, voi
 
 typedef struct allblue_hid_watcher allblue_hid_watcher_t;
 
+typedef struct allblue_hid_discovery_state_watcher_t allblue_hid_discovery_state_watcher_t;
+allblue_hid_status_t allblue_hid_is_discovering(uint8_t *);
+allblue_hid_status_t allblue_hid_watch_discovery_state(allblue_hid_discovery_state_watcher_t **);
+allblue_hid_status_t allblue_hid_discovery_state_next(const allblue_hid_discovery_state_watcher_t *, uint8_t, int32_t *);
+void allblue_hid_discovery_state_stop(const allblue_hid_discovery_state_watcher_t *);
+void allblue_hid_discovery_state_free(allblue_hid_discovery_state_watcher_t *);
+
 const char *allblue_hid_last_error_message(void);
 
 allblue_hid_status_t allblue_hid_open_custom(const struct allblue_hid_custom_vtable_t *vtable,
