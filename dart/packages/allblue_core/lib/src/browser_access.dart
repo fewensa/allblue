@@ -193,7 +193,8 @@ Map<String, Object> _options(ALLBlueEndpoint ep, List<String> services) =>
           'optionalServices': {
             ...services,
             for (final c in ep.profileCandidates)
-              if (c.service.kind == BleUuidMatchKind.exact) browserBluetoothUuid(c.service.value),
+              if (c.service.kind == BleUuidMatchKind.exact)
+                browserBluetoothUuid(c.service.value),
             if (ep.serviceUuid != null) ep.serviceUuid!
           }.toList(),
         },
@@ -232,11 +233,13 @@ final class BrowserAccess implements ALLBlueAccessRuntime {
       _prepare(request, false);
 
   Future<AccessResult> _prepare(AccessRequest request, bool interactive) async {
-    if (!_secure)
+    if (!_secure) {
       return const AccessResult(
           AccessStatus.missingConfiguration, 'Secure context required');
-    if (request.operation == AccessOperation.pair)
+    }
+    if (request.operation == AccessOperation.pair) {
       return const AccessResult(AccessStatus.unsupported);
+    }
     final transport = request.transport;
     if (transport == Transport.all &&
         request.operation == AccessOperation.discover) {
@@ -257,8 +260,9 @@ final class BrowserAccess implements ALLBlueAccessRuntime {
               api.callMethod<JSPromise<JSArray<JSObject>>>(list.toJS));
           return const AccessResult.ready();
         }
-        if (transport != Transport.ble && api.has('addEventListener'))
+        if (transport != Transport.ble && api.has('addEventListener')) {
           return const AccessResult.ready();
+        }
         return const AccessResult(AccessStatus.unknown);
       }
       final ep = request.endpoint!;
@@ -266,16 +270,19 @@ final class BrowserAccess implements ALLBlueAccessRuntime {
       final cached = _handles[ep];
       if (select || (interactive && _template(ep) && cached == null)) {
         final chooser = _chooser(transport);
-        if (!api.has(chooser))
+        if (!api.has(chooser)) {
           return const AccessResult(AccessStatus.unsupported);
-        if (!interactive)
+        }
+        if (!interactive) {
           return const AccessResult(AccessStatus.selectionNeeded);
+        }
         final options = _options(ep, optionalBleServices);
         final device = await _accessPromise(
             api.callMethod<JSPromise<_Device>>(chooser.toJS, options.jsify()),
             chooser: true);
-        if (!_matches(ep, device))
+        if (!_matches(ep, device)) {
           return const AccessResult(AccessStatus.unavailable);
+        }
         return AccessResult.ready(_bind(ep, device));
       }
       if (!api.has(list)) {
@@ -288,8 +295,9 @@ final class BrowserAccess implements ALLBlueAccessRuntime {
       final matches = granted
           .where((d) => (cached == null || d == cached) && _matches(ep, d))
           .toList();
-      if (matches.length > 1 || (matches.isEmpty && _template(ep)))
+      if (matches.length > 1 || (matches.isEmpty && _template(ep))) {
         return const AccessResult(AccessStatus.selectionNeeded);
+      }
       if (matches.isEmpty) return const AccessResult(AccessStatus.unavailable);
       return AccessResult.ready(_bind(ep, matches.single));
     } on ALLBlueException catch (error) {
