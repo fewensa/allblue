@@ -1,12 +1,12 @@
 #pragma once
 
+#include "access.hpp"
 #include "channel.hpp"
 #include "discovery_state.hpp"
 #include "endpoint.hpp"
 #include "net_discovery.hpp"
 
 namespace allblue {
-enum class Transport { All, Ble, Classic, Usb, Serial, Net };
 struct BleManufacturerRecord { uint16_t company_id; std::vector<uint8_t> data; };
 struct BleDetail {
     int16_t rssi;
@@ -119,7 +119,16 @@ inline ALLBlueDevice device_from_native(const allblue_device_t& raw) {
 
 class ALLBlue {
     using Callbacks = detail::DiscoveryCallbacks<ALLBlueDevice, allblue_device_t, detail::device_from_native>;
+    static Result<AccessResult> access(const AccessRequest&, bool, const OpenControl*) noexcept;
 public:
+    static Result<AccessResult> request_access_nothrow(const AccessRequest& request, const OpenControl* control = nullptr) noexcept {
+        return access(request, true, control);
+    }
+    static Result<AccessResult> access_status_nothrow(const AccessRequest& request, const OpenControl* control = nullptr) noexcept {
+        return access(request, false, control);
+    }
+    static Result<Channel> open_nothrow(const Endpoint&, const OpenOptions&) noexcept;
+    static Result<Channel> open_nothrow(const PreparedEndpoint&, const OpenOptions& = {}) noexcept;
     ALLBlue() = delete;
     static Result<bool> is_discovering_nothrow(Transport transport) noexcept {
         return detail::attempt([&]() -> Result<bool> {
@@ -138,14 +147,7 @@ public:
         });
     }
     static Result<Channel> open_nothrow(const Endpoint& ep) noexcept {
-        return detail::attempt([&]() -> Result<Channel> {
-            auto h = std::make_shared<detail::ChannelHandle>();
-            auto result = std::visit([&](auto& endpoint) { return endpoint.open(&h->raw, h->flow); }, ep);
-            if (!result.ok()) return result.error();
-            const auto* custom = std::get_if<CustomEndpoint>(&ep);
-            h->is_ble = std::holds_alternative<BleEndpoint>(ep) || (custom && custom->has_ble());
-            return Channel(std::move(h));
-        });
+        return open_nothrow(ep, OpenOptions{});
     }
     static Result<Channel> open_tcp_nothrow(const TcpEndpoint& ep) noexcept {
         return detail::attempt([&] { return open_nothrow(ep); });
@@ -170,14 +172,29 @@ public:
         });
     }
     static Result<DiscoverSubscription> discover_nothrow(Transport transport, DeviceCallback on_device, DevicePredicate filter = {}) noexcept {
+        return discover_nothrow(transport, std::move(on_device), std::move(filter), false);
+    }
+    static Result<DiscoverSubscription> discover_nothrow(Transport transport, DeviceCallback on_device, DevicePredicate filter, bool interactive) noexcept {
         return detail::discover<DiscoverSubscription, allblue_discoverer_t>(
             Callbacks{std::move(filter), std::move(on_device)},
-            [transport](auto predicate, auto notify, void* ctx, auto out) {
-                return allblue_discover(static_cast<int32_t>(transport), predicate, notify, ctx, out);
+            [transport, interactive](auto predicate, auto notify, void* ctx, auto out) {
+                return allblue_discover_with_options(static_cast<int32_t>(transport), interactive, predicate, notify, ctx, out);
             }, allblue_discover_stop, allblue_last_error_message);
     }
 
 #ifdef ALLBLUE_HAS_EXCEPTIONS
+    static AccessResult request_access(const AccessRequest& request, const OpenControl* control = nullptr) {
+        return request_access_nothrow(request, control).unwrap();
+    }
+    static AccessResult access_status(const AccessRequest& request, const OpenControl* control = nullptr) {
+        return access_status_nothrow(request, control).unwrap();
+    }
+    static Channel open(const Endpoint& endpoint, const OpenOptions& options) {
+        return open_nothrow(endpoint, options).unwrap();
+    }
+    static Channel open(const PreparedEndpoint& endpoint, const OpenOptions& options = {}) {
+        return open_nothrow(endpoint, options).unwrap();
+    }
     static bool is_discovering(Transport transport) { return is_discovering_nothrow(transport).unwrap(); }
     static DiscoveryStateWatcher watch_discovery_state(Transport transport) {
         return watch_discovery_state_nothrow(transport).unwrap();
@@ -195,9 +212,14 @@ public:
     static std::vector<ALLBlueDevice> devices(Transport transport = Transport::All, DevicePredicate filter = {}) {
         return devices_nothrow(transport, std::move(filter)).unwrap();
     }
+    static DiscoverSubscription discover(Transport transport, DeviceCallback on_device, DevicePredicate filter, bool interactive) {
+        return discover_nothrow(transport, std::move(on_device), std::move(filter), interactive).unwrap();
+    }
     static DiscoverSubscription discover(Transport transport, DeviceCallback on_device, DevicePredicate filter = {}) {
         return discover_nothrow(transport, std::move(on_device), std::move(filter)).unwrap();
     }
 #endif
 };
 }
+
+#include "access_impl.hpp"

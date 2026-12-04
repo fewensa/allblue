@@ -1,7 +1,9 @@
-import { throwIfAborted, UnsupportedError, wifiSecurityCodes, abortable } from "@allbluex/core";
+import { throwIfAborted, UnsupportedError, abortable } from "@allbluex/core";
 import type { ReadOptions, WifiHotspotConfig, WifiHotspotSession } from "@allbluex/core";
 import { addon, nativeCall, Op } from "./binding.js";
 import { load } from "./entry.js";
+
+import { nativeWifi } from "./endpoint.js";
 
 const pending = new Set<AbortController>();
 export const WifiHotspot = {
@@ -31,12 +33,7 @@ export const WifiHotspot = {
         await load();
         throwIfAborted(signal);
         token = addon().wifiToken();
-        const ssid = typeof config.ssid === "string" ? { kind: "exact", value: config.ssid } : config.ssid;
-        const { handle, info } = await nativeCall(() => addon().run(Op.WifiConnect, null, {
-          token, ssid: ssid.value, matchPrefix: +(ssid.kind === "prefix"), persistent: +(config.joinOnce === false),
-          security: wifiSecurityCodes[config.security ?? "open"],
-          passphrase: config.passphrase, timeoutMs: config.timeoutMs,
-        }, 0));
+        const { handle, info } = await nativeCall(() => addon().run(Op.WifiConnect, null, nativeWifi(config, token), 0));
         let closing: Promise<void> | undefined;
         return { info, close: () => closing ??= nativeCall(() => addon().run(Op.WifiClose, null, handle, 0)) };
       }, () => { if (token) addon().wifiCancel(token); }, session => session.close());

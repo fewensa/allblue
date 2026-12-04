@@ -9,6 +9,12 @@ export interface NetworkBinding {
   localIp?: string;
   networkHandle?: bigint;
 }
+/** A host-observed IPv4 address. MiniApp hosts may omit interface identity, type or prefix. */
+export interface NetInterface extends NetworkBinding {
+  readonly localIp: string;
+  readonly prefixLen?: number;
+  readonly kind?: "unknown" | "wifi" | "ethernet" | "cellular" | "loopback" | "tunnel";
+}
 /** Observed TCP addresses. Hosts may report only one endpoint, or neither. */
 export interface NetInfo {
   readonly localIp?: string;
@@ -29,6 +35,7 @@ export interface TcpKeepalive {
   retries?: number;
 }
 interface NetEndpoint {
+  wifi?: WifiHotspotConfig;
   bind?: NetworkBinding;
   transport: "net";
   ringCapacity?: number;
@@ -82,7 +89,9 @@ export interface NetDevice {
   toEndpoint(): TcpEndpoint | UdpEndpoint;
 }
 export type UdpProbeTarget = string | { kind: "subnetBroadcast" | "globalBroadcast" }
-  | { kind: "multicast" | "unicast"; host: string };
+  | { kind: "multicast" | "unicast"; host: string }
+  | { kind: "directedBroadcast"; cidr: string }
+  | { kind: "hostSweep"; cidr: string; maxHosts: number };
 export interface UdpProbeSpec {
   target: UdpProbeTarget;
   port: number;
@@ -90,9 +99,11 @@ export interface UdpProbeSpec {
   localPort?: number;
   responsePort?: number;
   intervalMs?: number;
+  startAfterMs?: number;
 }
 export interface NetDiscoveryOptions {
   deduplicateResponses?: boolean;
+  stopUdpOnFirstMatch?: boolean;
   bind?: NetworkBinding;
   mdnsServiceTypes?: readonly string[];
   mdnsDestination?: string;

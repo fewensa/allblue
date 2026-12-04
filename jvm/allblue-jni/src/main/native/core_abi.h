@@ -4,6 +4,13 @@
 #include <allblue/allblue.h>
 
 typedef struct {
+    allblue_status_t (*discover_watcher_open_with_access)(int32_t, size_t, uint8_t,
+            const allblue_open_control_t *, allblue_doorbell_fn, void *, allblue_discover_watcher_t **);
+    allblue_status_t (*request_access)(const allblue_access_request_t *, allblue_access_result_t **);
+    allblue_status_t (*access_status)(const allblue_access_request_t *, allblue_access_result_t **);
+    int32_t (*access_result_status)(const allblue_access_result_t *);
+    const allblue_endpoint_t *(*access_result_endpoint)(const allblue_access_result_t *);
+    void (*access_result_free)(allblue_access_result_t *);
     allblue_status_t (*open_with_options)(const allblue_endpoint_t *, const allblue_open_options_t *, allblue_channel_t **);
     allblue_status_t (*open_control_new)(const allblue_open_retry_t *, allblue_open_control_t **);
     allblue_status_t (*open_control_remaining)(const allblue_open_control_t *, uint32_t *);
@@ -79,6 +86,10 @@ typedef struct {
     allblue_status_t (*wifi_current)(allblue_wifi_info_fn, void *);
     allblue_status_t (*wifi_connect)(const allblue_wifi_config_t *, allblue_wifi_info_fn, void *, allblue_wifi_session_t **);
     allblue_status_t (*wifi_session_close)(allblue_wifi_session_t *);
+    allblue_status_t (*process_network_acquire)(const allblue_network_binding_t *, struct allblue_process_network_lease_t **);
+    allblue_status_t (*process_network_acquire_wifi)(const allblue_wifi_config_t *, uint8_t, struct allblue_process_network_lease_t **);
+    allblue_status_t (*process_network_release)(struct allblue_process_network_lease_t *);
+    void (*process_network_free)(struct allblue_process_network_lease_t *);
     allblue_status_t (*channel_watch_packet_details)(allblue_channel_t *ch, allblue_packet_detail_fn cb, void *user_data, uint64_t *out_watch_id);
     allblue_status_t (*channel_terminal_error)(const allblue_channel_t *ch);
     allblue_status_t (*ble_prepared_write_report)(const allblue_prepared_write_t *, const char *, int32_t, int32_t,
@@ -92,6 +103,11 @@ typedef struct {
     const struct allblue_wifi_radio_t *(*wifi_access_point_radio)(const struct allblue_wifi_access_point_t *ap);
     const struct allblue_wifi_radio_t *(*wifi_info_radio)(const struct allblue_wifi_info_t *info);
     allblue_status_t (*device_usb_interfaces)(const allblue_device_t *, const allblue_usb_interface_t **, size_t *);
+    allblue_status_t (*classic_show_accessory_picker)(uint32_t);
+    allblue_status_t (*classic_watch_accessories)(allblue_accessory_watcher **);
+    allblue_status_t (*classic_accessory_next)(const allblue_accessory_watcher *, uint8_t, uint8_t *, allblue_device_t **);
+    void (*classic_accessory_stop)(const allblue_accessory_watcher *);
+    void (*classic_accessory_free)(allblue_accessory_watcher *);
     allblue_status_t (*usb_watch_hotplug)(allblue_usb_hotplug_t **);
     allblue_status_t (*usb_hotplug_next)(const allblue_usb_hotplug_t *, uint32_t, int32_t *, allblue_device_t **);
     void (*usb_hotplug_close)(allblue_usb_hotplug_t *);

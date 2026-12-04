@@ -47,12 +47,22 @@ pub const NetworkBinding = struct {
         if (self.local_ip) |s| a.free(s);
     }
 };
+const OpenNative = struct {
+    options: @import("open_options.zig").OpenOptions,
+    out: *?*c.allblue_channel_t,
+
+    fn call(self: OpenNative, kind: i32, opts: *const anyopaque) c.allblue_status_t {
+        return self.options.open(kind, opts, self.out);
+    }
+};
+
 pub const TcpKeepalive = struct { idle_seconds: u32 = 0, interval_seconds: u32 = 0, retries: u32 = 0 };
 pub const TcpEndpoint = struct {
     open_options: @import("open_options.zig").OpenOptions = .{},
     host: [:0]const u8,
     port: u16,
     bind: ?NetworkBinding = null,
+    wifi: ?@import("hotspot.zig").WifiHotspotConfig = null,
     connect_timeout_ms: u32 = 0,
     nodelay: bool = true,
     keepalive: ?TcpKeepalive = .{},
@@ -62,13 +72,19 @@ pub const TcpEndpoint = struct {
     send_buffer_size: usize = 0,
 
     pub fn open(self: TcpEndpoint, out: *?*c.allblue_channel_t) c.allblue_status_t {
+        return self.withNative(OpenNative{ .options = self.open_options, .out = out });
+    }
+
+    pub fn withNative(self: TcpEndpoint, apply: anytype) c.allblue_status_t {
         const k = self.keepalive orelse TcpKeepalive{};
         const b = if (self.bind) |v| v.native() else null;
+        const wifi = if (self.wifi) |cfg| cfg.native() else null;
         const opts: c.allblue_tcp_endpoint_t = .{
             .struct_size = @sizeOf(c.allblue_tcp_endpoint_t),
             .host = self.host.ptr,
             .port = self.port,
             .bind = if (b) |*v| v else null,
+            .wifi = if (wifi) |*v| v else null,
             .enable_nagle = @intFromBool(!self.nodelay),
             .disable_keepalive = @intFromBool(self.keepalive == null),
             .connect_timeout_ms = self.connect_timeout_ms,
@@ -80,7 +96,7 @@ pub const TcpEndpoint = struct {
             .recv_buffer_size = self.recv_buffer_size,
             .send_buffer_size = self.send_buffer_size,
         };
-        return self.open_options.open(5, &opts, out);
+        return apply.call(5, &opts);
     }
 };
 pub const UdpEndpoint = struct {
@@ -88,23 +104,30 @@ pub const UdpEndpoint = struct {
     remote_host: [:0]const u8 = "",
     remote_port: u16 = 0,
     bind: ?NetworkBinding = null,
+    wifi: ?@import("hotspot.zig").WifiHotspotConfig = null,
     local_port: u16 = 0,
     max_datagram_size: u16 = 0,
     broadcast: bool = false,
     multicast_group: ?[:0]const u8 = null,
     pub fn open(self: UdpEndpoint, out: *?*c.allblue_channel_t) c.allblue_status_t {
+        return self.withNative(OpenNative{ .options = self.open_options, .out = out });
+    }
+
+    pub fn withNative(self: UdpEndpoint, apply: anytype) c.allblue_status_t {
         const b = if (self.bind) |v| v.native() else null;
+        const wifi = if (self.wifi) |cfg| cfg.native() else null;
         const opts: c.allblue_udp_endpoint_t = .{
             .struct_size = @sizeOf(c.allblue_udp_endpoint_t),
             .remote_host = self.remote_host.ptr,
             .remote_port = self.remote_port,
             .bind = if (b) |*v| v else null,
+            .wifi = if (wifi) |*v| v else null,
             .local_port = self.local_port,
             .max_datagram_size = self.max_datagram_size,
             .broadcast = @intFromBool(self.broadcast),
             .multicast_group = ptr(self.multicast_group),
         };
-        return self.open_options.open(6, &opts, out);
+        return apply.call(6, &opts);
     }
 };
 

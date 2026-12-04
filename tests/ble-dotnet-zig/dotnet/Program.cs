@@ -50,6 +50,8 @@ await using var changes = ble.WatchMtuAsync(ct).GetAsyncEnumerator();
 Check(await changes.MoveNextAsync() && changes.Current == mtu);
 await channel.WriteAsync(Enumerable.Range(0, 42).Select(x => (byte)x).ToArray(), ct: ct);
 
+await Targeted.Verify(channel, ct);
+
 await using var printer = await AllBlue.ALLBlue.OpenAsync(new BleEndpoint(devices.Single(d => d.Id.EndsWith("01")).Id,
     BleProfile.IvtFf00, WriteMode: WriteMode.IvtFf03) { WriteStallTimeout = TimeSpan.FromMilliseconds(100) }, ct);
 byte[] job = Enumerable.Range(0, 25).Select(x => (byte)x).ToArray();

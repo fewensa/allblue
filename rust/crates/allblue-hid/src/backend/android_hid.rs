@@ -95,15 +95,24 @@ fn reader(
 /// Duplicate the host's granted descriptor and claim its selected HID interface.
 /// The host retains its original descriptor.
 pub fn open_fd(fd: BorrowedFd<'_>, number: u8) -> HidResult<ALLBlueHidDevice> {
+    open_fd_classified(fd, number, &mut false)
+}
+
+pub(crate) fn open_fd_classified(
+    fd: BorrowedFd<'_>,
+    number: u8,
+    transient: &mut bool,
+) -> HidResult<ALLBlueHidDevice> {
     let borrowed = BorrowedDeviceFd::borrow(fd);
     let device = Device::from_fd(borrowed.as_fd().try_clone_to_owned()?)?;
-    open_interface(device, number, Reports::new(CAPACITY))
+    open_interface(device, number, Reports::new(CAPACITY), transient)
 }
 
 fn open_interface(
     device: Device,
     number: u8,
     reports: Arc<Reports>,
+    transient: &mut bool,
 ) -> HidResult<ALLBlueHidDevice> {
     let config = device.active_configuration().map_err(io::Error::other)?;
     let alt = config
@@ -130,7 +139,9 @@ fn open_interface(
     let out_ep = interrupt()
         .find(|ep| ep.direction() == Direction::Out)
         .map(|ep| ep.address());
-    let iface = device.claim_interface(number)?;
+    let iface = device.claim_interface(number).inspect_err(|err| {
+        *transient = err.kind() == io::ErrorKind::ResourceBusy;
+    })?;
     let mut descriptor = vec![0; usize::from(length)];
     let n = iface
         .control_in_blocking(
@@ -354,12 +365,16 @@ pub(crate) fn devices() -> HidResult<Vec<ALLBlueHidInfo>> {
     }
     Ok(list)
 }
-pub(crate) fn open(info: &ALLBlueHidInfo, reports: Arc<Reports>) -> HidResult<ALLBlueHidDevice> {
+pub(crate) fn open(
+    info: &ALLBlueHidInfo,
+    reports: Arc<Reports>,
+    transient: &mut bool,
+) -> HidResult<ALLBlueHidDevice> {
     for device in nusb::list_devices()? {
         for iface in device.interfaces().filter(|i| i.class() == 3) {
             let number = iface.interface_number();
             if path(&device, number) == info.path {
-                return open_interface(device.open()?, number, reports);
+                return open_interface(device.open()?, number, reports, transient);
             }
         }
     }

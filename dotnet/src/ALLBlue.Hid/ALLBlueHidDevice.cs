@@ -46,8 +46,20 @@ public sealed partial class ALLBlueHidDevice : IDisposable, IAsyncDisposable
 
     public async ValueTask WriteOutputReportAsync(byte reportId, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
     {
-        var report = await WriteReportAsync(reportId, payload, ct: ct).ConfigureAwait(false);
-        if (report.Status != 0) Errors.Throw(report.Status, report.Diagnostic ?? $"HID error {report.Status}", ct);
+        ct.ThrowIfCancellationRequested();
+        HidWriteTicket ticket;
+        try { ticket = HidWriteTicket.Prepare(handle); }
+        catch (EntryPointNotFoundException)
+        {
+            // v0.2.5 standalone assets predate prepared output reports.
+            await Task.Run(() => ReportIo.WriteLegacy(handle, reportId, payload.Span), ct).ConfigureAwait(false);
+            return;
+        }
+        using (ticket)
+        {
+            var report = await Task.Run(() => ticket.Execute(reportId, payload.Span, null), ct).ConfigureAwait(false);
+            if (report.Status != 0) Errors.Throw(report.Status, report.Diagnostic ?? $"HID error {report.Status}", ct);
+        }
     }
     public ValueTask SendFeatureReportAsync(byte reportId, ReadOnlyMemory<byte> payload, CancellationToken ct = default)
         => new(Task.Run(() => ReportIo.SendFeature(handle, reportId, payload.Span), ct));

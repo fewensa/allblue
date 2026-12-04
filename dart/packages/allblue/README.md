@@ -60,6 +60,27 @@ dart pub add allblue
 
 ---
 
+## Device access
+
+Use `ALLBlue.accessStatus(request)` to check prerequisites without a prompt.
+Call `ALLBlue.requestAccess(request)` from the user's action to authorize a
+discovery or open, select a device, or pair a Classic device on supported
+hosts. Use the returned endpoint to retain the selected device identity.
+
+```dart
+final request = AccessRequest.open(device.toEndpoint());
+final result = await ALLBlue.requestAccess(request);
+if (result.status == AccessStatus.ready && result.endpoint != null) {
+  final channel = await ALLBlue.open(result.endpoint!, interactive: false);
+  await channel.close();
+}
+```
+
+Android USB clients using Flutter need `allblue_flutter` to supply the Android
+host context and foreground activity. The shared Android host checks the
+current attachment again at open. An operation-bound consent result
+(`requiresOperation`) can proceed through `ALLBlue.open(..., interactive: true)`.
+
 ## Architecture & Broadcast-Tee Data Flow
 
 Every transport resolves its physical parameters once at `ALLBlue.open(endpoint)` and returns the same `ALLBlueChannel`. Inbound bytes split across an isolated **Broadcast-Tee** so background `watch()` wire-taps and foreground `readExact()` command-response exchanges never steal bytes from each other:

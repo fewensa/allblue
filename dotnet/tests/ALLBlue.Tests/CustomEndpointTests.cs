@@ -164,6 +164,19 @@ public class CustomEndpointTests
         Assert.Equal(1, driver.Attaches);
     }
 
+    [Theory]
+    [InlineData(DriverOwnership.Borrowed)]
+    [InlineData(DriverOwnership.Transferred)]
+    public void ExpiredCustomAttachDisposesLateChannel(DriverOwnership ownership)
+    {
+        var driver = new Driver { OnAttach = () => Thread.Sleep(150) };
+        var retry = new OpenRetry(3, TimeSpan.Zero, TimeSpan.FromMilliseconds(100));
+        Assert.Throws<ALLBlueTimeoutException>(() => ALLBlue.Open(new CustomEndpoint(driver, ownership), retry));
+        Assert.Null(driver.Sink);
+        Assert.Equal((1, 1, ownership == DriverOwnership.Transferred ? 1 : 0),
+            (driver.Attaches, driver.Detaches, driver.Closes));
+    }
+
     [Fact]
     public async Task DatagramFramesRemainWholeAndSeparate()
     {

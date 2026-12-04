@@ -73,7 +73,8 @@ def prepare(lib: Any, ptr: Any) -> Any:
 
 
 def execute(lib: Any, ticket: Any, data: Buffer, mode: WriteMode,
-            on_submitted: Callable[[], None] | None, *, raise_status: bool = False) -> WriteReport:
+            on_submitted: Callable[[], None] | None, *, raise_status: bool = False,
+            characteristic_uuid: str | None = None, with_response: bool | None = None) -> WriteReport:
     errors: list[BaseException] = []
     def notify(_: Any) -> None:
         try:
@@ -87,7 +88,14 @@ def execute(lib: Any, ticket: Any, data: Buffer, mode: WriteMode,
     out = ffi.new("allblue_write_report_t *")
     out.struct_size = ffi.sizeof(out[0])
     try:
-        check(lib.allblue_prepared_write_report(ticket, view, len(view), mode, callback, ffi.NULL, out))
+        if characteristic_uuid is None and with_response is None:
+            check(lib.allblue_prepared_write_report(ticket, view, len(view), mode, callback, ffi.NULL, out))
+        else:
+            if characteristic_uuid is not None and "\0" in characteristic_uuid:
+                raise ValueError("Embedded NUL in characteristic UUID")
+            check(lib.allblue_ble_prepared_write_report(ticket,
+                  ffi.NULL if characteristic_uuid is None else characteristic_uuid.encode(),
+                  -1 if with_response is None else int(with_response), mode, view, len(view), callback, ffi.NULL, out))
         if errors:
             raise errors[0]
         if raise_status:

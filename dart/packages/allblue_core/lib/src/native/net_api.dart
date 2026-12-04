@@ -10,7 +10,7 @@ import 'net_open.dart';
 import 'net_structs.dart';
 
 export 'classic_discovery.dart' show discoverClassic;
-export 'net_discovery.dart' show discoverNet;
+export 'net_discovery.dart' show discoverNet, nativeNetInterfaces;
 
 typedef _Point = Void Function(Pointer<NativeWifiPoint>, Pointer<Void>);
 typedef _Info = Void Function(Pointer<NativeWifiInfo>, Pointer<Void>);
@@ -168,16 +168,8 @@ abstract final class WifiHotspot {
                   Pointer<NativeFunction<_Info>>,
                   Pointer<Void>,
                   Pointer<Pointer<Void>>)>('allblue_wifi_connect');
-          final opts = arena<NativeWifiConfig>();
-          opts.ref
-            ..structSize = sizeOf<NativeWifiConfig>()
-            ..cancellation = Pointer.fromAddress(cancellation)
-            ..ssid = nativeText(arena, config.ssid.value)
-            ..matchPrefix = config.ssid.isPrefix ? 1 : 0
-            ..persistent = config.joinOnce ? 0 : 1
-            ..security = config.security.index
-            ..passphrase = nativeText(arena, config.passphrase)
-            ..timeoutMs = u32(config.timeout.inMilliseconds);
+          final opts = nativeWifi(arena, config);
+          opts.ref.cancellation = Pointer.fromAddress(cancellation);
           final out = arena<Pointer<Void>>();
           late WifiHotspotInfo result;
           final callback = NativeCallable<_Info>.isolateLocal(

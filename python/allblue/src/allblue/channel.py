@@ -10,7 +10,7 @@ from ._cdefs import ffi
 from ._loader import native
 from .channel_lifecycle import DisconnectKind, DisconnectReason, WriteReport, execute, prepare, terminal_reason
 from .net_types import NetInfo
-from .errors import DisconnectedError, TimeoutError, cancellable, check
+from .errors import DisconnectedError, TimeoutError, cancellable, check, _start_cancellable
 from .types import Buffer, ConnectionState, CustomFlowConfig, Packet, PacketKind, WriteMode
 from .watcher import PacketWatcher, StateWatcher, Watcher, _Inbox, _Subscription
 
@@ -105,9 +105,11 @@ class Channel:
         return terminal_reason(self._lib, ptr)
 
     def write_report(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
-                     on_submitted: Callable[[], None] | None = None) -> WriteReport:
+                     on_submitted: Callable[[], None] | None = None,
+                     characteristic_uuid: str | None = None, with_response: bool | None = None) -> WriteReport:
         ticket = prepare(self._lib, self._live())
-        return execute(self._lib, ticket, data, mode, on_submitted)
+        return execute(self._lib, ticket, data, mode, on_submitted,
+                       characteristic_uuid=characteristic_uuid, with_response=with_response)
 
     def cancel_writes(self) -> None:
         check(self._lib.allblue_channel_cancel_writes(self._live()))
@@ -226,15 +228,8 @@ class Channel:
 
 
 async def open_cancellable(operation: Callable[[], Channel]) -> AsyncChannel:
-    task = asyncio.create_task(asyncio.to_thread(operation))
-    try:
-        return (await cancellable(asyncio.shield(task)))._as_async()
-    except asyncio.CancelledError:
-        def discard(done: asyncio.Task[Channel]) -> None:
-            if not done.cancelled() and done.exception() is None:
-                done.result().close()
-        task.add_done_callback(discard)
-        raise
+    channel = await _start_cancellable(operation, Channel.close)
+    return channel._as_async()
 
 
 class AsyncChannel:
@@ -250,12 +245,14 @@ class AsyncChannel:
         return self._channel.disconnect_reason
 
     def write_report(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
-                     on_submitted: Callable[[], None] | None = None) -> Coroutine[Any, Any, WriteReport]:
+                     on_submitted: Callable[[], None] | None = None,
+                     characteristic_uuid: str | None = None, with_response: bool | None = None) -> Coroutine[Any, Any, WriteReport]:
         lib = self._channel._lib
         ticket = prepare(lib, self._channel._live())
         payload = bytes(data)
         async def run() -> WriteReport:
-            return await cancellable(asyncio.to_thread(execute, lib, ticket, payload, mode, on_submitted))
+            return await cancellable(asyncio.to_thread(execute, lib, ticket, payload, mode, on_submitted,
+                                                       characteristic_uuid=characteristic_uuid, with_response=with_response))
         return run()
 
     async def cancel_writes(self) -> None:
@@ -271,13 +268,14 @@ class AsyncChannel:
     def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
               characteristic_uuid: str | None = None, with_response: bool | None = None) -> Coroutine[Any, Any, None]:
         lib = self._channel._lib
-        if characteristic_uuid is not None or with_response is not None or not hasattr(lib, "allblue_channel_prepare_write"):
+        if not hasattr(lib, "allblue_channel_prepare_write"):
             return cancellable(asyncio.to_thread(self._channel.write, data, mode,
                                characteristic_uuid=characteristic_uuid, with_response=with_response))
         ticket = prepare(lib, self._channel._live())
         payload = bytes(data)
         async def run() -> None:
-            await cancellable(asyncio.to_thread(execute, lib, ticket, payload, mode, None, raise_status=True))
+            await cancellable(asyncio.to_thread(execute, lib, ticket, payload, mode, None, raise_status=True,
+                                                 characteristic_uuid=characteristic_uuid, with_response=with_response))
         return run()
 
     async def read(self, max_bytes: int, timeout: float | None = 2.0) -> bytes:

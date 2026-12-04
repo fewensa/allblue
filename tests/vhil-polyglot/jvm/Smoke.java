@@ -2,6 +2,7 @@ import io.allblue.core.*;
 import io.allblue.core.endpoint.*;
 import io.allblue.java.ALLBlue;
 import io.allblue.hid.ALLBlueHidDevice;
+import io.allblue.hid.HidWriteReport;
 import java.io.ByteArrayOutputStream;
 import java.time.Duration;
 import java.util.Arrays;
@@ -28,7 +29,13 @@ public class Smoke {
             try (var device = ALLBlueHidDevice.open(records.get(0))) {
                 byte[] data = new byte[64];
                 Arrays.fill(data, (byte)0x53);
-                assert device.writeOutputReport((byte)0, data) == 64;
+                var milestones = new java.util.concurrent.atomic.AtomicInteger();
+                var sent = device.writeReport((byte)0, data, milestones::incrementAndGet);
+                assert sent.outcome() == HidWriteReport.Outcome.SUCCESS;
+                assert sent.confirmation() == HidWriteReport.Confirmation.OS_ACCEPTED;
+                assert sent.confirmedBytes() == data.length && sent.unsubmittedBytes() == 0;
+                assert Long.valueOf(0).equals(sent.submittedUnknownBytes());
+                assert sent.observesSubmission() && milestones.get() == 1;
                 var reply = device.readInputReport(64, limit);
                 assert reply.reportId() == 0 && Arrays.equals(reply.data(), data);
             }

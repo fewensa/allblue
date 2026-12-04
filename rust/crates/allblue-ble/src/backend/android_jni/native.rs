@@ -48,6 +48,7 @@ const METHODS: &[Descriptor] = &[
 ];
 
 pub fn register_java_vm(env: &Env) -> Result<()> {
+    super::tracked_write::register(env);
     // A previous Android bridge can still perform I/O without exposing passive state.
     let _ = ADAPTER_VM.install(
         env,

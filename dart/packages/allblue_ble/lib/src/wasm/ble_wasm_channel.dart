@@ -25,7 +25,11 @@ abstract interface class BleWebGattOperations {
 /// Unified 11-member [ALLBlueChannel] backed by `allblue_wasm.wasm`
 /// (`WasmChannelEngine` linear-memory ABI) and a Web transport frame driver.
 final class BleWasmChannel
-    implements DisconnectReasonChannel, BleChannel, WriteReportingChannel {
+    implements
+        DisconnectReasonChannel,
+        BleChannel,
+        WriteReportingChannel,
+        BleCharacteristicReporting {
   BleWasmChannel({
     required BleWasmAbi wasm,
     required BleWebFrameDriver driver,
@@ -287,6 +291,25 @@ final class BleWasmChannel
               trackedDriver?.confirmation ?? WriteConfirmation.driverAccepted,
           observesSubmission: trackedDriver != null,
           onSubmitted: onSubmitted);
+
+  @override
+  Future<void> writeCharacteristic(Uint8List data,
+          {String? characteristicUuid,
+          bool? withResponse,
+          WriteMode mode = WriteMode.defaultMode}) =>
+      writeCharacteristicReport(data,
+              characteristicUuid: characteristicUuid,
+              withResponse: withResponse,
+              mode: mode)
+          .then((r) => r.throwIfFailed());
+
+  @override
+  Future<WriteReport> writeCharacteristicReport(Uint8List data,
+          {String? characteristicUuid,
+          bool? withResponse,
+          WriteMode mode = WriteMode.defaultMode,
+          void Function()? onSubmitted}) =>
+      _targetReport(data, characteristicUuid, withResponse, mode, onSubmitted);
 
   @override
   Future<void> cancelWrites() async {

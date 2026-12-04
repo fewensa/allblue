@@ -234,7 +234,11 @@ struct Linux {
     _reader: Worker,
 }
 
-pub(crate) fn open(device: &ALLBlueHidInfo, reports: Arc<Reports>) -> HidResult<ALLBlueHidDevice> {
+pub(crate) fn open(
+    device: &ALLBlueHidInfo,
+    reports: Arc<Reports>,
+    transient: &mut bool,
+) -> HidResult<ALLBlueHidDevice> {
     let name = device
         .path
         .strip_prefix("/dev/")
@@ -245,7 +249,13 @@ pub(crate) fn open(device: &ALLBlueHidInfo, reports: Arc<Reports>) -> HidResult<
             .read(true)
             .write(true)
             .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
-            .open(&device.path)?,
+            .open(&device.path)
+            .inspect_err(|err| {
+                *transient = matches!(
+                    err.kind(),
+                    io::ErrorKind::ResourceBusy | io::ErrorKind::WouldBlock
+                );
+            })?,
     );
     let entry = Path::new(CLASS).join(name);
     let meta = file.metadata()?;

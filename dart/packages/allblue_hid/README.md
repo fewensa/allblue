@@ -230,3 +230,11 @@ final pending = device.writeReport(2, payload, onSubmitted: showSubmitted);
 final result = await pending;
 showProgress(result.outcome, result.confirmedBytes, result.unsubmittedBytes);
 ```
+
+
+### Native HID open retry
+
+Pass a `HidOpenRetry` to `ALLBlueHidDevice.open(info, retry: retry)` to
+limit all acquisition attempts under one deadline. Use a `HidOpenCancelToken`
+to stop a pending open. On Android, `openAndroidFd` uses the caller's granted
+USB descriptor and keeps an independent native handle for the result.

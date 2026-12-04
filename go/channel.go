@@ -51,6 +51,9 @@ type ALLBlueChannel = Channel
 
 // Channel owns a native byte stream. Its methods may be used concurrently.
 type Channel struct {
+	reasonMu      sync.RWMutex
+	terminal      *DisconnectReason
+	released      bool
 	ble           bool
 	raw           *ffi.Channel
 	owner         *lifetime.Owner
@@ -64,12 +67,21 @@ func newChannel(raw *ffi.Channel) *Channel {
 	return &Channel{raw: raw, owner: lifetime.New(), writeChanged: make(chan struct{})}
 }
 
-func (c *Channel) Close() error { return c.owner.Close(c.raw.Close, c.raw.Free) }
+func (c *Channel) Close() error {
+	return c.owner.Close(c.raw.Close, func() {
+		c.reasonMu.Lock()
+		c.terminal = c.raw.DisconnectReason()
+		c.released = true
+		c.reasonMu.Unlock()
+		c.raw.Free()
+	})
+}
 func (c *Channel) State() ConnectionState {
-	if !c.owner.Start() {
+	c.reasonMu.RLock()
+	defer c.reasonMu.RUnlock()
+	if c.released {
 		return StateDisconnected
 	}
-	defer c.owner.End()
 	return c.raw.State()
 }
 
@@ -226,10 +238,15 @@ func (c *Channel) writeWithContext(ctx context.Context, p []byte, mode WriteMode
 		c.owner.End()
 		return model.ContextError(context.DeadlineExceeded)
 	}
+	ticket, err := c.raw.PrepareWrite()
+	if err != nil {
+		c.owner.End()
+		return err
+	}
 	done := make(chan error, 1)
 	go func() {
 		defer c.owner.End()
-		err := c.raw.Write(p, mode)
+		_, err := ticket.Execute(p, WriteOptions{Mode: mode}, nil)
 		if errors.Is(err, ErrDisconnected) {
 			err = errors.Join(io.ErrClosedPipe, err)
 		}

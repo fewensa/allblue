@@ -268,9 +268,11 @@ func readHidScanner() async throws {
   - `ALLBlue.open(_ endpoint: ALLBlueEndpoint) async throws -> ALLBlueChannel`
   - `ALLBlue.devices(transport: Transport = .all, filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil) async throws -> [ALLBlueDevice]`
   - `ALLBlue.discover(transport: Transport = .all, filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil) -> AsyncThrowingStream<ALLBlueDevice, Error>`
-- **`ALLBlueChannel` (11 Unified Members)**:
-  - `state: ConnectionState` · `maxPacketSize: Int`
+- **`ALLBlueChannel`**:
+  - `state: ConnectionState` · `maxPacketSize: Int` · `disconnectReason: DisconnectReason?`
   - `write(_ data: Data, mode: WriteMode = .default) async throws`
+  - `writeReport(_ data: Data, mode: WriteMode = .default, withResponse: Bool? = nil, characteristicUuid: String? = nil, onSubmitted: (@Sendable () -> Void)? = nil) async throws -> WriteReport`
+  - `cancelWrites() throws` cuts off writes already admitted on this channel.
   - `read(maxBytes: Int = 4096, timeout: TimeInterval = 2) async throws -> Data`
   - `readExact(length: Int, timeout: TimeInterval = 2) async throws -> Data`
   - `tryRead(maxBytes: Int = 4096) throws -> Data` · `clearReadBuffer() throws`
@@ -279,6 +281,24 @@ func readHidScanner() async throws {
   - `setCustomFlow(_ config: CustomFlowConfig?) throws`
   - `close()` (idempotent; also invoked automatically in `deinit`)
 - **Errors**: `ALLBlueError` (`LocalizedError`, `Sendable`) with `code: ALLBlueError.Code` (`.invalidArgument`, `.notFound`, `.permission`, `.timeout`, `.disconnected`, `.packetTooBig`, `.unsupported`, `.busy`, `.io`, `.internalError`) and `message: String`.
+
+The first terminal cause is available when the state stream yields `.disconnected`.
+The data and packet streams finish on disconnect. The packet stream retains the
+latest 256 packets when the consumer falls behind.
+`writeReport` preserves confirmed progress and an operational error together.
+`submittedUnknownBytes` is nil if the backend cannot measure that count.
+`onSubmitted` fires before return when the backend observes handoff of the full payload.
+
+Open an existing caller-managed connection with
+`try await ALLBlue.open(CustomEndpoint(driver: driver))`. The driver supplies
+I/O and receives one attachment-specific sink for inbound events.
+`framing: .datagram` preserves datagram boundaries. A driver implementing
+`CustomGatt` returns the usual `ALLBlueBleChannel` with typed GATT methods.
+
+Channel close detaches a borrowed driver and leaves its connection with its owner.
+`ownership: .transferred` requires `TransferableCustomDriver` and accepts ownership
+when attach starts. ALLBlue detaches a failed or late attachment and closes a
+transferred driver after it settles. A custom attachment is attempted once.
 
 ### `ALLBlueHid` (`ALLBlueHidDevice`)
 
@@ -319,3 +339,44 @@ for try await state in ALLBlueHidDevice.watchDiscoveryState() {
     updateIndicator(state)
 }
 ```
+
+### Classic accessory preparation
+
+On iOS, call the picker from a task while the UI loop is running. Register the observer before querying the initial device list. The picker, the refreshed snapshot, and the app's selection are separate steps. macOS supports the observer and returns `.unsupported` for the picker. Linux returns `.unsupported` for both.
+
+```swift
+let watcher = try ALLBlueClassic.watchAccessories()
+let updates = Task {
+    for try await event in watcher { updateAccessoryList(event) }
+}
+defer {
+    watcher.stop()
+    updates.cancel()
+}
+try await ALLBlueClassic.showAccessoryPicker()
+let devices = try await ALLBlue.devices(transport: .classic)
+guard let selected = devices.first(where: { $0.id == selectedID }) else { return }
+let channel = try await ALLBlue.open(.classic(deviceId: selected.id, mfiProtocol: declaredProtocol))
+defer { channel.close() }
+try await channel.write(payload)
+```
+
+Declare the protocol in `UISupportedExternalAccessoryProtocols` for the host app. Configure a direct RFCOMM endpoint with its own `rfcommChannel`.
+
+### Check and request access
+
+```swift
+let request = AccessRequest.open(endpoint)
+let passive = try await ALLBlue.accessStatus(request)
+showStatus(passive.status)
+
+// In the user's Authorize action.
+let prepared = try await ALLBlue.requestAccess(request)
+if prepared.status == .ready, let target = prepared.endpoint {
+    let channel = try await ALLBlue.open(target, interactive: false)
+    defer { channel.close() }
+    try await channel.write(payload)
+}
+```
+
+Use `.discover(transport)` for scan access and `.select(template)` for first-time selection. If the result is `.requiresOperation`, call `open(_:interactive:)` or `discover(transport:interactive:)` with interaction enabled on the user's next action.

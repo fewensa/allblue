@@ -1,5 +1,6 @@
 """Execute one compiled transcript through the public channel and HID bindings."""
 import asyncio
+import allblue
 import inspect
 import os
 import sys
@@ -99,6 +100,30 @@ class Case:
                 self.ch = await self.resources.enter_async_context(await async_open_tcp(ep))
             else:
                 self.ch = self.resources.enter_context(open_tcp(ep))
+        elif op == "OPEN_ACCESS_TCP":
+            endpoint = TcpEndpoint("127.0.0.1", int(args[0]), bind=NetworkBinding(local_ip="127.0.0.1"))
+            request = allblue.AccessRequest.open(endpoint)
+            if self.asynchronous:
+                passive = await allblue.access_status_async(request)
+                prepared = await allblue.request_access_async(request, timeout=3)
+            else:
+                passive = allblue.access_status(request)
+                prepared = allblue.request_access(request, timeout=3)
+            expected = allblue.AccessResult(allblue.AccessStatus.READY, endpoint)
+            equal(passive, expected)
+            equal(prepared, expected)
+            if self.asynchronous:
+                channel = await allblue.open_async(prepared.endpoint, interactive=False)
+                self.ch = await self.resources.enter_async_context(channel)
+            else:
+                self.ch = self.resources.enter_context(allblue.open(prepared.endpoint, interactive=False))
+            passive.close()
+            prepared.close()
+        elif op == "ASSERT_ACCESS_UNSUPPORTED":
+            request = allblue.AccessRequest.select(TcpEndpoint("127.0.0.1", 9))
+            outcome = await allblue.request_access_async(request) if self.asynchronous else allblue.request_access(request)
+            equal(outcome, allblue.AccessResult(allblue.AccessStatus.UNSUPPORTED))
+            outcome.close()
         elif op == "OPEN_RADIO":
             self.radio = AsyncWifiHotspot if self.asynchronous else WifiHotspot
         elif op == "ASSERT_WIFI_AP":

@@ -12,6 +12,24 @@ import java.util.function.*;
 public final class ALLBlue {
     private ALLBlue() {}
 
+    /** Reads host readiness without requesting permission or starting a chooser. */
+    public static AccessResult accessStatus(AccessRequest request) {
+        return AccessOperation.run(request, false, 0);
+    }
+
+    /** Requests host consent or device selection for a user action. */
+    public static AccessResult requestAccess(AccessRequest request) {
+        return AccessOperation.run(request, true, 0);
+    }
+
+    public static CompletableFuture<AccessResult> accessStatusAsync(AccessRequest request) {
+        return AccessOperation.submit(request, false);
+    }
+
+    public static CompletableFuture<AccessResult> requestAccessAsync(AccessRequest request) {
+        return AccessOperation.submit(request, true);
+    }
+
     public static BleChannel open(BleEndpoint endpoint) {
         return Desktop.call(() -> new NativeBleChannel(Desktop.open(endpoint)));
     }
@@ -130,6 +148,39 @@ public final class ALLBlue {
             return () -> {};
         }
         return stop::run;
+    }
+
+    /** Starts discovery with optional user-initiated access and cancellable native startup. */
+    public static WatchSubscription discover(Transport transport, boolean interactive,
+            Predicate<ALLBlueDevice> filter, Consumer<ALLBlueDevice> listener,
+            Runnable onComplete, Consumer<Throwable> onError) {
+        if (!interactive) return discover(transport, filter, listener, onComplete, onError);
+        Objects.requireNonNull(transport);
+        Objects.requireNonNull(listener);
+        Objects.requireNonNull(onComplete);
+        Objects.requireNonNull(onError);
+        final OpenOperation operation;
+        try { operation = new OpenOperation(null); }
+        catch (RuntimeException error) { onError.accept(error); return () -> {}; }
+
+        // The discovery worker alone accesses the published watcher.
+        long[] watcher = {0};
+        try {
+            return Discovery.start(() -> Desktop.call(() -> {
+                if (watcher[0] == 0) watcher[0] = CoreNative.openInteractiveDiscovery(transport.code(), operation.handle());
+                DeviceRecord record = CoreNative.nextDevice(watcher[0]);
+                return record == null ? null : Desktop.device(record);
+            }), () -> {
+                try {
+                    if (watcher[0] != 0) CoreNative.closeDiscovery(watcher[0]);
+                } finally { operation.close(); }
+            }, device -> {
+                if (filter == null || filter.test(device)) listener.accept(device);
+            }, onComplete, onError, operation::cancel);
+        } catch (RuntimeException | Error failure) {
+            operation.close();
+            throw failure;
+        }
     }
 
     /** Delivers ordered device events until cancellation, disconnection, or a terminal failure. */

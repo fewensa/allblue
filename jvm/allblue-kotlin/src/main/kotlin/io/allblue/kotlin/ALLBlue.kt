@@ -1,5 +1,7 @@
 package io.allblue.kotlin
 
+import io.allblue.core.AccessRequest
+import io.allblue.core.AccessResult
 import io.allblue.core.ALLBlueChannel
 import io.allblue.core.ALLBlueDevice
 import io.allblue.core.Transport
@@ -58,6 +60,20 @@ object ALLBlue {
         backend = JavaBackend
         ioDispatcher = Dispatchers.IO
     }
+
+    suspend fun accessStatus(request: AccessRequest): AccessResult =
+        awaitAccess(io.allblue.java.ALLBlue.accessStatusAsync(request))
+
+    suspend fun requestAccess(request: AccessRequest): AccessResult =
+        awaitAccess(io.allblue.java.ALLBlue.requestAccessAsync(request))
+
+    private suspend fun awaitAccess(future: java.util.concurrent.CompletableFuture<AccessResult>): AccessResult =
+        kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { future.cancel(false) }
+            future.whenComplete { result, error ->
+                continuation.resumeWith(if (error == null) Result.success(result) else Result.failure(error))
+            }
+        }
 
     /**
      * Opens a connected byte-stream channel on [ioDispatcher].
@@ -130,6 +146,18 @@ object ALLBlue {
 
     fun discover(options: io.allblue.core.NetDiscoveryOptions): Flow<ALLBlueDevice> = callbackFlow {
         val sub = io.allblue.java.ALLBlue.discover(options) { device -> trySend(device) }
+        awaitClose { sub.close() }
+    }.buffer(Channel.UNLIMITED)
+
+    fun discover(
+        transport: Transport,
+        interactive: Boolean,
+        filter: ((ALLBlueDevice) -> Boolean)? = null,
+    ): Flow<ALLBlueDevice> = callbackFlow {
+        val predicate = filter?.let { Predicate<ALLBlueDevice>(it) }
+        val sub = io.allblue.java.ALLBlue.discover(
+            transport, interactive, predicate, { trySend(it) }, { close() }, { close(it) },
+        )
         awaitClose { sub.close() }
     }.buffer(Channel.UNLIMITED)
 
