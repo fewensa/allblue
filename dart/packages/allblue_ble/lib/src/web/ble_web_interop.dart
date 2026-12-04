@@ -415,6 +415,7 @@ final class _BrowserBleHostAdapter
         adapter = _BrowserBleGattAdapter(
             device: device,
             server: server,
+            service: service,
             writeChar: write,
             notifyChar: notify,
             flowChar: flow,

@@ -81,7 +81,8 @@ impl Connection {
         c: Uuid,
         property: WritePropertyMode,
         packet: &[u8],
-        control: Option<&WriteControl>,
+        control: Option<&crate::write_interrupt::Interrupt>,
+        submitted: &(dyn Fn() + Sync),
     ) -> Result<usize> {
         if let Some(control) = control {
             control.check()?;
@@ -97,7 +98,7 @@ impl Connection {
         let buffer = writer.DetachBuffer().map_err(io)?;
         let submit = || chr.WriteValueWithResultAndOptionAsync(&buffer, mode);
         let result = match control {
-            Some(control) => self.link.write(control, submit)?,
+            Some(control) => self.link.write(control, submit, submitted)?,
             None => self.link.wait(submit(), None)?,
         };
         let status = result.Status().map_err(|e| {
@@ -327,6 +328,29 @@ impl BleConnection for Connection {
         i16::try_from(value.GetInt32().map_err(io)?)
             .map_err(|_| Error::new(ErrorCode::Io, "Invalid signal strength"))
     }
+    fn write_capabilities(&self, property: WritePropertyMode) -> allblue_core::WriteCapabilities {
+        crate::write_interrupt::capabilities(property)
+    }
+    fn write_tracked(
+        &self,
+        s: Uuid,
+        c: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+        cancellation: &allblue_core::WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        self.write_packet(
+            s,
+            c,
+            property,
+            packet,
+            Some(&crate::write_interrupt::Interrupt::Channel(
+                cancellation.clone(),
+            )),
+            submitted,
+        )
+    }
     fn controlled_write_mtu(&self) -> Option<usize> {
         Some(self.negotiated_mtu())
     }
@@ -338,10 +362,19 @@ impl BleConnection for Connection {
         packet: &[u8],
         control: &WriteControl,
     ) -> Result<usize> {
-        self.write_packet(s, c, property, packet, Some(control))
+        self.write_packet(
+            s,
+            c,
+            property,
+            packet,
+            Some(&crate::write_interrupt::Interrupt::Deadline(
+                control.clone(),
+            )),
+            &|| {},
+        )
     }
     fn write(&self, s: Uuid, c: Uuid, property: WritePropertyMode, packet: &[u8]) -> Result<usize> {
-        self.write_packet(s, c, property, packet, None)
+        self.write_packet(s, c, property, packet, None, &|| {})
     }
     fn close(&self) -> Result<()> {
         self.link

@@ -1,5 +1,5 @@
+from . import ble, classic
 from .custom import (CustomDriver, CustomEndpoint, CustomGatt, DriverFraming, DriverOwnership, DriverSink, DriverWriteControl, DriverWriteResult)
-from . import ble
 from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
 from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
 from .net_types import (
@@ -122,6 +122,7 @@ __all__ = [
     "DriverWriteResult",
 
     "DisconnectKind", "DisconnectReason", "WriteConfirmation", "WriteOutcome", "WriteReport",
+    "classic",
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",

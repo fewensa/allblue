@@ -6,7 +6,7 @@ from typing import Any, Callable, overload
 
 from ._cdefs import ffi
 from ._loader import native
-from . import ble
+from . import ble, classic
 from .ble import AsyncBleChannel, BleChannel
 from .custom import CustomEndpoint
 from .custom_adapter import open_custom
@@ -138,6 +138,7 @@ def _open(endpoint: Endpoint, control: _OpenControl, interactive: bool) -> Chann
 
 class ALLBlue:
     ble = ble
+    classic = classic
     is_discovering = staticmethod(is_discovering)
     watch_discovery_state = staticmethod(watch_discovery_state)
 

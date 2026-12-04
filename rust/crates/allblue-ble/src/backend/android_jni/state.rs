@@ -4,7 +4,7 @@ use crate::{
     Advertisement, BleDetail, Characteristic, DiscoveredService, NotificationHandler, ScanSink,
     Uuid,
 };
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result};
+use allblue_core::{DisconnectKind, DisconnectReason, Error, ErrorCode, InboundSink, Result};
 use std::{
     collections::HashMap,
     sync::{
@@ -331,7 +331,7 @@ impl BleSessionState {
             self.changed.notify_all();
         }
         drop(p);
-        self.close(err);
+        self.fail(err);
     }
 
     pub(crate) fn on_disconnected(&self, status: i32) {
@@ -344,7 +344,11 @@ impl BleSessionState {
             )
             .with_os_error(status)
         };
-        self.close(err);
+        let mut reason = DisconnectReason::new(DisconnectKind::BluetoothLinkLost);
+        if status != 0 {
+            reason = reason.with_error(err.clone());
+        }
+        self.close(err, reason);
     }
 
     pub(crate) fn on_mtu_changed(&self, mtu: usize) {
@@ -432,7 +436,13 @@ impl BleSessionState {
         }
     }
 
-    pub(crate) fn close(&self, error: Error) {
+    pub(crate) fn fail(&self, error: Error) {
+        let reason =
+            DisconnectReason::new(DisconnectKind::TransportError).with_error(error.clone());
+        self.close(error, reason);
+    }
+
+    pub(crate) fn close(&self, error: Error, reason: DisconnectReason) {
         let mut p = lock(&self.pending);
         if p.closed.is_some() {
             return;
@@ -444,9 +454,9 @@ impl BleSessionState {
         p.handlers.clear();
         self.ready.store(false, Ordering::Release);
         if let Some(sink) = p.sink.take() {
-            let _ = self.delivery.send(Box::new(move || {
-                sink.notify_state_changed(ConnectionState::Disconnected)
-            }));
+            let _ = self
+                .delivery
+                .send(Box::new(move || sink.disconnect(reason)));
         }
         self.changed.notify_all();
     }
