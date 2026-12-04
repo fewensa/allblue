@@ -22,9 +22,13 @@ export 'src/platform/custom_loopback_stub.dart'
     show CustomLoopbackChannel;
 export 'src/platform/net_stub.dart'
     if (dart.library.ffi) 'src/native/net_api.dart'
-    show discoverNet, WifiHotspot;
+    show discoverNet, nativeNetInterfaces, WifiHotspot;
 export 'src/platform/usb_hotplug_stub.dart'
     if (dart.library.ffi) 'src/native/usb_hotplug.dart' show watchUsbHotplug;
+export 'src/accessory_event.dart';
+export 'src/platform/accessory_stub.dart'
+    if (dart.library.ffi) 'src/native/accessory.dart'
+    show showNativeAccessoryPicker, watchNativeAccessories;
 export 'src/runtime.dart';
 export 'src/transport.dart';
 export 'src/web_discovery_state.dart';

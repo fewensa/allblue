@@ -14,6 +14,19 @@ class Binding(C.Structure):
     ]
 
 
+class Config(C.Structure):
+    _fields_ = [
+        ("struct_size", C.c_uint32),
+        ("ssid", C.c_char_p),
+        ("match_prefix", C.c_uint8),
+        ("persistent", C.c_uint8),
+        ("security", C.c_int32),
+        ("passphrase", C.c_char_p),
+        ("timeout_ms", C.c_uint32),
+        ("cancellation", C.c_void_p),
+    ]
+
+
 class Tcp(C.Structure):
     _fields_ = [
         ("struct_size", C.c_uint32),
@@ -29,6 +42,7 @@ class Tcp(C.Structure):
         ("send_buffer_size", C.c_size_t),
         ("bind", C.POINTER(Binding)),
         ("read_buffer_capacity", C.c_size_t), ("overflow_policy", C.c_size_t),
+        ("wifi", C.POINTER(Config)),
     ]
 
 
@@ -42,6 +56,7 @@ class Udp(C.Structure):
         ("broadcast", C.c_uint8),
         ("multicast_group", C.c_char_p),
         ("bind", C.POINTER(Binding)),
+        ("wifi", C.POINTER(Config)),
     ]
 
 
@@ -64,6 +79,18 @@ class Candidate(C.Structure):
     ]
 
 
+class Interface(C.Structure):
+    _fields_ = [("bind", Binding), ("prefix_len", C.c_uint8), ("kind", C.c_int32)]
+
+
+class Schedule(C.Structure):
+    _fields_ = [("start_after_ms", C.c_uint32), ("max_hosts", C.c_uint16)]
+
+
+Finished = C.CFUNCTYPE(None, C.c_int32, C.c_char_p, C.c_void_p)
+InterfaceRow = C.CFUNCTYPE(None, C.POINTER(Interface), C.c_void_p)
+
+
 class Options(C.Structure):
     _fields_ = [
         ("struct_size", C.c_uint32),
@@ -76,6 +103,11 @@ class Options(C.Structure):
         ("tcp_candidate_count", C.c_size_t),
         ("mdns_destination", C.c_char_p),
         ("repeat_responses", C.c_uint8),
+        ("udp_schedules", C.POINTER(Schedule)),
+        ("filter", C.c_void_p),
+        ("on_finished", Finished),
+        ("stop_udp_on_first_match", C.c_uint8),
+        ("defer_udp_match", C.c_uint8),
     ]
 
 
@@ -126,19 +158,6 @@ class Radio(C.Structure):
     ]
 
 
-class Config(C.Structure):
-    _fields_ = [
-        ("struct_size", C.c_uint32),
-        ("ssid", C.c_char_p),
-        ("match_prefix", C.c_uint8),
-        ("persistent", C.c_uint8),
-        ("security", C.c_int32),
-        ("passphrase", C.c_char_p),
-        ("timeout_ms", C.c_uint32),
-        ("cancellation", C.c_void_p),
-    ]
-
-
 Found = C.CFUNCTYPE(None, C.POINTER(Detail), C.c_void_p)
 Scanned = C.CFUNCTYPE(None, C.POINTER(Point), C.c_void_p)
 Associated = C.CFUNCTYPE(None, C.POINTER(Info), C.c_void_p)
@@ -174,4 +193,19 @@ def library() -> C.CDLL:
         fn = getattr(lib, name)
         fn.restype = result
         fn.argtypes = parameters
+    for name, args in (
+        ("allblue_net_interfaces", [InterfaceRow, C.c_void_p]),
+        ("allblue_net_accept_udp", [C.c_void_p]),
+        ("allblue_process_network_acquire", [C.POINTER(Binding), handle]),
+        ("allblue_process_network_acquire_wifi", [C.POINTER(Config), C.c_uint8, handle]),
+        ("allblue_process_network_release", [C.c_void_p]),
+    ):
+        fn = getattr(lib, name, None)
+        if fn is not None:
+            fn.restype = C.c_int32
+            fn.argtypes = args
+    free = getattr(lib, "allblue_process_network_free", None)
+    if free is not None:
+        free.argtypes = [C.c_void_p]
+        free.restype = None
     return lib

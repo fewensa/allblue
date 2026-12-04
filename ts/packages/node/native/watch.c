@@ -1,9 +1,10 @@
 #include "common.h"
 
-enum { DATA, STATE, DISCOVER, PACKET, NET, CLASSIC, COMPLETE };
+enum { DATA, STATE, DISCOVER, PACKET, NET, CLASSIC, COMPLETE, NET_ERROR };
 typedef struct {
     int kind;
     int32_t state;
+    const char *diagnostic;
     size_t length;
     allblue_device_t *device;
     Advertisement *ad;
@@ -47,7 +48,8 @@ static void deliver(napi_env env, napi_value fn, void *ctx, void *data) {
         else if (e->kind == NET) {
             arg = net_value(env, e->net);
             set_text(env, arg, "serviceInstanceName", e->instance_name);
-        } else if (e->kind == COMPLETE) napi_get_null(env, &arg);
+        } else if (e->kind == NET_ERROR) arg = js_error(env, e->state, e->diagnostic);
+        else if (e->kind == COMPLETE) napi_get_null(env, &arg);
         else {
             arg = device_value(env, e->device);
             set_advertisement(env, arg, e->ad);
@@ -114,6 +116,15 @@ static void on_device(const allblue_device_t *device, void *ctx) {
         post(w, e);
     }
     else free(e);
+}
+static void net_finished(int32_t status, const char *diagnostic, void *ctx) {
+    if (!status) { on_complete(ctx); return; }
+    Event *e = calloc(1, sizeof(*e));
+    if (!e) return;
+    e->kind = NET_ERROR;
+    e->state = status;
+    e->diagnostic = arena_text(&e->arena, diagnostic);
+    post(ctx, e);
 }
 static void on_net(const allblue_net_detail_t *detail, void *ctx) {
     Event *e = calloc(1, sizeof(*e));
@@ -203,7 +214,7 @@ napi_value observe(napi_env env, napi_callback_info info) {
     else if (kind == PACKET && w->api.allblue_channel_watch_packet_details) status = w->api.allblue_channel_watch_packet_details(c->raw, on_packet, w, &w->id);
     else if (kind == PACKET) status = w->api.allblue_channel_watch_packets(c->raw, on_legacy_packet, w, &w->id);
     else if (kind == STATE) status = w->api.allblue_channel_watch_state(c->raw, on_state, w, &w->id);
-    else if (kind == NET) status = start_net(env, &w->api, args[2], on_net, w, &w->discovery);
+    else if (kind == NET) status = start_net(env, &w->api, args[2], on_net, net_finished, w, &w->discovery);
     else status = w->api.allblue_discover((int32_t)option, NULL, on_device, w, &w->discovery);
     if (status) {
         napi_value error = js_error(env, status, w->api.allblue_last_error_message());
@@ -217,14 +228,35 @@ napi_value observe(napi_env env, napi_callback_info info) {
     napi_add_env_cleanup_hook(env, cleanup, w);
     return token;
 }
-napi_value stop_observing(napi_env env, napi_callback_info info) {
-    napi_value token, result;
+static Watch *watch_arg(napi_env env, napi_callback_info info) {
+    napi_value token;
     bool match = false;
     void *data;
     if (!get_args(env, info, 1, &token, NULL)) return NULL;
     if (napi_check_object_type_tag(env, token, &watch_tag, &match) != napi_ok || !match ||
-        napi_get_value_external(env, token, &data) != napi_ok) return fail(env, "Invalid subscription");
-    Watch *w = data;
+        napi_get_value_external(env, token, &data) != napi_ok) {
+        fail(env, "Invalid subscription");
+        return NULL;
+    }
+    return data;
+}
+
+napi_value accept_udp(napi_env env, napi_callback_info info) {
+    Watch *w = watch_arg(env, info);
+    if (!w) return NULL;
+    if (!w->active || !w->discovery || !w->api.allblue_net_accept_udp)
+        return fail(env, "No live deferred network discovery");
+    int status = w->api.allblue_net_accept_udp(w->discovery);
+    if (status) { napi_throw(env, js_error(env, status, w->api.allblue_last_error_message())); return NULL; }
+    napi_value result;
+    napi_get_undefined(env, &result);
+    return result;
+}
+
+napi_value stop_observing(napi_env env, napi_callback_info info) {
+    Watch *w = watch_arg(env, info);
+    if (!w) return NULL;
+    napi_value result;
     if (w->notify) {
         if (napi_create_promise(env, w->flushed, &result) != napi_ok) return fail(env, "Cannot drain subscription");
         drain(w);

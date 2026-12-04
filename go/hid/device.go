@@ -37,19 +37,8 @@ func Devices(filter func(Info) bool) ([]Info, error) {
 }
 
 func Discover(ctx context.Context, filter func(Info) bool) (<-chan Info, error) {
-	return lifetime.Discover(ctx, filter, native.Discover)
-}
-
-func Open(d Info) (*Device, error) {
-	id := d.ID
-	if id == "" {
-		id = d.Path
-	}
-	raw, err := native.Open(id)
-	if err != nil {
-		return nil, err
-	}
-	return newDevice(raw), nil
+	events, _, err := DiscoverWithErrors(ctx, filter)
+	return events, err
 }
 
 func newDevice(raw *native.Device) *Device { return &Device{raw: raw, owner: lifetime.New()} }

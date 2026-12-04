@@ -56,6 +56,35 @@ final class BleGattSession {
     private volatile boolean writeReady = true;
 
     private GattOp activeOp;
+    volatile BleGattTrackedWrite trackedWrite;
+
+    int tryTrackedWrite(BleGattTrackedWrite op) {
+        synchronized (queueLock) {
+            if (closed.get() || transport == null) return ALLBlueBleBridge.ERR_DISCONNECTED;
+            if (!charPropertiesByKey.containsKey(charKey(op.serviceUuid, op.charUuid))) {
+                return ALLBlueBleBridge.ERR_NOT_FOUND;
+            }
+            if (trackedWrite != null || activeOp != null || busyWaitingForCallback || !opQueue.isEmpty()) {
+                return BleGattTrackedWrite.PENDING;
+            }
+            activeOp = op;
+            trackedWrite = op;
+            int status = BleGattOperations.send(transport, op, ALLBlueAndroidHost.currentSdkInt(), queueLock);
+            if (status != STATUS_SUCCESS) {
+                activeOp = null;
+                trackedWrite = null;
+                busyWaitingForCallback = status == ERROR_GATT_WRITE_REQUEST_BUSY;
+            }
+            writeReady = activeOp == null && !busyWaitingForCallback && opQueue.isEmpty();
+            return status;
+        }
+    }
+
+    void releaseTrackedWrite(long id) {
+        synchronized (queueLock) {
+            if (trackedWrite != null && trackedWrite.id == id) trackedWrite = null;
+        }
+    }
     private boolean connectStarted;
     private boolean connectCompleted;
     private boolean busyWaitingForCallback;
@@ -142,24 +171,18 @@ final class BleGattSession {
             return ALLBlueBleBridge.formatError(
                     ALLBlueBleBridge.ERR_INVALID_ARG, "Invalid GATT write arguments");
         }
-        String normService = normalizeUuid(serviceUuid);
-        String normChar = normalizeUuid(charUuid);
-        int writeType =
-                withResponse
-                        ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                        : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
-        byte[] copy = Arrays.copyOf(payload, payload.length);
+        GattOp op = BleGattOperations.writeOp(normalizeUuid(serviceUuid), normalizeUuid(charUuid), withResponse, payload);
         synchronized (queueLock) {
             if (closed.get()) {
                 return ALLBlueBleBridge.formatError(
                         ALLBlueBleBridge.ERR_DISCONNECTED, "BLE GATT session is closed");
             }
-            if (!charPropertiesByKey.containsKey(charKey(normService, normChar))) {
+            if (!charPropertiesByKey.containsKey(charKey(op.serviceUuid, op.charUuid))) {
                 return ALLBlueBleBridge.formatError(
                         ALLBlueBleBridge.ERR_NOT_FOUND, "Unknown GATT characteristic");
             }
             writeReady = false;
-            opQueue.addLast(new GattOp(OpKind.WRITE_CHAR, normService, normChar, writeType, copy));
+            opQueue.addLast(op);
         }
         drainQueue();
         return null;
@@ -326,7 +349,9 @@ final class BleGattSession {
                 busyWaitingForCallback = false;
             }
         }
-        if (finished != null) {
+        if (finished instanceof BleGattTrackedWrite) {
+            ((BleGattTrackedWrite) finished).complete(status);
+        } else if (finished != null) {
             callbacks.onWriteComplete(connHandle, status);
         }
         drainQueue();
@@ -500,24 +525,7 @@ final class BleGattSession {
     }
 
     private boolean executeWriteChar(BleGattTransport gatt, GattOp op, int sdkInt) {
-        int status;
-        try {
-            if (sdkInt < ALLBlueAndroidHost.API_ANDROID_13_TIRAMISU) {
-                synchronized (queueLock) {
-                    status =
-                            gatt.writeCharacteristic(
-                                    op.serviceUuid, op.charUuid, op.writeType, op.payload, sdkInt);
-                }
-            } else {
-                status =
-                        gatt.writeCharacteristic(
-                                op.serviceUuid, op.charUuid, op.writeType, op.payload, sdkInt);
-            }
-        } catch (SecurityException ex) {
-            status = ALLBlueBleBridge.ERR_PERMISSION;
-        } catch (RuntimeException ex) {
-            status = ALLBlueBleBridge.ERR_IO;
-        }
+        int status = BleGattOperations.send(gatt, op, sdkInt, queueLock);
         if (status == STATUS_SUCCESS) {
             return false;
         }

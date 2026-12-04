@@ -1,29 +1,10 @@
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using AllBlue.Internal;
 
 namespace AllBlue.Hid.Interop;
 
-internal sealed class SafeDiscovererHandle(DiscoveryEvents events) : SubscriptionHandle(events)
+internal sealed class SafeDiscovererHandle(Doorbell bell) : SubscriptionHandle(bell)
 {
-    protected override void Drain(nint value) => Native.DiscoverStop(value);
-}
-
-internal sealed unsafe class DiscoveryEvents : EventQueue<HidInfo, ALLBlueHidInfo>
-{
-    protected override void Store(ref HidInfo item, ref FieldWriter fields)
-    {
-        item.Id = fields.Text(item.Id);
-        item.Serial = fields.Text(item.Serial);
-        item.Path = fields.Text(item.Path);
-        item.Manufacturer = fields.Text(item.Manufacturer);
-        item.Product = fields.Text(item.Product);
-    }
-    protected override ALLBlueHidInfo Copy(HidInfo info) => info.Copy();
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    internal static void Received(HidInfo* info, nint context) =>
-        ((DiscoveryEvents)GCHandle.FromIntPtr(context).Target!).Publish(*info);
+    protected override void Drain(nint value) => Native.DiscoveryWatcherClose(value);
 }
 
 internal static unsafe class Discovery
@@ -44,15 +25,29 @@ internal static unsafe class Discovery
         finally { Native.DevicesFree(list, count); }
     }
 
-    internal static SafeDiscovererHandle Start(DiscoveryEvents events)
+    internal static SafeDiscovererHandle Start(Doorbell bell)
     {
-        var handle = new SafeDiscovererHandle(events);
+        var handle = new SafeDiscovererHandle(bell);
         try
         {
-            Errors.Check(Native.Discover(0, &DiscoveryEvents.Received, handle.Context, out var discoverer));
+            Errors.Check(Native.DiscoveryWatcherOpen(0, &Doorbell.Notify, handle.Context, out var discoverer));
             handle.Attach(discoverer);
             return handle;
         }
         catch { handle.Failed(); throw; }
     }
+
+    internal static ALLBlueHidInfo? Next(SafeDiscovererHandle watcher, CancellationToken ct)
+    {
+        HidInfo* info;
+        try { Errors.Check(Native.DiscoveryWatcherNext(watcher, out info), ct); }
+        catch (ObjectDisposedException) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
+        if (info == null) return null;
+        try { return info->Copy(); }
+        finally { Native.DevicesFree(info, 1); }
+    }
+
 }

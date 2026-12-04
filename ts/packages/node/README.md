@@ -29,6 +29,25 @@
 
 ---
 
+## Classic accessory changes on macOS
+
+`ALLBlue.classic.watchAccessories()` streams ExternalAccessory attachment and removal on capable macOS hosts. Register before reading the connected-device snapshot. Pass the selected connection ID and app-declared protocol to ordinary Classic open.
+
+```ts
+const updates = ALLBlue.classic.watchAccessories().getReader();
+try {
+  const { value } = await updates.read();
+  if (value?.attached) {
+    const channel = await ALLBlue.open({
+      transport: "classic", deviceId: value.device.id, mfiProtocol: declaredProtocol,
+    });
+    try { await channel.write(payload); } finally { await channel.close(); }
+  }
+} finally { await updates.cancel(); }
+```
+
+The system accessory picker requires iOS. Node desktop reports `UnsupportedError` for `ALLBlue.classic.showAccessoryPicker()`. Web and MiniApp report `UnsupportedError` for both operations because their host APIs do not expose ExternalAccessory.
+
 ## Installation
 
 ```sh
@@ -219,3 +238,43 @@ The BLE channel exposes payload-limit changes through `watchMtu({ signal })`.
 Use ordered `profileCandidates` for service-scoped matching and
 `interChunkDelayMs` for pacing. IVT writes honor `writeStallTimeoutMs`.
 Set `ivtFallbackOnCreditTimeout` to send the remaining suffix when credits stall.
+
+### Open retry and discovery state
+
+```ts
+const state = ALLBlue.watchDiscoveryState("serial").getReader();
+const devices = ALLBlue.discover({ transport: "serial" }).getReader();
+try {
+  const current = await state.read();
+  const device = await devices.read();
+  if (device.value) {
+    const channel = await ALLBlue.open(device.value.toEndpoint(), {
+      retry: { maxAttempts: 2, delayMs: 300, timeoutMs: 8000 },
+    });
+    await channel.close();
+  }
+} finally {
+  await devices.cancel();
+  await state.cancel();
+}
+```
+
+Use `await ALLBlue.isDiscovering("all")` for one state read. State observers start no native monitors. The native open control handles access preparation and classified retries under one budget.
+
+## Device access
+
+Use `ALLBlue.accessStatus(request)` to check a prerequisite without prompting.
+To authorize a selected endpoint from a user action, use the same request with
+`ALLBlue.requestAccess` and open the prepared target.
+
+```ts
+const request = AccessRequest.open(device.toEndpoint());
+const access = await ALLBlue.requestAccess(request);
+if (access.status === "ready" && access.endpoint) {
+  const channel = await ALLBlue.open(access.endpoint, { interactive: false });
+  await channel.close();
+}
+```
+
+Connect and discovery prerequisites come from Node's native host. A browser
+chooser or a MiniApp host grant is handled by its own runtime.

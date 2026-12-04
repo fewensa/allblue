@@ -142,3 +142,30 @@ operation-specific contracts alongside the matrix's stream test.
 
 For Flutter and MiniApp printer credit, size and readiness measurements, follow the
 [physical IVT FF03 procedure](ivt-ff03.md).
+
+## Two identical Windows USB interfaces
+
+Use two approved bidirectional fixtures that return different known replies to
+the same probe, with equal VID/PID and absent or duplicate serial numbers.
+Label A and B at the bench. Capture each unit's independent traffic or output.
+Record the SDK and native DLL versions and hashes, Windows build, driver and
+interface from Device Manager, and whether the SDK was installed from a release
+or built from source.
+
+List the discovery IDs from the Python installation under test. Keep their
+complete values, including any composite interface component.
+
+```powershell
+python -c "import allblue; print([d.id for d in allblue.devices(allblue.Transport.USB)])"
+python tests/hil-hardware/usb_pair.py --id-a $idA --id-b $idB --probe $probeHex --reply-a $replyAHex --reply-b $replyBHex --backend AUTO
+```
+
+The probe records A's actual reply and closes it. At the prompt, unplug only
+A. The probe waits until A disappears while B stays present, tries the retained
+A endpoint, then opens B's own endpoint and checks its reply. Keep the JSON
+lines and the peer traces showing that B received no output during the stale
+open. Repeat with WINUSB or USBPRINT where the driver supports it. Record the
+observed driver separately from the requested backend. For a write-only
+printer, collect separately identifiable physical printouts and both peer
+observations for the same sequence. Queue names and logical port associations
+require separate device evidence.

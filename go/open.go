@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/fewensa/allblue/go/classic"
 	"github.com/fewensa/allblue/go/internal/ffi"
 	"github.com/fewensa/allblue/go/internal/model"
 )
@@ -38,22 +39,13 @@ func OpenWithOptions(ctx context.Context, ep Endpoint, opt OpenOptions) (*Channe
 	if err := model.ContextError(ctx.Err()); err != nil {
 		return nil, err
 	}
-	if ep == nil {
-		return nil, ErrInvalidArg
-	}
-	if v := reflect.ValueOf(ep); v.Kind() == reflect.Pointer {
-		if v.IsNil() {
-			return nil, ErrInvalidArg
-		}
-		var ok bool
-		ep, ok = v.Elem().Interface().(Endpoint)
-		if !ok {
-			return nil, ErrInvalidArg
-		}
+	ep, err := endpointValue(ep)
+	if err != nil {
+		return nil, err
 	}
 	var retry *ffi.Retry
 	if r := opt.Retry; r != nil {
-		if err := r.validate(); err != nil {
+		if err := r.Validate(); err != nil {
 			return nil, err
 		}
 		retry = &ffi.Retry{MaxAttempts: uint32(r.MaxAttempts), DelayMS: milliseconds(r.Delay), TimeoutMS: milliseconds(r.Timeout)}
@@ -78,6 +70,9 @@ func OpenWithOptions(ctx context.Context, ep Endpoint, opt OpenOptions) (*Channe
 	if ctxErr := model.ContextError(ctx.Err()); ctxErr != nil {
 		return nil, ctxErr
 	}
+	if endpoint, ok := ep.(classic.Endpoint); ok {
+		ep = model.ClassicOptions(endpoint)
+	}
 	raw, err := ffi.Open(ep, ms, control, opt.Interactive)
 	if ctxErr := model.ContextError(ctx.Err()); ctxErr != nil {
 		if raw != nil {
@@ -92,4 +87,21 @@ func OpenWithOptions(ctx context.Context, ep Endpoint, opt OpenOptions) (*Channe
 	channel := newChannel(raw)
 	channel.ble = ep.EndpointKind() == model.Ble
 	return channel, nil
+}
+
+func endpointValue(ep Endpoint) (Endpoint, error) {
+	if ep == nil {
+		return nil, ErrInvalidArg
+	}
+	if v := reflect.ValueOf(ep); v.Kind() == reflect.Pointer {
+		if v.IsNil() {
+			return nil, ErrInvalidArg
+		}
+		var ok bool
+		ep, ok = v.Elem().Interface().(Endpoint)
+		if !ok {
+			return nil, ErrInvalidArg
+		}
+	}
+	return ep, nil
 }

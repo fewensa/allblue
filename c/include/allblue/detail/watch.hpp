@@ -30,6 +30,7 @@ struct ChannelHandle {
     allblue_channel_t* raw = nullptr;
     std::atomic_flag updating = ATOMIC_FLAG_INIT;
     std::unique_ptr<FlowBox> flow;
+    std::shared_ptr<FlowBox> prepared_flow;
     ~ChannelHandle() { allblue_channel_free(raw); }
 };
 

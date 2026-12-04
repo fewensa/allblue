@@ -46,7 +46,7 @@ static inline allblue_status_t watch_packets(allblue_channel_t *p, uintptr_t h, 
 static inline allblue_status_t watch_state(allblue_channel_t *p, uintptr_t h, uint64_t *id) {
     return allblue_channel_watch_state(p, state_bridge, (void *)h, id);
 }
-static inline allblue_status_t discover(int32_t transport, uintptr_t h, allblue_discoverer_t **out) {
-    return allblue_discover(transport,NULL,device_bridge,(void *)h,out);
+static inline allblue_status_t discover(int32_t transport, uint8_t interactive, uintptr_t h, allblue_discoverer_t **out) {
+    return allblue_discover_with_options(transport,interactive,NULL,device_bridge,(void *)h,out);
 }
 #endif

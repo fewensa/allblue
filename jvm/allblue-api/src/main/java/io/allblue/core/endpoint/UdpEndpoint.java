@@ -6,6 +6,7 @@ public final class UdpEndpoint implements Endpoint {
     private final String remoteHost;
     private final int remotePort;
     private final NetworkBinding bind;
+    private final WifiHotspotConfig wifi;
     private final int localPort;
     private final boolean broadcast;
     private final String multicastGroup;
@@ -18,12 +19,23 @@ public final class UdpEndpoint implements Endpoint {
             boolean broadcast,
             String multicastGroup,
             int maxDatagramSize) {
+        this(remoteHost, remotePort, bind, localPort, broadcast, multicastGroup, maxDatagramSize, null);
+    }
+
+    public UdpEndpoint(String remoteHost,
+            int remotePort,
+            NetworkBinding bind,
+            int localPort,
+            boolean broadcast,
+            String multicastGroup,
+            int maxDatagramSize, WifiHotspotConfig wifi) {
         if (remotePort < 1 || remotePort > 65535 || localPort < 0 || localPort > 65535
                 || maxDatagramSize < 1 || maxDatagramSize > 65507)
             throw new IllegalArgumentException("Invalid UDP port or datagram size");
         this.remoteHost = remoteHost;
         this.remotePort = remotePort;
         this.bind = bind;
+        this.wifi = wifi;
         this.localPort = localPort;
         this.broadcast = broadcast;
         this.multicastGroup = multicastGroup;
@@ -32,6 +44,7 @@ public final class UdpEndpoint implements Endpoint {
 
     public String remoteHost() { return remoteHost; }
     public int remotePort() { return remotePort; }
+    public WifiHotspotConfig wifi() { return wifi; }
     public NetworkBinding bind() { return bind; }
     public int localPort() { return localPort; }
     public boolean broadcast() { return broadcast; }
@@ -44,6 +57,7 @@ public final class UdpEndpoint implements Endpoint {
         private final String remoteHost;
         private final int remotePort;
         private NetworkBinding bind;
+        private WifiHotspotConfig wifi;
         private int localPort;
         private boolean broadcast;
         private String multicastGroup;
@@ -52,13 +66,14 @@ public final class UdpEndpoint implements Endpoint {
             this.remoteHost = remoteHost;
             this.remotePort = remotePort;
         }
+        public Builder wifi(WifiHotspotConfig value) { wifi = value; return this; }
         public Builder bind(NetworkBinding value) { bind = value; return this; }
         public Builder localPort(int value) { localPort = value; return this; }
         public Builder broadcast(boolean value) { broadcast = value; return this; }
         public Builder multicastGroup(String value) { multicastGroup = value; return this; }
         public Builder maxDatagramSize(int value) { maxDatagramSize = value; return this; }
         public UdpEndpoint build() {
-            return new UdpEndpoint(remoteHost, remotePort, bind, localPort, broadcast, multicastGroup, maxDatagramSize);
+            return new UdpEndpoint(remoteHost, remotePort, bind, localPort, broadcast, multicastGroup, maxDatagramSize, wifi);
         }
     }
 }

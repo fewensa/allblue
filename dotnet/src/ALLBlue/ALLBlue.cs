@@ -74,17 +74,23 @@ public static partial class ALLBlue
 
     public static IAsyncEnumerable<ALLBlueDevice> DiscoverAsync(Transport transport = Transport.All,
         Func<ALLBlueDevice, bool>? filter = null, CancellationToken ct = default)
-        => Discover(transport, filter, null, ct);
+        => Discover(transport, filter, null, false, ct);
+
+    public static IAsyncEnumerable<ALLBlueDevice> DiscoverAsync(Transport transport, bool interactive,
+        Func<ALLBlueDevice, bool>? filter = null, CancellationToken ct = default)
+        => Discover(transport, filter, null, interactive, ct);
 
     public static IAsyncEnumerable<ALLBlueDevice> DiscoverAsync(ClassicDiscoveryOptions options, CancellationToken ct = default)
-        => Discover(Transport.Classic, null, options, ct);
+        => Discover(Transport.Classic, null, options, false, ct);
 
     private static async IAsyncEnumerable<ALLBlueDevice> Discover(Transport transport, Func<ALLBlueDevice, bool>? filter,
-        ClassicDiscoveryOptions? options, [EnumeratorCancellation] CancellationToken ct)
+        ClassicDiscoveryOptions? options, bool interactive, [EnumeratorCancellation] CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         using var bell = new DiscoveryEvents();
-        using var registration = Discovery.Start(transport, bell, options);
+        using var registration = interactive
+            ? await Task.Run(() => Discovery.Start(transport, bell, options, true), ct).ConfigureAwait(false)
+            : Discovery.Start(transport, bell, options);
         using var cancellation = registration.DrainOnCancellation(ct);
         while (true)
         {

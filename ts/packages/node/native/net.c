@@ -67,6 +67,9 @@ allblue_network_binding_t *net_bind(napi_env env, Arena *a, napi_value obj) {
 }
 int parse_net(napi_env env, Job *j, napi_value obj) {
     allblue_network_binding_t *bind = net_bind(env, &j->arena, property(env, obj, "bind"));
+    napi_value config = property(env, obj, "wifi");
+    allblue_wifi_config_t *wifi = config ? parse_wifi(env, j, config) : NULL;
+    if (config && !wifi) return 0;
     j->udp = net_number(env, obj, "udp", 1);
     if (j->udp ? !j->api.allblue_open_udp : !j->api.allblue_open_tcp) {
         napi_throw(env, js_error(env, ALLBLUE_ERR_UNSUPPORTED, "Native library lacks network channels"));
@@ -82,6 +85,7 @@ int parse_net(napi_env env, Job *j, napi_value obj) {
         e->broadcast = net_number(env, obj, "broadcast", 1);
         e->multicast_group = net_string(env, &j->arena, property(env, obj, "multicastGroup"));
         e->bind = bind;
+        e->wifi = wifi;
     } else {
         allblue_tcp_endpoint_t *e = &j->endpoint.tcp;
         e->struct_size = sizeof(*e);
@@ -98,6 +102,7 @@ int parse_net(napi_env env, Job *j, napi_value obj) {
         e->recv_buffer_size = net_number(env, obj, "recvBufferSize", UINT32_MAX);
         e->send_buffer_size = net_number(env, obj, "sendBufferSize", UINT32_MAX);
         e->bind = bind;
+        e->wifi = wifi;
     }
     if (j->arena.failed) fail(env, "Out of memory");
     bool pending;

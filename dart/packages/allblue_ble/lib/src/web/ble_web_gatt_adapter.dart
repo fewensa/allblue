@@ -1,10 +1,15 @@
 part of 'ble_web_interop.dart';
 
 final class _BrowserBleGattAdapter
-    implements BleWebGattFlowSupport, BleWebGattOperations, FrameWriteDriver {
+    implements
+        BleWebGattFlowSupport,
+        BleWebGattOperations,
+        FrameWriteDriver,
+        BleWebTargetedWriter {
   _BrowserBleGattAdapter({
     required _JsBluetoothDevice device,
     required _JsBluetoothRemoteGattServer server,
+    required this.service,
     required _JsBluetoothRemoteGattCharacteristic writeChar,
     required _JsBluetoothRemoteGattCharacteristic? notifyChar,
     required _JsBluetoothRemoteGattCharacteristic? flowChar,
@@ -17,6 +22,7 @@ final class _BrowserBleGattAdapter
         _flowChar = flowChar,
         _writeWithResponse = writeWithResponse;
 
+  final _JsBluetoothRemoteGattService service;
   final _JsBluetoothDevice _device;
   final _JsBluetoothRemoteGattServer _server;
   final _JsBluetoothRemoteGattCharacteristic _writeChar;
@@ -98,14 +104,33 @@ final class _BrowserBleGattAdapter
       ? WriteConfirmation.peerAcknowledged
       : WriteConfirmation.osAccepted;
   @override
-  Future<int> sendTrackedFrame(
-      Uint8List frame, void Function() submitted) async {
-    final pending = _writeWithResponse
-        ? _writeChar.writeValueWithResponse(frame.toJS)
-        : _writeChar.writeValueWithoutResponse(frame.toJS);
-    submitted();
-    await pending.toALLBlueFuture;
-    return frame.length;
+  Future<int> sendTrackedFrame(Uint8List frame, void Function() submitted) =>
+      _GattWrite(_writeChar, _writeWithResponse)
+          .sendTrackedFrame(frame, submitted);
+
+  @override
+  Future<FrameWriteDriver> selectWriteTarget(
+      String? characteristicUuid, bool? withResponse) async {
+    var target = _writeChar;
+    final id = characteristicUuid == null
+        ? target.uuid
+        : browserBluetoothUuid(characteristicUuid);
+    if (id != target.uuid) {
+      final chars = (await service.getCharacteristics().toALLBlueFuture).toDart;
+      final found = chars.where((c) => c.uuid == id).firstOrNull;
+      if (found == null) {
+        throw const ALLBlueNotFoundException(
+            'Unknown characteristic in selected service');
+      }
+      target = found;
+    }
+    final response = _writeProperty(target,
+        withResponse ?? (id == _writeChar.uuid ? _writeWithResponse : null));
+    if (response == null) {
+      throw const ALLBlueUnsupportedException(
+          'Requested write property unavailable');
+    }
+    return _GattWrite(target, response);
   }
 
   @override
@@ -153,5 +178,25 @@ final class _BrowserBleGattAdapter
     await _notifications.close();
     await _flowNotifications.close();
     await _disconnects.close();
+  }
+}
+
+final class _GattWrite implements FrameWriteDriver {
+  _GattWrite(this.target, this.response);
+  final _Char target;
+  final bool response;
+  @override
+  WriteConfirmation get confirmation => response
+      ? WriteConfirmation.peerAcknowledged
+      : WriteConfirmation.osAccepted;
+  @override
+  Future<int> sendTrackedFrame(
+      Uint8List bytes, void Function() submitted) async {
+    final pending = response
+        ? target.writeValueWithResponse(bytes.toJS)
+        : target.writeValueWithoutResponse(bytes.toJS);
+    submitted();
+    await pending.toALLBlueFuture;
+    return bytes.length;
   }
 }

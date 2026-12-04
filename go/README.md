@@ -316,13 +316,22 @@ func runHid(ctx context.Context) error {
 | `allblue.Devices` | `(t Transport, filter func(ALLBlueDevice) bool) ([]ALLBlueDevice, error)` | Returns a filtered hardware snapshot; `d.ToEndpoint()` builds an `Endpoint`. |
 | `allblue.Discover` | `(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool) (<-chan ALLBlueDevice, error)` | Streams live discoveries until `ctx` is canceled. |
 | `(*Channel).State` / `MaxPacketSize` | `State() ConnectionState` · `MaxPacketSize() int` | Current connection state (`StateConnecting`..`StateDisconnected`) and packet size. |
+| `(*Channel).DisconnectReason` | `() *DisconnectReason` | First observed terminal cause. It is available on the disconnected event and retained after close. |
 | `(*Channel).Write` / `WriteWithMode` | `Write(p []byte) (int, error)` · `WriteWithMode(p []byte, mode WriteMode) error` | Sends `p`; returns `io.ErrClosedPipe` when closed or `ErrTimeout` on write deadline. |
+| `(*Channel).WriteReport` / `CancelWrites` | `WriteReport(p []byte, onSubmitted func(), options ...WriteOptions) (WriteReport, error)` · `CancelWrites() error` | Returns observable progress even on failure. Cancels active and queued writes, and accepts subsequent writes on a live channel. |
 | `(*Channel).Read` / `ReadExact` / `TryRead` | `Read(p []byte) (int, error)` · `ReadExact(p []byte) error` · `TryRead(p []byte) (int, error)` | `Read` maps disconnect to `io.EOF`; `ReadExact` uses `io.ReadFull`; `TryRead` never blocks. |
 | `(*Channel).ClearReadBuffer` | `() error` | Flushes Track B pull buffer without affecting `Watch(ctx)`. |
 | `(*Channel).Watch` / `WatchState` | `Watch(ctx) <-chan []byte` · `WatchState(ctx) <-chan ConnectionState` | Independent Track A subscriptions closed automatically on disconnect or `ctx.Done()`. |
 | `(*Channel).SetCustomFlow` | `(config CustomFlowConfig) error` | Installs, replaces, or clears (`ParsePacket: nil`) custom flow control. |
 | `(*Channel).SetDeadline` | `SetDeadline(t)` · `SetReadDeadline(t)` · `SetWriteDeadline(t) error` | Dynamic deadlines that wake in-flight reads and writes (`ErrTimeout == os.ErrDeadlineExceeded`). |
 | `(*Channel).Close` | `() error` | Safe concurrent close; wakes blocked goroutines and releases native handles once. |
+
+`WriteReport(payload, nil)` returns the number of confirmed and unsent bytes.
+`SubmittedUnknownBytes` is nil if the backend cannot measure that count. A non-nil
+submission callback runs once before return when the backend observes submission of
+the whole payload. Confirmation describes the driver, OS, or peer acknowledgement
+that ALLBlue observed. For a targeted BLE write, pass a `WriteOptions` value with
+`CharacteristicUUID` and an optional `WithResponse` override.
 
 ### Error Sentinels (`errors.Is`)
 
@@ -373,6 +382,24 @@ log.Printf("write=%s status=%x", profile.WriteUUID, status)
 
 `ch.BLE()` narrows a channel opened from a BLE endpoint. `ch.MTU()` returns separate ATT, platform, peer and effective limits. `ch.WatchMTU(ctx)` returns an unsupported error on backends without observable changes. A credit timeout stops the write by default. Set `IVTFallbackOnCreditTimeout` to send only the unsent suffix.
 
+To receive a terminal HID monitor error, use the result channel from `DiscoverWithErrors` after the arrival stream closes.
+
+```go
+devices, failures, err := hid.DiscoverWithErrors(ctx, nil)
+if err != nil { return err }
+for device := range devices {
+    fmt.Println(device.Path)
+}
+return <-failures
+```
+
+### Standalone HID open retry
+
+Use `hid.OpenContext(ctx, selected, hid.OpenRetry{MaxAttempts: 2, Delay: 100 * time.Millisecond, Timeout: 2 * time.Second})`
+to bound acquisition of the selected collection. `hid.Open(selected)` makes a
+single attempt. An Android host can use `hid.OpenAndroidFD` after authorizing
+the exact USB device. It retains ownership of its original descriptor.
+
 ### HID discovery activity
 
 A standalone HID state watcher sends the current state when it opens. Cancel its context to release it.
@@ -385,3 +412,106 @@ if err != nil { return err }
 active := <-states
 fmt.Println(active)
 ```
+
+### Interface-bound UDP discovery
+
+For delayed printer discovery, select an address from `net.Interfaces(ctx)`.
+This example uses the `github.com/fewensa/allblue/go/net` package and the
+printer protocol's request bytes and reply validator.
+
+```go
+rows, err := net.Interfaces(ctx)
+if err != nil { return err }
+for _, row := range rows {
+    if row.Bind.LocalIP != selectedAddress { continue }
+    scan, cancel := context.WithCancel(ctx)
+    defer cancel()
+    devices, err := net.Discover(scan, net.NetDiscoveryOptions{
+        Bind: row.Bind, StopUDPOnFirstMatch: true,
+        Filter: func(n net.NetDetail) bool { return isPrinterReply(n.RawProbeResponse) },
+        UdpProbes: []net.UdpProbeSpec{
+            {Target: net.DirectedBroadcast, Host: "192.168.4.0/24", Port: port, Payload: query, IntervalMS: 1000},
+            {Target: net.DirectedBroadcast, Host: "192.168.5.0/24", Port: port, Payload: query, IntervalMS: 1000, StartAfterMS: 300},
+            {Target: net.HostSweep, Host: "192.168.4.0/28", MaxHosts: 14, Port: port, Payload: query, IntervalMS: 100, StartAfterMS: 700},
+        },
+    })
+    if err != nil { return err }
+    for device := range devices { usePrinter(device) }
+    break
+}
+```
+
+The first accepted UDP reply cancels remaining UDP sends. Other configured
+sources continue until completion or context cancellation. Set `OnError` on
+the options to receive a witnessed asynchronous transport failure.
+
+On Android, acquire an explicit process route for networking code that owns
+its own sockets. Pass `ProcessNetworkTarget{Binding: &selected}` to reuse an OS
+network, or supply a Wi-Fi configuration as below. Keep the lease until all
+third-party operations finish. Inspect a close error and retry restoration.
+
+```go
+route, err := net.AcquireProcessNetwork(ctx, net.ProcessNetworkTarget{Wifi: &wifi, Interactive: true})
+if err != nil { return err }
+defer route.Close()
+return discoverWithExistingSDK(ctx)
+```
+
+### Classic accessory preparation
+
+`classic.WatchAccessories(ctx)` reports ExternalAccessory attachments and removals on macOS. Close the watcher or cancel its context when observation ends. After the picker succeeds on an iOS build with an ExternalAccessory native library, query `allblue.Devices(allblue.TransportClassic, nil)` and pass the exact app-selected ID and declared MFi protocol to the normal open path. The distributed Go archives include macOS and desktop targets. The native picker returns `ErrUnsupported` on macOS and other non-iOS hosts.
+
+```go
+watch, err := classic.WatchAccessories(ctx)
+if err != nil {
+    return err
+}
+defer watch.Close()
+// Read and handle attachment changes in the app's observer goroutine with watch.Next().
+if err := classic.ShowAccessoryPicker(ctx); err != nil {
+    return err
+}
+matches, err := allblue.Devices(allblue.TransportClassic, func(d allblue.Device) bool {
+    return d.ID == selectedID
+})
+if err != nil || len(matches) != 1 {
+    return fmt.Errorf("selected accessory is unavailable (matches %d, snapshot error %v)", len(matches), err)
+}
+channel, err := allblue.Open(ctx, classic.Endpoint{DeviceID: matches[0].ID, MFiProtocol: declaredProtocol})
+if err != nil {
+    return err
+}
+defer channel.Close()
+```
+
+Declare the MFi string in `UISupportedExternalAccessoryProtocols` for the host app. A direct RFCOMM server channel is configured separately with `classic.Endpoint.RFCOMMChannel`.
+
+### Check and request access
+
+Use `AccessStatus` for background readiness checks. Gate `RequestAccess` or `Interactive: true` on a user action. `AccessRequiresOperation` means the OS can ask for consent only while performing the actual scan or open.
+
+```go
+request := allblue.OpenAccessRequest(endpoint)
+status, err := allblue.AccessStatus(ctx, request)
+if err != nil {
+    return err
+}
+defer status.Close()
+showStatus(status.Status)
+
+// In the user's Authorize action, use the exact returned endpoint.
+prepared, err := allblue.RequestAccess(ctx, request)
+if err != nil {
+    return err
+}
+defer prepared.Close()
+if prepared.Status == allblue.AccessReady && prepared.Endpoint != nil {
+    channel, err := allblue.OpenWithOptions(ctx, prepared.Endpoint, allblue.OpenOptions{Interactive: false})
+    if err != nil {
+        return err
+    }
+    defer channel.Close()
+}
+```
+
+Use `DiscoverAccessRequest(transport)` before `DiscoverWithOptions` when authorizing a scan separately. Use `SelectAccessRequest(template)` when the host can choose a first-time device. The native backend determines supported operations and readiness.

@@ -135,6 +135,7 @@ int open_channel(Job *j) {
         };
         return j->api.allblue_open_custom(&table, 1024 * 1024, ALLBLUE_WRITE_CHUNKED, out);
     }
+    if (j->open_control) return open_controlled_channel(j);
     switch (j->mode) {
     case ALLBLUE_TRANSPORT_BLE: return j->api.allblue_open_ble(&j->endpoint.ble, out);
     case ALLBLUE_TRANSPORT_CLASSIC: return j->api.allblue_open_classic(&j->endpoint.classic, out);

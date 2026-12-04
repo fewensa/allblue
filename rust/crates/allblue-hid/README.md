@@ -192,3 +192,25 @@ fn observe() -> HidResult<()> {
 ```
 
 A snapshot leaves discovery activity unchanged. Use the discovery watcher's `into_results()` stream to receive a terminal provider error. Linux, macOS, Windows and Android have native HID arrival providers.
+
+### Bounded open
+
+Use the selected collection throughout acquisition. The timeout includes every
+attempt and delay. The default `ALLBlueHidDevice::open(&info)` makes one attempt.
+
+```rust
+use allblue_hid::{ALLBlueHidDevice, ALLBlueHidInfo, HidResult, OpenRetry};
+use std::time::Duration;
+
+fn open(info: &ALLBlueHidInfo) -> HidResult<ALLBlueHidDevice> {
+    ALLBlueHidDevice::open_with_retry(info, OpenRetry {
+        max_attempts: 2,
+        delay: Duration::from_millis(300),
+        timeout: Duration::from_secs(8),
+    })
+}
+```
+
+For cancellation or an Android grant flow, create a `HidOpenControl` before
+preparing access and use the same control for the selected collection or granted
+file descriptor. A custom device attaches its existing transport once.

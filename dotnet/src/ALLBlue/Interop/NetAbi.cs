@@ -22,6 +22,7 @@ internal unsafe struct TcpOptions
     internal nuint Receive, Send;
     internal BindingOptions* Bind;
     internal nuint ReadCapacity, OverflowPolicy;
+    internal HotspotOptions* Wifi;
 }
 internal unsafe struct UdpOptions
 {
@@ -31,6 +32,7 @@ internal unsafe struct UdpOptions
     internal byte Broadcast;
     internal nint Group;
     internal BindingOptions* Bind;
+    internal HotspotOptions* Wifi;
 }
 internal struct ProbeOptions
 {

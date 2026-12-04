@@ -19,7 +19,6 @@ import "C"
 import (
 	"runtime"
 	"runtime/cgo"
-	"strings"
 	"unsafe"
 
 	"github.com/fewensa/allblue/go/internal/model"
@@ -78,29 +77,6 @@ func Devices() ([]Info, error) {
 		out[i] = info(&items[i])
 	}
 	return out, nil
-}
-
-func Discover(fn func(Info)) (func(), error) {
-	h := cgo.NewHandle(fn)
-	var p *C.allblue_hid_discoverer_t
-	if err := call(func() C.int32_t { return C.discover(C.uintptr_t(h), &p) }); err != nil {
-		h.Delete()
-		return nil, err
-	}
-	return func() { C.allblue_hid_discover_stop(p); h.Delete() }, nil
-}
-
-func Open(id string) (*Device, error) {
-	if id == "" || strings.ContainsRune(id, 0) {
-		return nil, model.ErrInvalidArg
-	}
-	value := C.CString(id)
-	defer C.free(unsafe.Pointer(value))
-	var p *C.allblue_hid_device_t
-	if err := call(func() C.int32_t { return C.allblue_hid_open(value, &p) }); err != nil {
-		return nil, err
-	}
-	return &Device{p}, nil
 }
 
 func ptr(p []byte) *C.uint8_t { return (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(p))) }

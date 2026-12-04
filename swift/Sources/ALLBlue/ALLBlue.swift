@@ -35,4 +35,10 @@ public enum ALLBlue {
         -> AsyncThrowingStream<ALLBlueDevice, Error> {
         discovery(transport, filter)
     }
+
+    public static func discover(transport: Transport = .all, interactive: Bool,
+                                filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil)
+        -> AsyncThrowingStream<ALLBlueDevice, Error> {
+        discovery(transport, filter, interactive: interactive)
+    }
 }

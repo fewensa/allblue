@@ -22,7 +22,12 @@ pub const WriteReport = struct {
     observes_submission: bool,
     failure: ?errors.Error,
 };
+pub const BleWriteTarget = struct {
+    characteristic_uuid: ?[:0]const u8 = null,
+    with_response: ?bool = null,
+};
 pub const WriteReportOptions = struct {
+    ble_target: ?BleWriteTarget = null,
     mode: WriteMode = .default,
     on_submitted: ?*const fn (?*anyopaque) void = null,
     context: ?*anyopaque = null,
@@ -32,9 +37,18 @@ pub const WriteReportOptions = struct {
         self.on_submitted.?(self.context);
     }
 };
-pub fn write(raw: *c.allblue_channel_t, bytes: []const u8, options: WriteReportOptions) errors.Error!WriteReport {
+pub fn write(ticket: *c.allblue_prepared_write_t, bytes: []const u8, options: WriteReportOptions) errors.Error!WriteReport {
     var report = c.allblue_write_report_t{ .struct_size = @sizeOf(c.allblue_write_report_t) };
-    try errors.check(c.allblue_channel_write_report_v2(raw, bytes.ptr, bytes.len, @intFromEnum(options.mode), if (options.on_submitted != null) WriteReportOptions.submitted else null, @constCast(&options), &report));
+    const submitted = if (options.on_submitted != null) &WriteReportOptions.submitted else null;
+    const mode = @intFromEnum(options.mode);
+    if (options.ble_target) |target| {
+        if (target.characteristic_uuid) |uuid| if (std.mem.indexOfScalar(u8, uuid, 0) != null) return error.InvalidArg;
+        const uuid = if (target.characteristic_uuid) |id| id.ptr else null;
+        const response: i32 = if (target.with_response) |value| @intFromBool(value) else -1;
+        try errors.check(c.allblue_ble_prepared_write_report(ticket, uuid, response, mode, bytes.ptr, bytes.len, submitted, @constCast(&options), &report));
+    } else {
+        try errors.check(c.allblue_prepared_write_report(ticket, bytes.ptr, bytes.len, mode, submitted, @constCast(&options), &report));
+    }
     return .{
         .outcome = @enumFromInt(report.outcome),
         .confirmation = @enumFromInt(report.confirmation),

@@ -78,9 +78,51 @@ func Devices(t Transport, filter func(ALLBlueDevice) bool) ([]ALLBlueDevice, err
 	return out, nil
 }
 
+// DiscoverOptions permits the host to request access for a user-initiated scan.
+type DiscoverOptions struct {
+	Interactive bool
+}
+
 func Discover(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool) (<-chan ALLBlueDevice, error) {
+	return DiscoverWithOptions(ctx, t, filter, DiscoverOptions{})
+}
+
+func DiscoverWithOptions(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool, options DiscoverOptions) (<-chan ALLBlueDevice, error) {
 	return lifetime.Discover(ctx, filter, func(emit func(ALLBlueDevice)) (func(), error) {
-		return ffi.Discover(t, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
+		onDevice := func(d ffi.Device) { emit(ALLBlueDevice(d)) }
+		if !options.Interactive {
+			return ffi.Discover(t, false, onDevice)
+		}
+		type registration struct {
+			stop func()
+			err  error
+		}
+		registered := make(chan registration)
+		go func() {
+			if ctx.Err() != nil {
+				return
+			}
+			stop, err := ffi.Discover(t, true, onDevice)
+			select {
+			case registered <- registration{stop, err}:
+			case <-ctx.Done():
+				if stop != nil {
+					stop()
+				}
+			}
+		}()
+		select {
+		case result := <-registered:
+			if err := ctx.Err(); err != nil {
+				if result.stop != nil {
+					result.stop()
+				}
+				return nil, model.ContextError(err)
+			}
+			return result.stop, result.err
+		case <-ctx.Done():
+			return nil, model.ContextError(ctx.Err())
+		}
 	})
 }
 

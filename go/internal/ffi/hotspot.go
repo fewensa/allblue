@@ -78,21 +78,33 @@ func (s *WifiHotspotSession) Close() error {
 	return s.close()
 }
 
-func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSession, error) {
+func (a *stringsArg) wifiConfig(e model.WifiHotspotConfig) C.allblue_wifi_config_t {
+	return C.allblue_wifi_config_t{
+		struct_size:  C.sizeof_allblue_wifi_config_t,
+		ssid:         a.get(e.SSID),
+		match_prefix: flag(e.Match == model.Prefix),
+		persistent:   flag(e.Persistent),
+		security:     C.int32_t(e.Security),
+		passphrase:   a.get(e.Passphrase),
+		timeout_ms:   C.uint32_t(e.TimeoutMS),
+	}
+}
+
+func withWifiConfig(ctx context.Context, e model.WifiHotspotConfig, run func(*C.allblue_wifi_config_t) error) error {
 	var a stringsArg
 	defer a.free()
 	if e.Match != model.Exact && e.Match != model.Prefix {
-		return nil, model.ErrInvalidArg
+		return model.ErrInvalidArg
 	}
 	if err := model.ContextError(ctx.Err()); err != nil {
-		return nil, err
+		return err
 	}
 	if e.Security == model.WifiSecurityUnsupported {
-		return nil, model.ErrUnsupported
+		return model.ErrUnsupported
 	}
 	token := C.allblue_wifi_cancellation_new()
 	if token == nil {
-		return nil, &model.Error{Code: -10, Message: "Cannot allocate cancellation token"}
+		return &model.Error{Code: -10, Message: "Cannot allocate cancellation token"}
 	}
 	defer C.allblue_wifi_cancellation_free(token)
 	done := make(chan struct{})
@@ -102,24 +114,22 @@ func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSe
 			<-done
 		}
 	}()
-	opts := C.allblue_wifi_config_t{
-		cancellation: token,
-		struct_size:  C.sizeof_allblue_wifi_config_t,
-		ssid:         a.get(e.SSID),
-		match_prefix: flag(e.Match == model.Prefix),
-		persistent:   flag(e.Persistent),
-		security:     C.int32_t(e.Security),
-		passphrase:   a.get(e.Passphrase),
-		timeout_ms:   C.uint32_t(e.TimeoutMS),
-	}
+	opts := a.wifiConfig(e)
+	opts.cancellation = token
 	if a.err != nil {
-		return nil, a.err
+		return a.err
 	}
+	return run(&opts)
+}
+
+func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSession, error) {
 	var info *model.WifiHotspotInfo
 	h := cgo.NewHandle(&info)
 	defer h.Delete()
 	var out *C.allblue_wifi_session_t
-	if err := call(func() C.allblue_status_t { return C.wifi_connect(&opts, C.uintptr_t(h), &out) }); err != nil {
+	if err := withWifiConfig(ctx, e, func(opts *C.allblue_wifi_config_t) error {
+		return call(func() C.allblue_status_t { return C.wifi_connect(opts, C.uintptr_t(h), &out) })
+	}); err != nil {
 		if ctx.Err() != nil {
 			return nil, model.ContextError(ctx.Err())
 		}

@@ -81,6 +81,8 @@ typedef struct {
     allblue_status_t (*wifi_session_close)(allblue_wifi_session_t *);
     allblue_status_t (*channel_watch_packet_details)(allblue_channel_t *ch, allblue_packet_detail_fn cb, void *user_data, uint64_t *out_watch_id);
     allblue_status_t (*channel_terminal_error)(const allblue_channel_t *ch);
+    allblue_status_t (*ble_prepared_write_report)(const allblue_prepared_write_t *, const char *, int32_t, int32_t,
+            const uint8_t *, size_t, allblue_write_submitted_fn, void *, allblue_write_report_t *);
     allblue_status_t (*ble_write_characteristic)(allblue_channel_t *ch, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len);
     allblue_status_t (*discover_classic)(uint8_t include_cached, allblue_doorbell_fn complete, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
     const char *(*net_service_instance_name)(const struct allblue_net_detail_t *detail);
@@ -90,6 +92,11 @@ typedef struct {
     const struct allblue_wifi_radio_t *(*wifi_access_point_radio)(const struct allblue_wifi_access_point_t *ap);
     const struct allblue_wifi_radio_t *(*wifi_info_radio)(const struct allblue_wifi_info_t *info);
     allblue_status_t (*device_usb_interfaces)(const allblue_device_t *, const allblue_usb_interface_t **, size_t *);
+    allblue_status_t (*classic_show_accessory_picker)(uint32_t);
+    allblue_status_t (*classic_watch_accessories)(allblue_accessory_watcher **);
+    allblue_status_t (*classic_accessory_next)(const allblue_accessory_watcher *, uint8_t, uint8_t *, allblue_device_t **);
+    void (*classic_accessory_stop)(const allblue_accessory_watcher *);
+    void (*classic_accessory_free)(allblue_accessory_watcher *);
     allblue_status_t (*usb_watch_hotplug)(allblue_usb_hotplug_t **);
     allblue_status_t (*usb_hotplug_next)(const allblue_usb_hotplug_t *, uint32_t, int32_t *, allblue_device_t **);
     void (*usb_hotplug_close)(allblue_usb_hotplug_t *);
