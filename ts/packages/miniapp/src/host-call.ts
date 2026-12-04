@@ -4,6 +4,10 @@ import { ALLBlueError, CancelledError, BusyError, DisconnectedError, InvalidArgu
 export class PermissionDeniedError extends PermissionError {}
 export class DeviceUnavailableError extends NotFoundError {}
 
+// Only these native socket reasons classify a completed TCP connect operation.
+export class SocketRefusedError extends DeviceUnavailableError {}
+export class SocketTimedOutError extends TimeoutError {}
+
 export function netError(error: unknown): ALLBlueError {
   if (error instanceof ALLBlueError) return error;
   const info = error as { errCode?: number; errno?: number; errMsg?: string; message?: string } | null;
@@ -18,7 +22,9 @@ export function netError(error: unknown): ALLBlueError {
   if ([12002, 12006, 12007, 12009, 12011, 12014].includes(code) || /permission|denied|auth deny|eacces/i.test(message)) {
     return new PermissionDeniedError(message);
   }
-  if ([12003, 60, 110, 10060].includes(code) || /timed?\s*out/i.test(message)) return new TimeoutError(message);
+  if ([61, 111, 10061].includes(code) || /ECONNREFUSED|connection refused/i.test(message)) return new SocketRefusedError(message);
+  if ([60, 110, 10060].includes(code) || /ETIMEDOUT/i.test(message)) return new SocketTimedOutError(message);
+  if (code === 12003 || /timed?\s*out/i.test(message)) return new TimeoutError(message);
   if ([12000, 12005, 12013, 61, 111, 10061].includes(code) || /unreachable|refused|not found|wifi.*disabled/i.test(message)) {
     return new DeviceUnavailableError(message);
   }
