@@ -85,6 +85,25 @@ try {
 }
 ```
 
+An individual write can report its final outcome and the observed whole-call
+submission. Keep the pending future while the UI exposes a cancel action.
+
+```dart
+final pending = channel.writeReport(payload, onSubmitted: showSubmitted);
+// In the Cancel button handler: await channel.cancelWrites();
+final report = await pending;
+showWriteProgress(report.outcome, report.confirmation, report.confirmedBytes,
+    report.submittedUnknownBytes, report.unsubmittedBytes);
+```
+
+The cutoff includes writes queued on this channel at the instant of cancellation.
+A new write has its own admission. The report states the backend's confirmation
+level. A null submitted-unknown count means that the host could not observe
+submission. A `sendDone` option controls whether the caller waits
+for the last packet of that write. Use `onSubmitted` for the whole-call
+submission milestone when the backend observes it, and await the report for the
+final result. Printer application completion requires a device-level response.
+
 ### 1. Entrypoint, Runtime & Unified Device Envelope
 
 ```dart

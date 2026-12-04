@@ -86,6 +86,25 @@ final class ProcessNetworkOwnerTest {
         assertEquals(1, host.stops);
     }
 
+    @Test void failedFinalizerRestoreAndFailedLossRestoreDoNotLeavePhantomOwners() {
+        for (boolean loss : new boolean[]{true, false}) {
+            Host host = new Host();
+            ProcessNetworkOwner<String> owner = new ProcessNetworkOwner<>(host);
+            int old = owner.acquire("wifi");
+            host.allow = false;
+            if (loss) host.lost.run(); else owner.abandon(old);
+            assertEquals(-9, owner.acquire("wifi"));
+            host.allow = true;
+            int next = owner.acquire("wifi");
+            assertTrue(next > 0 && next != old);
+            owner.release(old);
+            assertEquals("wifi", host.current);
+            owner.release(next);
+            assertEquals("mobile", host.current);
+            assertEquals(List.of("wifi", "mobile", "wifi", "mobile"), host.writes);
+        }
+    }
+
     @Test void failedAcquisitionReleasesCallbackAndAllowsRetry() {
         Host host = new Host();
         ProcessNetworkOwner<String> owner = new ProcessNetworkOwner<>(host);

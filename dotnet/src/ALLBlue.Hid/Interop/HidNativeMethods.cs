@@ -59,10 +59,6 @@ internal static unsafe partial class Native
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial void Free(nint device);
 
-    [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_write_output_report")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    internal static partial int Write(SafeHidHandle device, byte id, byte* bytes, nuint length, out nuint written);
-
     [LibraryImport("allblue_hid", EntryPoint = "allblue_hid_read_input_report")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int Read(SafeHidHandle device, out byte id, byte* bytes, nuint capacity, long timeout, out nuint count);

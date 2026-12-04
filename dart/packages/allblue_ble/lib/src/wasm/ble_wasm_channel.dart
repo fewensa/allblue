@@ -6,6 +6,8 @@ import 'package:allblue_core/allblue_core.dart';
 
 import 'ble_wasm_abi.dart';
 
+part 'ble_wasm_write.dart';
+
 /// Low-level Web frame transport hooks driven by [BleWasmChannel].
 abstract interface class BleWebFrameDriver {
   int get maxPacketSize;
@@ -22,10 +24,12 @@ abstract interface class BleWebGattOperations {
 
 /// Unified 11-member [ALLBlueChannel] backed by `allblue_wasm.wasm`
 /// (`WasmChannelEngine` linear-memory ABI) and a Web transport frame driver.
-final class BleWasmChannel implements DisconnectReasonChannel, BleChannel {
+final class BleWasmChannel
+    implements DisconnectReasonChannel, BleChannel, WriteReportingChannel {
   BleWasmChannel({
     required BleWasmAbi wasm,
     required BleWebFrameDriver driver,
+    this.trackedDriver,
     int ringCapacity = 0,
     this.writeMode = WriteMode.chunked,
     this.overrideChunkSize = 0,
@@ -147,7 +151,8 @@ final class BleWasmChannel implements DisconnectReasonChannel, BleChannel {
 
   bool _closed = false;
   Future<void>? _closeFuture;
-  Future<void> _writeTail = Future<void>.value();
+  final FrameWriteDriver? trackedDriver;
+  final _writes = ChannelWriteQueue();
 
   final List<Completer<void>> _readWaiters = <Completer<void>>[];
   final List<Completer<void>> _writeWaiters = <Completer<void>>[];
@@ -270,97 +275,24 @@ final class BleWasmChannel implements DisconnectReasonChannel, BleChannel {
     Uint8List data, {
     WriteMode mode = WriteMode.defaultMode,
   }) {
-    final next = _writeTail.then((_) => _writeSerialized(data, mode));
-    _writeTail = next.catchError((Object _) {});
-    return next;
+    return writeReport(data, mode: mode).then((r) => r.throwIfFailed());
   }
 
-  Future<void> _writeSerialized(Uint8List data, WriteMode mode) async {
-    _requireOpen();
-    var offset = 0;
-    var effectiveMode = mode == WriteMode.defaultMode ? writeMode : mode;
-    final stall = Stopwatch()..start();
-    final slotPtr = _wasm.allblueWasmAlloc(8);
-    try {
-      while (true) {
-        if (_closed || _engine == 0) {
-          throw const ALLBlueDisconnectedException('Channel is closed');
-        }
-        final step = _wasm.allblueWasmPlanNextWriteSlice(
-          _engine,
-          data.length,
-          offset,
-          effectiveMode.code,
-          slotPtr,
-          slotPtr + 4,
-        );
-        if (step == BleWasmStep.done) {
-          return;
-        }
-        if (step < 0) {
-          throw ALLBlueException.fromStatus(
-            step,
-            'WASM write planner returned status $step',
-          );
-        }
-        if (step == BleWasmStep.waitBackpressure ||
-            step == BleWasmStep.waitCredit) {
-          final waiter = Completer<void>();
-          _writeWaiters.add(waiter);
-          try {
-            final limit = writeStallTimeout;
-            if (limit == null) {
-              await waiter.future;
-            } else {
-              await waiter.future.timeout(limit - stall.elapsed);
-            }
-          } on TimeoutException {
-            if (step == BleWasmStep.waitCredit &&
-                effectiveMode == WriteMode.ivtFf03 &&
-                ivtFallbackOnCreditTimeout) {
-              effectiveMode = WriteMode.chunked;
-              stall.reset();
-            } else {
-              throw const ALLBlueTimeoutException('BLE write stalled');
-            }
-          } finally {
-            _writeWaiters.remove(waiter);
-          }
-          continue;
-        }
-        if (step == BleWasmStep.sendSlice) {
-          final start = _wasm.readU32(slotPtr);
-          final end = _wasm.readU32(slotPtr + 4);
-          final slice =
-              Uint8List.fromList(Uint8List.sublistView(data, start, end));
-          try {
-            await _driver.sendFrame(slice);
-          } on Object {
-            if (!_closed && _engine != 0) {
-              _wasm.allblueWasmRefundWriteCredit(_engine);
-            }
-            rethrow;
-          }
-          if (!_closed && _engine != 0) {
-            _wasm.allblueWasmConsumeWriteSlice(_engine);
-          }
-          offset = end;
-          if (offset < data.length && interChunkDelay > Duration.zero) {
-            final wait = Completer<void>();
-            _pacing = wait;
-            final timer = Timer(interChunkDelay, wait.complete);
-            await wait.future;
-            timer.cancel();
-            _pacing = null;
-          }
-          stall.reset();
-        }
-      }
-    } finally {
-      if (_engine != 0) {
-        _wasm.allblueWasmDealloc(slotPtr, 8);
-      }
-    }
+  @override
+  Future<WriteReport> writeReport(Uint8List data,
+          {WriteMode mode = WriteMode.defaultMode,
+          void Function()? onSubmitted}) =>
+      _writes.run(data, (bytes, p) => _writeSerialized(bytes, mode, p),
+          confirmation:
+              trackedDriver?.confirmation ?? WriteConfirmation.driverAccepted,
+          observesSubmission: trackedDriver != null,
+          onSubmitted: onSubmitted);
+
+  @override
+  Future<void> cancelWrites() async {
+    _writes.cancel();
+    _wakeAll(_writeWaiters);
+    if (_pacing case final wait? when !wait.isCompleted) wait.complete();
   }
 
   @override

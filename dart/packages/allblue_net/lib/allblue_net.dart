@@ -1,6 +1,10 @@
 export 'package:allblue_core/allblue_core.dart'
     show
         ALLBlueChannel,
+        ChannelWriteReporting,
+        WriteOutcome,
+        WriteReport,
+        WriteConfirmation,
         ChannelDisconnectReason,
         DisconnectKind,
         DisconnectReason,

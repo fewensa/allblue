@@ -5,6 +5,12 @@ public final class HidNative {
     private HidNative() {}
 
     public static native DeviceRecord[] devices();
+    public static native boolean isDiscovering();
+    public static native long watchDiscoveryState();
+    public static native int nextDiscoveryState(long watcher);
+    public static native void stopDiscoveryState(long watcher);
+    public static native void freeDiscoveryState(long watcher);
+    public static native void discoveryStatus(long token);
     public static native long discover(Events events);
     public static native void stop(long subscription);
     public static native long open(byte[] path);

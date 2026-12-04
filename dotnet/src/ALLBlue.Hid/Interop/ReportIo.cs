@@ -12,6 +12,11 @@ internal static class Errors
     {
         if (status == 0) return;
         var message = Marshal.PtrToStringUTF8(Native.LastError()) ?? $"HID error {status}";
+        Throw(status, message, token);
+    }
+
+    internal static void Throw(int status, string message, CancellationToken token)
+    {
         if (status == Cancelled) throw new OperationCanceledException(message, token);
         if (status == -4) throw new TimeoutException(message);
         throw new ALLBlueHidException(status, message);
@@ -42,17 +47,10 @@ internal sealed class SafeReportWatcher(Doorbell bell) : SubscriptionHandle(bell
 
 internal static unsafe class ReportIo
 {
-    internal static void Write(SafeHidHandle device, byte id, ReadOnlySpan<byte> payload, bool feature)
+    internal static void SendFeature(SafeHidHandle device, byte id, ReadOnlySpan<byte> payload)
     {
         fixed (byte* p = payload)
-        {
-            if (feature) Errors.Check(Native.SendFeature(device, id, p, (nuint)payload.Length));
-            else
-            {
-                Errors.Check(Native.Write(device, id, p, (nuint)payload.Length, out var written));
-                if (written != (nuint)payload.Length) throw new IOException("Incomplete HID output report.");
-            }
-        }
+            Errors.Check(Native.SendFeature(device, id, p, (nuint)payload.Length));
     }
 
     internal static byte[] Feature(SafeHidHandle device, byte id, int capacity)

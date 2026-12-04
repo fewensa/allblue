@@ -568,6 +568,11 @@ typedef struct allblue_open_options_t {
   const struct allblue_open_control_t *control;
 } allblue_open_options_t;
 
+// Kinds: 1 request PIN, 2 confirm (passkey -1 if absent), 3 display PIN.
+// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), or -11 cancel.
+// All pointers are borrowed for this single callback only.
+typedef int32_t (*allblue_pairing_challenge_fn)(int32_t kind, const char *device_id, const char *display_pin, int32_t passkey_or_minus_one, char *pin_out, size_t pin_capacity, void *user_data);
+
 typedef struct allblue_access_request_t {
   uint32_t struct_size;
   int32_t operation;
@@ -575,6 +580,9 @@ typedef struct allblue_access_request_t {
   int32_t transport;
   const struct allblue_endpoint_t *endpoint;
   const struct allblue_open_control_t *control;
+  // Optional per-request handler, used only for interactive Classic pairing.
+  allblue_pairing_challenge_fn challenge;
+  void *user_data;
 } allblue_access_request_t;
 
 typedef struct allblue_open_retry_t {
@@ -719,6 +727,11 @@ allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *ch, allb
 // allblue_channel_write_report_v2. Free the ticket after execution.
 allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *prepared, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
 
+// Execute a prepared channel ticket on a characteristic in the selected BLE service.
+// response is -1 for automatic, 0 for without response, or 1 for with response.
+// Initialize out->struct_size and free the one-use ticket after the call.
+allblue_status_t allblue_ble_prepared_write_report(const allblue_prepared_write_t *prepared, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
 void allblue_prepared_write_free(allblue_prepared_write_t *ticket);
 
 allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *ch);
@@ -838,9 +851,16 @@ allblue_status_t allblue_net_interfaces(allblue_net_interface_fn notify, void *c
 // On success the caller owns one lease. Release once after concurrent uses finish.
 allblue_status_t allblue_process_network_acquire(const struct allblue_network_binding_t *selected, struct allblue_process_network_lease_t **out);
 
+// Share a confirmed Wi-Fi association and acquire its process-wide route.
+allblue_status_t allblue_process_network_acquire_wifi(const struct allblue_wifi_config_t *config, uint8_t interactive, struct allblue_process_network_lease_t **out);
+
 // Release an owned lease. On success it is consumed; on error it remains owned and can be retried.
 // Null is accepted.
 allblue_status_t allblue_process_network_release(struct allblue_process_network_lease_t *handle);
+
+// Consume an owned handle on destruction, with best-effort route restoration.
+// Use release for an explicit, retryable close. Null is accepted.
+void allblue_process_network_free(struct allblue_process_network_lease_t *handle);
 
 allblue_status_t allblue_open_ble(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
 

@@ -1,6 +1,8 @@
 const std = @import("std");
 const c = @import("c.zig").abi;
 
+const reports = @import("write_report.zig");
+
 const cancelled_status: i32 = -11;
 
 pub const Error = error{ InvalidArg, NotFound, Permission, Timeout, Disconnected, PacketTooBig, Unsupported, Busy, Io, Internal, Cancelled };
@@ -189,6 +191,24 @@ pub const ALLBlueHidDevice = struct {
         var n: usize = undefined;
         try check(c.allblue_hid_write_output_report(raw, report_id, bytes.ptr, bytes.len, &n));
         return n;
+    }
+
+    /// Send one discrete output report. Counts exclude the report ID and any platform padding.
+    pub fn writeReport(self: *ALLBlueHidDevice, report_id: u8, payload: []const u8, options: reports.WriteReportOptions) Error!reports.WriteReport {
+        var ticket: ?*c.allblue_hid_prepared_write_t = null;
+        {
+            const raw = try self.borrow();
+            defer self.lock.unlockShared();
+            try check(c.allblue_hid_prepare_output_write(raw, &ticket));
+        }
+        defer c.allblue_hid_prepared_write_free(ticket);
+        return reports.execute(ticket.?, report_id, payload, options);
+    }
+
+    pub fn cancelWrites(self: *ALLBlueHidDevice) Error!void {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try check(c.allblue_hid_cancel_writes(raw));
     }
 
     pub fn clearReadBuffer(self: *ALLBlueHidDevice) Error!void {
