@@ -6,6 +6,7 @@ import { bindUdp, MiniAppTcpDriver, udpSocket } from "./net-sockets.js";
 import type { NetDevice, NetDeviceOptions, NetDetail } from "./net-types.js";
 import { probeTargets, milliseconds } from "./probe-targets.js";
 import { size } from "./ring.js";
+import { activity, requireDiscovery } from "./discovery-state.js";
 import { readable } from "./streams.js";
 
 function sighting(host: string, port: number, protocol: NetDetail["protocol"], rawProbeResponse: Uint8Array,
@@ -25,11 +26,14 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
     const sockets = new Map<number, UdpSocket>();
     const udpCleanup: (() => void)[] = [];
     let udpStopped = false;
+    let tcpFinished = !tcpCandidates.length;
     const stopUdp = () => {
       udpStopped = true;
       for (const dispose of udpCleanup.splice(0).reverse()) dispose();
       sockets.clear();
     };
+    let finish: (() => void) | undefined;
+    const started = () => { finish ??= activity(api).begin("net"); };
     const seen = new Set<string>();
     const cleanup: (() => void)[] = [];
     let stopped = false;
@@ -44,8 +48,10 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
       if (stopped) return;
       stopped = true;
       signal?.removeEventListener("abort", abort);
-      stopUdp();
-      for (const dispose of cleanup.reverse()) dispose();
+      try {
+        stopUdp();
+        for (const dispose of cleanup.reverse()) dispose();
+      } finally { finish?.(); }
     };
     signal?.addEventListener("abort", abort);
     const publish = (device: NetDevice) => {
@@ -59,7 +65,10 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
       if (!remoteInfo || udpStopped) return;
       try {
         const accepted = publish(sighting(remoteInfo.address, remoteInfo.port, "udp", new Uint8Array(message).slice()));
-        if (accepted && net.stopUdpOnFirstMatch) stopUdp();
+        if (accepted && net.stopUdpOnFirstMatch) {
+          stopUdp();
+          if (tcpFinished) finish?.();
+        }
       }
       catch (error) { end(error); }
     };
@@ -81,6 +90,7 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
       socket.onError(udpFailed);
       socket.onClose(closed);
       bindUdp(socket, port, true);
+      started();
       return socket;
     }
     try {
@@ -88,6 +98,7 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
         throw new UnsupportedError("MiniApp discovery sockets cannot select a network interface");
       }
       if (net.mdnsServiceTypes?.length) throw new UnsupportedError("This host adapter has no DNS-SD browser");
+      requireDiscovery(api, "net");
       for (const probe of udpProbes) {
         const targets = probeTargets(probe.target);
         address(targets[0], probe.port);
@@ -141,8 +152,13 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
           publish(sighting(candidate.host, candidate.port, "tcp", new Uint8Array(), candidate.bindWifi));
         }
       }
+      started();
       const workers = Array.from({ length: Math.min(4, tcpCandidates.length) }, probeCandidates);
-      void Promise.all(workers).then(() => { if (!udpProbes.length) end(); }, end);
+      void Promise.all(workers).then(() => {
+        tcpFinished = true;
+        if (!udpProbes.length) end();
+        else if (udpStopped) finish?.();
+      }, end);
     } catch (error) { failed(error); }
   }, () => cancel());
 }

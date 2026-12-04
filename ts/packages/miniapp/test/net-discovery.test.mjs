@@ -73,14 +73,16 @@ test("discovery reports missing capabilities and host errors and releases earlie
   assert.equal(udp[0].closes, 1);
   api.createUDPSocket = () => { throw new Error("socket failure"); };
   await assert.rejects(discover(api, net).read(), IoError);
-  assert.equal((await discover({}, {}).read()).done, true);
+  await assert.rejects(discover({}, {}).read(), UnsupportedError);
+  assert.equal((await discover(api, {}).read()).done, true);
 });
 
 test("the first accepted UDP reply stops only UDP, even with a retained reader", async () => {
   const { api, udp, tcp } = fixture();
   const create = api.createTCPSocket;
   api.createTCPSocket = () => Object.assign(create(), { connect() {} });
-  const reader = createMiniAppALLBlue({ api }).discover({ transport: "net",
+  const blue = createMiniAppALLBlue({ api });
+  const reader = blue.discover({ transport: "net",
     filter: device => device.detail.protocol === "tcp" || device.detail.rawProbeResponse[0] === 42,
     net: { stopUdpOnFirstMatch: true, udpProbes: [
       { ...probe, target: { kind: "directedBroadcast", cidr: "192.168.4.10/27" } },
@@ -95,9 +97,11 @@ test("the first accepted UDP reply stops only UDP, even with a retained reader",
   socket.emit("Message", { ...message(42), remoteInfo });
   assert.equal((await reader.read()).value.detail.rawProbeResponse[0], 42);
   assert.equal(socket.closes, 1);
+  assert.equal(blue.isDiscovering("net"), true);
   tcp[0].emit("Connect");
   assert.equal((await reader.read()).value.detail.protocol, "tcp");
   await new Promise(resolve => setTimeout(resolve, 65));
+  assert.equal(blue.isDiscovering("net"), false);
   assert.equal(udp.length, 1);
   assert.equal(socket.sends.length, 1);
   await reader.cancel();

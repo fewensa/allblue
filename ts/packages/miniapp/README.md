@@ -216,6 +216,22 @@ events. The snapshot stays readable after close.
 [UDP port binding](https://developers.weixin.qq.com/miniprogram/dev/api/network/udp/UDPSocket.bind.html) ·
 [TCP message metadata](https://developers.weixin.qq.com/miniprogram/dev/api/network/tcp/TCPSocket.onMessage.html)
 
+Use the discovery watcher to drive a search indicator. It delivers the current
+Boolean immediately. Namespaces using the same host object share the BLE scan.
+A device snapshot does not start a search.
+
+```ts
+const sdk = createMiniAppALLBlue({ api });
+const page = new AbortController();
+const state = sdk.watchDiscoveryState("ble", { signal: page.signal });
+const results = sdk.discover({ transport: "ble", signal: page.signal });
+onPageClosed(() => page.abort());
+await Promise.all([
+  (async () => { for await (const active of state) showSearching(active); })(),
+  (async () => { for await (const device of results) addDevice(device); })(),
+]);
+```
+
 ### BLE characteristic reads and packet limits
 
 ```ts
