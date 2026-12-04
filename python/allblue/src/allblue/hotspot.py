@@ -102,7 +102,7 @@ class WifiHotspot:
             return WifiHotspotSession(out, infos[0])
         except BaseException:
             lib.allblue_wifi_session_close(out)
-            raise ALLBlueCancelledError(*exc.args) from exc
+            raise
 
 
 class AsyncWifiHotspot:
