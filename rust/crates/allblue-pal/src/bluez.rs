@@ -19,6 +19,7 @@ pub enum Property {
     Uint32(u32),
     Bytes(Vec<u8>),
     Manufacturer(Vec<(u16, Vec<u8>)>),
+    ServiceData(Vec<(String, Vec<u8>)>),
     Other,
 }
 
@@ -73,19 +74,19 @@ impl<'a> Get<'a> for Property {
                 "ay" => Self::Bytes(value.get()?),
                 "a{qv}" => {
                     let entries: Dict<u16, Variant<Iter<'_>>, Iter<'_>> = value.get()?;
-                    let mut records = Vec::new();
-                    for (id, mut item) in entries {
-                        let data = item.0.get::<Vec<u8>>();
-                        match (records.binary_search_by_key(&id, |(key, _)| *key), data) {
-                            (Ok(i), Some(bytes)) => records[i].1 = bytes,
-                            (Err(i), Some(bytes)) => records.insert(i, (id, bytes)),
-                            (Ok(i), None) => {
-                                records.remove(i);
-                            }
-                            (Err(_), None) => {}
-                        }
-                    }
-                    Self::Manufacturer(records)
+                    Self::Manufacturer(
+                        entries
+                            .filter_map(|(id, mut item)| Some((id, item.0.get()?)))
+                            .collect(),
+                    )
+                }
+                "a{sv}" => {
+                    let entries: Dict<String, Variant<Iter<'_>>, Iter<'_>> = value.get()?;
+                    Self::ServiceData(
+                        entries
+                            .filter_map(|(id, mut item)| Some((id, item.0.get()?)))
+                            .collect(),
+                    )
                 }
                 _ => Self::Other,
             },
