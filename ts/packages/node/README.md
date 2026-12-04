@@ -286,3 +286,10 @@ if (access.status === "ready" && access.endpoint) {
 
 Connect and discovery prerequisites come from Node's native host. A browser
 chooser or a MiniApp host grant is handled by its own runtime.
+
+For Classic pairing with a managed prompt, supply
+`AccessRequest.pair(endpoint, { handler, timeoutMs })` to `requestAccess`.
+The handler receives a PIN request, confirmation, or display PIN for that
+device. Reply once with an acceptance, rejection, cancellation, or supplied
+PIN. Omitting the handler uses the host's default pairing flow. Web and
+MiniApp hosts have their own Classic applicability.

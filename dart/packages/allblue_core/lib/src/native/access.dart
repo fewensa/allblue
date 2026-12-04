@@ -12,6 +12,7 @@ import 'custom_flow_bridge.dart';
 import 'library_loader.dart';
 import 'net_open.dart';
 import 'open_control.dart';
+import 'pairing_dialog.dart';
 import 'transport_openers.dart';
 
 final class _AccessRequest extends Struct {
@@ -36,10 +37,10 @@ Future<AccessResult> nativeAccess(
   required bool interactive,
 }) async {
   final endpoint = request.endpoint;
-  final call = _AccessCall(request.operation, request.transport, interactive);
-  final _Outcome outcome;
-  try {
-    outcome = switch (endpoint) {
+  Future<_Outcome> run(int pairingDialog) async {
+    final call = _AccessCall(
+        request.operation, request.transport, interactive, pairingDialog);
+    return switch (endpoint) {
       null => await Isolate.run(call.discover),
       CustomEndpoint() => (
           status: request.operation == AccessOperation.open
@@ -54,6 +55,14 @@ Future<AccessResult> nativeAccess(
       SerialEndpoint() => await withNativeSerial(endpoint, call.target),
       NetEndpoint() => await withNativeNet(endpoint, call.target),
     };
+  }
+
+  final _Outcome outcome;
+  try {
+    final handler = request.pairingHandler;
+    outcome = interactive && handler != null
+        ? await withNativePairingDialog(request.pairingTimeout, handler, run)
+        : await run(0);
   } on ALLBlueUnsupportedException {
     return const AccessResult(AccessStatus.unsupported);
   }
@@ -76,10 +85,12 @@ Future<_Outcome> _bleAccess(BleEndpoint endpoint, _AccessCall call) async {
 }
 
 final class _AccessCall {
-  const _AccessCall(this.operation, this.transport, this.interactive);
+  const _AccessCall(
+      this.operation, this.transport, this.interactive, this.pairingDialog);
   final AccessOperation operation;
   final Transport transport;
   final bool interactive;
+  final int pairingDialog;
 
   _Outcome discover() => _evaluate(AllblueNativeLibrary.instance, 0, nullptr);
 
@@ -103,13 +114,6 @@ final class _AccessCall {
       return (status: AccessStatus.unsupported, identity: null, protocol: null);
     }
 
-    final evaluate = dll.lookupFunction<
-        Int32 Function(
-          Pointer<_AccessRequest>,
-          Pointer<Pointer<_AccessResult>>,
-        ),
-        int Function(
-            Pointer<_AccessRequest>, Pointer<Pointer<_AccessResult>>)>(symbol);
     final status = dll.lookupFunction<Int32 Function(Pointer<_AccessResult>),
         int Function(Pointer<_AccessResult>)>('allblue_access_result_status');
     final prepared = dll.lookupFunction<
@@ -134,7 +138,7 @@ final class _AccessCall {
         args.ref.endpoint = target;
       }
       final out = arena<Pointer<_AccessResult>>();
-      lib.checkStatus(evaluate(args, out));
+      lib.checkStatus(_invoke(dll, symbol, args, out));
       final result = out.value;
       if (result == nullptr) {
         throw const ALLBlueInternalException('Missing native access result');
@@ -171,6 +175,26 @@ final class _AccessCall {
         free(result);
       }
     });
+  }
+
+  int _invoke(DynamicLibrary dll, String symbol, Pointer<_AccessRequest> args,
+      Pointer<Pointer<_AccessResult>> out) {
+    if (pairingDialog != 0) {
+      final pair = dll.lookupFunction<
+          Int32 Function(Pointer<_AccessRequest>, Pointer<Void>,
+              Pointer<Pointer<_AccessResult>>),
+          int Function(Pointer<_AccessRequest>, Pointer<Void>,
+              Pointer<Pointer<_AccessResult>>)>(
+        'allblue_request_access_with_pairing_dialog',
+      );
+      return pair(args, Pointer<Void>.fromAddress(pairingDialog), out);
+    }
+    final evaluate = dll.lookupFunction<
+        Int32 Function(
+            Pointer<_AccessRequest>, Pointer<Pointer<_AccessResult>>),
+        int Function(
+            Pointer<_AccessRequest>, Pointer<Pointer<_AccessResult>>)>(symbol);
+    return evaluate(args, out);
   }
 }
 
