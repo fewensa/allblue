@@ -543,6 +543,10 @@ public final class ALLBlueClassicBridge {
         return (msg != null && !msg.isEmpty()) ? msg : error.getClass().getSimpleName();
     }
 
+    public static int preparePairing(String address, boolean interactive, long timeoutMs) {
+        return ClassicPairing.prepare(address, interactive, timeoutMs);
+    }
+
     static native void nativeInit();
 
     static native void nativeOnClassicDeviceFound(

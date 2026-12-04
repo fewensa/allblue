@@ -3,16 +3,74 @@
 
 static void on_submitted(void *ctx) { ++*(int *)ctx; }
 
+/* The result owns every input string and nested binding after the request returns. */
+static void access_open(uint16_t port, allblue_channel_t **out) {
+    char host[] = "127.0.0.1";
+    char local_ip[] = "127.0.0.1";
+    allblue_network_binding_t binding = {0};
+    binding.local_ip = local_ip;
+    allblue_tcp_endpoint_t opts = {0};
+    opts.struct_size = sizeof(opts);
+    opts.host = host;
+    opts.port = port;
+    opts.bind = &binding;
+    allblue_endpoint_t endpoint = {sizeof(endpoint), 5, &opts};
+    allblue_access_request_t request = {0};
+    request.struct_size = sizeof(request);
+    request.operation = ALLBLUE_ACCESS_OPEN;
+    request.endpoint = &endpoint;
+    allblue_access_result_t *prepared = NULL;
+    assert(allblue_access_status(&request, &prepared) == ALLBLUE_OK);
+    assert(allblue_access_result_status(prepared) == ALLBLUE_ACCESS_READY);
+    allblue_access_result_free(prepared);
+    assert(allblue_request_access(&request, &prepared) == ALLBLUE_OK);
+    assert(allblue_access_result_status(prepared) == ALLBLUE_ACCESS_READY);
+    const allblue_endpoint_t *target = allblue_access_result_endpoint(prepared);
+    assert(target && target->kind == 5);
+    host[0] = local_ip[0] = '9';
+    allblue_open_options_t open = {sizeof(open), 0, NULL};
+    assert(allblue_open_with_options(target, &open, out) == ALLBLUE_OK);
+    allblue_access_result_free(prepared);
+    allblue_open_control_t *control = NULL;
+    assert(allblue_open_control_new(NULL, &control) == ALLBLUE_OK);
+    allblue_open_control_cancel(control);
+    request.control = control;
+    assert(allblue_request_access(&request, &prepared) == ALLBLUE_OK);
+    assert(allblue_access_result_status(prepared) == ALLBLUE_ACCESS_CANCELLED);
+    assert(allblue_access_result_endpoint(prepared) == NULL);
+    allblue_access_result_free(prepared);
+    allblue_open_control_free(control);
+}
+
+static void observe_interface(const allblue_net_interface_t *row, void *ctx) {
+    assert(row->bind.local_ip && row->prefix_len <= 32);
+    if (strcmp(row->bind.local_ip, "127.0.0.1") == 0) {
+        assert(row->bind.interface_index && row->kind == 4);
+        *(int *)ctx = 1;
+    }
+}
+static void ignore_device(const allblue_net_detail_t *detail, void *ctx) {
+    (void)detail;
+    (void)ctx;
+}
+
+static void legacy_discovery(void) {
+    allblue_net_discovery_options_t options = {0};
+    options.struct_size = offsetof(allblue_net_discovery_options_t, udp_schedules);
+    allblue_discoverer_t *scan = NULL;
+    assert(allblue_discover_net(&options, NULL, NULL, &scan) == ALLBLUE_ERR_INVALID_ARG && !scan);
+    assert(allblue_discover_net(&options, ignore_device, NULL, &scan) == ALLBLUE_OK && scan);
+    assert(allblue_net_accept_udp(scan) == ALLBLUE_ERR_INVALID_ARG);
+    allblue_discover_stop(scan);
+    assert(allblue_net_interfaces(NULL, NULL) == ALLBLUE_ERR_INVALID_ARG);
+}
+
 static void exchange(int type) {
     uint16_t port;
     peer_fd peer = peer_open(type, &port);
     allblue_channel_t *channel = NULL;
     if (type == SOCK_STREAM) {
-        allblue_tcp_endpoint_t ep = {0};
-        ep.struct_size = sizeof(ep);
-        ep.host = "127.0.0.1";
-        ep.port = port;
-        assert(allblue_open_tcp(&ep, &channel) == ALLBLUE_OK);
+        access_open(port, &channel);
     } else {
         allblue_udp_endpoint_t ep = {0};
         ep.struct_size = sizeof(ep);
@@ -76,6 +134,22 @@ int main(void) {
     cfg.cancellation = token;
     assert(allblue_wifi_connect(&cfg, NULL, NULL, &session) == ALLBLUE_ERR_CANCELLED);
     assert(session == NULL);
+    allblue_tcp_endpoint_t tcp = {0};
+    tcp.struct_size = sizeof(tcp);
+    tcp.host = "127.0.0.1";
+    tcp.port = 9100;
+    tcp.wifi = &cfg;
+    allblue_channel_t *ch = NULL;
+    assert(allblue_open_tcp(&tcp, &ch) == ALLBLUE_ERR_CANCELLED && ch == NULL);
+    allblue_udp_endpoint_t udp = {0};
+    udp.struct_size = sizeof(udp);
+    udp.remote_host = tcp.host;
+    udp.remote_port = 9101;
+    udp.wifi = &cfg;
+    assert(allblue_open_udp(&udp, &ch) == ALLBLUE_ERR_CANCELLED && ch == NULL);
+    allblue_network_binding_t explicit_bind = {0};
+    udp.bind = &explicit_bind;
+    assert(allblue_open_udp(&udp, &ch) == ALLBLUE_ERR_INVALID_ARG && ch == NULL);
     allblue_wifi_cancellation_free(token);
     cfg.cancellation = NULL;
     cfg.security = ALLBLUE_WIFI_SECURITY_UNSUPPORTED;
@@ -86,6 +160,10 @@ int main(void) {
     assert(allblue_process_network_acquire(&network, &lease) == ALLBLUE_ERR_UNSUPPORTED);
     assert(lease == NULL);
     assert(allblue_process_network_release(lease) == ALLBLUE_OK);
+    cfg.security = 0;
+    assert(allblue_process_network_acquire_wifi(&cfg, 1, &lease) == ALLBLUE_ERR_UNSUPPORTED);
+    assert(!lease);
+    allblue_process_network_free(lease);
 #endif
 
     allblue_discovery_state_watcher_t *state = NULL;
@@ -98,6 +176,9 @@ int main(void) {
     allblue_discovery_state_free(state);
     assert(allblue_watch_discovery_state(-1, &state) == ALLBLUE_ERR_INVALID_ARG && state == NULL);
     peer_init();
+    legacy_discovery();
+    int loopback = 0;
+    assert(allblue_net_interfaces(observe_interface, &loopback) == ALLBLUE_OK && loopback);
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);
     peer_finish();

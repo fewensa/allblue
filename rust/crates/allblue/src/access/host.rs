@@ -1,0 +1,354 @@
+use super::*;
+use AccessStatus::*;
+
+pub(super) fn discovery(
+    t: Transport,
+    interactive: bool,
+    control: &OpenControl,
+) -> Result<AccessStatus> {
+    #[cfg(all(target_os = "android", any(feature = "ble", feature = "classic")))]
+    if (t == Transport::Ble && cfg!(feature = "ble"))
+        || (t == Transport::Classic && cfg!(feature = "classic"))
+    {
+        return super::android::bluetooth(AccessOperation::Discover, t, "", interactive, control);
+    }
+    match t {
+        Transport::All => {
+            let mut observed = Unsupported;
+            let mut ready = false;
+            for t in [
+                Transport::Ble,
+                Transport::Classic,
+                Transport::Usb,
+                Transport::Serial,
+            ] {
+                match discovery(t, interactive, control) {
+                    Ok(Ready) if !interactive => return Ok(Ready),
+                    Ok(Ready) => ready = true,
+                    Ok(state @ (Cancelled | Timeout)) => return Ok(state),
+                    Ok(Unsupported) => {}
+                    Ok(status) => observed = status,
+                    Err(error) => observed = AccessStatus::from_host_error(error, false)?,
+                }
+            }
+            Ok(if ready { Ready } else { observed })
+        }
+        #[cfg(feature = "ble")]
+        Transport::Ble => ble(),
+        #[cfg(feature = "classic")]
+        Transport::Classic => allblue_classic::access::prepare(
+            AccessOperation::Discover,
+            None,
+            interactive,
+            &|| Ok(control.remaining()?.unwrap_or(Duration::from_secs(30))),
+            None,
+        )
+        .map(|(state, _)| state),
+        #[cfg(feature = "net")]
+        Transport::Net => Ok(network(None)),
+        _ => crate::native::snapshot(t).map(|_| Ready),
+    }
+}
+
+#[cfg(feature = "ble")]
+fn ble() -> Result<AccessStatus> {
+    use crate::ble::BleAdapterState as State;
+    #[cfg(target_vendor = "apple")]
+    if let Some(state) = apple::bluetooth_prerequisite() {
+        return Ok(state);
+    }
+    Ok(match crate::ble::adapter_state()? {
+        State::On => Ready,
+        State::Off => PoweredOff,
+        State::Unsupported => Unsupported,
+        State::Unauthorized if cfg!(target_vendor = "apple") => Denied,
+        State::Unauthorized => PermissionNeeded,
+        State::Unknown => Unknown,
+    })
+}
+
+#[cfg(feature = "net")]
+fn network(host: Option<&str>) -> AccessStatus {
+    if cfg!(target_os = "ios") && host.is_none_or(local_target) {
+        #[cfg(target_os = "ios")]
+        if !apple::has_usage("NSLocalNetworkUsageDescription") {
+            return MissingConfiguration;
+        }
+        RequiresOperation
+    } else {
+        Ready
+    }
+}
+
+#[cfg(feature = "net")]
+fn local_target(host: &str) -> bool {
+    use std::net::IpAddr;
+    let host = host.trim_end_matches('.');
+    if host.eq_ignore_ascii_case("localhost") {
+        return false;
+    }
+    let literal = host.trim_start_matches('[').trim_end_matches(']');
+    match literal
+        .split('%')
+        .next()
+        .unwrap_or(literal)
+        .parse::<IpAddr>()
+    {
+        Ok(IpAddr::V4(ip)) => {
+            ip.is_private() || ip.is_link_local() || ip.is_multicast() || ip.is_broadcast()
+        }
+        Ok(IpAddr::V6(ip)) => {
+            ip.is_unicast_link_local() || ip.is_unique_local() || ip.is_multicast()
+        }
+        Err(_) => !host.contains('.') || host.to_ascii_lowercase().ends_with(".local"),
+    }
+}
+
+pub(super) fn endpoint(
+    ep: &mut Endpoint,
+    op: AccessOperation,
+    interactive: bool,
+    control: &OpenControl,
+) -> Result<AccessStatus> {
+    let budget = control.remaining()?;
+    let _ = (op, interactive, budget);
+    match ep {
+        Endpoint::Custom(_) => Ok(if op == AccessOperation::Select {
+            Unsupported
+        } else {
+            Ready
+        }),
+        #[cfg(feature = "net")]
+        Endpoint::Tcp(e) => Ok(if op == AccessOperation::Select {
+            Unsupported
+        } else {
+            network_target(&e.host, e.wifi.as_ref(), e.bind.is_some(), budget)?
+        }),
+        #[cfg(feature = "net")]
+        Endpoint::Udp(e) => Ok(if op == AccessOperation::Select {
+            Unsupported
+        } else {
+            network_target(&e.remote_host, e.wifi.as_ref(), e.bind.is_some(), budget)?
+        }),
+        #[cfg(feature = "ble")]
+        Endpoint::Ble(e) => {
+            #[cfg(target_os = "android")]
+            let status =
+                super::android::bluetooth(op, Transport::Ble, &e.device_id, interactive, control)?;
+            #[cfg(not(target_os = "android"))]
+            let status = ble()?;
+            Ok(if status == Ready && e.device_id.is_empty() {
+                SelectionNeeded
+            } else {
+                status
+            })
+        }
+        #[cfg(feature = "classic")]
+        Endpoint::Classic(e) => classic(e, op, interactive, control, None),
+        #[cfg(feature = "usb")]
+        Endpoint::Usb(e) => usb(e, interactive, control),
+        #[cfg(feature = "serial")]
+        Endpoint::Serial(e) => {
+            #[cfg(target_os = "android")]
+            if allblue_serial::backend::android_usb_serial::is_host_endpoint(e) {
+                return allblue_serial::backend::android_usb_serial::access_with_control(
+                    e,
+                    interactive,
+                    budget.unwrap_or(Duration::from_secs(30)),
+                    control,
+                )
+                .map(|_| Ready);
+            }
+            if let Some(fd) = e.android_fd {
+                #[cfg(any(target_os = "linux", target_os = "android"))]
+                return allblue_serial::duplicate_descriptor(fd).map(|_| Ready);
+                #[cfg(not(any(target_os = "linux", target_os = "android")))]
+                {
+                    let _ = fd;
+                    return Ok(Unsupported);
+                }
+            }
+            if e.path.is_empty() {
+                return Ok(SelectionNeeded);
+            }
+            #[cfg(unix)]
+            return path_access(&e.path);
+            #[cfg(not(unix))]
+            Ok(
+                if crate::native::snapshot(Transport::Serial)?
+                    .iter()
+                    .any(|d| d.id.eq_ignore_ascii_case(&e.path))
+                {
+                    Ready
+                } else {
+                    Unavailable
+                },
+            )
+        }
+    }
+}
+
+#[cfg(all(
+    unix,
+    any(feature = "serial", all(target_os = "linux", feature = "usb"))
+))]
+fn path_access(path: &str) -> Result<AccessStatus> {
+    use nix::errno::Errno;
+    use nix::unistd::{access, AccessFlags};
+    Ok(match access(path, AccessFlags::R_OK | AccessFlags::W_OK) {
+        Ok(()) => Ready,
+        Err(Errno::EACCES | Errno::EPERM) => Denied,
+        Err(Errno::ENOENT | Errno::ENOTDIR) => Unavailable,
+        Err(error) => return Err(Error::new(ErrorCode::Io, error.to_string())),
+    })
+}
+
+#[cfg(feature = "usb")]
+fn usb(
+    e: &mut crate::usb::UsbEndpoint,
+    interactive: bool,
+    control: &OpenControl,
+) -> Result<AccessStatus> {
+    let _ = (interactive, control);
+    if let Some(fd) = e.android_fd {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        return allblue_usb::backend::android_fd::duplicate_descriptor(fd).map(|_| Ready);
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        {
+            let _ = fd;
+            return Ok(Unsupported);
+        }
+    }
+    let devices = crate::native::snapshot(Transport::Usb)?;
+    let mut matches = devices.iter().filter(|d| {
+        let crate::DeviceDetail::Usb(u) = &d.detail else {
+            return false;
+        };
+        u.vid == e.vid
+            && u.pid == e.pid
+            && e.device_id.as_deref().is_none_or(|id| id == d.id)
+            && e.serial_number
+                .as_ref()
+                .is_none_or(|wanted| u.serial_number.as_ref() == Some(wanted))
+    });
+    let Some(found) = matches.next() else {
+        return Ok(Unavailable);
+    };
+    if matches.next().is_some() {
+        return Ok(SelectionNeeded);
+    }
+    e.device_id = Some(found.id.clone());
+    #[cfg(target_os = "android")]
+    return allblue_usb::backend::android_host::access_with_control(
+        e,
+        interactive,
+        control
+            .remaining()?
+            .map_or(e.open_timeout, |b| b.min(e.open_timeout)),
+        control,
+    )
+    .map(|_| Ready);
+
+    #[cfg(target_os = "linux")]
+    if let Some((bus, address)) = found
+        .id
+        .strip_prefix("usb:")
+        .and_then(|s| s.split_once(':'))
+    {
+        if let (Ok(bus), Ok(address)) = (bus.parse::<u8>(), address.parse::<u8>()) {
+            return path_access(&format!("/dev/bus/usb/{bus:03}/{address:03}"));
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    Ok(Ready)
+}
+
+#[cfg(feature = "net")]
+fn network_target(
+    host: &str,
+    wifi: Option<&crate::net::WifiHotspotConfig>,
+    bound: bool,
+    budget: Option<Duration>,
+) -> Result<AccessStatus> {
+    if let Some(wifi) = wifi {
+        if bound {
+            return Err(Error::new(
+                ErrorCode::InvalidArg,
+                "Specify wifi or an explicit network binding",
+            ));
+        }
+        let mut cfg = wifi.clone();
+        if let Some(budget) = budget {
+            cfg.timeout = cfg.timeout.min(budget);
+        }
+        if !crate::net::hotspot::association_ready(&cfg)? {
+            return Ok(RequiresOperation);
+        }
+    }
+    Ok(network(Some(host)))
+}
+
+#[cfg(feature = "classic")]
+pub(super) fn classic(
+    ep: &mut crate::classic::ClassicEndpoint,
+    op: AccessOperation,
+    interactive: bool,
+    control: &OpenControl,
+    handler: Option<&dyn crate::classic::PairingHandler>,
+) -> Result<AccessStatus> {
+    #[cfg(target_os = "android")]
+    {
+        let state =
+            super::android::bluetooth(op, Transport::Classic, &ep.device_id, interactive, control)?;
+        if state != Ready {
+            return Ok(state);
+        }
+    }
+    let start = std::time::Instant::now();
+    let remaining = || {
+        let local = ep
+            .connect_timeout
+            .checked_sub(start.elapsed())
+            .ok_or_else(Error::timeout)?;
+        Ok(control.remaining()?.map_or(local, |t| t.min(local)))
+    };
+    let (state, resolved) =
+        allblue_classic::access::prepare(op, Some(ep), interactive, &remaining, handler)?;
+    if let Some(resolved) = resolved {
+        *ep = resolved;
+    }
+    Ok(state)
+}
+
+#[cfg(all(test, feature = "net"))]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_network_scope() {
+        for target in [
+            "printer",
+            "printer.lOcAl.",
+            "192.168.3.8",
+            "169.254.2.3",
+            "224.0.0.251",
+            "[fe80::30%en0]",
+            "fd00::7",
+        ] {
+            assert!(local_target(target), "{target}");
+        }
+        for target in [
+            "127.0.0.1",
+            "::1",
+            "localhost.",
+            "8.8.8.8",
+            "2606:4700:4700::1111",
+            "example.com",
+        ] {
+            assert!(!local_target(target), "{target}");
+        }
+    }
+}
+
+#[cfg(all(target_vendor = "apple", any(feature = "net", feature = "ble")))]
+#[path = "apple.rs"]
+mod apple;

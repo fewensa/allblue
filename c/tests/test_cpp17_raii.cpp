@@ -216,7 +216,14 @@ static void hid_reports() {
                 assert(got == id && std::vector<uint8_t>(p, p + n) == payload);
                 watched.set_value();
             });
-            assert(device.write_output_report(id, payload) == payload.size());
+            if (id == 0) {
+                assert(device.write_output_report(id, payload) == payload.size());
+            } else {
+                device.cancel_writes();
+                auto progress = device.write_output_report_tracked(id, payload, [] { assert(false); });
+                assert(progress.outcome == allblue::WriteOutcome::Success && progress.confirmed_bytes == payload.size());
+                assert(progress.confirmation == allblue::WriteConfirmation::DriverAccepted && !progress.observes_submission);
+            }
             auto report = device.read_input_report(16, 2s);
             assert(report.first == id && report.second == payload);
             assert(watched.get_future().wait_for(2s) == std::future_status::ready);
@@ -228,6 +235,8 @@ static void hid_reports() {
     assert(echo.destroyed == 1);
 }
 #endif
+
+#include "ble_fixture.hpp"
 
 int main() {
     if (std::getenv("ALLBLUE_MFI_FIXTURE")) {
@@ -253,6 +262,7 @@ int main() {
         assert(another.next()->attached);
         return 0;
     }
+    test_ble_fixture();
     loopback();
 #ifdef __linux__
     serial();

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.16)
 project(allblue_node LANGUAGES C)
 add_library(allblue_node MODULE native/accessory.c native/addon.c native/jobs.c native/open.c native/flow.c
   native/net.c native/net_discovery.c native/net_detail.c native/radio.c
-  native/watch.c native/device.c native/lock.c native/lifetime.c)
+  native/advertisement.c native/ble.c native/watch.c native/device.c native/lock.c native/lifetime.c)
 set_target_properties(allblue_node PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF
   PREFIX "" SUFFIX ".node" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/build"
   LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/build")

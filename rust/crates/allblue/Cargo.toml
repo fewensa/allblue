@@ -16,7 +16,7 @@ workspace = true
 [features]
 default = ["ble", "classic", "usb", "serial", "net"]
 net = ["dep:allblue-net"]
-ble = ["dep:allblue-ble"]
+ble = ["dep:allblue-ble", "allblue-pal/objc2-core-bluetooth"]
 classic = ["dep:allblue-classic"]
 usb = ["dep:allblue-usb"]
 serial = ["dep:allblue-serial"]
@@ -55,3 +55,13 @@ required-features = ["serial"]
 [[example]]
 name = "usb_sync_print"
 required-features = ["usb"]
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", features = ["fs"] }
+
+[target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]
+allblue-pal = { version = "0.2.5", path = "../allblue-pal" }
+
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSString"] }

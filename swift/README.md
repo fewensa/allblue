@@ -32,6 +32,16 @@ HID report I/O uses the standalone companion.
 
 ---
 
+## Bounded open
+
+```swift
+let retry = OpenRetry(maxAttempts: 2, delay: 0.3, timeout: 8)
+let channel = try await ALLBlue.open(endpoint, retry: retry)
+defer { channel.close() }
+```
+
+Durations are seconds. The timeout covers preparation and retry waits. Pass `interactive: true` to allow a user-driven access request.
+
 ## Discovery activity
 
 ```swift
@@ -148,6 +158,27 @@ func printOverBle(payload: Data) async throws {
     print("Printer ACK: \(ack as NSData)")
 }
 ```
+
+### BLE adapter, profile and GATT reads
+
+```swift
+let state = try await ALLBlueBle.adapterState()
+for try await state in ALLBlueBle.watchAdapterState() {
+    showAdapter(state)
+    break
+}
+
+let channel = try await ALLBlue.open(.ble(deviceId: deviceId, preferredMtu: 247))
+defer { channel.close() }
+if let ble = channel as? ALLBlueBleChannel {
+    let selected = try await ble.profileInfo()
+    let limits = try await ble.mtu()
+    let status = try await ble.readCharacteristic("ff04", serviceUuid: "ff00")
+    print(selected.writeUuid, limits.effectivePayload, status)
+}
+```
+
+Discovery exposes the advertised local name, observed address, signed TX power, ordered manufacturer records and service data on `BleDetail`. Observe payload limit changes with `ble.watchMtu()`. BLE endpoints accept ordered `profileCandidates`, `interChunkDelay` and `writeStallTimeout` in seconds, and opt-in `ivtFallbackOnCreditTimeout`.
 
 ### Custom BLE Flow Control, Apple MFi, macOS USB, and Serial
 
@@ -277,3 +308,14 @@ Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LI
 For TCP, `channel.netInfo` retains the socket’s observed local and remote IP,
 port, and IPv6 scope after close. Missing fields are nil. Other channels have
 a nil snapshot.
+
+### HID discovery activity
+
+The standalone HID stream yields the current state first. Cancellation wakes a task waiting for the next change.
+
+```swift
+let active = try ALLBlueHidDevice.isDiscovering()
+for try await state in ALLBlueHidDevice.watchDiscoveryState() {
+    updateIndicator(state)
+}
+```

@@ -1,5 +1,7 @@
 #include "net_peer.h"
 #include <allblue/allblue.hpp>
+#include "net_interfaces_fixture.hpp"
+#include "net_fallback_fixture.hpp"
 #include <future>
 using namespace allblue;
 
@@ -87,11 +89,33 @@ static void discover_candidate() {
 }
 
 int main() {
+    WifiHotspotConfig wifi{};
+    wifi.ssid = "printer";
+    wifi.security = WifiSecurity::Unsupported;
+    TcpEndpoint tcp_wifi("127.0.0.1", 9100);
+    tcp_wifi.wifi = wifi;
+    const auto unsupported = ALLBlue::open_nothrow(tcp_wifi);
+    assert(!unsupported.ok() && unsupported.error().status == Status::Unsupported);
+    UdpEndpoint udp_wifi("127.0.0.1", 9101);
+    udp_wifi.wifi = wifi;
+    udp_wifi.bind.local_ip = "127.0.0.1";
+    const auto conflict = ALLBlue::open_nothrow(udp_wifi);
+    assert(!conflict.ok() && conflict.error().status == Status::InvalidArg);
+
 #ifndef __ANDROID__
     auto process = ProcessNetworkBinding::acquire_nothrow(NetworkBinding{});
     assert(!process.ok() && process.error().status == Status::Unsupported);
+    WifiHotspotConfig station;
+    station.ssid = "Station";
+    auto joined = ProcessNetworkBinding::acquire_nothrow(station, true);
+    assert(!joined.ok() && joined.error().status == Status::Unsupported);
 #endif
     peer_init();
+    virtual_network_fixture();
+    deferred_probe_fixture();
+    filtered_probe_fixture();
+    auto interfaces = ALLBlueNet::interfaces_nothrow();
+    assert(interfaces.ok() && !interfaces.value().empty());
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);
     discover_candidate();

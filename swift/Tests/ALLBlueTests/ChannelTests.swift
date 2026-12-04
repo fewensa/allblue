@@ -7,8 +7,10 @@ final class ChannelTests: XCTestCase, @unchecked Sendable {
     func testDiscoveryAndWriteOptions() async throws {
         let request = ALLBlueEndpoint.ble(deviceId: "example", serviceSelectionOrder: .declarationOrder)
         // Inspect the exact C struct while its borrowed fields are live.
-        XCTAssertThrowsError(try request.open { options, _ in
-            XCTAssertEqual(options?.pointee.service_selection_order, BleServiceSelectionOrder.declarationOrder.rawValue)
+        XCTAssertThrowsError(try request.open { kind, typed, _ in
+            XCTAssertEqual(kind, .ble)
+            let options = typed.assumingMemoryBound(to: allblue_ble_open_opts_t.self)
+            XCTAssertEqual(options.pointee.service_selection_order, BleServiceSelectionOrder.declarationOrder.rawValue)
             return ALLBLUE_ERR_UNSUPPORTED
         })
         let channel = try Loopback().open()

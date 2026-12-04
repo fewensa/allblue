@@ -65,10 +65,13 @@ static bool optional_symbol(const char *name) {
         strncmp(name, "allblue_process_network_", 23) == 0 ||
         strcmp(name, "allblue_channel_watch_packets") == 0 ||
         strcmp(name, "allblue_channel_watch_packet_details") == 0 ||
+        strcmp(name, "allblue_net_interfaces") == 0 ||
+        strcmp(name, "allblue_net_accept_udp") == 0 ||
         strcmp(name, "allblue_channel_net_info") == 0 ||
         strcmp(name, "allblue_channel_terminal_error") == 0 ||
         strcmp(name, "allblue_discover_classic") == 0 ||
-        strcmp(name, "allblue_ble_write_characteristic") == 0 ||
+        strncmp(name, "allblue_ble_", sizeof("allblue_ble_")-1) == 0 ||
+        strncmp(name, "allblue_device_ble_", sizeof("allblue_device_ble_")-1) == 0 ||
         strcmp(name, "allblue_net_service_instance_name") == 0 ||
         strcmp(name, "allblue_channel_write_report") == 0 ||
         strcmp(name, "allblue_open_tcp") == 0 || strcmp(name, "allblue_open_udp") == 0 ||
@@ -154,6 +157,7 @@ NAPI_MODULE_INIT() {
     napi_property_descriptor methods[] = {
         METHOD("load", load), METHOD("run", run_job), METHOD("inspect", inspect),
         METHOD("observe", observe), METHOD("stop", stop_observing),
+        METHOD("bleNext", ble_next), METHOD("bleStop", ble_stop),
         METHOD("netInfo", channel_net_info),
         METHOD("accessoryStart", accessory_start), METHOD("accessoryNext", accessory_next), METHOD("accessoryClose", accessory_close),
         METHOD("wifiToken", wifi_token), METHOD("wifiCancel", wifi_cancel),

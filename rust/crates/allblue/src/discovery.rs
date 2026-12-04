@@ -166,22 +166,46 @@ impl From<crate::net::NetDiscoveryConfig> for DiscoveryRequest {
     }
 }
 
-pub(crate) fn request(
+pub(crate) fn request_with_access(
     request: DiscoveryRequest,
     filter: Option<DeviceFilter>,
+    interactive: bool,
 ) -> Result<DeviceWatcher> {
     match request {
-        DiscoveryRequest::Transport(t) => discover(t, filter),
+        DiscoveryRequest::Transport(t) => watch(t, filter, |source, sink| {
+            let state = crate::ALLBlue::access_with_control(
+                crate::AccessRequest::discover(source),
+                interactive,
+                &crate::OpenControl::new(None)?,
+            )?
+            .status;
+            if t == Transport::All
+                && state != crate::AccessStatus::Ready
+                && !(interactive && state == crate::AccessStatus::RequiresOperation)
+            {
+                return Err(native::unsupported());
+            }
+            state.require(interactive)?;
+            native::scan(source, sink)
+        }),
         #[cfg(feature = "net")]
-        DiscoveryRequest::Net(cfg) => watch(Transport::Net, filter, |_, sink| {
-            crate::net::NetDiscoveryProvider::start(cfg.clone(), sink)
+        DiscoveryRequest::Net(cfg) => watch(Transport::Net, None, |_, sink| {
+            crate::ALLBlue::access_with_control(
+                crate::AccessRequest::discover(Transport::Net),
+                interactive,
+                &crate::OpenControl::new(None)?,
+            )?
+            .status
+            .require(interactive)?;
+            crate::net::NetDiscoveryProvider::start_filtered(
+                cfg.clone(),
+                sink,
+                filter.as_ref().map(|f| f.0.clone()),
+            )
         }),
     }
 }
 
-pub(crate) fn discover(kind: Transport, filter: Option<DeviceFilter>) -> Result<DeviceWatcher> {
-    watch(kind, filter, native::scan)
-}
 fn watch(
     kind: Transport,
     filter: Option<DeviceFilter>,

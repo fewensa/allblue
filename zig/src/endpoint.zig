@@ -10,6 +10,7 @@ pub const BleEndpoint = struct {
     ivt_fallback_on_credit_timeout: bool = false,
     inter_chunk_delay_ms: u32 = 0,
     profile_candidates: []const @import("ble.zig").ProfileCandidate = &.{},
+    open_options: @import("open_options.zig").OpenOptions = .{},
     service_selection_order: types.BleServiceSelectionOrder = .auto,
     device_id: [:0]const u8,
     profile: types.BleProfile = .auto,
@@ -51,6 +52,7 @@ pub const BleEndpoint = struct {
 };
 
 pub const ClassicEndpoint = struct {
+    open_options: @import("open_options.zig").OpenOptions = .{},
     overflow_policy: types.OverflowPolicy = .default,
     read_buffer_capacity: ?usize = null,
     device_id: [:0]const u8,
@@ -77,6 +79,7 @@ pub const ClassicEndpoint = struct {
 };
 
 pub const UsbEndpoint = struct {
+    open_options: @import("open_options.zig").OpenOptions = .{},
     zero_length_in_policy: types.ZeroLengthInPolicy = .ignore,
     vid: u16,
     pid: u16,
@@ -118,6 +121,7 @@ pub const UsbEndpoint = struct {
 };
 
 pub const SerialEndpoint = struct {
+    open_options: @import("open_options.zig").OpenOptions = .{},
     path: [:0]const u8,
     baud_rate: u32 = 115200,
     data_bits: u8 = 8,
@@ -149,6 +153,7 @@ pub const SerialEndpoint = struct {
 pub const Endpoint = union(enum) {
     tcp: @import("net.zig").TcpEndpoint,
     udp: @import("net.zig").UdpEndpoint,
+    custom: @import("custom.zig").Endpoint,
     ble: BleEndpoint,
     classic: ClassicEndpoint,
     usb: UsbEndpoint,
@@ -157,22 +162,23 @@ pub const Endpoint = union(enum) {
     pub fn open(self: Endpoint) errors.Error!Channel {
         var handle: ?*c.allblue_channel_t = null;
         const status = switch (self) {
+            .custom => |ep| ep.open(&handle),
             .tcp => |ep| ep.open(&handle),
             .udp => |ep| ep.open(&handle),
             .ble => |ep| blk: {
                 if (ep.preferred_mtu) |n| if (n < 23 or n > 517) return error.InvalidArg;
-                break :blk c.allblue_open_ble(&ep.toNative(), &handle);
+                break :blk ep.open_options.open(1, &ep.toNative(), &handle);
             },
             .classic => |ep| blk: {
                 if (ep.rfcomm_channel) |channel| {
                     if (channel < 1 or channel > 30) return error.InvalidArg;
                 }
-                break :blk c.allblue_open_classic(&ep.toNative(), &handle);
+                break :blk ep.open_options.open(2, &ep.toNative(), &handle);
             },
-            .usb => |ep| c.allblue_open_usb(&ep.toNative(), &handle),
-            .serial => |ep| c.allblue_open_serial(&ep.toNative(), &handle),
+            .usb => |ep| ep.open_options.open(3, &ep.toNative(), &handle),
+            .serial => |ep| ep.open_options.open(4, &ep.toNative(), &handle),
         };
         try errors.check(status);
-        return .{ .raw = handle.?, .has_ble = self == .ble };
+        return .{ .raw = handle.?, .has_ble = self == .ble or (self == .custom and self.custom.driver.gatt != null) };
     }
 };

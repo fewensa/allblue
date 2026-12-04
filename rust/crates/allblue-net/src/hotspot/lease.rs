@@ -188,6 +188,53 @@ fn join(cfg: WifiHotspotConfig, interactive: bool) -> Result<WifiHotspotSession>
     }
 }
 
+/// Check the requested association without joining or taking an ownership reference.
+pub fn association_ready(cfg: &WifiHotspotConfig) -> Result<bool> {
+    cfg.validate()?;
+    let group = RADIO.lock().unwrap_or_else(|e| e.into_inner()).upgrade();
+    if let Some(group) = group {
+        let mut state = group.lock();
+        if !state.finished {
+            if state.users.is_empty()
+                || state.lost
+                || !group.compatible(cfg)
+                || state.observation.is_none()
+            {
+                return Ok(false);
+            }
+            state.requested += 1;
+            let ticket = state.requested;
+            group.changed.notify_all();
+            let start = Instant::now();
+            while !state.finished
+                && !state.lost
+                && !state.users.is_empty()
+                && state.observed < ticket
+            {
+                if let Some(token) = &cfg.cancellation {
+                    token.check()?;
+                }
+                let left = cfg
+                    .timeout
+                    .checked_sub(start.elapsed())
+                    .ok_or_else(Error::timeout)?;
+                state = group
+                    .changed
+                    .wait_timeout(state, left.min(Duration::from_millis(25)))
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
+            }
+            if state.finished || state.lost || state.users.is_empty() {
+                return Ok(false);
+            }
+            return state.observation.as_ref().map_or(Ok(false), |r| {
+                r.as_ref().map(|_| true).map_err(Clone::clone)
+            });
+        }
+    }
+    Ok(platform::matching(&cfg.ssid)?.is_some())
+}
+
 pub fn acquire(cfg: WifiHotspotConfig, interactive: bool) -> Result<HotspotLease> {
     acquire_with_control(cfg, interactive, &OpenControl::new(None)?)
 }

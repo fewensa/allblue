@@ -33,12 +33,14 @@ from .net import (
     async_open_udp,
     async_discover_net,
 )
+from .channel_lifecycle import DisconnectKind, DisconnectReason, WriteConfirmation, WriteOutcome, WriteReport
 from .channel import (
     AsyncChannel,
     AsyncChannel as AsyncALLBlueChannel,
     Channel,
     Channel as ALLBlueChannel,
 )
+from .open_retry import OpenRetry
 from .discovery_state import DiscoveryStateWatcher, is_discovering, watch_discovery_state
 from .client import (
     ALLBlue,
@@ -109,6 +111,7 @@ from .watcher import (
 )
 
 __all__ = [
+    "DisconnectKind", "DisconnectReason", "WriteConfirmation", "WriteOutcome", "WriteReport",
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",
@@ -196,6 +199,7 @@ __all__ = [
     "devices",
     "discover",
     "DiscoveryStateWatcher",
+    "OpenRetry",
     "is_discovering",
     "watch_discovery_state",
     "open",

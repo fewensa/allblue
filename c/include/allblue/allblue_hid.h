@@ -24,6 +24,13 @@ enum {
     ALLBLUE_HID_ERR_CANCELLED = -11
 };
 enum {
+    ALLBLUE_HID_WRITE_SUCCESS = 0,
+    ALLBLUE_HID_WRITE_FAILURE = 1,
+    ALLBLUE_HID_WRITE_CANCELLED = 2,
+    ALLBLUE_HID_WRITE_DRIVER_ACCEPTED = 0,
+    ALLBLUE_HID_WRITE_OS_ACCEPTED = 1
+};
+enum {
     ALLBLUE_HID_BUS_UNKNOWN = 0,
     ALLBLUE_HID_BUS_USB = 1,
     ALLBLUE_HID_BUS_BLUETOOTH = 2,
@@ -39,7 +46,11 @@ typedef struct allblue_hid_discoverer allblue_hid_discoverer;
 
 typedef struct allblue_hid_input_sink allblue_hid_input_sink;
 
+typedef struct allblue_hid_prepared_write allblue_hid_prepared_write;
+
 typedef struct allblue_hid_watcher allblue_hid_watcher;
+
+typedef struct allblue_hid_discovery_state_watcher_t allblue_hid_discovery_state_watcher_t;
 
 typedef int32_t allblue_hid_status_t;
 
@@ -89,6 +100,24 @@ typedef void (*allblue_hid_doorbell_fn)(void*);
 
 typedef struct allblue_hid_discover_watcher allblue_hid_discover_watcher_t;
 
+typedef struct allblue_hid_prepared_write allblue_hid_prepared_write_t;
+
+typedef void (*allblue_hid_submitted_fn)(void*);
+
+typedef struct allblue_hid_write_report_t {
+  uint32_t struct_size;
+  int32_t outcome;
+  int32_t confirmation;
+  allblue_hid_status_t status;
+  size_t confirmed_bytes;
+  /**
+   * SIZE_MAX when the number submitted with uncertain delivery is unobservable.
+   */
+  size_t submitted_unknown_bytes;
+  size_t unsubmitted_bytes;
+  uint8_t observes_submission;
+} allblue_hid_write_report_t;
+
 typedef void (*allblue_hid_watch_report_fn)(uint8_t, const uint8_t*, size_t, void*);
 
 typedef struct allblue_hid_watcher allblue_hid_watcher_t;
@@ -96,6 +125,30 @@ typedef struct allblue_hid_watcher allblue_hid_watcher_t;
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+allblue_hid_status_t allblue_hid_is_discovering(uint8_t *active);
+
+/**
+ * The first event is the current state. This observer never starts HID discovery.
+ */
+allblue_hid_status_t allblue_hid_watch_discovery_state(struct allblue_hid_discovery_state_watcher_t **out);
+
+/**
+ * State 0 or 1. Returns -1 in the output when stopped or empty without waiting.
+ */
+allblue_hid_status_t allblue_hid_discovery_state_next(const struct allblue_hid_discovery_state_watcher_t *w,
+                                                      uint8_t wait,
+                                                      int32_t *state);
+
+/**
+ * Wake pending reads before releasing the handle.
+ */
+void allblue_hid_discovery_state_stop(const struct allblue_hid_discovery_state_watcher_t *w);
+
+/**
+ * Free once, after all reads and stops have returned.
+ */
+void allblue_hid_discovery_state_free(struct allblue_hid_discovery_state_watcher_t *w);
 
 /**
  * Last failure on this thread. Copy before the next HID call on this thread.
@@ -187,6 +240,11 @@ allblue_hid_status_t allblue_hid_discover(allblue_hid_filter_fn filter,
                                           allblue_hid_discoverer_t **out);
 
 /**
+ * Return the terminal provider error, or OK while discovery is healthy.
+ */
+allblue_hid_status_t allblue_hid_discover_status(const allblue_hid_discoverer_t *p);
+
+/**
  * Release once. External stop waits for active callbacks to return.
  */
 void allblue_hid_discover_stop(allblue_hid_discoverer_t *p);
@@ -219,6 +277,33 @@ allblue_hid_status_t allblue_hid_devices(allblue_hid_filter_fn filter,
  * Release the original list and its exact count once. NULL is accepted.
  */
 void allblue_hid_devices_free(struct allblue_hid_info_t *p, size_t count);
+
+/**
+ * Admit one output report at API entry. The ticket pins its device and can be
+ * discarded without sending a report. It may be executed only once.
+ */
+allblue_hid_status_t allblue_hid_prepare_output_write(const allblue_hid_device_t *dev,
+                                                      allblue_hid_prepared_write_t **out);
+
+/**
+ * Send one discrete output report. All counts exclude the report ID and
+ * platform padding. A valid call returns OK with the operation status in out.
+ * The optional submission callback is borrowed only until this function returns.
+ */
+allblue_hid_status_t allblue_hid_prepared_output_write_report(const allblue_hid_prepared_write_t *ticket,
+                                                              uint8_t report_id,
+                                                              const uint8_t *payload,
+                                                              size_t len,
+                                                              allblue_hid_submitted_fn on_submitted,
+                                                              void *ctx,
+                                                              struct allblue_hid_write_report_t *out);
+
+void allblue_hid_prepared_write_free(allblue_hid_prepared_write_t *ticket);
+
+/**
+ * Cancel admitted output writes. Later tickets and input/feature reports remain independent.
+ */
+allblue_hid_status_t allblue_hid_cancel_writes(const allblue_hid_device_t *dev);
 
 /**
  * Register an independent input subscription. Payload storage is borrowed during the callback.

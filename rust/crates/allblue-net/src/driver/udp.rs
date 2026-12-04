@@ -9,6 +9,33 @@ pub struct UdpChannelDriver {
 }
 impl UdpChannelDriver {
     pub fn open(ep: UdpEndpoint, config: ChannelConfig) -> Result<Channel> {
+        if ep.wifi.is_some() {
+            return Self::open_with_control(
+                ep,
+                config,
+                false,
+                &allblue_core::OpenControl::new(None)?,
+            );
+        }
+        Self::open_socket(ep, config, None)
+    }
+    /// Prepare Wi-Fi once under the original open deadline, then retry only socket creation.
+    pub fn open_with_control(
+        mut ep: UdpEndpoint,
+        config: ChannelConfig,
+        interactive: bool,
+        control: &allblue_core::OpenControl,
+    ) -> Result<Channel> {
+        let lease = super::prepare_hotspot(&mut ep.bind, ep.wifi.take(), interactive, control)?;
+        control.run(true, move |_| {
+            Self::open_socket(ep.clone(), config.clone(), lease.clone())
+        })
+    }
+    fn open_socket(
+        ep: UdpEndpoint,
+        config: ChannelConfig,
+        lease: Option<std::sync::Arc<crate::HotspotLease>>,
+    ) -> Result<Channel> {
         Channel::open_with(config, move |sink| {
             // Group listeners do not necessarily have a send destination.
             // Own a reference before joining, so every early return releases it.
@@ -16,7 +43,7 @@ impl UdpChannelDriver {
             let multicast = crate::hotspot::android::locks(ep.multicast_group.is_some())?;
             let (socket, dest) = socket_sys::udp(&ep).map_err(socket_sys::error)?;
             let mtu = usize::from(ep.max_datagram_size);
-            let io = SocketIo::start(socket, sink, true, dest)?;
+            let io = SocketIo::start(socket, sink, true, dest, lease)?;
             Ok(Box::new(Self {
                 io,
                 mtu,

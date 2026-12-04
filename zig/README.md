@@ -32,6 +32,19 @@ HID report I/O uses the standalone companion.
 
 *Cross-compiled Android NDK and Apple `XCFramework` targets link via `-Dallblue-lib-dir=<dir>`.*
 
+## Bounded open
+
+```zig
+var channel = try allblue.ALLBlue.open(.{ .tcp = .{
+    .host = "127.0.0.1",
+    .port = 9100,
+    .open_options = .{ .retry = .{ .max_attempts = 2, .delay_ms = 300, .timeout_ms = 8000 } },
+} });
+defer channel.close();
+```
+
+Use the same `open_options` field on each native endpoint. For cancellation from another thread, create an `OpenControl` with the policy, pass it in `open_options.control`, and call `cancel()` from the other thread. Release it after open and cancellation return. Pass `interactive = true` in the open options to allow a user-driven access request.
+
 ## Discovery activity
 
 ```zig
@@ -299,6 +312,32 @@ pub fn runHidDemo(allocator: std.mem.Allocator) !void {
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
 
+Open an externally managed connection with a `CustomDriver` callback table.
+
+```zig
+var channel = try allblue.open(.{ .custom = .{ .driver = driver } });
+defer channel.close();
+const report = try channel.writeReport(command, .{});
+```
+
+The driver context must outlive the channel and pending operations. Its
+`attach` receives a distinct sink. Retain the sink before asynchronous use,
+and release it after the last callback. `detach` runs even on partial attach.
+The default borrowed connection stays open. Use `.ownership = .transferred`
+and a close callback to transfer ownership immediately before attach.
+Datagram drivers set `.framing = .datagram` and push one complete packet per
+call. Stream drivers push ordered chunks. Late pushes on a retained, detached
+sink are ignored. [Driver example and ownership tests](tests/custom.zig)
+
+An externally managed GATT driver sets its optional `.gatt` callback table.
+Its channel exposes the same `asBle()` operations, including single-value
+reads and the resolved profile. The driver opts into MTU observation with
+`.observes_mtu`. An ordinary byte driver leaves `.gatt` null.
+
+A PSDK adapter may wait for its per-write last-packet `sendDone` before
+returning the packet result. Call `writeContext.submitted()` when submission
+is observable. A device application acknowledgement requires its own response.
+
 Inspect `outcome` for success, failure or cancellation. A backend can report an
 unknown submitted count as `null`. An OS or peer acknowledgement does not
 confirm application processing. Call `cancelWrites()` on the same channel from
@@ -374,3 +413,14 @@ observed `local` and `remote` endpoints as optional owned `std.net.Address`
 values. Keep that value to read it after closing the channel. Calling the
 method on UDP returns `error.Unsupported`, and after close it returns
 `error.Disconnected`.
+
+### HID discovery activity
+
+The standalone HID watcher supports blocking and polling reads. Stop it to wake a reader and release it after the reader returns.
+
+```zig
+const hid = @import("allblue_hid");
+const watcher = try hid.ALLBlueHidDevice.watchDiscoveryState();
+defer watcher.deinit();
+const initial = (try watcher.next(true)).?;
+```

@@ -139,3 +139,6 @@ on failures.
 Use the [Rust Bluetooth probes](native-bluetooth/README.md) with the opt-in
 Nordic timing overlay and a Windows Classic echo peer. They check the
 operation-specific contracts alongside the matrix's stream test.
+
+For Flutter and MiniApp printer credit, size and readiness measurements, follow the
+[physical IVT FF03 procedure](ivt-ff03.md).

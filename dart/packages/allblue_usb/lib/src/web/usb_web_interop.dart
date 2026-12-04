@@ -293,7 +293,13 @@ extension type _JsUsbDevice._(JSObject _) implements JSObject {
     int endpointNumber,
     int length,
   );
-  external JSPromise<JSAny?> transferOut(int endpointNumber, JSUint8Array data);
+  external JSPromise<_OutResult> transferOut(
+      int endpointNumber, JSUint8Array data);
+}
+
+extension type _OutResult(JSObject _) implements JSObject {
+  external String get status;
+  external int get bytesWritten;
 }
 
 extension type _JsUsbConfiguration._(JSObject _) implements JSObject {
@@ -322,8 +328,7 @@ extension type _JsUsbInTransferResult._(JSObject _) implements JSObject {
 }
 
 ALLBlueDevice _toUsbDevice(_JsUsbDevice dev) {
-  final id = 'webusb:${dev.vendorId.toRadixString(16)}:'
-      '${dev.productId.toRadixString(16)}:${dev.serialNumber ?? ''}';
+  final id = browserUsbId(dev);
   return ALLBlueDevice(
     id: id,
     name: dev.productName,
@@ -381,25 +386,7 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
 
   @override
   Future<UsbWebDeviceAdapter> openDevice(UsbEndpoint endpoint) async {
-    final usb = _requireUsb();
-    final list = (await usb.getDevices().toALLBlueFuture).toDart;
-    _JsUsbDevice? match;
-    for (final dev in list) {
-      if (dev.vendorId == endpoint.vid &&
-          dev.productId == endpoint.pid &&
-          (endpoint.serialNumber == null ||
-              dev.serialNumber == endpoint.serialNumber)) {
-        match = dev;
-        break;
-      }
-    }
-    if (match == null) {
-      throw ALLBlueNotFoundException(
-        'WebUSB device not found (VID=0x${endpoint.vid.toRadixString(16)}, '
-        'PID=0x${endpoint.pid.toRadixString(16)})',
-      );
-    }
-    final device = match;
+    final device = _JsUsbDevice._(await browserOpenHandle(endpoint));
     return withSelectedWebDevice(device, () async {
       final openedHere = !device.opened;
       if (openedHere) {
@@ -459,7 +446,7 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
 }
 
 final class _BrowserUsbDeviceAdapter
-    implements UsbWebDeviceAdapter, DisconnectReasonSource {
+    implements UsbWebDeviceAdapter, DisconnectReasonSource, FrameWriteDriver {
   _BrowserUsbDeviceAdapter({
     required _JsUsbDevice device,
     required int interfaceNumber,
@@ -536,10 +523,25 @@ final class _BrowserUsbDeviceAdapter
 
   @override
   Future<void> transferOut(Uint8List frame) async {
+    await sendTrackedFrame(frame, () {});
+  }
+
+  @override
+  WriteConfirmation get confirmation => WriteConfirmation.osAccepted;
+  @override
+  Future<int> sendTrackedFrame(
+      Uint8List frame, void Function() submitted) async {
     if (_outEndpoint <= 0) {
       throw const ALLBlueUnsupportedException('USB bulk OUT endpoint missing');
     }
-    await _device.transferOut(_outEndpoint, frame.toJS).toALLBlueFuture;
+    final pending = _device.transferOut(_outEndpoint, frame.toJS);
+    submitted();
+    final result = await pending.toALLBlueFuture;
+    if (result.status != 'ok') {
+      throw FrameWriteFailure(result.bytesWritten,
+          ALLBlueIoException('USB transfer: ${result.status}'));
+    }
+    return result.bytesWritten;
   }
 
   @override

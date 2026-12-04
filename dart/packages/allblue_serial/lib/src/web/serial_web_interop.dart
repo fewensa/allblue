@@ -318,14 +318,6 @@ extension type _JsEvent._(JSObject _) implements JSObject {
   external JSObject? get target;
 }
 
-String _portId(_JsSerialPort port, int index) {
-  final info = port.getInfo();
-  final vid = info.usbVendorId;
-  final pid = info.usbProductId;
-  return 'webserial:${vid?.toRadixString(16) ?? '0'}:'
-      '${pid?.toRadixString(16) ?? '0'}:$index';
-}
-
 ALLBlueDevice _toSerialDevice(_JsSerialPort port, String id) {
   final info = port.getInfo();
   return ALLBlueDevice(
@@ -341,7 +333,6 @@ ALLBlueDevice _toSerialDevice(_JsSerialPort port, String id) {
 }
 
 final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
-  final Map<String, _JsSerialPort> _known = <String, _JsSerialPort>{};
 
   _JsSerial _requireSerial() {
     final serial = _navigator?.serial;
@@ -357,15 +348,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
   Future<List<ALLBlueDevice>> getPorts() async {
     final serial = _requireSerial();
     final list = (await serial.getPorts().toALLBlueFuture).toDart;
-    _known.clear();
-    final out = <ALLBlueDevice>[];
-    for (var i = 0; i < list.length; i++) {
-      final port = list[i];
-      final id = _portId(port, i);
-      _known[id] = port;
-      out.add(_toSerialDevice(port, id));
-    }
-    return out;
+    return [for (final port in list) _toSerialDevice(port, browserSerialId(port))];
   }
 
   @override
@@ -377,8 +360,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
       void onConnect(_JsEvent event) {
         final target = event.target as _JsSerialPort?;
         if (target != null && !controller.isClosed) {
-          final id = _portId(target, _known.length);
-          _known[id] = target;
+          final id = browserSerialId(target);
           controller.add(_toSerialDevice(target, id));
         }
       }
@@ -398,29 +380,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
 
   @override
   Future<SerialWebPortAdapter> openPort(SerialEndpoint endpoint) async {
-    var port = _known[endpoint.path];
-    if (port == null) {
-      await getPorts();
-      port = _known[endpoint.path];
-    }
-    if (port == null && _known.isNotEmpty) {
-      for (final candidate in _known.values) {
-        final info = candidate.getInfo();
-        if (endpoint.vid != null &&
-            endpoint.pid != null &&
-            info.usbVendorId == endpoint.vid &&
-            info.usbProductId == endpoint.pid) {
-          port = candidate;
-          break;
-        }
-      }
-    }
-    if (port == null) {
-      throw ALLBlueNotFoundException(
-        'Web Serial port not found: ${endpoint.path}',
-      );
-    }
-
+    final port = _JsSerialPort._(await browserOpenHandle(endpoint));
     final opts = JSObject();
     opts['baudRate'] = endpoint.baudRate.toJS;
     opts['dataBits'] = endpoint.dataBits.toJS;
@@ -451,7 +411,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
 }
 
 final class _BrowserSerialPortAdapter
-    implements SerialWebPortAdapter, DisconnectReasonSource {
+    implements SerialWebPortAdapter, DisconnectReasonSource, FrameWriteDriver {
   _BrowserSerialPortAdapter(this._port);
 
   final _JsSerialPort _port;
@@ -520,16 +480,25 @@ final class _BrowserSerialPortAdapter
   }
 
   @override
-  Future<void> writeChunk(Uint8List chunk) async {
+  Future<void> writeChunk(Uint8List frame) async {
+    await sendTrackedFrame(frame, () {});
+  }
+
+  @override
+  WriteConfirmation get confirmation => WriteConfirmation.osAccepted;
+  @override
+  Future<int> sendTrackedFrame(
+      Uint8List frame, void Function() submitted) async {
     final writable = _port.writable;
     if (writable == null) {
-      throw const ALLBlueDisconnectedException(
-        'Web Serial port writable stream is unavailable.',
-      );
+      throw const ALLBlueDisconnectedException('Serial port is not writable');
     }
     final writer = writable.getWriter();
     try {
-      await writer.write(chunk.toJS).toALLBlueFuture;
+      final pending = writer.write(frame.toJS);
+      submitted();
+      await pending.toALLBlueFuture;
+      return frame.length;
     } finally {
       writer.releaseLock();
     }

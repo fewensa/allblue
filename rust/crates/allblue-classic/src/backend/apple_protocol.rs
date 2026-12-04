@@ -44,7 +44,7 @@ pub(crate) fn select_protocol<'a>(
 }
 
 #[cfg(target_vendor = "apple")]
-pub(super) fn declared() -> Vec<String> {
+pub(crate) fn declared() -> Vec<String> {
     use objc2_foundation::{NSArray, NSBundle, NSString};
     let value = NSBundle::mainBundle()
         .objectForInfoDictionaryKey(&NSString::from_str("UISupportedExternalAccessoryProtocols"));

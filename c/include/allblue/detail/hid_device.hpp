@@ -1,7 +1,8 @@
 #pragma once
 
 #include <allblue/allblue_hid.h>
-#include "error.hpp"
+#include "flow.hpp"
+#include "hid_discovery_state.hpp"
 
 namespace allblue::hid {
 struct ALLBlueHidInfo {
@@ -82,6 +83,22 @@ public:
             return detail::snapshot<ALLBlueHidInfo>(list, count, info_from_native, allblue_hid_devices_free);
         });
     }
+    static Result<bool> is_discovering_nothrow() noexcept {
+        return detail::attempt([]() -> Result<bool> {
+            uint8_t active = 0;
+            auto status = allblue_hid_is_discovering(&active);
+            if (status != ALLBLUE_HID_OK) return error(status);
+            return active != 0;
+        });
+    }
+    static Result<HidDiscoveryStateWatcher> watch_discovery_state_nothrow() noexcept {
+        return detail::attempt([]() -> Result<HidDiscoveryStateWatcher> {
+            allblue_hid_discovery_state_watcher_t* watch = nullptr;
+            auto status = allblue_hid_watch_discovery_state(&watch);
+            if (status != ALLBLUE_HID_OK) return error(status);
+            return HidDiscoveryStateWatcher(watch);
+        });
+    }
     static Result<HidDiscoverSubscription> discover_nothrow(HidDiscoveryCallback on_device, HidPredicate filter = {}) noexcept {
         return detail::discover<HidDiscoverSubscription, allblue_hid_discoverer_t>(
             Callbacks{std::move(filter), std::move(on_device)}, allblue_hid_discover,
@@ -97,6 +114,29 @@ public:
     Result<size_t> write_output_report_nothrow(uint8_t id, const std::vector<uint8_t>& bytes) noexcept {
         return write_output_report_nothrow(id, bytes.data(), bytes.size());
     }
+    Result<WriteReport> write_output_report_tracked_nothrow(uint8_t id, const std::vector<uint8_t>& bytes,
+                                                            SubmittedCallback submitted = {}) noexcept {
+        return detail::attempt([&]() -> Result<WriteReport> {
+            detail::CallbackPin<SubmittedCallback> pin(std::move(submitted));
+            allblue_hid_prepared_write_t* ticket = nullptr;
+            auto status = allblue_hid_prepare_output_write(raw(), &ticket);
+            if (status != ALLBLUE_HID_OK) return error(status);
+            std::unique_ptr<allblue_hid_prepared_write_t, decltype(&allblue_hid_prepared_write_free)>
+                owner(ticket, allblue_hid_prepared_write_free);
+            allblue_hid_write_report_t out{};
+            out.struct_size = sizeof(out);
+            status = allblue_hid_prepared_output_write_report(ticket, id, bytes.data(), bytes.size(),
+                [](void* ctx) noexcept { detail::callback<SubmittedCallback>(ctx, [](auto& fn) { if (fn) fn(); }); },
+                pin.context(), &out);
+            if (status != ALLBLUE_HID_OK) return error(status);
+            WriteReport report{static_cast<WriteOutcome>(out.outcome), static_cast<WriteConfirmation>(out.confirmation),
+                out.confirmed_bytes, {}, out.unsubmitted_bytes, out.observes_submission != 0, {}};
+            if (out.submitted_unknown_bytes != SIZE_MAX) report.submitted_unknown_bytes = out.submitted_unknown_bytes;
+            if (out.status != ALLBLUE_HID_OK) report.error = error(out.status);
+            return report;
+        });
+    }
+    Result<void> cancel_writes_nothrow() noexcept { return checked(allblue_hid_cancel_writes(raw())); }
     Result<void> send_feature_report_nothrow(uint8_t id, const uint8_t* bytes, size_t len) noexcept {
         auto keep = handle_;
         return checked(allblue_hid_send_feature_report(raw(), id, bytes, len));
@@ -169,6 +209,8 @@ public:
     static std::vector<ALLBlueHidInfo> devices(HidPredicate filter = {}) {
         return devices_nothrow(std::move(filter)).unwrap();
     }
+    static bool is_discovering() { return is_discovering_nothrow().unwrap(); }
+    static HidDiscoveryStateWatcher watch_discovery_state() { return watch_discovery_state_nothrow().unwrap(); }
     static HidDiscoverSubscription discover(HidDiscoveryCallback on_device, HidPredicate filter = {}) {
         return discover_nothrow(std::move(on_device), std::move(filter)).unwrap();
     }
@@ -178,6 +220,10 @@ public:
     size_t write_output_report(uint8_t id, const std::vector<uint8_t>& bytes) {
         return write_output_report_nothrow(id, bytes).unwrap();
     }
+    WriteReport write_output_report_tracked(uint8_t id, const std::vector<uint8_t>& bytes, SubmittedCallback submitted = {}) {
+        return write_output_report_tracked_nothrow(id, bytes, std::move(submitted)).unwrap();
+    }
+    void cancel_writes() { cancel_writes_nothrow().unwrap(); }
     void send_feature_report(uint8_t id, const uint8_t* bytes, size_t len) {
         return send_feature_report_nothrow(id, bytes, len).unwrap();
     }

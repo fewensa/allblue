@@ -8,6 +8,8 @@
 using namespace allblue;
 using namespace std::chrono_literals;
 
+#include "ble_fixture.hpp"
+
 int main() {
     auto invalid_picker = classic::show_accessory_picker_nothrow(0ms);
     assert(!invalid_picker.ok() && invalid_picker.error().status == Status::InvalidArg);
@@ -15,6 +17,7 @@ int main() {
     auto accessories = classic::watch_accessories_nothrow();
     assert(!accessories.ok() && accessories.error().status == Status::Unsupported);
 #endif
+    test_ble_fixture();
     auto control = allblue::OpenControl::create_nothrow(allblue::OpenRetry{2, 20ms, 1s});
     assert(control.ok());
     assert(control.value().remaining_ms_nothrow().ok());
@@ -65,14 +68,23 @@ int main() {
 
 #ifdef ALLBLUE_ENABLE_HID
     using namespace allblue::hid;
+    auto activity = ALLBlueHidDevice::watch_discovery_state_nothrow();
+    assert(activity.ok());
+    assert(activity.value().next_nothrow(false).value() == false);
     assert(ALLBlueHidDevice::devices_nothrow().ok());
     auto discovery = ALLBlueHidDevice::discover_nothrow([](const auto&) {});
     assert(discovery.ok());
+    assert(ALLBlueHidDevice::is_discovering_nothrow().value());
+    assert(activity.value().next_nothrow(false).value() == true);
     discovery.value().cancel();
+    assert(activity.value().next_nothrow().value() == false);
+    activity.value().stop();
     ALLBlueHidInfo missing{};
     assert(!ALLBlueHidDevice::open_nothrow(missing).ok());
     assert(!ALLBlueHidDevice::open_custom_nothrow({}).ok());
     ALLBlueHidDevice empty;
+    assert(!empty.cancel_writes_nothrow().ok());
+    assert(!empty.write_output_report_tracked_nothrow(0, tx).ok());
     assert(!empty.write_output_report_nothrow(0, tx).ok());
     assert(!empty.write_output_report_nothrow(0, bytes, 2).ok());
     assert(!empty.read_input_report_nothrow(2, 1ms).ok());

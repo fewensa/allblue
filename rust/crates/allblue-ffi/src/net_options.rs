@@ -23,11 +23,20 @@ pub(crate) unsafe fn binding(
         }))
     }
 }
+unsafe fn wifi(ptr: *const allblue_wifi_config_t) -> Result<Option<WifiHotspotConfig>> {
+    if ptr.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: the caller keeps the versioned config and its fields live for this call.
+    unsafe { crate::wifi::config(crate::boundary::versioned(ptr)?).map(Some) }
+}
 pub(crate) unsafe fn tcp_endpoint(o: allblue_tcp_endpoint_t) -> Result<TcpEndpoint> {
     // SAFETY: caller retains all option strings and the binding for open.
     let mut ep = unsafe { TcpEndpoint::new(required(o.host)?, o.port) };
     // SAFETY: optional binding has the same lifetime as the endpoint.
     ep.bind = unsafe { binding(o.bind) }?;
+    // SAFETY: wifi has the same lifetime as the binding.
+    ep.wifi = unsafe { wifi(o.wifi) }?;
     ep.nodelay = o.enable_nagle == 0;
     if o.connect_timeout_ms != 0 {
         ep.connect_timeout = Duration::from_millis(o.connect_timeout_ms.into())
@@ -65,6 +74,8 @@ pub(crate) unsafe fn udp_endpoint(o: allblue_udp_endpoint_t) -> Result<UdpEndpoi
         )
     };
     ep.bind = bind;
+    // SAFETY: wifi has the same lifetime as the binding.
+    ep.wifi = unsafe { wifi(o.wifi) }?;
     ep.broadcast = o.broadcast != 0;
     ep.local_port = Some(o.local_port);
     ep.multicast_group = group;
@@ -91,6 +102,7 @@ pub(super) unsafe fn discovery(o: allblue_net_discovery_options_t) -> Result<Net
     // SAFETY: caller supplies immutable arrays and strings for this invocation; copy before returning.
     unsafe {
         let mut cfg = NetDiscoveryConfig {
+            stop_udp_on_first_match: o.stop_udp_on_first_match != 0,
             deduplicate_responses: o.repeat_responses == 0,
             bind: binding(o.bind)?,
             mdns_destination: text(o.mdns_destination)?
@@ -104,18 +116,30 @@ pub(super) unsafe fn discovery(o: allblue_net_discovery_options_t) -> Result<Net
         for c in array(o.tcp_candidates, o.tcp_candidate_count)? {
             cfg.tcp_candidates.push((required(c.host)?, c.port))
         }
-        for p in array(o.udp_probes, o.udp_probe_count)? {
+        let schedules = if o.udp_schedules.is_null() {
+            &[][..]
+        } else {
+            array(o.udp_schedules, o.udp_probe_count)?
+        };
+        for (index, p) in array(o.udp_probes, o.udp_probe_count)?.iter().enumerate() {
+            let schedule = schedules.get(index).copied().unwrap_or_default();
             let target = match p.target {
                 0 => UdpProbeTarget::SubnetBroadcast,
                 1 => UdpProbeTarget::GlobalBroadcast,
                 2 => UdpProbeTarget::Multicast(required(p.host)?),
                 3 => UdpProbeTarget::Unicast(required(p.host)?),
+                4 => UdpProbeTarget::DirectedBroadcast(required(p.host)?),
+                5 => UdpProbeTarget::HostSweep {
+                    cidr: required(p.host)?,
+                    max_hosts: schedule.max_hosts,
+                },
                 _ => return Err(invalid("Unknown UDP probe target")),
             };
             cfg.udp_probes.push(UdpProbeSpec {
                 target,
                 port: p.port,
                 response_port: (p.response_port != 0).then_some(p.response_port),
+                start_after: Duration::from_millis(schedule.start_after_ms.into()),
                 interval: Duration::from_millis(p.interval_ms.into()),
                 payload: input(p.payload, p.payload_len)?.to_vec(),
             });

@@ -22,7 +22,7 @@ internal sealed unsafe partial class OpenChannel : IDisposable
 
     private static uint Milliseconds(TimeSpan timeout) => checked((uint)Math.Ceiling(timeout.TotalMilliseconds));
 
-    internal ALLBlueChannel Open(Endpoint endpoint)
+    internal ALLBlueChannel Open(Endpoint endpoint, OpenControl control, bool interactive, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         nint channel;
@@ -31,13 +31,19 @@ internal sealed unsafe partial class OpenChannel : IDisposable
         {
             switch (endpoint)
             {
-                case TcpEndpoint tcp: channel = OpenTcp(tcp); break;
-                case UdpEndpoint udp: channel = OpenUdp(udp); break;
+                case CustomEndpoint custom:
+                    control.CheckRemaining(ct);
+                    channel = ExternalDriver.Open(custom);
+                    try { control.CheckRemaining(ct); }
+                    catch { Native.Free(channel); throw; }
+                    break;
+                case TcpEndpoint tcp: channel = OpenTcp(tcp, control, interactive, ct); break;
+                case UdpEndpoint udp: channel = OpenUdp(udp, control, interactive, ct); break;
                 case BleEndpoint b:
                     FlowOptions flow = default;
                     if (b.CustomFlow != null) flow = FlowParser.Create(b.CustomFlow, out context);
                     var ble = BleOptions(b, context.IsAllocated ? &flow : null);
-                    Errors.Check(Native.OpenBle(&ble, out channel));
+                    channel = control.Open(1, &ble, interactive, ct);
                     break;
                 case ClassicEndpoint c:
                     if (c.RfcommChannel is 0 or > 30)
@@ -45,7 +51,7 @@ internal sealed unsafe partial class OpenChannel : IDisposable
                     var classic = new ClassicOptions { Size = (uint)sizeof(ClassicOptions), DeviceId = Utf8(c.DeviceId),
                         RfcommChannel = c.RfcommChannel ?? 0, Spp = Utf8(c.SppUuid), Protocol = Utf8(c.MfiProtocol), Secure = (byte)(c.Secure ? 1 : 0),
                         Timeout = Milliseconds(c.ConnectTimeout), OverflowPolicy = (nuint)c.OverflowPolicy, Ring = c.RingCapacity };
-                    Errors.Check(Native.OpenClassic(&classic, out channel));
+                    channel = control.Open(2, &classic, interactive, ct);
                     break;
                 case UsbEndpoint u:
                     var usb = new UsbOptions { Size = (uint)sizeof(UsbOptions), Vid = u.Vid, Pid = u.Pid,
@@ -57,19 +63,20 @@ internal sealed unsafe partial class OpenChannel : IDisposable
                         HasAlternateSetting = (byte)(u.AlternateSetting.HasValue ? 1 : 0),
                         AlternateSetting = u.AlternateSetting ?? 0,
                         DetachKernelDriver = u.DetachKernelDriver switch { true => 1, false => -1, null => 0 } };
-                    Errors.Check(Native.OpenUsb(&usb, out channel));
+                    channel = control.Open(3, &usb, interactive, ct);
                     break;
                 case SerialEndpoint s:
                     var serial = new SerialOptions { Size = (uint)sizeof(SerialOptions), Path = Utf8(s.Path),
                         Baud = s.BaudRate, Bits = s.DataBits, Parity = s.Parity, Stop = s.StopBits, Flow = s.FlowControl,
                         Fd = s.AndroidFd, Vid = s.Vid, Pid = s.Pid, Ring = s.RingCapacity };
-                    Errors.Check(Native.OpenSerial(&serial, out channel));
+                    channel = control.Open(4, &serial, interactive, ct);
                     break;
                 default: throw new ArgumentException("Unknown endpoint type.", nameof(endpoint));
             }
         }
         catch { if (context.IsAllocated) context.Free(); throw; }
         var handle = new SafeChannelHandle(channel, context);
-        return new ALLBlueChannel(handle, endpoint is BleEndpoint) { NetInfo = endpoint is TcpEndpoint ? NetInfoReader.Snapshot(handle) : null };
+        bool hasBle = endpoint is BleEndpoint or CustomEndpoint { Driver: ICustomGattDriver };
+        return new ALLBlueChannel(handle, hasBle) { NetInfo = endpoint is TcpEndpoint ? NetInfoReader.Snapshot(handle) : null };
     }
 }

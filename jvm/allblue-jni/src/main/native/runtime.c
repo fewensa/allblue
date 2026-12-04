@@ -157,9 +157,17 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         return;
     }
     if (is_hid) {
-        hid_api api;
+        hid_api api = {0};
 #define GET_HID(n) if (!symbol(env, lib, "allblue_hid_" #n, &api.n, sizeof(api.n))) goto failed;
         HID_SYMBOLS(GET_HID)
+#define OPTIONAL_HID(n) find_symbol(lib, "allblue_hid_" #n, &api.n, sizeof(api.n))
+        OPTIONAL_HID(is_discovering);
+        OPTIONAL_HID(watch_discovery_state);
+        OPTIONAL_HID(discovery_state_next);
+        OPTIONAL_HID(discovery_state_stop);
+        OPTIONAL_HID(discovery_state_free);
+        OPTIONAL_HID(discover_status);
+#undef OPTIONAL_HID
         hid = api;
     } else {
         core_api api = {0};
@@ -173,6 +181,8 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         find_symbol(lib, "allblue_channel_watch_packets", &api.channel_watch_packets, sizeof(api.channel_watch_packets));
         // Network entry points were added to ABI v1. Older libraries can still open other transports.
 #define OPTIONAL(n) find_symbol(lib, "allblue_" #n, &api.n, sizeof(api.n))
+        OPTIONAL(open_custom_v2);
+        OPTIONAL(custom_sink_disconnect);
         OPTIONAL(device_usb_interfaces);
         OPTIONAL(classic_show_accessory_picker);
     OPTIONAL(classic_watch_accessories);

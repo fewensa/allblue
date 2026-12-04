@@ -429,4 +429,37 @@ allblue_status_t allblue_device_ble_advertisement(const struct allblue_device_t 
 allblue_status_t allblue_device_ble_manufacturer_record(const struct allblue_device_t *device, size_t index, struct allblue_ble_manufacturer_record_t *out);
 
 void allblue_discovery_state_free(allblue_discovery_state_watcher_t *watcher);
+
+typedef struct allblue_prepared_write allblue_prepared_write_t;
+typedef void (*allblue_write_submitted_fn)(void *);
+typedef struct allblue_write_report_t {
+    uint32_t struct_size;
+    int32_t outcome;
+    int32_t confirmation;
+    allblue_status_t status;
+    size_t confirmed_bytes;
+    size_t submitted_unknown_bytes;
+    size_t unsubmitted_bytes;
+    uint8_t observes_submission;
+} allblue_write_report_t;
+allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *, allblue_prepared_write_t **);
+allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *, const uint8_t *, size_t,
+    int32_t, allblue_write_submitted_fn, void *, allblue_write_report_t *);
+void allblue_prepared_write_free(allblue_prepared_write_t *);
+allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *);
+allblue_status_t allblue_channel_disconnect_reason(const allblue_channel_t *, int32_t *);
+allblue_status_t allblue_channel_disconnect_diagnostic(const allblue_channel_t *);
+""")
+
+ffi.cdef("""
+typedef struct allblue_open_retry_t {
+    uint32_t struct_size, max_attempts, delay_ms, timeout_ms;
+} allblue_open_retry_t;
+typedef struct allblue_open_control_t allblue_open_control_t;
+allblue_status_t allblue_open_control_new(const allblue_open_retry_t *, allblue_open_control_t **);
+void allblue_open_control_cancel(const allblue_open_control_t *);
+void allblue_open_control_free(allblue_open_control_t *);
+typedef struct allblue_endpoint_t { uint32_t struct_size; int32_t kind; const void *options; } allblue_endpoint_t;
+typedef struct allblue_open_options_t { uint32_t struct_size; uint8_t interactive; const allblue_open_control_t *control; } allblue_open_options_t;
+allblue_status_t allblue_open_with_options(const allblue_endpoint_t *endpoint, const allblue_open_options_t *options, allblue_channel_t **out_ch);
 """)

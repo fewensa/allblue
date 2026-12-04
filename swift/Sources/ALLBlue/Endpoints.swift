@@ -19,7 +19,9 @@ public enum ALLBlueEndpoint: Sendable {
              writeUuid: String? = nil, notifyUuid: String? = nil, flowUuid: String? = nil,
              writeWithResponse: Bool? = nil, writeMode: WriteMode = .default, overrideChunkSize: Int = 0,
              customFlow: CustomFlowConfig? = nil, connectTimeout: TimeInterval = 0,
-             serviceSelectionOrder: BleServiceSelectionOrder = .auto)
+             serviceSelectionOrder: BleServiceSelectionOrder = .auto, preferredMtu: UInt16? = nil,
+             writeStallTimeout: TimeInterval = 0, ivtFallbackOnCreditTimeout: Bool = false,
+             profileCandidates: [BleProfileCandidate] = [], interChunkDelay: TimeInterval = 0)
     case classic(deviceId: String, sppUuid: String? = nil, mfiProtocol: String? = nil,
                  secure: Bool = true, connectTimeout: TimeInterval = 0, readBufferCapacity: Int = 0,
                  overflowPolicy: OverflowPolicy = .default, rfcommChannel: UInt8? = nil)
@@ -45,18 +47,18 @@ final class Strings {
 }
 
 extension ALLBlueEndpoint {
-    func open(bleOpen: (UnsafePointer<allblue_ble_open_opts_t>?, UnsafeMutablePointer<OpaquePointer?>?)
-              -> allblue_status_t = allblue_open_ble) throws -> ALLBlueChannel {
+    func open(using open: NativeOpen) throws -> ALLBlueChannel {
         let strings = Strings()
         defer { withExtendedLifetime(strings) {} }
         var pointer: OpaquePointer?
         var parser: Unmanaged<FlowBox>?
         switch self {
         case .tcp(let endpoint):
-            try endpoint.open(strings, &pointer)
+            try endpoint.open(strings, &pointer, using: open)
             return ALLBlueChannel(pointer!, netInfo: NetInfo(pointer!))
-        case .udp(let endpoint): try endpoint.open(strings, &pointer)
-        case let .ble(id, profile, service, write, notify, flow, response, mode, chunk, config, timeout, order):
+        case .udp(let endpoint): try endpoint.open(strings, &pointer, using: open)
+        case let .ble(id, profile, service, write, notify, flow, response, mode, chunk, config, timeout, order,
+                      preferred, stall, fallback, candidates, delay):
             guard chunk >= 0 else { throw ALLBlueError.invalid("Negative chunk size") }
             var options = allblue_ble_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
@@ -71,10 +73,21 @@ extension ALLBlueEndpoint {
             options.write_mode = mode.rawValue
             options.override_chunk_size = chunk
             options.connect_timeout_ms = try milliseconds(timeout)
+            if let preferred, !(23...517).contains(preferred) { throw ALLBlueError.invalid("Invalid preferred MTU") }
+            options.preferred_mtu = preferred ?? 0
+            options.write_stall_timeout_ms = try milliseconds(stall)
+            options.ivt_fallback_on_credit_timeout = fallback ? 1 : 0
+            options.inter_chunk_delay_ms = try milliseconds(delay)
+            let nativeCandidates = try candidates.map { try $0.native(strings) }
             parser = try withFlow(config) { descriptor in
                 options.custom_flow = descriptor
-                try check(bleOpen(&options, &pointer))
+                try nativeCandidates.withUnsafeBufferPointer {
+                    options.profile_candidates = $0.baseAddress
+                    options.profile_candidate_count = $0.count
+                    try check(open(.ble, &options, &pointer))
+                }
             }
+            return ALLBlueBleChannel(pointer!, parser: parser)
         case let .classic(id, uuid, mfi, secure, timeout, capacity, policy, channel):
             if let channel, !(1...30).contains(channel) {
                 throw ALLBlueError.invalid("RFCOMM channel must be 1 through 30")
@@ -90,7 +103,7 @@ extension ALLBlueEndpoint {
             options.mfi_protocol = try strings.copy(mfi)
             options.secure = secure ? 1 : 0
             options.connect_timeout_ms = try milliseconds(timeout)
-            try check(allblue_open_classic(&options, &pointer))
+            try check(open(.classic, &options, &pointer))
         case let .usb(vid, pid, serial, interface, input, output, backend, timeout, id, configuration, alternate, detach, zlp):
             var options = allblue_usb_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
@@ -110,7 +123,7 @@ extension ALLBlueEndpoint {
             options.zero_length_in_policy = zlp.rawValue
             options.backend = backend.rawValue
             options.open_timeout_ms = try milliseconds(timeout)
-            try check(allblue_open_usb(&options, &pointer))
+            try check(open(.usb, &options, &pointer))
         case let .serial(path, rate, bits, parity, stops, flow):
             var options = allblue_serial_open_opts_t()
             options.struct_size = UInt32(MemoryLayout.size(ofValue: options))
@@ -121,7 +134,7 @@ extension ALLBlueEndpoint {
             options.stop_bits = stops.rawValue
             options.flow_control = flow.rawValue
             options.android_fd = -1
-            try check(allblue_open_serial(&options, &pointer))
+            try check(open(.serial, &options, &pointer))
         }
         return ALLBlueChannel(pointer!, parser: parser)
     }

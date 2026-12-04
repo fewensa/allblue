@@ -14,7 +14,23 @@
 
 ---
 
-## WebHID discovery activity
+## Bounded WebHID open
+
+```dart
+final handle = await ALLBlueHidDevice.open(info, retry: const HidOpenRetry(
+  maxAttempts: 2, delay: Duration(milliseconds: 300), timeout: Duration(seconds: 8),
+));
+try {
+  // Read or write reports on handle.
+} finally {
+  await handle.close();
+}
+```
+
+The same options apply to `openPath`. Supply a `HidOpenCancelToken` to cancel
+a pending acquisition. The default makes one attempt on the selected device.
+
+## HID discovery activity
 
 ```dart
 final state = ALLBlueHidDevice.watchDiscoveryState().listen(print);
@@ -27,7 +43,7 @@ try {
 ```
 
 The observer emits the current Boolean before subsequent changes. Overlapping
-searches share the browser's HID connect listener until the last cancellation.
+searches share the native hotplug monitor or the browser's HID connect listener until the last cancellation. A device snapshot leaves discovery state unchanged.
 
 ## Platform & Capability Support
 

@@ -42,6 +42,7 @@ pub struct TcpEndpoint {
     pub port: u16,
     pub connect_timeout: Duration,
     pub bind: Option<NetworkBinding>,
+    pub wifi: Option<crate::WifiHotspotConfig>,
     pub nodelay: bool,
     pub keepalive: Option<TcpKeepalive>,
     pub recv_buffer_size: Option<usize>,
@@ -56,6 +57,7 @@ impl TcpEndpoint {
             port,
             connect_timeout: Duration::from_secs(5),
             bind: None,
+            wifi: None,
             nodelay: true,
             keepalive: Some(TcpKeepalive::default()),
             recv_buffer_size: None,
@@ -72,6 +74,7 @@ pub struct UdpEndpoint {
     pub remote_port: u16,
     pub local_port: Option<u16>,
     pub bind: Option<NetworkBinding>,
+    pub wifi: Option<crate::WifiHotspotConfig>,
     pub broadcast: bool,
     pub multicast_group: Option<String>,
     pub max_datagram_size: u16,
@@ -88,6 +91,7 @@ impl UdpEndpoint {
             remote_port: port,
             local_port: None,
             bind: None,
+            wifi: None,
             broadcast: false,
             multicast_group: None,
             max_datagram_size: 1472,
@@ -99,6 +103,8 @@ impl UdpEndpoint {
 pub enum UdpProbeTarget {
     SubnetBroadcast,
     GlobalBroadcast,
+    DirectedBroadcast(String),
+    HostSweep { cidr: String, max_hosts: u16 },
     Multicast(String),
     Unicast(String),
 }
@@ -107,6 +113,7 @@ pub struct UdpProbeSpec {
     pub port: u16,
     pub payload: Vec<u8>,
     pub target: UdpProbeTarget,
+    pub start_after: Duration,
     pub interval: Duration,
     /// Local UDP reply port. Probes on the same interface share a nonzero port.
     pub response_port: Option<u16>,
@@ -115,6 +122,7 @@ pub struct UdpProbeSpec {
 pub struct NetDiscoveryConfig {
     pub bind: Option<NetworkBinding>,
     pub deduplicate_responses: bool,
+    pub stop_udp_on_first_match: bool,
     pub udp_probes: Vec<UdpProbeSpec>,
     pub mdns_service_types: Vec<String>,
     /// Override the standard link-local DNS-SD destination for a private responder.
@@ -127,6 +135,7 @@ impl Default for NetDiscoveryConfig {
         Self {
             bind: None,
             deduplicate_responses: true,
+            stop_udp_on_first_match: false,
             udp_probes: Vec::new(),
             mdns_service_types: Vec::new(),
             mdns_destination: None,

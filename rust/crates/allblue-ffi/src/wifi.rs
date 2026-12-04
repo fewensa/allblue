@@ -7,6 +7,7 @@ use {
     std::{ffi::CString, time::Duration},
 };
 
+#[derive(Clone)]
 pub struct WifiCancellation {
     #[cfg(feature = "net")]
     token: WifiJoinCancellation,
@@ -158,6 +159,32 @@ pub extern "C" fn allblue_wifi_current(
         }
     })
 }
+#[cfg(feature = "net")]
+pub(crate) unsafe fn config(o: allblue_wifi_config_t) -> Result<WifiHotspotConfig> {
+    // SAFETY: the caller keeps the nested strings and cancellation token live while parsing.
+    unsafe {
+        let ssid = crate::net::required(o.ssid)?;
+        let mut cfg = WifiHotspotConfig::new(if o.match_prefix == 0 {
+            SsidMatch::Exact(ssid)
+        } else {
+            SsidMatch::Prefix(ssid)
+        });
+        cfg.cancellation = o.cancellation.as_ref().map(|handle| handle.token.clone());
+        cfg.passphrase = crate::net::text(o.passphrase)?;
+        cfg.security = match o.security {
+            0 => WifiSecurity::Open,
+            1 => WifiSecurity::Wpa2Personal,
+            2 => WifiSecurity::Wpa3Personal,
+            3 => WifiSecurity::Unsupported,
+            _ => return Err(invalid("Invalid Wi-Fi security")),
+        };
+        cfg.join_once = o.persistent == 0;
+        if o.timeout_ms > 0 {
+            cfg.timeout = Duration::from_millis(o.timeout_ms.into())
+        }
+        Ok(cfg)
+    }
+}
 #[no_mangle]
 pub unsafe extern "C" fn allblue_wifi_connect(
     opts: *const allblue_wifi_config_t,
@@ -172,25 +199,7 @@ pub unsafe extern "C" fn allblue_wifi_connect(
             let o = versioned(opts)?;
             #[cfg(feature = "net")]
             {
-                let ssid = crate::net::required(o.ssid)?;
-                let mut cfg = WifiHotspotConfig::new(if o.match_prefix == 0 {
-                    SsidMatch::Exact(ssid)
-                } else {
-                    SsidMatch::Prefix(ssid)
-                });
-                cfg.cancellation = o.cancellation.as_ref().map(|handle| handle.token.clone());
-                cfg.passphrase = crate::net::text(o.passphrase)?;
-                cfg.security = match o.security {
-                    0 => WifiSecurity::Open,
-                    1 => WifiSecurity::Wpa2Personal,
-                    2 => WifiSecurity::Wpa3Personal,
-                    3 => WifiSecurity::Unsupported,
-                    _ => return Err(invalid("Invalid Wi-Fi security")),
-                };
-                cfg.join_once = o.persistent == 0;
-                if o.timeout_ms > 0 {
-                    cfg.timeout = Duration::from_millis(o.timeout_ms.into())
-                }
+                let cfg = config(o)?;
                 let session = WifiHotspot::connect(cfg)?;
                 notify(session.info(), callback, ctx)?;
                 output(out, Box::into_raw(Box::new(WifiSession { session })))

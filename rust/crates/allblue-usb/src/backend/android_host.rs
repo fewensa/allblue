@@ -89,17 +89,28 @@ extern "system" fn changed(
     }
 }
 
+extern "system" fn grant_status(_: *mut sys::JNIEnv, _: sys::jclass) -> sys::jint {
+    super::android_grant_control::status()
+}
+
 pub fn register(env: &Env) -> Result<()> {
     let class = c"io/allblue/android/ALLBlueUsbBridge";
-    // SAFETY: devicesChanged is a static native void method taking an int and a String array.
+    // SAFETY: signatures below match the static native declarations on ALLBlueUsbBridge.
     unsafe {
         env.register(
             class,
-            &[sys::JNINativeMethod {
-                name: c"devicesChanged".as_ptr().cast_mut(),
-                signature: c"(I[Ljava/lang/String;)V".as_ptr().cast_mut(),
-                fnPtr: changed as *mut std::ffi::c_void,
-            }],
+            &[
+                sys::JNINativeMethod {
+                    name: c"devicesChanged".as_ptr().cast_mut(),
+                    signature: c"(I[Ljava/lang/String;)V".as_ptr().cast_mut(),
+                    fnPtr: changed as *mut std::ffi::c_void,
+                },
+                sys::JNINativeMethod {
+                    name: c"grantStatus".as_ptr().cast_mut(),
+                    signature: c"()I".as_ptr().cast_mut(),
+                    fnPtr: grant_status as *mut std::ffi::c_void,
+                },
+            ],
         )
     }
     .map_err(io)?;
@@ -108,7 +119,7 @@ pub fn register(env: &Env) -> Result<()> {
         class,
         &[
             (c"snapshot", c"()[Ljava/lang/String;"),
-            (c"access", c"(Ljava/lang/String;ZJ)I"),
+            (c"accessFromNative", c"(Ljava/lang/String;ZJZ)I"),
             (c"openSelected", c"(Ljava/lang/String;)I"),
             (c"closeConnection", c"(I)V"),
             (c"enableNativeEvents", c"()V"),
@@ -151,6 +162,27 @@ fn id(endpoint: &UsbEndpoint) -> Result<&str> {
 
 /// Check a grant silently, or request it for this attachment on a worker thread.
 pub fn access(endpoint: &UsbEndpoint, interactive: bool, timeout: Duration) -> Result<()> {
+    grant(endpoint, interactive, timeout, false)
+}
+
+/// Prepare an exact USB attachment within an existing open cancellation/deadline scope.
+pub fn access_with_control(
+    endpoint: &UsbEndpoint,
+    interactive: bool,
+    timeout: Duration,
+    control: &allblue_core::OpenControl,
+) -> Result<()> {
+    super::android_grant_control::with_control(control, || {
+        grant(endpoint, interactive, timeout, true)
+    })
+}
+
+fn grant(
+    endpoint: &UsbEndpoint,
+    interactive: bool,
+    timeout: Duration,
+    controlled: bool,
+) -> Result<()> {
     let env = HOST.attach().map_err(io)?;
     let args = [
         env.string_arg(id(endpoint)?).map_err(io)?,
@@ -158,8 +190,9 @@ pub fn access(endpoint: &UsbEndpoint, interactive: bool, timeout: Duration) -> R
         sys::jvalue {
             j: i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX),
         },
+        sys::jvalue { z: controlled },
     ];
-    // SAFETY: method 1 takes String, boolean, long and returns int.
+    // SAFETY: method 1 takes String, boolean, long, boolean and returns int.
     match unsafe { env.invoke(1, &args, Return::Int) }.map_err(io)? {
         Reply::Int(n) => checked(n).map(|_| ()),
         _ => Err(io("Invalid USB access reply")),
@@ -179,6 +212,25 @@ impl Drop for Scan {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Claim the selected interface using an owned Android descriptor. The source
+/// UsbDeviceConnection remains live until open has duplicated its descriptor.
+pub fn open_device(
+    endpoint: &UsbEndpoint,
+    accept: impl Fn(u16, u16, &crate::backend::UsbInterface) -> bool,
+) -> Result<Device> {
+    let env = HOST.attach().map_err(io)?;
+    let name = env.string_arg(id(endpoint)?).map_err(io)?;
+    // SAFETY: method 2 takes String and returns a borrowed descriptor or error.
+    let Reply::Int(n) = (unsafe { env.invoke(2, &[name], Return::Int) }).map_err(io)? else {
+        return Err(io("Invalid USB open reply"));
+    };
+    let fd = checked(n)?;
+    let file = super::android_fd::duplicate_descriptor(fd);
+    // SAFETY: method 3 takes the FD retained by openSelected and returns void.
+    unsafe { env.invoke(3, &[sys::jvalue { i: fd }], Return::Void) }.map_err(io)?;
+    Device::open_file(file?, endpoint, &accept)
 }
 
 pub struct AndroidUsbBackend;
@@ -243,19 +295,8 @@ impl UsbTransportBackend for AndroidUsbBackend {
         endpoint: &UsbEndpoint,
         sink: Arc<dyn InboundSink>,
     ) -> Result<Arc<dyn UsbConnection>> {
-        let env = HOST.attach().map_err(io)?;
-        let name = env.string_arg(id(endpoint)?).map_err(io)?;
-        // SAFETY: method 2 takes String and returns a borrowed descriptor or error.
-        let Reply::Int(n) = (unsafe { env.invoke(2, &[name], Return::Int) }).map_err(io)? else {
-            return Err(io("Invalid USB open reply"));
-        };
-        let fd = checked(n)?;
-        let mut ep = endpoint.clone();
-        ep.android_fd = Some(fd);
-        let device = Device::open(&ep, |_, _, _| true);
-        // SAFETY: method 3 takes the FD retained by openSelected and returns void.
-        unsafe { env.invoke(3, &[sys::jvalue { i: fd }], Return::Void) }.map_err(io)?;
-        let (stream, _) = device?.start(sink.clone(), move |data| sink.push_data(data))?;
+        let device = open_device(endpoint, |_, _, _| true)?;
+        let (stream, _) = device.start(sink.clone(), move |data| sink.push_data(data))?;
         Ok(stream)
     }
 }

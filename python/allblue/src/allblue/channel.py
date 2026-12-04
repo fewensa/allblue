@@ -3,11 +3,12 @@ from __future__ import annotations
 import asyncio
 import math
 from threading import RLock
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, Coroutine, TypeVar
 from weakref import WeakSet
 
 from ._cdefs import ffi
 from ._loader import native
+from .channel_lifecycle import DisconnectKind, DisconnectReason, WriteReport, execute, prepare, terminal_reason
 from .net_types import NetInfo
 from .errors import DisconnectedError, TimeoutError, cancellable, check
 from .types import Buffer, ConnectionState, CustomFlowConfig, Packet, PacketKind, WriteMode
@@ -55,7 +56,10 @@ def _packet(p: Any, context: Any) -> None:
 
 
 def _state(state: int, context: Any) -> None:
-    ffi.from_handle(context).push(ConnectionState(state))
+    inbox = ffi.from_handle(context)
+    inbox.push(ConnectionState(state))
+    if state == ConnectionState.DISCONNECTED:
+        inbox.complete()
 
 
 class Channel:
@@ -72,6 +76,7 @@ class Channel:
             free(ptr)
             pins.clear()
 
+        self._terminal: DisconnectReason | None = None
         self._pins = pins
         self._ptr = ffi.gc(pointer, release)
 
@@ -87,6 +92,25 @@ class Channel:
         if ptr is None:
             return ConnectionState.DISCONNECTED
         return ConnectionState(self._lib.allblue_channel_state(ptr))
+
+    @property
+    def disconnect_reason(self) -> DisconnectReason | None:
+        ptr = self._ptr
+        if ptr is None:
+            return self._terminal
+        if not hasattr(self._lib, "allblue_channel_disconnect_reason"):
+            if self.state == ConnectionState.DISCONNECTED:
+                return DisconnectReason(DisconnectKind.UNKNOWN)
+            return None
+        return terminal_reason(self._lib, ptr)
+
+    def write_report(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
+                     on_submitted: Callable[[], None] | None = None) -> WriteReport:
+        ticket = prepare(self._lib, self._live())
+        return execute(self._lib, ticket, data, mode, on_submitted)
+
+    def cancel_writes(self) -> None:
+        check(self._lib.allblue_channel_cancel_writes(self._live()))
 
     @property
     def max_packet_size(self) -> int:
@@ -182,10 +206,13 @@ class Channel:
         with self._lock:
             if self._ptr is None:
                 return
-            for watcher in list(self._watches):
-                watcher.close()
             check(self._lib.allblue_channel_close(self._ptr))
-            self._pins.clear()
+            self._terminal = self.disconnect_reason
+            for watcher in list(self._watches):
+                if isinstance(watcher, StateWatcher):
+                    watcher._complete()
+                else:
+                    watcher.close()
             self._ptr = None
 
     def _as_async(self) -> AsyncChannel:
@@ -219,16 +246,39 @@ class AsyncChannel:
         return self._channel.state
 
     @property
+    def disconnect_reason(self) -> DisconnectReason | None:
+        return self._channel.disconnect_reason
+
+    def write_report(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
+                     on_submitted: Callable[[], None] | None = None) -> Coroutine[Any, Any, WriteReport]:
+        lib = self._channel._lib
+        ticket = prepare(lib, self._channel._live())
+        payload = bytes(data)
+        async def run() -> WriteReport:
+            return await cancellable(asyncio.to_thread(execute, lib, ticket, payload, mode, on_submitted))
+        return run()
+
+    async def cancel_writes(self) -> None:
+        self._channel.cancel_writes()
+
+    @property
     def max_packet_size(self) -> int:
         return self._channel.max_packet_size
 
     def net_info(self) -> NetInfo | None:
         return self._channel.net_info()
 
-    async def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
-                    characteristic_uuid: str | None = None, with_response: bool | None = None) -> None:
-        await cancellable(asyncio.to_thread(self._channel.write, data, mode,
-                                characteristic_uuid=characteristic_uuid, with_response=with_response))
+    def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
+              characteristic_uuid: str | None = None, with_response: bool | None = None) -> Coroutine[Any, Any, None]:
+        lib = self._channel._lib
+        if characteristic_uuid is not None or with_response is not None or not hasattr(lib, "allblue_channel_prepare_write"):
+            return cancellable(asyncio.to_thread(self._channel.write, data, mode,
+                               characteristic_uuid=characteristic_uuid, with_response=with_response))
+        ticket = prepare(lib, self._channel._live())
+        payload = bytes(data)
+        async def run() -> None:
+            await cancellable(asyncio.to_thread(execute, lib, ticket, payload, mode, None, raise_status=True))
+        return run()
 
     async def read(self, max_bytes: int, timeout: float | None = 2.0) -> bytes:
         return await self._read(max_bytes, timeout, exact=False)

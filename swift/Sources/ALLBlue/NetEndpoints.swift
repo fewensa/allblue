@@ -79,7 +79,7 @@ extension Strings {
 }
 
 extension TcpEndpoint {
-    func open(_ strings: Strings, _ channel: inout OpaquePointer?) throws {
+    func open(_ strings: Strings, _ channel: inout OpaquePointer?, using open: NativeOpen) throws {
         guard receiveBufferSize >= 0, sendBufferSize >= 0, readBufferCapacity >= 0 else { throw ALLBlueError.invalid("Negative buffer size") }
         var raw = allblue_tcp_endpoint_t()
         raw.struct_size = UInt32(MemoryLayout.size(ofValue: raw))
@@ -97,13 +97,13 @@ extension TcpEndpoint {
         raw.send_buffer_size = sendBufferSize
         try strings.withBinding(bind) {
             raw.bind = $0
-            try check(allblue_open_tcp(&raw, &channel))
+            try check(open(.tcp, &raw, &channel))
         }
     }
 }
 
 extension UdpEndpoint {
-    func open(_ strings: Strings, _ channel: inout OpaquePointer?) throws {
+    func open(_ strings: Strings, _ channel: inout OpaquePointer?, using open: NativeOpen) throws {
         var raw = allblue_udp_endpoint_t()
         raw.struct_size = UInt32(MemoryLayout.size(ofValue: raw))
         raw.remote_host = try strings.copy(remoteHost)
@@ -114,7 +114,7 @@ extension UdpEndpoint {
         raw.max_datagram_size = maxDatagramSize
         try strings.withBinding(bind) {
             raw.bind = $0
-            try check(allblue_open_udp(&raw, &channel))
+            try check(open(.udp, &raw, &channel))
         }
     }
 }

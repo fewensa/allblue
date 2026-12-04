@@ -210,11 +210,11 @@ try {
 
 
 On Web, USB and serial discovery share one browser connection listener per
-transport. Silent Web Bluetooth enumeration reads the granted-device list and
-leaves discovery idle. An explicit selector with no browser backend reports
+transport. Web Bluetooth becomes active when a granted device acknowledges its
+advertisement watch. Reading the granted-device list alone leaves discovery idle. An explicit selector with no browser backend reports
 `ALLBlueUnsupportedException`. The aggregate selector observes installed backends.
 
-Dart Web can bound a user-initiated open, including device selection and retry waits.
+Dart and Flutter callers can bound an open across access preparation, connection attempts, and retry waits on native platforms and the Web.
 
 ```dart
 final cancel = OpenCancelToken();
@@ -232,7 +232,7 @@ try {
 
 Call `cancel.cancel()` while the open is pending to stop waiting. Browser
 adapters retry busy or timed-out physical acquisition of the selected device.
-The default is one attempt.
+Native callers use the shared transport retry policy, including retries for a refused TCP connection. The default is one attempt.
 
 ### Unified `ALLBlueChannel` (11 Members)
 
@@ -290,3 +290,32 @@ Browser hardware APIs (`navigator.bluetooth`, `navigator.usb`, `navigator.serial
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Browser device access
+
+Call the chooser directly from the Add Device button. Selection starts before
+the runtime loads WASM. The returned endpoint retains the chosen browser object
+and the template's channel options.
+
+```dart
+Future<void> onAddPrinterPressed() async {
+  final grant = await ALLBlue.requestAccess(AccessRequest.select(
+    const UsbEndpoint(vid: 0x0fe6, pid: 0x811e),
+  ));
+  if (grant.status != AccessStatus.ready) return;
+  final target = grant.endpoint!;
+  final channel = await ALLBlue.open(target, interactive: false);
+  try {
+    await channel.write(printBytes);
+  } finally {
+    await channel.close();
+  }
+}
+```
+
+Use `AccessRequest.select(const BleEndpoint(deviceId: ''))` for Web Bluetooth
+and `AccessRequest.select(const SerialEndpoint(path: '', baudRate: 115200))`
+for Web Serial. Before reconnecting, `ALLBlue.accessStatus(AccessRequest.open(target))`
+silently checks the current grant. A missing exact target returns
+`AccessStatus.unavailable`. Browsers require a secure context and a user
+gesture for first-time selection. Browser APIs do not expose Classic pairing.

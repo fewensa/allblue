@@ -1,5 +1,7 @@
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod android_fd;
+#[cfg(any(target_os = "android", test))]
+mod android_grant_control;
 #[cfg(target_os = "android")]
 pub mod android_host;
 pub mod libusb_compat;
