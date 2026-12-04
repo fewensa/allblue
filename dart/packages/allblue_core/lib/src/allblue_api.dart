@@ -28,10 +28,15 @@ abstract final class ALLBlue {
 
   /// Opens a bidirectional [ALLBlueChannel] to [endpoint].
   static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint, {
+    bool interactive = false,
     OpenRetry? retry,
     OpenCancelToken? cancelToken,
   }) {
     final runtime = _runtime;
+    if (runtime is OpenOptionsRuntime) {
+      return (runtime as OpenOptionsRuntime).openWithOptions(endpoint, interactive: interactive,
+          retry: retry, cancelToken: cancelToken);
+    }
     if (retry == null && cancelToken == null) return runtime.open(endpoint);
     return HostOpenScope.run(retry, cancelToken, () => runtime.open(endpoint));
   }
