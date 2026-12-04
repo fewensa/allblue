@@ -6,6 +6,7 @@ public final class NetNative {
     private NetNative() {}
     public interface Listener {
         void receive(byte[][] fields, long[] numbers, byte[] response, byte[][] keys, byte[][] values);
+        default void finished(int status, byte[] diagnostic) {}
     }
     public static native void channelNetInfo(long channel, Listener listener);
     public static long openTcp(byte[] host, int port, long timeout, boolean noDelay,
@@ -51,6 +52,12 @@ public final class NetNative {
     public static native long discover(byte[] name, long index, byte[] localIp, long handle,
         byte[][] probeHosts, byte[][] payloads, int[] probeFields, byte[][] services,
         byte[][] candidateHosts, int[] candidatePorts, byte[] destination, boolean deduplicate, Listener listener);
+    public static native long discoverScheduled(byte[] name, long index, byte[] localIp, long handle,
+        byte[][] probeHosts, byte[][] payloads, int[] probeFields, byte[][] services,
+        byte[][] candidateHosts, int[] candidatePorts, byte[] destination, boolean deduplicate,
+        boolean stopUdp, boolean deferMatch, Listener listener);
+    public static native void acceptUdp(long token);
+    public static native void interfaces(Listener listener);
     public static native void scan(long timeout, Listener listener);
     public static native void current(Listener listener);
     public static long connect(byte[] ssid, boolean prefix, byte[] passphrase, int security,

@@ -11,7 +11,7 @@ JavaVM *vm;
 core_api core;
 hid_api hid;
 jclass record_class, bytes_class;
-jmethodID net_receive;
+jmethodID net_receive, net_complete;
 jmethodID advertisement_method, manufacturer_method, service_data_method;
 static jclass failure_class;
 static jmethodID failure_ctor;
@@ -39,6 +39,7 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *machine, void *reserved) {
     jclass net_listener = (*env)->FindClass(env, "io/allblue/jni/NetNative$Listener");
     if (!net_listener) return JNI_ERR;
     METHOD(net_receive, net_listener, "receive", "([[B[J[B[[B[[B)V");
+    METHOD(net_complete, net_listener, "finished", "(I[B)V");
     (*env)->DeleteLocalRef(env, net_listener);
     METHOD(record_ctor, record_class, "<init>", "([[B[I[B[[B)V");
     METHOD(advertisement_method, record_class, "advertisement", "([B[BI)V");
@@ -209,6 +210,8 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(open_tcp);
         OPTIONAL(open_udp);
         OPTIONAL(discover_net);
+        OPTIONAL(net_interfaces);
+        OPTIONAL(net_accept_udp);
         OPTIONAL(channel_watch_packet_details);
         OPTIONAL(channel_terminal_error);
         OPTIONAL(channel_write_report_v2);
