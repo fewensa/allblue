@@ -68,6 +68,23 @@ dart pub add allblue_core
 
 ## Core Public API
 
+A channel exposes the first observed disconnect cause, including after cleanup.
+
+```dart
+final channel = await ALLBlue.open(endpoint);
+final subscription = channel.watchState().listen((state) {
+  if (state == ConnectionState.disconnected) {
+    showDisconnectReason(channel.disconnectReason!);
+  }
+});
+try {
+  await channel.write(command);
+} finally {
+  await channel.close();
+  await subscription.cancel();
+}
+```
+
 ### 1. Entrypoint, Runtime & Unified Device Envelope
 
 ```dart

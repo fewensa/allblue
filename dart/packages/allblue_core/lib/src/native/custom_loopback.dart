@@ -22,7 +22,8 @@ import 'worker_start.dart';
 /// all `NativeCallable.isolateLocal` driver callbacks execute on their owning
 /// thread while the caller Isolate stays non-blocking for `pushData`,
 /// `pushFlowControl`, `watch()`, and `CustomFlowConfig` callbacks.
-final class CustomLoopbackChannel implements ALLBluePacketChannel {
+final class CustomLoopbackChannel
+    implements ALLBluePacketChannel, DisconnectReasonChannel {
   CustomLoopbackChannel._({
     required FfiALLBlueChannel inner,
     required Pointer<AllblueCustomSink> sink,
@@ -303,6 +304,9 @@ final class CustomLoopbackChannel implements ALLBluePacketChannel {
   ConnectionState get state => _inner.state;
 
   @override
+  DisconnectReason? get disconnectReason => _inner.disconnectReason;
+
+  @override
   int get maxPacketSize => _inner.maxPacketSize;
 
   @override
@@ -336,8 +340,7 @@ final class CustomLoopbackChannel implements ALLBluePacketChannel {
       _inner.watch(queueCapacity: queueCapacity);
 
   @override
-  Stream<ALLBluePacket> watchPackets() =>
-      _inner.watchPackets();
+  Stream<ALLBluePacket> watchPackets() => _inner.watchPackets();
 
   @override
   Stream<ConnectionState> watchState() => _inner.watchState();
