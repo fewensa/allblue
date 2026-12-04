@@ -19,7 +19,7 @@ static inline int duplicate_access_fd(int fd) {
 
 static inline allblue_status_t evaluate_access(int32_t operation, int32_t transport,
     int32_t kind, const void *typed, const allblue_open_control_t *control,
-    uint8_t interactive, allblue_access_result_t **out) {
+    const allblue_pairing_dialog_t *dialog, uint8_t interactive, allblue_access_result_t **out) {
     allblue_endpoint_t endpoint = {sizeof(endpoint), kind, typed};
     allblue_ble_open_opts_t ble_template;
     if (operation == 3 && kind == 1 && typed) {
@@ -33,6 +33,7 @@ static inline allblue_status_t evaluate_access(int32_t operation, int32_t transp
         .struct_size = sizeof(request), .operation = operation, .transport = transport,
         .endpoint = typed ? &endpoint : NULL, .control = control,
     };
+    if (dialog) return (allblue_status_t)allblue_request_access_with_pairing_dialog(&request, dialog, out);
     return interactive ? allblue_request_access(&request, out) : allblue_access_status(&request, out);
 }
 */
@@ -54,13 +55,21 @@ type AccessOutcome struct {
 	Descriptor *os.File
 }
 
-func EvaluateAccess(operation int32, transport model.Transport, ep model.Endpoint, control *OpenControl, interactive bool) (AccessOutcome, error) {
+func EvaluateAccess(operation int32, transport model.Transport, ep model.Endpoint, control *OpenControl, dialog *PairingDialog, interactive bool) (AccessOutcome, error) {
 	var raw *C.allblue_access_result_t
 	var kind int
+	var rawControl *C.allblue_open_control_t
+	var rawDialog *C.allblue_pairing_dialog_t
+	if control != nil {
+		rawControl = control.ptr
+	}
+	if dialog != nil {
+		rawDialog = dialog.ptr
+	}
 	evaluate := func(wireKind int, opts unsafe.Pointer) C.allblue_status_t {
 		kind = wireKind
 		return C.evaluate_access(C.int32_t(operation), C.int32_t(transport), C.int32_t(kind), opts,
-			control.ptr, flag(interactive), &raw)
+			rawControl, rawDialog, flag(interactive), &raw)
 	}
 	var err error
 	if ep == nil {

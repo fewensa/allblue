@@ -11,6 +11,11 @@ public enum AccessRequest: Sendable {
     case open(ALLBlueEndpoint)
     case select(ALLBlueEndpoint)
     case pair(ALLBlueEndpoint)
+    case scopedPair(ALLBlueEndpoint, PairingHandler)
+
+    public static func pair(_ endpoint: ALLBlueEndpoint, handler: @escaping PairingHandler) -> AccessRequest {
+        .scopedPair(endpoint, handler)
+    }
 }
 
 public struct AccessResult: Sendable {
@@ -32,22 +37,32 @@ extension ALLBlue {
 
 private func access(_ request: AccessRequest, _ interactive: Bool, _ timeout: TimeInterval?) async throws -> AccessResult {
     try Task.checkCancellation()
+    if interactive, case .scopedPair(let target, let handler) = request {
+        guard case .classic = target else {
+            throw ALLBlueError.invalid("A pairing handler requires a Classic endpoint")
+        }
+        let dialog = try PairingDialog(timeout: timeout ?? 30)
+        return try await dialog.run(handler: handler) {
+            try evaluate(request, true, nil, dialog)
+        }
+    }
     let control = try OpenControl(timeout.map { OpenRetry(maxAttempts: 1, delay: 0, timeout: $0) })
     return try await withTaskCancellationHandler {
         try await offload { try evaluate(request, interactive, control) }
     } onCancel: { control.cancel() }
 }
 
-private func evaluate(_ request: AccessRequest, _ interactive: Bool, _ control: OpenControl) throws -> AccessResult {
+private func evaluate(_ request: AccessRequest, _ interactive: Bool, _ control: OpenControl?,
+                      _ dialog: PairingDialog? = nil) throws -> AccessResult {
     var raw = allblue_access_request_t()
     raw.struct_size = UInt32(MemoryLayout.size(ofValue: raw))
-    raw.control = control.pointer
+    raw.control = control?.pointer
     let endpoint: ALLBlueEndpoint?
     switch request {
     case .discover(let transport): raw.operation = 1; raw.transport = transport.rawValue; endpoint = nil
     case .open(let target): raw.operation = 2; endpoint = target
     case .select(let target): raw.operation = 3; endpoint = target
-    case .pair(let target): raw.operation = 4; endpoint = target
+    case .pair(let target), .scopedPair(let target, _): raw.operation = 4; endpoint = target
     }
 
     func run(_ kind: NativeEndpointKind?, _ options: UnsafeRawPointer?) throws -> AccessResult {
@@ -56,12 +71,20 @@ private func evaluate(_ request: AccessRequest, _ interactive: Bool, _ control: 
         input.kind = kind?.rawValue ?? 0
         input.options = options
         var output: OpaquePointer?
+        var unsupported = false
         try withUnsafePointer(to: &input) { pointer in
             raw.endpoint = kind == nil ? nil : pointer
-            let status = interactive ? allblue_request_access(&raw, &output) : allblue_access_status(&raw, &output)
-            try check(status)
+            if let dialog {
+                let status = allblue_request_access_with_pairing_dialog(&raw, dialog.pointer, &output)
+                unsupported = status == ALLBlueError.Code.unsupported.rawValue
+                if !unsupported { try PairingDialog.checkStatus(status) }
+            } else {
+                let status = interactive ? allblue_request_access(&raw, &output) : allblue_access_status(&raw, &output)
+                try check(status)
+            }
         }
         guard let output else {
+            if unsupported { return AccessResult(status: .unsupported, endpoint: nil) }
             throw ALLBlueError(code: .internalError, message: "Missing native access result")
         }
         defer { allblue_access_result_free(output) }

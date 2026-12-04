@@ -522,3 +522,20 @@ allblue_status_t allblue_open_custom_v2(const allblue_custom_driver_v2_t *, int3
 allblue_status_t allblue_custom_sink_disconnect(const allblue_custom_sink_t *, int32_t);
 allblue_status_t allblue_open_control_remaining(const allblue_open_control_t *, uint32_t *);
 """)
+
+
+ffi.cdef("""
+typedef struct allblue_pairing_dialog_t allblue_pairing_dialog_t;
+typedef struct allblue_pairing_prompt_t {
+    uint64_t ticket;
+    int32_t kind, passkey_or_minus_one;
+    const char *device_id, *display_pin;
+} allblue_pairing_prompt_t;
+int32_t allblue_pairing_dialog_new(uint32_t, allblue_pairing_dialog_t **);
+int32_t allblue_request_access_with_pairing_dialog(const allblue_access_request_t *, const allblue_pairing_dialog_t *, allblue_access_result_t **);
+int32_t allblue_pairing_dialog_take(const allblue_pairing_dialog_t *, allblue_pairing_prompt_t **);
+int32_t allblue_pairing_dialog_reply(const allblue_pairing_dialog_t *, uint64_t, int32_t, const char *);
+void allblue_pairing_prompt_free(allblue_pairing_prompt_t *);
+void allblue_pairing_dialog_cancel(const allblue_pairing_dialog_t *);
+void allblue_pairing_dialog_free(allblue_pairing_dialog_t *);
+""")
