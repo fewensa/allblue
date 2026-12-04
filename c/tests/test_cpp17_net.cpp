@@ -5,11 +5,42 @@
 #include <future>
 using namespace allblue;
 
+static Result<Channel> open_access_peer(int type, uint16_t port) {
+    Endpoint endpoint = type == SOCK_STREAM ? Endpoint(TcpEndpoint("127.0.0.1", port))
+                                             : Endpoint(UdpEndpoint("127.0.0.1", port));
+    auto request = AccessRequest::open(endpoint);
+    auto observed = ALLBlue::access_status_nothrow(request);
+    assert(observed.ok() && observed.value().status == AccessStatus::Ready);
+    OpenOptions options;
+    options.retry = OpenRetry{2, std::chrono::milliseconds(1), std::chrono::seconds(2)};
+    if (type == SOCK_STREAM) {
+        auto prepared = ALLBlue::request_access_nothrow(request);
+        assert(prepared.ok() && prepared.value().endpoint());
+        auto selected = prepared.value().endpoint();
+        prepared = AccessResult{};
+        return ALLBlue::open_nothrow(selected, options);
+    }
+    options.interactive = true;
+    return ALLBlue::open_nothrow(endpoint, options);
+}
+
+static void cancelled_access() {
+    auto control = OpenControl::create_nothrow();
+    assert(control.ok());
+    control.value().cancel();
+    auto request = AccessRequest::open(TcpEndpoint("127.0.0.1", 1));
+    auto result = ALLBlue::request_access_nothrow(request, &control.value());
+    assert(result.ok() && result.value().status == AccessStatus::Cancelled && !result.value().endpoint());
+    assert(!ALLBlue::open_nothrow(result.value().endpoint()).ok());
+#ifdef ALLBLUE_HAS_EXCEPTIONS
+    assert(ALLBlue::access_status(request, &control.value()).status == AccessStatus::Cancelled);
+#endif
+}
+
 static void exchange(int type) {
     uint16_t port;
     auto peer = peer_open(type, &port);
-    auto channel = type == SOCK_STREAM ? ALLBlue::open_tcp_nothrow(TcpEndpoint("127.0.0.1", port))
-                                       : ALLBlue::open_udp_nothrow(UdpEndpoint("127.0.0.1", port));
+    auto channel = open_access_peer(type, port);
     assert(channel.ok());
     auto info = channel.value().net_info_nothrow();
     if (type == SOCK_STREAM) {
@@ -110,6 +141,7 @@ int main() {
     auto joined = ProcessNetworkBinding::acquire_nothrow(station, true);
     assert(!joined.ok() && joined.error().status == Status::Unsupported);
 #endif
+    cancelled_access();
     peer_init();
     virtual_network_fixture();
     deferred_probe_fixture();
