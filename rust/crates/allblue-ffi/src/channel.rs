@@ -157,6 +157,7 @@ pub unsafe extern "C" fn allblue_channel_state(ch: *const allblue_channel_t) -> 
         Ok(unsafe { handle(ch)? }.core.state() as i32)
     })
 }
+/// Read the stable kind; use allblue_channel_disconnect_diagnostic for optional diagnostics.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_channel_disconnect_reason(
     ch: *const allblue_channel_t,
