@@ -229,11 +229,10 @@ final class BleGattSession {
             return;
         }
         boolean wasInitialMtu = false;
-        int effectiveMtu = negotiatedMtu;
+        boolean observed = status == STATUS_SUCCESS && mtu >= DEFAULT_MTU;
         synchronized (queueLock) {
-            if (status == STATUS_SUCCESS && mtu >= DEFAULT_MTU) {
+            if (observed) {
                 negotiatedMtu = mtu;
-                effectiveMtu = mtu;
             }
             if (activeOp != null && activeOp.kind == OpKind.REQUEST_MTU) {
                 activeOp.completed = true;
@@ -242,11 +241,8 @@ final class BleGattSession {
                 opQueue.addFirst(new GattOp(OpKind.DISCOVER_SERVICES, null, null, 0, null));
             }
         }
-        if (wasInitialMtu) {
-            drainQueue();
-        } else {
-            callbacks.onMtuChanged(connHandle, effectiveMtu);
-        }
+        if (observed) callbacks.onMtuChanged(connHandle, mtu);
+        if (wasInitialMtu) drainQueue();
     }
 
     void handleServicesDiscovered(int status) {

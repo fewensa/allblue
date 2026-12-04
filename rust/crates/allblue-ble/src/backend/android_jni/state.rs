@@ -257,6 +257,7 @@ pub(crate) struct BleSessionState {
     pub pending: Mutex<Pending>,
     pub ready: AtomicBool,
     pub mtu: AtomicUsize,
+    pub observed_mtu: AtomicUsize,
     changed: Condvar,
     delivery: mpsc::Sender<Delivery>,
 }
@@ -267,6 +268,7 @@ impl BleSessionState {
             pending: Mutex::new(Pending::default()),
             ready: AtomicBool::new(true),
             mtu: AtomicUsize::new(23),
+            observed_mtu: AtomicUsize::new(0),
             changed: Condvar::new(),
             delivery: spawn_delivery_thread("ble-android-gatt")?,
         }))
@@ -346,6 +348,7 @@ impl BleSessionState {
     }
 
     pub(crate) fn on_mtu_changed(&self, mtu: usize) {
+        self.observed_mtu.store(mtu, Ordering::Release);
         self.mtu.store(mtu.max(23), Ordering::Release);
     }
 
