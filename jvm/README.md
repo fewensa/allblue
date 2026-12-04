@@ -502,3 +502,24 @@ try (HidSubscription state = ALLBlueHidDevice.watchDiscoveryState(System.out::pr
 
 Kotlin collectors can use `ALLBlueHid.watchDiscoveryState()` and read a snapshot
 with `ALLBlueHid.isDiscovering()`. Cancelling a collector releases its observer.
+
+
+## Device access
+
+Call `ALLBlue.accessStatus(request)` to check host prerequisites silently.
+Call `ALLBlue.requestAccess(request)` from a user action for explicit consent,
+device selection, or Classic pairing with the system prompt. On Java, the
+async methods return cancellable futures. Kotlin exposes suspend functions
+for both operations. Android apps use the same flow through `ALLBlueAndroid`
+after installing the app host with `init(Context)` and supplying the
+foreground activity when the platform requires one.
+
+```java
+AccessRequest request = AccessRequest.open(device.toEndpoint());
+AccessResult access = ALLBlue.requestAccess(request);
+if (access.status() == AccessStatus.READY && access.endpoint() != null) {
+    try (ALLBlueChannel channel = ALLBlue.open(access.endpoint(), false, null)) {
+        // Use the authorized attachment.
+    }
+}
+```

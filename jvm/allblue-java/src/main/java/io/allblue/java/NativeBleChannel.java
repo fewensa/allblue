@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 final class NativeBleChannel extends NativeChannel implements BleChannel {
     NativeBleChannel(long token) { super(token); }
 
-    static long open(BleEndpoint e, long control, boolean interactive) {
+    static long endpointOperation(BleEndpoint e, long control, boolean interactive, int operation) {
         byte[][] text = {Net.utf8(e.deviceId()), Net.utf8(e.serviceUuid()), Net.utf8(e.writeUuid()),
                 Net.utf8(e.notifyUuid()), Net.utf8(e.flowUuid())};
         int[] options = {e.profile().code(), e.writeWithResponse(), e.writeMode().code(), e.overrideChunkSize(),
@@ -31,8 +31,8 @@ final class NativeBleChannel extends NativeChannel implements BleChannel {
             }
         }
         CustomFlowConfig flow = e.customFlow();
-        return BleNative.openControlled(text, options, Desktop.parser(flow), flow == null ? 0 : flow.initialCredits(),
-                flow == null ? 0 : flow.initialMtu(), values, kinds, control, interactive);
+        return BleNative.endpointOperation(text, options, Desktop.parser(flow), flow == null ? 0 : flow.initialCredits(),
+                flow == null ? 0 : flow.initialMtu(), values, kinds, control, interactive, operation);
     }
 
     @Override public byte[] readCharacteristic(String characteristic, String service, Duration timeout) {

@@ -6,6 +6,9 @@ import android.hardware.usb.UsbDevice;
 import io.allblue.android.ALLBlueAndroidHost.PermissionOperation;
 import io.allblue.android.ALLBlueAndroidHost.PermissionPreflightResult;
 import io.allblue.core.ALLBlueChannel;
+import io.allblue.core.AccessRequest;
+import io.allblue.core.AccessResult;
+import io.allblue.core.AccessStatus;
 import io.allblue.core.ALLBlueDevice;
 import io.allblue.core.ALLBlueException;
 import io.allblue.core.Transport;
@@ -99,6 +102,34 @@ public final class ALLBlueAndroid {
         if (!result.isGranted()) {
             throw new ALLBlueException.Permission(result.getDiagnosticMessage());
         }
+    }
+
+    /** Reads the shared Android host prerequisites without triggering consent. */
+    public static AccessResult accessStatus(AccessRequest request) {
+        if (!accessHostReady(request)) return new AccessResult(AccessStatus.MISSING_CONFIGURATION, null);
+        return io.allblue.java.ALLBlue.accessStatus(request);
+    }
+
+    /** Requests access through the registered Android host. */
+    public static AccessResult requestAccess(AccessRequest request) {
+        if (!accessHostReady(request)) return new AccessResult(AccessStatus.MISSING_CONFIGURATION, null);
+        return io.allblue.java.ALLBlue.requestAccess(request);
+    }
+
+    public static CompletableFuture<AccessResult> accessStatusAsync(AccessRequest request) {
+        if (!accessHostReady(request))
+            return CompletableFuture.completedFuture(new AccessResult(AccessStatus.MISSING_CONFIGURATION, null));
+        return io.allblue.java.ALLBlue.accessStatusAsync(request);
+    }
+
+    public static CompletableFuture<AccessResult> requestAccessAsync(AccessRequest request) {
+        if (!accessHostReady(request))
+            return CompletableFuture.completedFuture(new AccessResult(AccessStatus.MISSING_CONFIGURATION, null));
+        return io.allblue.java.ALLBlue.requestAccessAsync(request);
+    }
+
+    private static boolean accessHostReady(AccessRequest request) {
+        return Objects.requireNonNull(request).endpoint() instanceof CustomEndpoint || isInitialized();
     }
 
     /** Opens a unified {@link ALLBlueChannel} after validating Android host and permissions. */

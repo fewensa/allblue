@@ -87,12 +87,16 @@ final class Desktop {
     }
 
     static long open(Endpoint endpoint, long control, boolean interactive) {
-        if (endpoint instanceof TcpEndpoint) return Net.open((TcpEndpoint)endpoint, control, interactive);
-        if (endpoint instanceof UdpEndpoint) return Net.open((UdpEndpoint)endpoint, control, interactive);
+        return endpointOperation(endpoint, control, interactive, 0);
+    }
+
+    static long endpointOperation(Endpoint endpoint, long control, boolean interactive, int operation) {
+        if (endpoint instanceof TcpEndpoint) return Net.endpointOperation((TcpEndpoint)endpoint, control, interactive, operation);
+        if (endpoint instanceof UdpEndpoint) return Net.endpointOperation((UdpEndpoint)endpoint, control, interactive, operation);
         String[] text = new String[5];
         int[] options = new int[9];
         if (endpoint instanceof BleEndpoint) {
-            return NativeBleChannel.open((BleEndpoint)endpoint, control, interactive);
+            return NativeBleChannel.endpointOperation((BleEndpoint)endpoint, control, interactive, operation);
         } else if (endpoint instanceof ClassicEndpoint) {
             ClassicEndpoint e = (ClassicEndpoint)endpoint;
             text[0] = e.deviceId(); text[1] = e.sppUuid(); text[2] = e.mfiProtocol();
@@ -120,6 +124,8 @@ final class Desktop {
         for (int i = 0; i < text.length; i++) {
             if (text[i] != null) utf8[i] = text[i].getBytes(StandardCharsets.UTF_8);
         }
-        return CoreNative.openControlled(endpoint.transport().code(), utf8, options, null, 0, 0, control, interactive);
+        return operation == 0
+                ? CoreNative.openControlled(endpoint.transport().code(), utf8, options, null, 0, 0, control, interactive)
+                : CoreNative.endpointAccess(endpoint.transport().code(), utf8, options, control, interactive, operation);
     }
 }
