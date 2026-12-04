@@ -5,12 +5,14 @@ import 'dart:typed_data';
 import '../hid_device.dart';
 import '../hid_exception.dart';
 import '../hid_info.dart';
+import '../hid_open_retry.dart';
 import '../hid_runtime.dart';
 import '../hid_write_report.dart';
 import 'hid_bindings.dart';
 import 'hid_discovery_state.dart';
 import 'hid_doorbell.dart';
 import 'hid_library_loader.dart';
+import 'hid_open_control.dart';
 import 'hid_output.dart';
 import 'hid_worker.dart';
 
@@ -40,7 +42,7 @@ final class CustomHidHooks {
 }
 
 /// Native `dart:ffi` implementation of [ALLBlueHidRuntime].
-final class NativeHidRuntime implements ALLBlueHidRuntime, HidDiscoveryStateRuntime {
+final class NativeHidRuntime implements ALLBlueHidRuntime, HidDiscoveryStateRuntime, HidNativeOpenRuntime {
   const NativeHidRuntime();
 
   @override
@@ -75,11 +77,18 @@ final class NativeHidRuntime implements ALLBlueHidRuntime, HidDiscoveryStateRunt
   }
 
   @override
-  Future<ALLBlueHidDevice> openPath(String deviceIdOrPath) async {
-    AllblueHidNativeLibrary.instance;
-    final addr = await runHidOpen(deviceIdOrPath);
-    return FfiALLBlueHidDevice.fromAddress(addr);
-  }
+  Future<ALLBlueHidDevice> openPath(String deviceIdOrPath) => openSelected(deviceIdOrPath, null, null);
+
+  @override
+  Future<ALLBlueHidDevice> openSelected(String path, HidOpenRetry? retry, HidOpenCancelToken? token) =>
+      withHidOpenControl(retry, token, (control) async =>
+        FfiALLBlueHidDevice.fromAddress(await openHidNative(control, path: path)));
+
+  @override
+  Future<ALLBlueHidDevice> openGrantedFd(int fd, int interfaceNumber, HidOpenRetry? retry, HidOpenCancelToken? token) =>
+      withHidOpenControl(retry, token, (control) async =>
+        FfiALLBlueHidDevice.fromAddress(await openHidNative(control, fd: fd, interfaceNumber: interfaceNumber)));
+
 }
 
 /// Native `dart:ffi` implementation of [ALLBlueHidDevice].
