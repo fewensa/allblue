@@ -1,5 +1,6 @@
-import { InvalidArgumentError, IoError, TimeoutError, UnsupportedError, type ALLBlueChannel,
-  type ALLBlueDevice as CoreDevice, type DeviceOptions as CoreOptions, type Endpoint as CoreEndpoint, type SignalOptions } from "@allbluex/core";
+import { miniAppAccess, requireMiniAppAccess, requireSocketAccess } from "./access.js";
+import { AccessRequest, type AccessOptions, InvalidArgumentError, IoError, TimeoutError, UnsupportedError, type ALLBlueChannel,
+  type ALLBlueDevice as CoreDevice, type DeviceOptions as CoreOptions, type Endpoint as CoreEndpoint } from "@allbluex/core";
 import { discoveryState } from "./discovery-state.js";
 import { bleState } from "./ble-state.js";
 import { MiniAppBleChannel, type MiniAppBleEndpoint } from "./channel.js";
@@ -13,7 +14,7 @@ import { interfaces } from "./interfaces.js";
 import { discoverNet } from "./net-discovery.js";
 import type { ALLBlueDevice, DeviceOptions, Endpoint, NetDevice, NetDeviceOptions, TcpEndpoint, UdpEndpoint } from "./net-types.js";
 
-async function openBle(config: MiniAppConfig, ep: CoreEndpoint | MiniAppBleEndpoint, { signal }: SignalOptions = {}) {
+async function openBle(config: MiniAppConfig, ep: CoreEndpoint | MiniAppBleEndpoint, { signal, interactive }: AccessOptions = {}) {
   if (ep.transport !== "ble") throw new UnsupportedError("Unsupported mini-program transport");
   const api = host(config);
   const deviceId = ep.deviceId;
@@ -32,6 +33,7 @@ async function openBle(config: MiniAppConfig, ep: CoreEndpoint | MiniAppBleEndpo
   let attempted = false;
   let channel: MiniAppBleChannel | undefined;
   try {
+    await guard(() => requireMiniAppAccess(api, AccessRequest.open(ep), interactive, signal));
     await guard(() => adapter(api));
     await guard(() => scan(api).beforeConnect());
     for (let attempt = 1; ; attempt++) {
@@ -65,15 +67,16 @@ async function openBle(config: MiniAppConfig, ep: CoreEndpoint | MiniAppBleEndpo
   }
 }
 function namespace(config: () => MiniAppConfig) {
-  function open(ep: MiniAppBleEndpoint, options?: SignalOptions): Promise<MiniAppBleChannel>;
-  function open(ep: TcpEndpoint, options?: SignalOptions): Promise<MiniAppTcpDriver>;
-  function open(ep: UdpEndpoint, options?: SignalOptions): Promise<MiniAppUdpDriver>;
-  function open(ep: TcpEndpoint | UdpEndpoint, options?: SignalOptions): Promise<MiniAppTcpDriver | MiniAppUdpDriver>;
-  function open(ep: Endpoint, options?: SignalOptions): Promise<ALLBlueChannel>;
-  async function open(ep: Endpoint, options?: SignalOptions) {
+  function open(ep: MiniAppBleEndpoint, options?: AccessOptions): Promise<MiniAppBleChannel>;
+  function open(ep: TcpEndpoint, options?: AccessOptions): Promise<MiniAppTcpDriver>;
+  function open(ep: UdpEndpoint, options?: AccessOptions): Promise<MiniAppUdpDriver>;
+  function open(ep: TcpEndpoint | UdpEndpoint, options?: AccessOptions): Promise<MiniAppTcpDriver | MiniAppUdpDriver>;
+  function open(ep: Endpoint, options?: AccessOptions): Promise<ALLBlueChannel>;
+  async function open(ep: Endpoint, options?: AccessOptions) {
     const settings = config();
     if (ep.transport !== "net") return openBle(settings, ep, options);
     const api = host(settings);
+    requireSocketAccess(api, ep);
     if (ep.protocol === "tcp") {
       return MiniAppTcpDriver.open(api, ep, { ...options, ...(settings.platform && { platform: settings.platform }) });
     }
@@ -92,6 +95,7 @@ function namespace(config: () => MiniAppConfig) {
     net: { interfaces: () => interfaces(host(config())) },
     ble: bleState(config),
     ...discoveryState(config),
+    ...miniAppAccess(config),
     open: open,
     devices: async (options?: CoreOptions) => devices(host(config()), options),
     discover: find,
