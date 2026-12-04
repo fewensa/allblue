@@ -4,7 +4,7 @@ import { advertisedDevice } from "./ble_web.js";
 import { discoveryHost, type Source } from "./discovery-host.js";
 import { serialPortToALLBlueDevice } from "./serial_web.js";
 import { usbDeviceToALLBlueDevice } from "./usb_web.js";
-import { getWebNavigator, mapWebError, type WebBluetoothDevice, type WebNavigatorLike,
+import { getWebNavigator, mapWebError, supportsConnectionEvents, type WebBluetoothDevice, type WebNavigatorLike,
   type WebSerialPort, type WebUsbConnectionEvent, type WebUsbDevice } from "./web_types.js";
 
 const kinds: Source[] = ["ble", "usb", "serial"];
@@ -17,7 +17,7 @@ function advertisements(nav: WebNavigatorLike) {
 }
 function sources(nav: WebNavigatorLike, transport: Transport, inspectGranted = false) {
   const available = kinds.filter(k => (transport === "all" || k === transport) && (
-    chooser(nav, k) || (k === "ble" ? nav.bluetooth?.getDevices && (inspectGranted || advertisements(nav)) : nav[k]?.addEventListener && nav[k]?.removeEventListener)
+    chooser(nav, k) || (k === "ble" ? nav.bluetooth?.getDevices && (inspectGranted || advertisements(nav)) : supportsConnectionEvents(nav[k]))
   ));
   if (!available.length) throw new UnsupportedError("Browser discovery is unavailable for " + transport);
   return available;
@@ -83,24 +83,24 @@ export function discoverDevices({ net, transport = net ? "net" : "all", interact
           return false;
         }
         let live = false;
-        if (kind === "usb" && nav.usb?.addEventListener && nav.usb.removeEventListener) {
+        if (kind === "usb" && supportsConnectionEvents(nav.usb)) {
           const api = nav.usb;
           void use(host.subscribe(api, kind, emit, (publish, scope) => {
             const event = (e: WebUsbConnectionEvent) => publish(usbDeviceToALLBlueDevice(e.device));
-            api.addEventListener!("connect", event);
-            scope.addEventListener("abort", () => api.removeEventListener!("connect", event), { once: true });
+            api.addEventListener("connect", event);
+            scope.addEventListener("abort", () => api.removeEventListener("connect", event), { once: true });
           })).catch(finish);
           live = true;
         }
-        if (kind === "serial" && nav.serial?.addEventListener && nav.serial.removeEventListener) {
+        if (kind === "serial" && supportsConnectionEvents(nav.serial)) {
           const api = nav.serial;
           void use(host.subscribe(api, kind, emit, (publish, scope) => {
             const event = (e: Event) => {
               const port = e.target as WebSerialPort | null;
               if (port?.getInfo) publish(serialPortToALLBlueDevice(port));
             };
-            api.addEventListener!("connect", event);
-            scope.addEventListener("abort", () => api.removeEventListener!("connect", event), { once: true });
+            api.addEventListener("connect", event);
+            scope.addEventListener("abort", () => api.removeEventListener("connect", event), { once: true });
           })).catch(finish);
           live = true;
         }
