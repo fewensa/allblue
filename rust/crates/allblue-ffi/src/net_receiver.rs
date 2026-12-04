@@ -21,6 +21,9 @@ struct Receiver {
     ctx: Context,
     notify: extern "C" fn(*const allblue_net_detail_t, *mut c_void),
     calls: Arc<Callbacks>,
+    filter: allblue_net_filter_fn,
+    on_finished: allblue_net_finished_fn,
+    deferred: bool,
 }
 fn optional(s: Option<&str>) -> Option<CString> {
     s.and_then(|v| CString::new(v).ok())
@@ -28,16 +31,37 @@ fn optional(s: Option<&str>) -> Option<CString> {
 fn raw(s: &Option<CString>) -> *const c_char {
     s.as_ref().map_or(ptr::null(), |s| s.as_ptr())
 }
+impl Receiver {
+    fn finish(&self, err: Option<Error>) {
+        if let Some(_call) = self.calls.enter() {
+            if let Some(done) = self.on_finished {
+                let message = optional(err.as_ref().map(Error::message));
+                done(
+                    err.as_ref().map_or(0, |e| e.code() as i32),
+                    raw(&message),
+                    self.ctx.ptr(),
+                );
+            }
+        }
+        self.calls.stop();
+    }
+}
 impl NetDiscoverySink for Receiver {
-    fn report_error(&self, _: Error) {
-        self.calls.stop()
+    fn complete(&self) {
+        self.finish(None);
+    }
+    fn report_error(&self, err: Error) {
+        self.finish(Some(err));
     }
     fn found(&self, n: NetDetail) {
+        self.offer(n);
+    }
+    fn offer(&self, n: NetDetail) -> bool {
         let Some(_call) = self.calls.enter() else {
-            return;
+            return false;
         };
         let Ok(host) = CString::new(n.host) else {
-            return;
+            return false;
         };
         let name = optional(n.interface_name.as_deref());
         let service = optional(n.service_type.as_deref());
@@ -80,7 +104,19 @@ impl NetDiscoverySink for Receiver {
             detail,
             instance: raw(&instance),
         };
-        (self.notify)(std::ptr::from_ref(&resolved).cast(), self.ctx.ptr());
+        let detail = std::ptr::from_ref(&resolved).cast();
+        if self
+            .filter
+            .is_some_and(|filter| filter(detail, self.ctx.ptr()) == 0)
+        {
+            return false;
+        }
+        // The filter may have stopped this scan and released its context reentrantly.
+        let Some(_notify) = self.calls.enter() else {
+            return false;
+        };
+        (self.notify)(detail, self.ctx.ptr());
+        !self.deferred
     }
 }
 pub(super) unsafe fn instance(detail: *const allblue_net_detail_t) -> *const c_char {
@@ -92,14 +128,24 @@ pub(super) fn start(
     cfg: NetDiscoveryConfig,
     cb: allblue_net_device_fn,
     ctx: Context,
+    opts: &allblue_net_discovery_options_t,
 ) -> Result<Discoverer> {
     let calls = Arc::new(Callbacks::default());
     let r = Receiver {
         notify: cb.ok_or_else(|| invalid("Missing network callback"))?,
         ctx,
         calls: calls.clone(),
+        filter: opts.filter,
+        on_finished: opts.on_finished,
+        deferred: opts.defer_udp_match != 0,
     };
-    let backend =
-        NetDiscoveryProvider::start_details(cfg, Arc::new(r)).inspect_err(|_| calls.stop())?;
-    Ok(Discoverer { calls, backend })
+    let ack = allblue_net::UdpMatch::default();
+    let udp_match = (cfg.stop_udp_on_first_match && r.deferred).then(|| ack.clone());
+    let backend = NetDiscoveryProvider::start_controlled(cfg, Arc::new(r), ack)
+        .inspect_err(|_| calls.stop())?;
+    Ok(Discoverer {
+        calls,
+        backend,
+        udp_match,
+    })
 }
