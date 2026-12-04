@@ -23,6 +23,17 @@ public final class ALLBlueHidDevice: @unchecked Sendable {
         }
     }
 
+    public static func open(_ info: ALLBlueHidInfo, retry: HidOpenRetry?) async throws -> ALLBlueHidDevice {
+        guard let retry else { return try await open(info) }
+        try Task.checkCancellation()
+        let control = try HidOpenControl(retry)
+        return try await withTaskCancellationHandler {
+            try await offload { try control.open(info.id) }
+        } onCancel: {
+            control.cancel()
+        }
+    }
+
     public func clearReadBuffer() throws {
         let handle = try native.acquire()
         defer { withExtendedLifetime(handle) {} }

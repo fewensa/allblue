@@ -2,6 +2,7 @@ const std = @import("std");
 const c = @import("c.zig").abi;
 
 const reports = @import("write_report.zig");
+const open_options = @import("open_options.zig");
 
 const cancelled_status: i32 = -11;
 
@@ -182,6 +183,19 @@ pub const ALLBlueHidDevice = struct {
     pub fn open(info: ALLBlueHidInfo) Error!ALLBlueHidDevice {
         var handle: ?*c.allblue_hid_device_t = null;
         try check(c.allblue_hid_open(info.id.ptr, &handle));
+        return .{ .raw = handle.? };
+    }
+
+    pub fn openWithRetry(info: ALLBlueHidInfo, retry: open_options.OpenRetry) Error!ALLBlueHidDevice {
+        const control = try open_options.OpenControl.init(retry);
+        defer control.deinit();
+        return openWithControl(info, control);
+    }
+
+    pub fn openWithControl(info: ALLBlueHidInfo, control: open_options.OpenControl) Error!ALLBlueHidDevice {
+        if (std.mem.indexOfScalar(u8, info.id, 0) != null) return error.InvalidArg;
+        var handle: ?*c.allblue_hid_device_t = null;
+        try check(c.allblue_hid_open_with_control(info.id.ptr, control.raw, &handle));
         return .{ .raw = handle.? };
     }
 
