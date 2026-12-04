@@ -84,30 +84,48 @@ def test_report_round_trip(device, report_id):
 def test_discovery_copies_borrowed_fields(monkeypatch):
     from allblue_hid import device as binding
 
-    addresses = []
-    stopped = []
-
     class Discovery:
-        def allblue_hid_discover(self, predicate, cb, ctx, out):
-            addresses.extend(int(ffi.cast("uintptr_t", ptr)) for ptr in (cb, ctx))
+        def __init__(self):
+            self.ready = None
+            self.item = ffi.NULL
+            self.status = 0
+            self.stopped = False
+
+        def allblue_hid_discover_watcher_open(self, cap, cb, ctx, out):
+            self.ready = cb
+            out[0] = ffi.cast("allblue_hid_discover_watcher_t *", 1)
             return 0
 
-        def allblue_hid_discover_stop(self, handle):
-            gc.collect()
-            assert ffi.from_handle(ffi.cast("void *", addresses[1])) is not None
-            stopped.append(True)
+        def allblue_hid_discover_watcher_try_next(self, handle, out):
+            out[0], self.item = self.item, ffi.NULL
+            return self.status
+
+        def allblue_hid_devices_free(self, item, count):
+            assert count == 1
+
+        def allblue_hid_discover_watcher_close(self, handle):
+            self.stopped = True
+
+        def allblue_hid_last_error_message(self):
+            return ffi.new("char[]", b"arrival monitor failed")
 
     api = Discovery()
     monkeypatch.setattr(binding, "native", lambda: api)
     with ALLBlueHidDevice.discover(filter=lambda info: info.vid == 42) as watcher:
-        gc.collect()
         info = ffi.new("allblue_hid_info_t *")
         name = ffi.new("char[]", b"sample")
         info.id = info.path = name
         info.vid = 42
-        ffi.cast("allblue_hid_discover_fn", addresses[0])(info, ffi.cast("void *", addresses[1]))
+        api.item = info
+        api.ready(ffi.NULL)
         name[0] = b"x"
+        api.status = -9
+        api.ready(ffi.NULL)
+
         async def receive():
-            return await watcher.__anext__()
-        assert asyncio.run(asyncio.wait_for(receive(), 1)).path == "sample"
-    assert stopped == [True]
+            assert (await anext(watcher)).path == "sample"
+            with pytest.raises(OSError):
+                await anext(watcher)
+
+        asyncio.run(asyncio.wait_for(receive(), 1))
+    assert api.stopped

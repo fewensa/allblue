@@ -23,6 +23,7 @@ class _Inbox(Generic[T]):
         self.condition = Condition()
         self.items: deque[T] = deque(maxlen=256)
         self.closed = False
+        self.error: BaseException | None = None
         self.waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
 
     def _wake(self) -> None:
@@ -37,6 +38,19 @@ class _Inbox(Generic[T]):
             if not self.closed:
                 self.items.append(value)
                 self._wake()
+
+    def fail(self, error: BaseException) -> None:
+        with self.condition:
+            if self.error is None and not self.closed:
+                self.error = error.with_traceback(None)
+                self._wake()
+
+    def raise_if_failed(self) -> None:
+        # Called under the condition after earlier device notifications have drained.
+        if self.error is not None and not self.items:
+            error, self.error = self.error, None
+            self.closed = True
+            raise error
 
     def finish(self) -> None:
         with self.condition:
@@ -82,7 +96,8 @@ class _Subscription(Generic[T]):
         box = self._inbox
         while True:
             with box.condition:
-                box.condition.wait_for(lambda: box.closed or bool(box.items))
+                box.condition.wait_for(lambda: box.closed or bool(box.items) or box.error is not None)
+                box.raise_if_failed()
                 if box.closed:
                     raise StopIteration
                 value = box.items.popleft()
@@ -97,6 +112,7 @@ class _Subscription(Generic[T]):
         loop = asyncio.get_running_loop()
         while True:
             with box.condition:
+                box.raise_if_failed()
                 if box.closed:
                     raise StopAsyncIteration
                 if box.items:
@@ -166,10 +182,6 @@ def _info(p: Any) -> ALLBlueHidInfo:
                           p.max_input_report_len, p.max_output_report_len, p.max_feature_report_len)
 
 
-def _discovered(p: Any, ctx: Any) -> None:
-    ffi.from_handle(ctx).push(_info(p))
-
-
 def _received(report_id: int, data: Any, length: int, ctx: Any) -> None:
     ffi.from_handle(ctx).push((report_id, bytes(ffi.buffer(data, length))))
 
@@ -197,11 +209,34 @@ class ALLBlueHidDevice:
     def discover(filter: Callable[[ALLBlueHidInfo], bool] | None = None) -> HidDeviceWatcher:
         lib = native()
         box: _Inbox[ALLBlueHidInfo] = _Inbox()
-        ctx = ffi.new_handle(box)
-        cb = ffi.callback("allblue_hid_discover_fn", _discovered)
-        out = ffi.new("allblue_hid_discoverer_t **")
-        _check(lib.allblue_hid_discover(ffi.NULL, cb, ctx, out))
-        return HidDeviceWatcher(box, lambda: lib.allblue_hid_discover_stop(out[0]), (cb, ctx), filter)
+        out = ffi.new("allblue_hid_discover_watcher_t **")
+        lock = RLock()
+
+        @ffi.callback("allblue_hid_doorbell_fn")
+        def ready(_: Any) -> None:
+            with lock:
+                if not out[0]:
+                    return
+                item = ffi.new("allblue_hid_info_t **")
+                try:
+                    while True:
+                        _check(lib.allblue_hid_discover_watcher_try_next(out[0], item))
+                        if not item[0]:
+                            return
+                        try:
+                            box.push(_info(item[0]))
+                        finally:
+                            lib.allblue_hid_devices_free(item[0], 1)
+                except (Exception, asyncio.CancelledError) as error:
+                    box.fail(error)
+
+        def stop() -> None:
+            with lock:
+                handle, out[0] = out[0], ffi.NULL
+            lib.allblue_hid_discover_watcher_close(handle)
+
+        _check(lib.allblue_hid_discover_watcher_open(0, ready, ffi.NULL, out))
+        return HidDeviceWatcher(box, stop, (ready,), filter)
 
     @staticmethod
     def open(info: ALLBlueHidInfo) -> ALLBlueHidDevice:
