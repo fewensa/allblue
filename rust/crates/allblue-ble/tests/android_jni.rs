@@ -2,7 +2,9 @@ use allblue_ble::{
     Advertisement, BleDetail, Characteristic, DiscoveredService, NotificationHandler, ScanSink,
     Uuid,
 };
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink};
+use allblue_core::{
+    ConnectionState, DisconnectKind, DisconnectReason, Error, ErrorCode, InboundSink,
+};
 use std::{
     sync::{atomic::Ordering, mpsc, Arc},
     time::{Duration, Instant},
@@ -19,7 +21,7 @@ use state::{
 
 struct RecordingSink {
     ready: mpsc::Sender<()>,
-    states: mpsc::Sender<ConnectionState>,
+    reasons: mpsc::Sender<DisconnectReason>,
 }
 
 impl InboundSink for RecordingSink {
@@ -28,8 +30,9 @@ impl InboundSink for RecordingSink {
     fn notify_write_ready(&self) {
         let _ = self.ready.send(());
     }
-    fn notify_state_changed(&self, state: ConnectionState) {
-        let _ = self.states.send(state);
+    fn notify_state_changed(&self, _: ConnectionState) {}
+    fn disconnect(&self, reason: DisconnectReason) {
+        let _ = self.reasons.send(reason);
     }
     fn report_error(&self, _: Error) {}
 }
@@ -125,7 +128,7 @@ fn session_state_handles_connect_subscribe_write_ready_and_notifications(
     let (state_tx, state_rx) = mpsc::channel();
     lock(&session.pending).sink = Some(Arc::new(RecordingSink {
         ready: ready_tx,
-        states: state_tx,
+        reasons: state_tx,
     }));
 
     let svc_uuid = Uuid::assigned(0xff00);
@@ -183,10 +186,43 @@ fn session_state_handles_connect_subscribe_write_ready_and_notifications(
 
     // Disconnect notifies sink cleanly.
     session.on_disconnected(19);
-    assert_eq!(
-        state_rx.recv_timeout(Duration::from_secs(2))?,
-        ConnectionState::Disconnected
-    );
+    let reason = state_rx.recv_timeout(Duration::from_secs(2))?;
+    assert_eq!(reason.kind, DisconnectKind::BluetoothLinkLost);
+    assert_eq!(reason.error.and_then(|e| e.os_error()), Some(19));
+    Ok(())
+}
+
+#[test]
+fn first_link_or_local_close_wins() -> Result<(), Box<dyn std::error::Error>> {
+    for local in [false, true] {
+        let session = BleSessionState::new()?;
+        let (ready, _) = mpsc::channel();
+        let (tx, rx) = mpsc::channel();
+        lock(&session.pending).sink = Some(Arc::new(RecordingSink { ready, reasons: tx }));
+        let close = || {
+            session.close(
+                state::disconnected(),
+                DisconnectReason::new(DisconnectKind::LocalClose),
+            )
+        };
+        if local {
+            close();
+        }
+        session.on_disconnected(0);
+        session.on_disconnected(133);
+        close();
+        let reason = rx.recv_timeout(Duration::from_secs(2))?;
+        assert_eq!(
+            reason.kind,
+            if local {
+                DisconnectKind::LocalClose
+            } else {
+                DisconnectKind::BluetoothLinkLost
+            }
+        );
+        assert!(reason.error.is_none());
+        assert!(rx.try_recv().is_err());
+    }
     Ok(())
 }
 
