@@ -87,7 +87,11 @@ impl ALLBlueHidDevice {
     }
 
     pub fn open(info: &ALLBlueHidInfo) -> HidResult<Self> {
-        crate::backend::platform::open(info, Reports::new(crate::report_queue::CAPACITY))
+        crate::backend::platform::open(
+            info,
+            Reports::new(crate::report_queue::CAPACITY),
+            &mut false,
+        )
     }
 
     pub fn write_output_report(&self, report_id: u8, data: &[u8]) -> HidResult<usize> {
