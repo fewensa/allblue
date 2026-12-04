@@ -31,7 +31,7 @@ func status<T>(_ expected: Int, _ variant: String? = nil, _ action: () async thr
             let code: [String: ALLBlueError.Code] = ["InvalidArg": .invalidArgument, "NotFound": .notFound,
                 "Permission": .permission, "Timeout": .timeout, "Disconnected": .disconnected,
                 "PacketTooBig": .packetTooBig, "Unsupported": .unsupported, "Busy": .busy,
-                "Io": .io, "Internal": .internalError]
+                "Io": .io, "Internal": .internalError, "Cancelled": .cancelled]
             try equal(code[variant], error.code)
         }
         return

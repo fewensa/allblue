@@ -26,7 +26,8 @@ case "${SDK_LANE:?missing SDK lane}" in
                 -DALLBLUE_LIB_DIR="$ALLBLUE_LIB_DIR" "${flags[@]}"
             cmake --build "$build" --parallel 4
             ctest --test-dir "$build" --output-on-failure
-        done ;;
+        done
+        bash scripts/test-legacy-abi.sh "$ALLBLUE_LIB_DIR" ;;
     go)
         cd go
         go generate .

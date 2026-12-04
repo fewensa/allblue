@@ -127,7 +127,7 @@
     },
     "status": {
       "type": "integer",
-      "minimum": -10,
+      "minimum": -11,
       "maximum": 0
     },
     "write_mode": {
@@ -150,7 +150,8 @@
         "Unsupported",
         "Busy",
         "Io",
-        "Internal"
+        "Internal",
+        "Cancelled"
       ]
     },
     "report_id": {
