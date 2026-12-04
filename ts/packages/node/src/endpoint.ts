@@ -1,15 +1,23 @@
-import { bleProfiles, transports, writeModes, type CustomFlowConfig, type Endpoint, type UdpListenEndpoint } from "@allbluex/core";
+import { bleProfiles, transports, writeModes, type CustomFlowConfig, type Endpoint, type WifiHotspotConfig, wifiSecurityCodes, type UdpListenEndpoint } from "@allbluex/core";
 export function nativeFlow(flow: CustomFlowConfig) {
   return { initialMtu: flow.initialMtu, initialCredits: flow.initialCredits, parsePacket: flow.parsePacket.bind(flow) };
 }
 const overflow = ["default", "block", "dropOldest", "dropNewest"];
 export type NativeEndpoint = Endpoint | UdpListenEndpoint;
+export function nativeWifi(config: WifiHotspotConfig, token?: object) {
+  const ssid = typeof config.ssid === "string" ? { kind: "exact", value: config.ssid } : config.ssid;
+  return { token, ssid: ssid.value, matchPrefix: +(ssid.kind === "prefix"), persistent: +(config.joinOnce === false),
+    security: wifiSecurityCodes[config.security ?? "open"], passphrase: config.passphrase, timeoutMs: config.timeoutMs };
+}
 export function nativeEndpoint(e: NativeEndpoint) {
   const transport = transports[e.transport];
   switch (e.transport) {
-    case "net": return e.protocol === "tcp" ? { ...e, transport, udp: 0, overflowPolicy: overflow.indexOf(e.overflowPolicy ?? "default"),
+    case "net": {
+      const wifi = e.wifi && nativeWifi(e.wifi);
+      return e.protocol === "tcp" ? { ...e, transport, wifi, udp: 0, overflowPolicy: overflow.indexOf(e.overflowPolicy ?? "default"),
       ...e.keepalive, enableNagle: +(e.nodelay === false), disableKeepalive: +(e.keepalive === null) }
-      : { ...e, transport, udp: 1, broadcast: +(e.broadcast ?? false) };
+      : { ...e, transport, wifi, udp: 1, broadcast: +(e.broadcast ?? false) };
+    }
     case "ble": return { ...e, transport, serviceSelectionOrder: ["auto", "declarationOrder"].indexOf(e.serviceSelectionOrder ?? "auto"), ivtFallbackOnCreditTimeout: +(e.ivtFallbackOnCreditTimeout ?? false), writeWithResponse: e.writeWithResponse === undefined ? -1 : +e.writeWithResponse,
       writeMode: writeModes[e.writeMode ?? "default"], profile: bleProfiles[e.profile ?? "auto"],
       customFlow: e.customFlow && nativeFlow(e.customFlow) };

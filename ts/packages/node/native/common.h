@@ -151,6 +151,7 @@ allblue_net_detail_t *copy_net(Arena *a, const allblue_net_detail_t *src);
 napi_value net_value(napi_env env, const allblue_net_detail_t *d);
 napi_value binding_value(napi_env env, const allblue_network_binding_t *b);
 void set_text(napi_env env, napi_value obj, const char *key, const char *value);
+allblue_wifi_config_t *parse_wifi(napi_env env, Job *j, napi_value arg);
 int parse_ble_candidates(napi_env env, Job *j, napi_value obj);
 void execute_ble(Job *j);
 napi_value ble_value(napi_env env, Job *j);

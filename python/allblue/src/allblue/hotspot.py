@@ -8,7 +8,7 @@ from weakref import finalize
 from . import _net_abi as abi
 from .channel import _milliseconds
 from .errors import ALLBlueCancelledError, UnsupportedError, cancellable, check
-from .net import _binding, _decode, _encode, _uint
+from .net import _binding, _decode, _uint, native_wifi
 from .net_types import WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiSecurity
 
 
@@ -63,9 +63,7 @@ class WifiHotspotSession:
 
 
 def native_wifi_config(config: WifiHotspotConfig, cancel_token: WifiConnectToken | None = None) -> abi.Config:
-    return abi.Config(C.sizeof(abi.Config), _encode(config.ssid), config.match,
-                          not config.join_once, config.security, _encode(config.passphrase),
-                          _uint(_milliseconds(config.timeout), 32), cancel_token.handle if cancel_token else None)
+    return native_wifi(config, cancel_token.handle if cancel_token else None)
 
 
 class WifiHotspot:
@@ -106,7 +104,7 @@ class WifiHotspot:
             return WifiHotspotSession(out, infos[0])
         except BaseException:
             lib.allblue_wifi_session_close(out)
-            raise ALLBlueCancelledError(*exc.args) from exc
+            raise
 
 
 class AsyncWifiHotspot:

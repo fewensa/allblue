@@ -86,6 +86,21 @@ void allblue_dart_post_net(const net_detail *d, void *ctx) {
     free(values);
 }
 
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default"), used))
+#endif
+void allblue_dart_complete_net(int32_t status, const char *diagnostic, void *ctx) {
+    net_port *target = ctx;
+    Dart_CObject code = integer(status), message = text(diagnostic);
+    Dart_CObject *values[] = {&code, &message};
+    Dart_CObject result = {.type = Dart_CObject_kArray};
+    result.value.as_array.length = 2;
+    result.value.as_array.values = values;
+    target->post(target->port, &result);
+}
+
 typedef struct allblue_device_t {
   uint32_t struct_size;
   const char *id;

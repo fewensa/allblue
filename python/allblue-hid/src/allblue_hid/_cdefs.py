@@ -89,6 +89,16 @@ allblue_hid_status_t allblue_hid_discovery_state_next(const allblue_hid_discover
 void allblue_hid_discovery_state_stop(const allblue_hid_discovery_state_watcher_t *);
 void allblue_hid_discovery_state_free(allblue_hid_discovery_state_watcher_t *);
 
+typedef struct allblue_hid_open_retry_t {
+    uint32_t struct_size, max_attempts, delay_ms, timeout_ms;
+} allblue_hid_open_retry_t;
+typedef struct allblue_hid_open_control_t allblue_hid_open_control_t;
+allblue_hid_status_t allblue_hid_open_control_new(const allblue_hid_open_retry_t *, allblue_hid_open_control_t **);
+void allblue_hid_open_control_cancel(const allblue_hid_open_control_t *);
+void allblue_hid_open_control_free(allblue_hid_open_control_t *);
+allblue_hid_status_t allblue_hid_open_with_control(const char *, const allblue_hid_open_control_t *, allblue_hid_device_t **);
+allblue_hid_status_t allblue_hid_open_android_fd_with_control(int32_t, uint8_t, const allblue_hid_open_control_t *, allblue_hid_device_t **);
+
 const char *allblue_hid_last_error_message(void);
 
 allblue_hid_status_t allblue_hid_open_custom(const struct allblue_hid_custom_vtable_t *vtable,
