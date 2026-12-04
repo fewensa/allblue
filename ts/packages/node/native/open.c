@@ -30,6 +30,8 @@ int parse_endpoint(napi_env env, Job *j, napi_value obj) {
         FIELD(ble.preferred_mtu, "preferredMtu", 0, UINT16_MAX, 0);
         FIELD(ble.ivt_fallback_on_credit_timeout, "ivtFallbackOnCreditTimeout", 0, 1, 0);
         FIELD(ble.write_stall_timeout_ms, "writeStallTimeoutMs", 0, UINT32_MAX, 0);
+        FIELD(ble.inter_chunk_delay_ms, "interChunkDelayMs", 0, UINT32_MAX, 0);
+        if (!parse_ble_candidates(env, j, obj)) return 0;
         FIELD(ble.profile, "profile", 0, 1000, 0);
         FIELD(ble.write_with_response, "writeWithResponse", -1, INT32_MAX, -1);
         FIELD(ble.service_selection_order, "serviceSelectionOrder", 0, 1, 0);
@@ -37,6 +39,11 @@ int parse_endpoint(napi_env env, Job *j, napi_value obj) {
         FIELD(ble.override_chunk_size, "overrideChunkSize", 0, UINT32_MAX, 0);
         FIELD(ble.ring_capacity, "ringCapacity", 0, UINT32_MAX, 0);
         FIELD(ble.connect_timeout_ms, "connectTimeoutMs", 0, UINT32_MAX, 0);
+        if ((j->endpoint.ble.inter_chunk_delay_ms || j->endpoint.ble.profile_candidate_count) &&
+            !j->api.allblue_ble_profile_info) {
+            napi_throw(env, js_error(env, ALLBLUE_ERR_UNSUPPORTED, "Native library lacks BLE profile selection and pacing"));
+            return 0;
+        }
         if (property(env, obj, "customFlow")) {
             if (!parse_flow(env, j, property(env, obj, "customFlow"))) return 0;
             j->endpoint.ble.custom_flow = &j->flow;

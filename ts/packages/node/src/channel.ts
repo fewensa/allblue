@@ -9,7 +9,7 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
   readonly writable: WritableStream<Uint8Array>;
   private closing?: Promise<void>;
   private readonly subscriptions = new Set<() => Promise<void>>();
-  constructor(private readonly handle: Handle) {
+  constructor(protected readonly handle: Handle) {
     this.writable = new WritableStream({
       write: data => this.write(data), close: () => this.close(), abort: () => this.close(),
     });
