@@ -439,6 +439,12 @@ An asynchronous targeted write reserves its cancellation ticket before executor 
 Call `channel.cancelWrites()` from another thread or coroutine to cut off active and queued native writes.
 Subsequent writes on the live channel can proceed.
 
+Standalone HID uses `device.writeReport(reportId, payload, onSubmitted)` in Java and
+`device.writeReportAsync(reportId, payload)` in Kotlin. Call `device.cancelWrites()` to cut off
+queued and active output reports. Counts exclude the report ID and any OS padding.
+Input and feature reports stay available. An opaque driver reports driver acceptance
+and omits the submission callback when it cannot observe submission.
+
 ### BLE adapter and connected GATT capabilities
 
 `ALLBlueBle.adapterState()` reads passive adapter readiness. Java

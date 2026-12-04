@@ -1,6 +1,8 @@
 package io.allblue.jni;
 
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.*;
 
@@ -22,6 +24,22 @@ public final class NativeResource implements AutoCloseable {
         try { return op.apply(state.open()); }
         catch (NativeFailure e) { throw state.errors.apply(e); }
         finally { state.life.readLock().unlock(); reachable = true; }
+    }
+
+    /** Transfers a single-use resource to a scheduled operation, including cleanup on rejection. */
+    public <T> CompletableFuture<T> submitAndClose(Executor executor, LongFunction<T> op) {
+        CompletableFuture<T> result = new CompletableFuture<>();
+        try {
+            executor.execute(() -> {
+                try { if (!result.isCancelled()) result.complete(use(op)); }
+                catch (Throwable failure) { result.completeExceptionally(failure); }
+                finally { close(); }
+            });
+        } catch (RuntimeException | Error rejected) {
+            close();
+            throw rejected;
+        }
+        return result;
     }
 
     /** A terminal getter may inspect the handle during close, or a retained snapshot after free. */
