@@ -6,6 +6,7 @@
 typedef struct {
     allblue_status_t (*open_with_options)(const allblue_endpoint_t *, const allblue_open_options_t *, allblue_channel_t **);
     allblue_status_t (*open_control_new)(const allblue_open_retry_t *, allblue_open_control_t **);
+    allblue_status_t (*open_control_remaining)(const allblue_open_control_t *, uint32_t *);
     void (*open_control_cancel)(const allblue_open_control_t *);
     void (*open_control_free)(allblue_open_control_t *);
     uint32_t (*abi_version)(void);

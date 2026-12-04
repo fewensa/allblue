@@ -3,12 +3,20 @@ package io.allblue.java;
 import io.allblue.core.*;
 import io.allblue.core.endpoint.BleEndpoint;
 import io.allblue.core.endpoint.Endpoint;
+import io.allblue.core.endpoint.CustomEndpoint;
+import io.allblue.core.endpoint.TcpEndpoint;
 import io.allblue.jni.CoreNative;
 import java.time.Duration;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.*;
 
 /** Owns the native deadline from submission until open returns. */
 final class OpenOperation implements AutoCloseable {
+    private static final ScheduledThreadPoolExecutor DEADLINES = new ScheduledThreadPoolExecutor(1, job -> {
+        Thread thread = new Thread(job, "allblue-custom-open-deadline");
+        thread.setDaemon(true);
+        return thread;
+    });
+    static { DEADLINES.setRemoveOnCancelPolicy(true); }
     private long control;
 
     OpenOperation(OpenRetry retry) {
@@ -31,12 +39,36 @@ final class OpenOperation implements AutoCloseable {
         }
     }
 
+    private long remaining() {
+        return Desktop.call(() -> CoreNative.openRemaining(control));
+    }
+
     ALLBlueChannel open(Endpoint endpoint, boolean interactive) {
+        if (endpoint instanceof CustomEndpoint) {
+            remaining();
+            // The endpoint carries a concrete driver. An accepted attach can consume its ownership.
+            ALLBlueChannel channel = Desktop.call(() -> CustomChannels.open((CustomEndpoint) endpoint));
+            try {
+                remaining();
+                return channel;
+            } catch (RuntimeException error) {
+                channel.close();
+                throw error;
+            }
+        }
         long token = Desktop.call(() -> Desktop.open(endpoint, control, interactive));
-        return endpoint instanceof BleEndpoint ? new NativeBleChannel(token) : new NativeChannel(token, endpoint instanceof io.allblue.core.endpoint.TcpEndpoint);
+        return endpoint instanceof BleEndpoint ? new NativeBleChannel(token) : new NativeChannel(token, endpoint instanceof TcpEndpoint);
     }
 
     static ALLBlueChannel run(Endpoint endpoint, boolean interactive, OpenRetry retry) {
+        if (endpoint instanceof CustomEndpoint && retry != null) {
+            try { return submit(endpoint, interactive, retry).join(); }
+            catch (CompletionException error) {
+                if (error.getCause() instanceof RuntimeException) throw (RuntimeException)error.getCause();
+                if (error.getCause() instanceof Error) throw (Error)error.getCause();
+                throw error;
+            }
+        }
         try (OpenOperation operation = new OpenOperation(retry)) {
             return operation.open(endpoint, interactive);
         }
@@ -52,6 +84,12 @@ final class OpenOperation implements AutoCloseable {
             }
         };
         try {
+            if (endpoint instanceof CustomEndpoint && retry != null) {
+                ScheduledFuture<?> timer = DEADLINES.schedule(() ->
+                    result.completeExceptionally(new ALLBlueException.Timeout("Custom driver attach timed out")),
+                    operation.remaining(), TimeUnit.MILLISECONDS);
+                result.whenComplete((channel, failure) -> timer.cancel(false));
+            }
             Desktop.IO.execute(() -> {
                 try {
                     if (result.isDone()) return;

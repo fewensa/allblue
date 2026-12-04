@@ -119,7 +119,7 @@ public final class ALLBlueAndroid {
         return open(endpoint, false, retry);
     }
     public static ALLBlueChannel open(Endpoint endpoint, boolean interactive, io.allblue.core.OpenRetry retry) {
-        requireInitialized();
+        if (!(endpoint instanceof CustomEndpoint)) requireInitialized();
         return io.allblue.java.ALLBlue.open(endpoint, interactive, retry);
     }
     public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint, io.allblue.core.OpenRetry retry) {
@@ -127,7 +127,7 @@ public final class ALLBlueAndroid {
     }
     public static CompletableFuture<ALLBlueChannel> openAsync(
             Endpoint endpoint, boolean interactive, io.allblue.core.OpenRetry retry) {
-        requireInitialized();
+        if (!(endpoint instanceof CustomEndpoint)) requireInitialized();
         return io.allblue.java.ALLBlue.openAsync(endpoint, interactive, retry);
     }
 

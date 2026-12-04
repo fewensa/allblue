@@ -12,6 +12,7 @@ public final class CoreNative {
     public static native long openControlled(int transport, byte[][] text, int[] options, Events flow,
                                    int credits, int mtu, long control, boolean interactive);
     public static native long openControl(long attempts, long delayMs, long timeoutMs);
+    public static native long openRemaining(long control);
     public static native void cancelOpen(long control);
     public static native void freeOpen(long control);
     public static native long loopback();

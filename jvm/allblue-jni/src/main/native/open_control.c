@@ -1,7 +1,7 @@
 #include "bridge.h"
 
 jlong CORE(openControl)(JNIEnv *env, jclass type, jlong attempts, jlong delay, jlong timeout) {
-    if (!core.open_with_options || !core.open_control_new || !core.open_control_cancel || !core.open_control_free) {
+    if (!core.open_with_options || !core.open_control_new || !core.open_control_remaining || !core.open_control_cancel || !core.open_control_free) {
         throw_status(env, -7, "Native option-bearing open is unavailable");
         return 0;
     }
@@ -14,6 +14,12 @@ jlong CORE(openControl)(JNIEnv *env, jclass type, jlong attempts, jlong delay, j
     allblue_open_control_t *control = NULL;
     if (!check(env, core.open_control_new(attempts == 0 ? NULL : &retry, &control), 0)) return 0;
     return TOKEN(control);
+}
+
+jlong CORE(openRemaining)(JNIEnv *env, jclass type, jlong token) {
+    uint32_t remaining = 0;
+    check(env, core.open_control_remaining(HANDLE(allblue_open_control_t, token), &remaining), 0);
+    return remaining;
 }
 
 void CORE(cancelOpen)(JNIEnv *env, jclass type, jlong token) {

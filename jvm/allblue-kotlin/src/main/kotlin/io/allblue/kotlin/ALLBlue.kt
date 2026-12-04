@@ -88,11 +88,11 @@ object ALLBlue {
     }
 
     suspend fun open(endpoint: io.allblue.core.endpoint.BleEndpoint, interactive: Boolean = false,
-                     retry: io.allblue.core.OpenRetry): CoroutinesBleChannel =
+                     retry: io.allblue.core.OpenRetry? = null): CoroutinesBleChannel =
         open(endpoint as Endpoint, interactive, retry) as CoroutinesBleChannel
 
     suspend fun open(endpoint: Endpoint, interactive: Boolean = false,
-                     retry: io.allblue.core.OpenRetry): CoroutinesALLBlueChannel =
+                     retry: io.allblue.core.OpenRetry? = null): CoroutinesALLBlueChannel =
         kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
             val future = io.allblue.java.ALLBlue.openAsync(endpoint, interactive, retry)
             continuation.invokeOnCancellation { future.cancel(false) }

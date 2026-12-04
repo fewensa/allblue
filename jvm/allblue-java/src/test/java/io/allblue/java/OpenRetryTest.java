@@ -49,6 +49,46 @@ class OpenRetryTest {
         assertThrows(CancellationException.class, pending::join);
     }
 
+    @Test void transferredAttachFailureIsTerminal() {
+        CustomDriverTest.Echo driver = new CustomDriverTest.Echo() {
+            @Override public void attach(Sink sink) {
+                super.attach(sink);
+                throw new ALLBlueException.Permission("denied");
+            }
+        };
+        CustomEndpoint target = new CustomEndpoint(driver, CustomEndpoint.Ownership.TRANSFERRED);
+        assertThrows(ALLBlueException.Permission.class, () -> ALLBlue.open(target,
+                new OpenRetry(4, Duration.ZERO, Duration.ofSeconds(2))));
+        assertEquals(1, driver.detaches);
+        assertEquals(1, driver.closes);
+    }
+
+    @Test void expiredConcreteDriverAttachClosesTheLateChannel() throws Exception {
+        CountDownLatch attached = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch closed = new CountDownLatch(1);
+        CustomDriverTest.Echo driver = new CustomDriverTest.Echo() {
+            @Override public void attach(Sink sink) {
+                super.attach(sink);
+                attached.countDown();
+                try { assertTrue(release.await(4, TimeUnit.SECONDS)); }
+                catch (InterruptedException error) { throw new AssertionError(error); }
+            }
+            @Override public void close() { super.close(); closed.countDown(); }
+        };
+        CustomEndpoint target = new CustomEndpoint(driver, CustomEndpoint.Ownership.TRANSFERRED);
+        CompletableFuture<ALLBlueChannel> result = ALLBlue.openAsync(target,
+                new OpenRetry(3, Duration.ZERO, Duration.ofMillis(500)));
+        try {
+            assertTrue(attached.await(2, TimeUnit.SECONDS));
+            ExecutionException failure = assertThrows(ExecutionException.class, () -> result.get(2, TimeUnit.SECONDS));
+            assertInstanceOf(ALLBlueException.Timeout.class, failure.getCause());
+        } finally { release.countDown(); }
+        assertTrue(closed.await(2, TimeUnit.SECONDS));
+        assertEquals(1, driver.closes);
+        assertEquals(1, driver.detaches);
+    }
+
     @Test void rejectsInvalidCountsAndDurations() {
         assertThrows(ALLBlueException.InvalidArgument.class, () -> new OpenRetry(0, Duration.ZERO, Duration.ofSeconds(2)));
         assertThrows(ALLBlueException.InvalidArgument.class, () -> new OpenRetry(2, Duration.ofMillis(-1), Duration.ofSeconds(2)));
