@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(feature = "net")]
 use crate::net_abi::*;
 use std::any::Any;
 use std::ffi::{c_char, CStr, CString};
@@ -42,6 +43,27 @@ impl Storage {
             self.keep(binding)
         }
     }
+    #[cfg(feature = "net")]
+    unsafe fn wifi(
+        &mut self,
+        p: *const allblue_wifi_config_t,
+    ) -> Result<*const allblue_wifi_config_t> {
+        if p.is_null() {
+            return Ok(ptr::null());
+        }
+        // SAFETY: the source endpoint owns its config, token and strings until this copy returns.
+        unsafe {
+            let mut cfg = versioned(p)?;
+            self.string(&mut cfg.ssid);
+            self.string(&mut cfg.passphrase);
+            if let Some(token) = cfg.cancellation.as_ref() {
+                cfg.cancellation = self.keep(token.clone());
+            }
+            cfg.struct_size = size_of_val(&cfg) as u32;
+            Ok(self.keep(cfg))
+        }
+    }
+
     #[cfg(any(feature = "usb", feature = "serial"))]
     fn retain_fd(&mut self, fd: &mut i32) -> Result<()> {
         if *fd < 0 {
@@ -165,6 +187,7 @@ impl OwnedEndpoint {
                     o.struct_size = size_of_val(&o) as u32;
                     storage.string(&mut o.host);
                     o.bind = storage.binding(o.bind);
+                    o.wifi = storage.wifi(o.wifi)?;
                     storage.keep(o).cast()
                 }
                 #[cfg(feature = "net")]
@@ -174,6 +197,7 @@ impl OwnedEndpoint {
                     storage.string(&mut o.remote_host);
                     storage.string(&mut o.multicast_group);
                     o.bind = storage.binding(o.bind);
+                    o.wifi = storage.wifi(o.wifi)?;
                     storage.keep(o).cast()
                 }
                 Endpoint::Custom(_) => {

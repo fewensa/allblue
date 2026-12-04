@@ -5,6 +5,32 @@
 #include <stdlib.h>
 #include <string.h>
 
+static void target_submitted(void *ctx) {
+    ++*(unsigned *)ctx;
+}
+
+static void test_targeted_admission(allblue_channel_t *ch) {
+    unsigned submitted = 0;
+    allblue_write_report_t report = {0};
+    report.struct_size = sizeof(report);
+    const uint8_t bytes[] = {99};
+    for (int step = 0; step < 3; ++step) {
+        allblue_prepared_write_t *ticket = NULL;
+        assert(allblue_channel_prepare_write(ch, &ticket) == ALLBLUE_OK);
+        if (step == 0) assert(allblue_channel_cancel_writes(ch) == ALLBLUE_OK);
+        assert(allblue_ble_prepared_write_report(ticket, "ff02", step == 1, ALLBLUE_WRITE_SINGLE_PACKET,
+            bytes, sizeof(bytes), target_submitted, &submitted, &report) == ALLBLUE_OK);
+        allblue_prepared_write_free(ticket);
+        if (step == 0) {
+            assert(report.status == ALLBLUE_ERR_CANCELLED && report.unsubmitted_bytes == 1);
+        } else {
+            assert(report.status == ALLBLUE_OK && report.confirmed_bytes == 1);
+            assert(report.confirmation == (step == 1 ? ALLBLUE_WRITE_PEER_ACKNOWLEDGED : ALLBLUE_WRITE_OS_ACCEPTED));
+        }
+        assert(submitted == (unsigned)(step == 2));
+    }
+}
+
 static void test_ble_fixture(void) {
     const char *id = getenv("ALLBLUE_FIXTURE_BLE_ID");
     if (!id) return;
@@ -33,6 +59,7 @@ static void test_ble_fixture(void) {
         /* The private peer grants seven credits at subscription (14 bytes). */
         allblue_status_t status = allblue_channel_write(ch, (const uint8_t*)"abcdefghijklmnopq", 17, ALLBLUE_WRITE_IVT_FF03);
         assert(status == (fallback ? ALLBLUE_OK : ALLBLUE_ERR_TIMEOUT));
+        test_targeted_admission(ch);
         allblue_channel_free(ch);
     }
 }

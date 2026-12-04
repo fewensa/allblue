@@ -109,7 +109,7 @@ pub unsafe extern "C" fn allblue_channel_write_report_v2(
                 || Ok(handle(ch)?.core.prepare_write()),
                 data,
                 len,
-                write_mode,
+                WriteTarget::Channel(mode(write_mode)?),
                 submitted,
                 user_data,
                 out,
@@ -119,6 +119,16 @@ pub unsafe extern "C" fn allblue_channel_write_report_v2(
 }
 
 pub struct PreparedWriteHandle(std::sync::Mutex<Option<allblue_core::PreparedWrite>>);
+
+impl PreparedWriteHandle {
+    fn take(&self) -> Result<allblue_core::PreparedWrite> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+            .ok_or_else(|| invalid("Write ticket already executed"))
+    }
+}
 
 /// Admit a write synchronously before scheduling it on a worker. The caller owns
 /// the ticket until allblue_prepared_write_free and may discard it without execution.
@@ -158,17 +168,10 @@ pub unsafe extern "C" fn allblue_prepared_write_report(
         // SAFETY: caller holds the ticket and keeps the buffers and callback valid through return.
         unsafe {
             execute_write(
-                || {
-                    handle(prepared)?
-                        .0
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .take()
-                        .ok_or_else(|| invalid("Write ticket already executed"))
-                },
+                || handle(prepared)?.take(),
                 data,
                 len,
-                write_mode,
+                WriteTarget::Channel(mode(write_mode)?),
                 submitted,
                 user_data,
                 out,
@@ -177,11 +180,69 @@ pub unsafe extern "C" fn allblue_prepared_write_report(
     })
 }
 
+enum WriteTarget {
+    Channel(allblue_core::WriteMode),
+    #[cfg(feature = "ble")]
+    Ble(allblue_ble::BleWriteRequest),
+}
+
+/// Execute a prepared channel ticket on a characteristic in the selected BLE service.
+/// response is -1 for automatic, 0 for without response, or 1 for with response.
+/// Initialize out->struct_size and free the one-use ticket after the call.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_ble_prepared_write_report(
+    prepared: *const allblue_prepared_write_t,
+    characteristic: *const std::ffi::c_char,
+    response: i32,
+    write_mode: i32,
+    data: *const u8,
+    len: usize,
+    submitted: allblue_write_submitted_fn,
+    user_data: *mut std::ffi::c_void,
+    out: *mut allblue_write_report_t,
+) -> allblue_status_t {
+    status(|| {
+        #[cfg(feature = "ble")]
+        // SAFETY: caller retains the ticket, UUID, buffers and callback through return.
+        unsafe {
+            let req =
+                crate::transport::ble_write_request(characteristic, response, mode(write_mode)?)?;
+            execute_write(
+                || handle(prepared)?.take(),
+                data,
+                len,
+                WriteTarget::Ble(req),
+                submitted,
+                user_data,
+                out,
+            )
+        }
+        #[cfg(not(feature = "ble"))]
+        {
+            let _ = (
+                prepared,
+                characteristic,
+                response,
+                write_mode,
+                data,
+                len,
+                submitted,
+                user_data,
+                out,
+            );
+            Err(allblue_core::Error::new(
+                allblue_core::ErrorCode::Unsupported,
+                "BLE backend unavailable",
+            ))
+        }
+    })
+}
+
 unsafe fn execute_write(
     admit: impl FnOnce() -> Result<allblue_core::PreparedWrite>,
     data: *const u8,
     len: usize,
-    write_mode: i32,
+    target: WriteTarget,
     submitted: allblue_write_submitted_fn,
     user_data: *mut std::ffi::c_void,
     out: *mut allblue_write_report_t,
@@ -194,7 +255,6 @@ unsafe fn execute_write(
             return Err(invalid("Write report output is too small"));
         }
         let bytes = input(data, len)?;
-        let mode = mode(write_mode)?;
         let prepared = admit()?;
         let _batch = custom_batch(prepared.channel());
         let ctx = Context(user_data);
@@ -203,7 +263,16 @@ unsafe fn execute_write(
                 cb(ctx.ptr());
             }
         };
-        let report = prepared.execute(bytes, mode, Some(&notify));
+        let report = match target {
+            WriteTarget::Channel(mode) => prepared.execute(bytes, mode, Some(&notify)),
+            #[cfg(feature = "ble")]
+            WriteTarget::Ble(request) => allblue_ble::BleChannelDriver::write_prepared(
+                prepared,
+                bytes,
+                request,
+                Some(&notify),
+            )?,
+        };
         let code = status(|| report.error.map_or(Ok(()), Err));
         output(
             out,

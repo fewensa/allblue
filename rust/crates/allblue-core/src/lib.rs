@@ -53,6 +53,6 @@ pub use watcher::{
 };
 pub use write_control::WriteControl;
 pub use write_report::{
-    PreparedWrite, WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome,
-    WriteReport,
+    PreparedWrite, TrackedPacketWriter, WriteCancellation, WriteCapabilities, WriteConfirmation,
+    WriteOutcome, WriteReport,
 };

@@ -58,7 +58,29 @@ impl crate::Channel {
     }
 }
 
+pub type TrackedPacketWriter<'a> =
+    dyn Fn(&[u8], &WriteCancellation, &(dyn Fn() + Sync)) -> Result<usize> + 'a;
+
 impl PreparedWrite {
+    /// Use a transport-selected target while preserving this admission and all channel pacing.
+    pub fn execute_using(
+        self,
+        data: &[u8],
+        mode: crate::WriteMode,
+        capabilities: WriteCapabilities,
+        send: &TrackedPacketWriter<'_>,
+        submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> WriteReport {
+        self.channel.shared().perform_write(
+            data,
+            mode,
+            self.cancellation,
+            None,
+            Some(crate::channel::PacketOverride::Tracked(capabilities, send)),
+            submitted,
+        )
+    }
+
     pub fn channel(&self) -> &crate::Channel {
         &self.channel
     }
