@@ -11,6 +11,45 @@ public class NetTests
     private static ushort Port(IPEndPoint endpoint) => checked((ushort)endpoint.Port);
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(5));
 
+    private sealed class HotspotFixtureAttribute : FactAttribute
+    {
+        public HotspotFixtureAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("ALLBLUE_HOTSPOT_TCP_PORT") is null)
+                Skip = "requires scripts/test-hotspot-open.py";
+        }
+    }
+
+    [HotspotFixture]
+    public async Task SharedHotspot()
+    {
+        var wifi = new WifiHotspotConfig("Printer");
+        var tcpPort = ushort.Parse(Environment.GetEnvironmentVariable("ALLBLUE_HOTSPOT_TCP_PORT")!);
+        var udpPort = ushort.Parse(Environment.GetEnvironmentVariable("ALLBLUE_HOTSPOT_UDP_PORT")!);
+        using var tcp = await ALLBlue.OpenAsync(new TcpEndpoint(Local.ToString(), tcpPort) { Wifi = wifi }, interactive: true);
+        using var udp = await ALLBlue.OpenAsync(new UdpEndpoint(Local.ToString(), udpPort) { Wifi = wifi });
+        tcp.Write([84]);
+        tcp.Dispose();
+        udp.Write([85]);
+    }
+
+    [Fact]
+    public async Task HotspotAndBindingConflict()
+    {
+        var wifi = new WifiHotspotConfig("Printer");
+        var bind = new NetworkBinding(LocalIp: Local.ToString());
+        Endpoint[] endpoints = [new TcpEndpoint(Local.ToString(), 9100, bind) { Wifi = wifi },
+            new UdpEndpoint(Local.ToString(), 9101, bind) { Wifi = wifi }];
+        foreach (var endpoint in endpoints)
+        {
+            var error = await Assert.ThrowsAsync<Exceptions.ALLBlueException>(async () =>
+            {
+                using var channel = await ALLBlue.OpenAsync(endpoint);
+            });
+            Assert.Equal(Exceptions.ErrorCode.InvalidArgument, error.Code);
+        }
+    }
+
     [Fact]
     public async Task TaggedFlowFramesAreExcludedFromReads()
     {

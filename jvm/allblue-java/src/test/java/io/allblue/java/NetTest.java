@@ -32,6 +32,28 @@ class NetTest {
         peer.send(new DatagramPacket(response, response.length, packet.getSocketAddress()));
     }
 
+    @Test void sharedHotspot() {
+        String port = System.getenv("ALLBLUE_HOTSPOT_TCP_PORT");
+        org.junit.jupiter.api.Assumptions.assumeTrue(port != null, "requires scripts/test-hotspot-open.py");
+        WifiHotspotConfig wifi = new WifiHotspotConfig("Printer", SsidMatch.EXACT, null, WifiSecurity.OPEN, true, TIME);
+        try (ALLBlueChannel tcp = ALLBlue.open(TcpEndpoint.builder(LOCAL, Integer.parseInt(port)).wifi(wifi).build(), true, null);
+             ALLBlueChannel udp = ALLBlue.open(UdpEndpoint.builder(LOCAL,
+                     Integer.parseInt(System.getenv("ALLBLUE_HOTSPOT_UDP_PORT"))).wifi(wifi).build())) {
+            tcp.write(new byte[]{'T'});
+            tcp.close();
+            udp.write(new byte[]{'U'});
+        }
+    }
+
+    @Test void hotspotAndBindingConflict() {
+        WifiHotspotConfig wifi = new WifiHotspotConfig("Printer", SsidMatch.EXACT, null,
+                WifiSecurity.OPEN, true, TIME);
+        for (Endpoint ep : Arrays.asList(TcpEndpoint.builder(LOCAL, 9100).wifi(wifi).bind(BIND).build(),
+                UdpEndpoint.builder(LOCAL, 9101).wifi(wifi).bind(BIND).build())) {
+            assertThrows(ALLBlueException.InvalidArgument.class, () -> ALLBlue.open(ep));
+        }
+    }
+
     @Test void observedTcpAddresses() throws Exception {
         try (ServerSocket server = tcp();
              ALLBlueChannel channel = ALLBlue.open(TcpEndpoint.builder(LOCAL, server.getLocalPort()).bind(BIND).build());

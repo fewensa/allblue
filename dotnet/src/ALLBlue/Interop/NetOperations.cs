@@ -12,26 +12,34 @@ internal sealed unsafe partial class OpenChannel
     private BindingOptions Binding(NetworkBinding? b) => new() { Name = Utf8(b?.InterfaceName),
         Index = b?.InterfaceIndex ?? 0, LocalIp = Utf8(b?.LocalIp), Handle = b?.NetworkHandle ?? 0 };
 
+    internal HotspotOptions Hotspot(WifiHotspotConfig config) => new() {
+        Size = (uint)sizeof(HotspotOptions), Ssid = Text(config.Ssid),
+        Prefix = (byte)(config.Match == SsidMatch.Prefix ? 1 : 0), Persistent = (byte)(config.JoinOnce ? 0 : 1),
+        Security = config.Security, Passphrase = Text(config.Passphrase), Timeout = TimeoutMs(config.Timeout)
+    };
+
     private T WithTcp<T>(TcpEndpoint endpoint, EndpointCall<T> apply)
     {
         var bind = Binding(endpoint.Bind);
+        var wifi = endpoint.Wifi is null ? default : Hotspot(endpoint.Wifi);
         var keep = endpoint.Keepalive;
         var options = new TcpOptions { Size = (uint)sizeof(TcpOptions), Host = Utf8(endpoint.Host),
             Port = endpoint.Port, Nagle = (byte)(endpoint.NoDelay ? 0 : 1), DisableKeepalive = (byte)(keep == null ? 1 : 0),
             Timeout = Milliseconds(endpoint.ConnectTimeout), Idle = keep?.IdleSeconds ?? 0, Interval = keep?.IntervalSeconds ?? 0,
             ReadCapacity = endpoint.ReadBufferCapacity, OverflowPolicy = (nuint)endpoint.OverflowPolicy,
             Retries = keep?.Retries ?? 0, Receive = endpoint.ReceiveBufferSize, Send = endpoint.SendBufferSize,
-            Bind = endpoint.Bind == null ? null : &bind };
+            Bind = endpoint.Bind == null ? null : &bind, Wifi = endpoint.Wifi is null ? null : &wifi };
         return apply(5, &options);
     }
 
     private T WithUdp<T>(UdpEndpoint endpoint, EndpointCall<T> apply)
     {
         var bind = Binding(endpoint.Bind);
+        var wifi = endpoint.Wifi is null ? default : Hotspot(endpoint.Wifi);
         var options = new UdpOptions { Size = (uint)sizeof(UdpOptions), Host = Utf8(endpoint.RemoteHost),
             Port = endpoint.RemotePort, LocalPort = endpoint.LocalPort, MaxDatagram = endpoint.MaxDatagramSize,
             Broadcast = (byte)(endpoint.Broadcast ? 1 : 0), Group = Utf8(endpoint.MulticastGroup),
-            Bind = endpoint.Bind == null ? null : &bind };
+            Bind = endpoint.Bind == null ? null : &bind, Wifi = endpoint.Wifi is null ? null : &wifi };
         return apply(6, &options);
     }
 

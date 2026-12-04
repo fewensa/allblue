@@ -43,6 +43,30 @@ const Peer = struct {
     }
 };
 
+test "shared hotspot TCP and UDP" {
+    const tcp_port = std.posix.getenv("ALLBLUE_HOTSPOT_TCP_PORT") orelse return error.SkipZigTest;
+    const udp_port = std.posix.getenv("ALLBLUE_HOTSPOT_UDP_PORT") orelse return error.SkipZigTest;
+    const wifi = sdk.WifiHotspotConfig{ .ssid = .{ .exact = "Printer" } };
+    var tcp = try sdk.open(.{ .tcp = .{ .host = host, .port = try std.fmt.parseInt(u16, tcp_port, 10),
+        .wifi = wifi, .open_options = .{ .interactive = true } } });
+    defer tcp.close();
+    var udp = try sdk.open(.{ .udp = .{ .remote_host = host, .remote_port = try std.fmt.parseInt(u16, udp_port, 10),
+        .wifi = wifi } });
+    defer udp.close();
+    try tcp.write("T", .default);
+    tcp.close();
+    try udp.write("U", .default);
+}
+
+test "TCP and UDP reject competing hotspot and explicit routes" {
+    const wifi = sdk.WifiHotspotConfig{ .ssid = .{ .exact = "Printer" } };
+    const bind = sdk.NetworkBinding{ .local_ip = host };
+    for ([_]sdk.Endpoint{
+        .{ .tcp = .{ .host = host, .port = 9100, .bind = bind, .wifi = wifi } },
+        .{ .udp = .{ .remote_host = host, .remote_port = 9101, .bind = bind, .wifi = wifi } },
+    }) |endpoint| try t.expectError(error.InvalidArg, sdk.open(endpoint));
+}
+
 test "TCP retry stays within one timeout and wakes on cancellation" {
     const peer = try Peer.bind(false, false);
     defer peer.socket.close();

@@ -11,7 +11,7 @@ from .channel import AsyncChannel, Channel, open_cancellable, _milliseconds
 from .endpoints import ALLBlueDevice
 from .errors import UnsupportedError, check, status_error
 from .net_types import (InterfaceKind, NetInterface, NetDetail, NetDiscoveryOptions, NetProtocol, NetworkBinding,
-                        TcpEndpoint, UdpEndpoint)
+                         TcpEndpoint, UdpEndpoint, WifiHotspotConfig)
 from .process_network import ProcessNetworkBinding as ProcessNetworkBinding
 from .open_retry import _OpenControl
 from .types import Transport
@@ -48,6 +48,12 @@ def _binding(b: abi.Binding) -> NetworkBinding:
                           b.network_handle)
 
 
+def native_wifi(config: WifiHotspotConfig, token: Any = None) -> abi.Config:
+    return abi.Config(C.sizeof(abi.Config), _encode(config.ssid), config.match,
+                      not config.join_once, config.security, _encode(config.passphrase),
+                      _uint(_milliseconds(config.timeout), 32), token)
+
+
 def open_tcp(ep: TcpEndpoint) -> Channel:
     return _open_tcp(ep, _OpenControl(None), False)
 
@@ -65,7 +71,8 @@ def _tcp_options(ep: TcpEndpoint) -> abi.Tcp:
                    _uint(k.idle_seconds, 32) if k else 0, _uint(k.interval_seconds, 32) if k else 0,
                    _uint(k.retries, 32) if k else 0, _uint(ep.recv_buffer_size, size_bits),
                    _uint(ep.send_buffer_size, size_bits), _bind(ep.bind),
-                   _uint(ep.read_buffer_capacity, size_bits), ep.overflow_policy)
+                   _uint(ep.read_buffer_capacity, size_bits), ep.overflow_policy,
+                   C.pointer(native_wifi(ep.wifi)) if ep.wifi else None)
 
 
 def open_udp(ep: UdpEndpoint) -> Channel:
@@ -80,7 +87,8 @@ def _open_udp(ep: UdpEndpoint, control: _OpenControl, interactive: bool) -> Chan
 def _udp_options(ep: UdpEndpoint) -> abi.Udp:
     return abi.Udp(C.sizeof(abi.Udp), _encode(ep.remote_host), _uint(ep.remote_port, 16),
                    _uint(ep.local_port, 16), _uint(ep.max_datagram_size, 16), ep.broadcast,
-                   _encode(ep.multicast_group), _bind(ep.bind))
+                   _encode(ep.multicast_group), _bind(ep.bind),
+                   C.pointer(native_wifi(ep.wifi)) if ep.wifi else None)
 
 
 def interfaces() -> tuple[NetInterface, ...]:

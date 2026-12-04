@@ -27,6 +27,7 @@ static void execute(napi_env env, void *data) {
                 &j->channel->net_info) == ALLBLUE_OK;
         }
         break;
+    case ACCESS: execute_access(j); break;
     case DEVICES:
         j->status = j->api.allblue_devices(j->mode, NULL, NULL, &j->devices, &j->count);
         break;
@@ -64,6 +65,7 @@ static void execute(napi_env env, void *data) {
 }
 static void discard(napi_env env, Job *j) {
     if (j->interrupt) uv_sem_destroy(&j->ready);
+    if (j->access_result) j->api.allblue_access_result_free(j->access_result);
     release_parser(j->parser);
     if (j->owner) {
         release_channel_user(j->channel);
@@ -92,7 +94,7 @@ static void complete(napi_env env, napi_status status, void *data) {
         value = js_error(env, j->status ? j->status : ALLBLUE_ERR_INTERNAL, j->diagnostic);
         napi_reject_deferred(env, j->promise, value);
     } else {
-        if (j->op == SET_FLOW || j->parser) {
+        if (j->op == SET_FLOW || (j->op == OPEN && j->parser)) {
             release_parser(j->channel->flow);
             j->channel->flow = j->parser;
             j->parser = NULL;
@@ -101,6 +103,8 @@ static void complete(napi_env env, napi_status status, void *data) {
             if (attach_channel(env, j->channel, &value)) {
                 j->channel = NULL;
             } else value = NULL;
+        } else if (j->op == ACCESS) {
+            value = access_value(env, j);
         } else if (j->op >= BLE_ADAPTER) {
             value = ble_value(env, j);
         } else if (j->op >= WIFI_SCAN) {
@@ -124,6 +128,7 @@ static void complete(napi_env env, napi_status status, void *data) {
 }
 static int prepare(napi_env env, Job *j, napi_value *args) {
     int64_t n;
+    if (j->op == ACCESS) return prepare_access(env, j, args[2]);
     if (j->op == BLE_ADAPTER || j->op == BLE_WATCH_ADAPTER) return 1;
     if (j->op >= WIFI_SCAN && j->op <= WIFI_CLOSE) return prepare_radio(env, j, args[2]);
     if (j->op == DEVICES) {
@@ -198,7 +203,7 @@ napi_value run_job(napi_env env, napi_callback_info info) {
     napi_value args[4], label, promise;
     void *ctx;
     int64_t op;
-    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], OPEN, BLE_WATCH_MTU, &op)) return NULL;
+    if (!get_args(env, info, 4, args, &ctx) || !number(env, args[0], OPEN, ACCESS, &op)) return NULL;
     Binding *b = ctx;
     if (!b->loaded) return fail(env, "Library not loaded");
     Job *j = calloc(1, sizeof(*j));

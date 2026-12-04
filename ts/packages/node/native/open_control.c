@@ -72,10 +72,13 @@ int prepare_open_control(napi_env env, Job *j, napi_value endpoint) {
     napi_value interactive = property(env, endpoint, "interactive");
     return !interactive || napi_get_value_bool(env, interactive, &j->interactive) == napi_ok;
 }
-int open_controlled_channel(Job *j) {
+allblue_endpoint_t job_endpoint(const Job *j) {
     // Every member starts at the same address; mode identifies the versioned structure.
     int kind = j->mode == ALLBLUE_TRANSPORT_NET && j->udp ? 6 : j->mode;
-    allblue_endpoint_t target = { sizeof(target), kind, &j->endpoint };
+    return (allblue_endpoint_t){ sizeof(allblue_endpoint_t), kind, &j->endpoint };
+}
+int open_controlled_channel(Job *j) {
+    allblue_endpoint_t target = job_endpoint(j);
     allblue_open_options_t opts = { sizeof(opts), j->interactive, j->open_control };
     return j->api.allblue_open_with_options(&target, &opts, &j->channel->raw);
 }
