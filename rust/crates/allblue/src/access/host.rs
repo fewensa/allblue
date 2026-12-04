@@ -15,6 +15,7 @@ pub(super) fn discovery(
     match t {
         Transport::All => {
             let mut observed = Unsupported;
+            let mut ready = false;
             for t in [
                 Transport::Ble,
                 Transport::Classic,
@@ -22,13 +23,15 @@ pub(super) fn discovery(
                 Transport::Serial,
             ] {
                 match discovery(t, interactive, control) {
-                    Ok(Ready) => return Ok(Ready),
+                    Ok(Ready) if !interactive => return Ok(Ready),
+                    Ok(Ready) => ready = true,
+                    Ok(state @ (Cancelled | Timeout)) => return Ok(state),
                     Ok(Unsupported) => {}
                     Ok(status) => observed = status,
                     Err(error) => observed = AccessStatus::from_host_error(error, false)?,
                 }
             }
-            Ok(observed)
+            Ok(if ready { Ready } else { observed })
         }
         #[cfg(feature = "ble")]
         Transport::Ble => ble(),
@@ -50,13 +53,16 @@ pub(super) fn discovery(
 #[cfg(feature = "ble")]
 fn ble() -> Result<AccessStatus> {
     use crate::ble::BleAdapterState as State;
+    #[cfg(target_vendor = "apple")]
+    if let Some(state) = apple::bluetooth_prerequisite() {
+        return Ok(state);
+    }
     Ok(match crate::ble::adapter_state()? {
         State::On => Ready,
         State::Off => PoweredOff,
         State::Unsupported => Unsupported,
         State::Unauthorized if cfg!(target_vendor = "apple") => Denied,
         State::Unauthorized => PermissionNeeded,
-        State::Unknown if cfg!(target_vendor = "apple") => RequiresOperation,
         State::Unknown => Unknown,
     })
 }
@@ -64,6 +70,10 @@ fn ble() -> Result<AccessStatus> {
 #[cfg(feature = "net")]
 fn network(host: Option<&str>) -> AccessStatus {
     if cfg!(target_os = "ios") && host.is_none_or(local_target) {
+        #[cfg(target_os = "ios")]
+        if !apple::has_usage("NSLocalNetworkUsageDescription") {
+            return MissingConfiguration;
+        }
         RequiresOperation
     } else {
         Ready
@@ -136,15 +146,16 @@ pub(super) fn endpoint(
         #[cfg(feature = "classic")]
         Endpoint::Classic(e) => classic(e, op, interactive, control, None),
         #[cfg(feature = "usb")]
-        Endpoint::Usb(e) => usb(e, interactive, budget),
+        Endpoint::Usb(e) => usb(e, interactive, control),
         #[cfg(feature = "serial")]
         Endpoint::Serial(e) => {
             #[cfg(target_os = "android")]
             if allblue_serial::backend::android_usb_serial::is_host_endpoint(e) {
-                return allblue_serial::backend::android_usb_serial::access(
+                return allblue_serial::backend::android_usb_serial::access_with_control(
                     e,
                     interactive,
                     budget.unwrap_or(Duration::from_secs(30)),
+                    control,
                 )
                 .map(|_| Ready);
             }
@@ -196,9 +207,9 @@ fn path_access(path: &str) -> Result<AccessStatus> {
 fn usb(
     e: &mut crate::usb::UsbEndpoint,
     interactive: bool,
-    budget: Option<Duration>,
+    control: &OpenControl,
 ) -> Result<AccessStatus> {
-    let _ = (interactive, budget);
+    let _ = (interactive, control);
     if let Some(fd) = e.android_fd {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         return allblue_usb::backend::android_fd::duplicate_descriptor(fd).map(|_| Ready);
@@ -228,10 +239,13 @@ fn usb(
     }
     e.device_id = Some(found.id.clone());
     #[cfg(target_os = "android")]
-    return allblue_usb::backend::android_host::access(
+    return allblue_usb::backend::android_host::access_with_control(
         e,
         interactive,
-        budget.map_or(e.open_timeout, |b| b.min(e.open_timeout)),
+        control
+            .remaining()?
+            .map_or(e.open_timeout, |b| b.min(e.open_timeout)),
+        control,
     )
     .map(|_| Ready);
 
@@ -334,3 +348,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(target_vendor = "apple", any(feature = "net", feature = "ble")))]
+#[path = "apple.rs"]
+mod apple;
