@@ -67,6 +67,12 @@ typedef struct allblue_discoverer allblue_discoverer;
 typedef struct allblue_watcher allblue_watcher;
 
 typedef struct allblue_channel allblue_channel_t;
+typedef struct allblue_net_info_t {
+  char local_ip[46], remote_ip[46];
+  uint16_t local_port, remote_port;
+  uint32_t local_scope_id, remote_scope_id;
+} allblue_net_info_t;
+allblue_status_t allblue_channel_net_info(const allblue_channel_t*, allblue_net_info_t*);
 
 typedef void (*allblue_flow_parse_fn)(const uint8_t*, size_t, int32_t*, int32_t*, void*);
 

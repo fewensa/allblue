@@ -37,6 +37,10 @@ void main() {
     addTearDown(peer.destroy);
     expect(identical(channel.socket, supplied), isTrue);
     expect(accepts, 1);
+    expect(channel.netInfo.localPort, peer.remotePort);
+    expect(channel.netInfo.remotePort, peer.port);
+    expect(channel.netInfo.localIp, peer.remoteAddress.address);
+    expect(channel.netInfo.remoteIp, peer.address.address);
     expect(channel.socket.remoteAddress.address, host);
     expect(channel.socket.remotePort, server.port);
     expect(channel.socket.setOption(SocketOption.tcpNoDelay, true), isTrue);
@@ -502,6 +506,15 @@ void main() {
 final class _FlushGateSocket implements Socket {
   _FlushGateSocket(this.inner);
   final Socket inner;
+  @override
+  InternetAddress get address => inner.address;
+  @override
+  int get port => inner.port;
+  @override
+  InternetAddress get remoteAddress => inner.remoteAddress;
+  @override
+  int get remotePort => inner.remotePort;
+
   final Completer<void> flushStarted = Completer<void>();
   final Completer<void> releaseFlush = Completer<void>();
   Object? nextFlushError;

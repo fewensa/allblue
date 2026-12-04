@@ -7,6 +7,8 @@ export 'package:allblue_core/allblue_core.dart'
         ALLBluePacket,
         ALLBlueDevice,
         NetEndpoint,
+        NetInfo,
+        ConnectedSocketInfo,
         NetProtocol,
         NetworkBinding,
         TcpKeepalive,

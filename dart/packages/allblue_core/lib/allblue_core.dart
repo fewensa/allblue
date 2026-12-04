@@ -8,6 +8,7 @@ export 'src/device.dart';
 export 'src/endpoint.dart';
 export 'src/exception.dart';
 export 'src/net.dart';
+export 'src/net_info.dart';
 export 'src/options.dart';
 export 'src/platform/custom_loopback_stub.dart'
     if (dart.library.ffi) 'src/native/custom_loopback.dart'

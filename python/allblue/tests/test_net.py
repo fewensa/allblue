@@ -132,3 +132,26 @@ def test_udp_packet_includes_reply_endpoint():
             timer.cancel()
         assert (packet.data, packet.kind) == (REPLY, ab.PacketKind.DATA)
         assert (packet.remote_ip, packet.remote_port, packet.source) == (HOST, port, f"{HOST}:{port}")
+
+
+def test_connected_tcp_snapshot_sync_and_async():
+    def verify(ch, conn):
+        info = ch.net_info()
+        assert (info.local_ip, info.local_port) == conn.getpeername()
+        assert (info.remote_ip, info.remote_port) == conn.getsockname()
+
+    with peer(False) as (sock, port), ab.open(endpoint(False, port)) as ch:
+        conn, _ = sock.accept()
+        with conn:
+            verify(ch, conn)
+
+    async def run():
+        with peer(False) as (sock, port):
+            async with await ab.open_async(endpoint(False, port)) as ch:
+                conn, _ = sock.accept()
+                with conn:
+                    verify(ch, conn)
+
+    asyncio.run(run())
+    with peer(True) as (_, port), ab.open(endpoint(True, port)) as ch:
+        assert ch.net_info() is None
