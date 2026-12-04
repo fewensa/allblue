@@ -18,6 +18,15 @@ int main() {
     auto invalid = ALLBlue::open_nothrow(SerialEndpoint("", 0).data_bits(9));
     assert(!invalid.ok() && invalid.error().status == Status::InvalidArg && !invalid.error().message.empty());
 
+    loopback_driver external{};
+    {
+        auto opened = ALLBlue::open_nothrow(CustomEndpoint(external_table(&external, ALLBLUE_DRIVER_STREAM)));
+        assert(opened.ok());
+        auto report = opened.value().write_report_nothrow({0x41});
+        assert(report.ok() && report.value().confirmed_bytes == 1);
+        assert(opened.value().read_exact_nothrow(1, 2s).value() == std::vector<uint8_t>{0x41});
+    }
+    assert(external.detached == 1 && external.closed == 0 && external.destroyed == 1);
     loopback_driver driver{};
     auto opened = ALLBlue::open_nothrow(CustomEndpoint(loopback_table(&driver)));
     assert(opened.ok());

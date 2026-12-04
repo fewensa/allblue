@@ -57,9 +57,11 @@ pub unsafe extern "C" fn allblue_channel_write(
     })
 }
 fn custom_batch(channel: &allblue_core::Channel) -> Option<allblue_core::CallbackBatch> {
-    channel
-        .driver_as::<crate::custom::Driver>()
-        .map(|_| allblue_core::CallbackBatch::begin())
+    (channel.driver_as::<crate::custom::Driver>().is_some()
+        || channel
+            .driver_as::<crate::custom::external::Driver>()
+            .is_some())
+    .then(allblue_core::CallbackBatch::begin)
 }
 /// Writes the confirmed prefix length to out_written on success and failure.
 #[no_mangle]
@@ -101,43 +103,134 @@ pub unsafe extern "C" fn allblue_channel_write_report_v2(
     out: *mut allblue_write_report_t,
 ) -> allblue_status_t {
     status(|| {
-        // SAFETY: caller supplies a readable size prefix and storage of that size,
-        // disjoint from the borrowed input. The callback and context stay live
-        // until this synchronous call returns.
+        // SAFETY: the live channel and disjoint buffers are borrowed for this call.
         unsafe {
-            let size = size_of::<allblue_write_report_t>() as u32;
-            if out.is_null() || out.cast::<u32>().read() < size {
-                return Err(invalid("Write report output is too small"));
-            }
-            let channel = &handle(ch)?.core;
-            let bytes = input(data, len)?;
-            let mode = mode(write_mode)?;
-            let _batch = custom_batch(channel);
-            let ctx = Context(user_data);
-            let notify = || {
-                if let Some(cb) = submitted {
-                    cb(ctx.ptr());
-                }
-            };
-            let report = channel.write_report_with(bytes, mode, Some(&notify));
-            let code = status(|| report.error.map_or(Ok(()), Err));
-            output(
+            execute_write(
+                || Ok(handle(ch)?.core.prepare_write()),
+                data,
+                len,
+                write_mode,
+                submitted,
+                user_data,
                 out,
-                allblue_write_report_t {
-                    struct_size: size,
-                    outcome: report.outcome as i32,
-                    confirmation: report.confirmation as i32,
-                    status: code,
-                    confirmed_bytes: report.confirmed_bytes,
-                    submitted_unknown_bytes: report.submitted_unknown_bytes.unwrap_or(usize::MAX),
-                    unsubmitted_bytes: report.unsubmitted_bytes,
-                    observes_submission: report.observes_submission.into(),
-                },
             )
         }
     })
 }
 
+pub struct PreparedWriteHandle(std::sync::Mutex<Option<allblue_core::PreparedWrite>>);
+
+/// Admit a write synchronously before scheduling it on a worker. The caller owns
+/// the ticket until allblue_prepared_write_free and may discard it without execution.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_prepare_write(
+    ch: *const allblue_channel_t,
+    out: *mut *mut allblue_prepared_write_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller supplies a live channel and a writable handle slot.
+        unsafe {
+            output(out, std::ptr::null_mut())?;
+            let ticket = handle(ch)?.core.prepare_write();
+            output(
+                out,
+                Box::into_raw(Box::new(PreparedWriteHandle(std::sync::Mutex::new(Some(
+                    ticket,
+                ))))),
+            )
+        }
+    })
+}
+
+/// Execute the admitted write once. The result layout and callback contract match
+/// allblue_channel_write_report_v2. Free the ticket after execution.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_prepared_write_report(
+    prepared: *const allblue_prepared_write_t,
+    data: *const u8,
+    len: usize,
+    write_mode: i32,
+    submitted: allblue_write_submitted_fn,
+    user_data: *mut std::ffi::c_void,
+    out: *mut allblue_write_report_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller holds the ticket and keeps the buffers and callback valid through return.
+        unsafe {
+            execute_write(
+                || {
+                    handle(prepared)?
+                        .0
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .take()
+                        .ok_or_else(|| invalid("Write ticket already executed"))
+                },
+                data,
+                len,
+                write_mode,
+                submitted,
+                user_data,
+                out,
+            )
+        }
+    })
+}
+
+unsafe fn execute_write(
+    admit: impl FnOnce() -> Result<allblue_core::PreparedWrite>,
+    data: *const u8,
+    len: usize,
+    write_mode: i32,
+    submitted: allblue_write_submitted_fn,
+    user_data: *mut std::ffi::c_void,
+    out: *mut allblue_write_report_t,
+) -> Result<()> {
+    // SAFETY: caller supplies a readable size prefix and disjoint writable
+    // storage. Callback and context stay live until the write returns.
+    unsafe {
+        let size = size_of::<allblue_write_report_t>() as u32;
+        if out.is_null() || out.cast::<u32>().read() < size {
+            return Err(invalid("Write report output is too small"));
+        }
+        let bytes = input(data, len)?;
+        let mode = mode(write_mode)?;
+        let prepared = admit()?;
+        let _batch = custom_batch(prepared.channel());
+        let ctx = Context(user_data);
+        let notify = || {
+            if let Some(cb) = submitted {
+                cb(ctx.ptr());
+            }
+        };
+        let report = prepared.execute(bytes, mode, Some(&notify));
+        let code = status(|| report.error.map_or(Ok(()), Err));
+        output(
+            out,
+            allblue_write_report_t {
+                struct_size: size,
+                outcome: report.outcome as i32,
+                confirmation: report.confirmation as i32,
+                status: code,
+                confirmed_bytes: report.confirmed_bytes,
+                submitted_unknown_bytes: report.submitted_unknown_bytes.unwrap_or(usize::MAX),
+                unsubmitted_bytes: report.unsubmitted_bytes,
+                observes_submission: report.observes_submission.into(),
+            },
+        )
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn allblue_prepared_write_free(ticket: *mut allblue_prepared_write_t) {
+    if !ticket.is_null() {
+        guard((), || {
+            // SAFETY: caller transfers the unique allocation after all uses end.
+            drop(unsafe { Box::from_raw(ticket) });
+            Ok(())
+        });
+    }
+}
 #[no_mangle]
 pub unsafe extern "C" fn allblue_channel_cancel_writes(
     ch: *mut allblue_channel_t,
@@ -299,9 +392,13 @@ pub unsafe extern "C" fn allblue_ble_read_characteristic(
                     .driver_as::<allblue_ble::BleChannelDriver>()
                     .ok_or_else(|| Error::new(ErrorCode::Unsupported, "Expected BLE channel"))?;
                 let dest = buffer(buf, cap)?;
-                let value = driver.read_characteristic(
-                    uuid(service_uuid)?,
+                let value = driver.read_value(
                     uuid(characteristic_uuid)?,
+                    if service_uuid.is_null() {
+                        None
+                    } else {
+                        Some(uuid(service_uuid)?)
+                    },
                     Duration::from_millis(timeout_ms.into()),
                 )?;
                 output(out_read, value.len())?;

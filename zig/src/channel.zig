@@ -3,6 +3,7 @@ const c = @import("c.zig").abi;
 const errors = @import("error.zig");
 const Error = errors.Error;
 const types = @import("types.zig");
+const reports = @import("write_report.zig");
 const subscriptions = @import("watch.zig");
 const CustomFlowConfig = @import("flow.zig").CustomFlowConfig;
 
@@ -68,6 +69,18 @@ pub const Channel = struct {
         const raw = try self.borrow();
         defer self.lock.unlockShared();
         try errors.check(c.allblue_channel_write(raw, bytes.ptr, bytes.len, @intFromEnum(mode)));
+    }
+
+    pub fn writeReport(self: *Channel, bytes: []const u8, options: reports.WriteReportOptions) Error!reports.WriteReport {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        return reports.write(raw, bytes, options);
+    }
+
+    pub fn cancelWrites(self: *Channel) Error!void {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        try errors.check(c.allblue_channel_cancel_writes(raw));
     }
 
     pub fn writeCharacteristic(self: *Channel, bytes: []const u8, uuid: ?[:0]const u8, with_response: ?bool, mode: types.WriteMode) Error!void {

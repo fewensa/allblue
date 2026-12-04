@@ -35,6 +35,9 @@ fn custom_endpoint_owns_uuids_and_drains_its_parser() -> Result<()> {
         preferred_mtu: 185,
         ivt_fallback_on_credit_timeout: 1,
         write_stall_timeout_ms: 20,
+        profile_candidates: std::ptr::null(),
+        profile_candidate_count: 0,
+        inter_chunk_delay_ms: 0,
         service_selection_order: 0,
     };
     for profile in [0, 1000] {

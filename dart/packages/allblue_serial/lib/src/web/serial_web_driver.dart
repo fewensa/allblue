@@ -89,29 +89,8 @@ final class SerialWebDriver implements ALLBlueRuntime {
     if (transport != Transport.all && transport != Transport.serial) {
       return const Stream<ALLBlueDevice>.empty();
     }
-    final controller = StreamController<ALLBlueDevice>();
-    StreamSubscription<ALLBlueDevice>? sub;
-    controller.onListen = () {
-      sub = host.watchConnections().listen(
-        (ALLBlueDevice dev) {
-          if (filter == null || filter(dev)) {
-            if (!controller.isClosed) {
-              controller.add(dev);
-            }
-          }
-        },
-        onError: controller.addError,
-        onDone: () => unawaited(controller.close()),
-      );
-    };
-    controller.onCancel = () async {
-      await sub?.cancel();
-      sub = null;
-      if (!controller.isClosed) {
-        await controller.close();
-      }
-    };
-    return controller.stream;
+    final devices = host.watchConnections();
+    return filter == null ? devices : devices.where(filter);
   }
 }
 

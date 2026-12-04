@@ -255,3 +255,24 @@ test "disconnect observer reads the first driver cause through close" {
     try t.expectEqual(sdk.DisconnectKind.device_removed, observer.reason.?.kind);
     try t.expectEqual(observer.reason, try channel.disconnectReason());
 }
+
+test "discovery watch follows a network probe through stop" {
+    const watch = try sdk.ALLBlue.watchDiscoveryState(.net);
+    defer watch.deinit();
+    try t.expectEqual(@as(?bool, false), try watch.next(false));
+    try t.expectEqual(@as(?bool, null), try watch.next(false));
+    const callback = struct {
+        fn receive(_: *u8, _: sdk.ALLBlueDevice) void {}
+    };
+    var ctx: u8 = 0;
+    var scan = try sdk.ALLBlue.discoverNet(t.allocator, .{
+        .udp_probes = &.{.{ .target = .{ .unicast = "127.0.0.1" }, .port = 9, .payload = "test" }},
+    }, &ctx, callback.receive);
+    defer scan.cancel();
+    try t.expect(try sdk.ALLBlue.isDiscovering(.net));
+    try t.expectEqual(@as(?bool, true), try watch.next(false));
+    scan.cancel();
+    try t.expectEqual(@as(?bool, false), try watch.next(false));
+    watch.stop();
+    try t.expectEqual(@as(?bool, null), try watch.next(true));
+}

@@ -71,6 +71,7 @@ fn parameterized_discovery() -> Result<(), Box<dyn std::error::Error>> {
     session.stop();
     Ok(())
 }
+#[cfg(not(target_os = "ios"))]
 fn name(value: &str) -> Vec<u8> {
     let mut b = Vec::new();
     for label in value.split('.') {
@@ -80,6 +81,7 @@ fn name(value: &str) -> Vec<u8> {
     b.push(0);
     b
 }
+#[cfg(not(target_os = "ios"))]
 fn record(buf: &mut Vec<u8>, name: &[u8], kind: u16, body: &[u8]) {
     buf.extend(name);
     buf.extend(kind.to_be_bytes());
@@ -88,6 +90,7 @@ fn record(buf: &mut Vec<u8>, name: &[u8], kind: u16, body: &[u8]) {
     buf.extend((body.len() as u16).to_be_bytes());
     buf.extend(body);
 }
+#[cfg(not(target_os = "ios"))]
 #[test]
 fn dns_sd_resolves_compressed_ptr_srv_txt_address() -> Result<(), Box<dyn std::error::Error>> {
     let peer = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -187,5 +190,20 @@ fn shared_response_port_preserves_multi_datagram_responses(
         }
         session.stop();
     }
+    Ok(())
+}
+
+#[cfg(target_os = "ios")]
+#[test]
+fn system_bonjour_owns_its_resolver_destination() -> Result<(), Box<dyn std::error::Error>> {
+    let (tx, _) = mpsc::channel();
+    let mut cfg = NetDiscoveryConfig::default();
+    cfg.mdns_service_types.push("_printer._tcp".into());
+    cfg.mdns_destination = Some("127.0.0.1:5353".parse()?);
+    let error = NetDiscoveryProvider::start(cfg, Arc::new(Sink(tx))).err();
+    assert_eq!(
+        error.map(|e| e.code()),
+        Some(allblue_core::ErrorCode::Unsupported)
+    );
     Ok(())
 }

@@ -97,6 +97,14 @@ object ALLBlue {
         }
     }
 
+    suspend fun isDiscovering(transport: Transport = Transport.ALL): Boolean =
+        withContext(ioDispatcher) { io.allblue.java.ALLBlue.isDiscovering(transport) }
+
+    fun watchDiscoveryState(transport: Transport = Transport.ALL): Flow<Boolean> = callbackFlow {
+        val sub = io.allblue.java.ALLBlue.watchDiscoveryState(transport, { trySend(it) }, { close(it) })
+        awaitClose { sub.close() }
+    }.buffer(Channel.UNLIMITED)
+
     fun discover(options: io.allblue.core.ClassicDiscoveryOptions): Flow<ALLBlueDevice> = callbackFlow {
         val sub = io.allblue.java.ALLBlue.discover(options, { trySend(it) }, { close() }, { close(it) })
         awaitClose { sub.close() }

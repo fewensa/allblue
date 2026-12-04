@@ -131,6 +131,19 @@ impl BleConnection for Connection {
         self.session.central.rssi()?;
         self.session.state.wait(None, |p| p.rssi.take())
     }
+    fn observed_limits(&self) -> (Option<usize>, Option<usize>) {
+        (
+            None,
+            self.session
+                .central
+                .mtu()
+                .ok()
+                .and_then(|n| n.checked_sub(3)),
+        )
+    }
+    fn supports_mtu_updates(&self) -> bool {
+        false
+    }
     fn negotiated_mtu(&self) -> usize {
         let mtu = self.session.central.mtu().unwrap_or(23);
         self.mtu.store(mtu, Ordering::Release);

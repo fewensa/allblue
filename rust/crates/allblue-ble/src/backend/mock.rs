@@ -267,6 +267,12 @@ impl BleConnection for MockConnection {
         Ok(())
     }
 
+    fn observed_limits(&self) -> (Option<usize>, Option<usize>) {
+        (Some(self.negotiated_mtu()), None)
+    }
+    fn supports_mtu_updates(&self) -> bool {
+        true
+    }
     fn negotiated_mtu(&self) -> usize {
         lock(&self.state).att_mtu
     }

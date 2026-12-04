@@ -386,13 +386,10 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
       listener = onConnect.toJS;
       serial.addEventListener('connect', listener!);
     };
-    controller.onCancel = () async {
+    controller.onCancel = () {
       if (listener != null) {
         serial.removeEventListener('connect', listener!);
         listener = null;
-      }
-      if (!controller.isClosed) {
-        await controller.close();
       }
     };
     return controller.stream;

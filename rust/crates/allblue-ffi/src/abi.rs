@@ -66,6 +66,24 @@ pub struct allblue_ble_open_opts_t {
     pub ivt_fallback_on_credit_timeout: u8,
     pub write_stall_timeout_ms: u32,
     pub service_selection_order: usize,
+    pub profile_candidates: *const allblue_ble_profile_candidate_t,
+    pub profile_candidate_count: usize,
+    pub inter_chunk_delay_ms: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_ble_uuid_match_t {
+    pub kind: i32,
+    pub value: *const c_char,
+}
+
+#[repr(C)]
+pub struct allblue_ble_profile_candidate_t {
+    pub service: allblue_ble_uuid_match_t,
+    pub write: allblue_ble_uuid_match_t,
+    pub notify: allblue_ble_uuid_match_t,
+    pub flow: allblue_ble_uuid_match_t,
 }
 
 #[repr(C)]
@@ -136,6 +154,50 @@ pub struct allblue_custom_driver_vtable_t {
     pub destroy: Option<extern "C" fn(*mut c_void)>,
 }
 
+/// The context and its two callbacks are borrowed during one write_packet call.
+#[repr(C)]
+pub struct allblue_custom_write_t {
+    pub struct_size: u32,
+    pub context: *mut c_void,
+    pub is_cancelled: Option<extern "C" fn(*mut c_void) -> u8>,
+    pub submitted: Option<extern "C" fn(*mut c_void)>,
+}
+
+pub type allblue_custom_packet_write_fn = extern "C" fn(
+    *mut c_void,
+    *const u8,
+    usize,
+    *const allblue_custom_write_t,
+    *mut usize,
+    *mut u8,
+) -> allblue_status_t;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_custom_driver_v2_t {
+    pub struct_size: u32,
+    pub driver_ctx: *mut c_void,
+    pub framing: i32,
+    pub confirmation: i32,
+    pub observes_submission: u8,
+    pub attach: Option<extern "C" fn(*mut c_void, *mut allblue_custom_sink_t) -> allblue_status_t>,
+    pub detach: Option<extern "C" fn(*mut c_void, *mut allblue_custom_sink_t)>,
+    pub max_packet_size: Option<extern "C" fn(*mut c_void) -> usize>,
+    pub is_write_ready: Option<extern "C" fn(*mut c_void) -> u8>,
+    pub write_packet: Option<
+        extern "C" fn(
+            *mut c_void,
+            *const u8,
+            usize,
+            *const allblue_custom_write_t,
+            *mut usize,
+            *mut u8,
+        ) -> allblue_status_t,
+    >,
+    pub close: Option<extern "C" fn(*mut c_void) -> allblue_status_t>,
+    pub destroy: Option<extern "C" fn(*mut c_void)>,
+}
+
 #[repr(C)]
 pub struct allblue_device_t {
     pub struct_size: u32,
@@ -159,6 +221,8 @@ pub struct allblue_device_t {
 
 pub type allblue_packet_watcher_t =
     Option<extern "C" fn(*const u8, usize, *const c_char, *const c_char, *mut c_void)>;
+
+pub type allblue_prepared_write_t = crate::channel::PreparedWriteHandle;
 
 pub type allblue_channel_t = crate::channel::ChannelHandle;
 
@@ -188,12 +252,37 @@ v1_layout!(allblue_ble_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_classic_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_usb_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_serial_open_opts_t, ring_capacity, usize);
+v1_layout!(
+    allblue_custom_driver_v2_t,
+    destroy,
+    Option<extern "C" fn(*mut c_void)>
+);
 v1_layout!(allblue_custom_flow_t, user_data, *mut c_void);
 v1_layout!(
     allblue_custom_driver_vtable_t,
     destroy,
     Option<extern "C" fn(*mut c_void)>
 );
+
+pub type allblue_ble_observer_t = crate::ble_capability::Observer;
+
+#[repr(C)]
+pub struct allblue_ble_mtu_t {
+    pub att_mtu: u32,
+    pub max_write_payload: u32,
+    pub peer_limit: u32,
+    pub effective_payload: u32,
+}
+
+#[repr(C)]
+pub struct allblue_ble_profile_info_t {
+    pub service_uuid: [c_char; 37],
+    pub write_uuid: [c_char; 37],
+    pub notify_uuid: [c_char; 37],
+    pub flow_uuid: [c_char; 37],
+    pub write_with_response: i32,
+    pub write_mode: i32,
+}
 
 #[repr(C)]
 pub struct allblue_ble_metadata_t {

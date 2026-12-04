@@ -19,6 +19,7 @@ pub struct ChannelConfig {
     pub ivt_initial_credits: u32,
     pub ivt_initial_mtu: Option<usize>,
     pub custom_flow: Option<CustomFlowConfig>,
+    pub inter_chunk_delay: Duration,
     pub write_stall_timeout: Option<Duration>,
 }
 
@@ -40,6 +41,7 @@ impl Default for ChannelConfig {
             ivt_initial_credits: 0,
             ivt_initial_mtu: None,
             custom_flow: None,
+            inter_chunk_delay: Duration::ZERO,
             write_stall_timeout: None,
         }
     }
@@ -355,6 +357,11 @@ impl ChannelShared {
                     .with_bytes_written(written));
             }
             data = &data[n..];
+            if !self.config.inter_chunk_delay.is_zero() {
+                self.flow
+                    .wait_between_chunks(self.config.inter_chunk_delay, control, cancellation)
+                    .map_err(|e| e.with_bytes_written(written))?;
+            }
         }
     }
 }
@@ -530,6 +537,13 @@ impl Channel {
 
     pub fn state(&self) -> ConnectionState {
         self.shared().state.load()
+    }
+
+    pub fn write_limits(&self) -> (Option<usize>, Option<usize>) {
+        (
+            self.shared().flow.ivt_peer_limit(),
+            self.shared().config.override_chunk_size,
+        )
     }
 
     pub fn max_packet_size(&self) -> usize {

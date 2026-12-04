@@ -64,7 +64,8 @@ export async function sdk(mode) {
     async channel(ringCapacity, code, maxPacketSize, fallback) {
       const writeMode = modes[code];
       const peer = new WebPeer({ maxPacketSize, writeMode, errorFromStatus });
-      const endpoint = { transport: "ble", deviceId: "contract", profile: "ivt-ff00",
+      peer.writeTiming = { writeStallTimeoutMs: 500 };
+      const endpoint = { ...peer.writeTiming, transport: "ble", deviceId: "contract", profile: "ivt-ff00",
         writeMode, ringCapacity, overrideChunkSize: maxPacketSize };
       if (name === "miniapp") {
         const host = peer.miniAppHost({ flow: !fallback && code !== 0 });

@@ -39,7 +39,7 @@ impl Characteristic {
     pub const NOTIFY: u8 = 0x10;
     pub const INDICATE: u8 = 0x20;
 
-    fn notifiable(&self) -> bool {
+    pub(crate) fn notifiable(&self) -> bool {
         self.properties & (Self::NOTIFY | Self::INDICATE) != 0
     }
 
@@ -190,6 +190,11 @@ pub fn resolve_gatt_profile(
                     )
                 })
         }
+        BleProfile::Auto if !endpoint.profile_candidates.is_empty() => crate::candidates::resolve(
+            &endpoint.profile_candidates,
+            services,
+            endpoint.write_property,
+        )?,
         BleProfile::Auto
             if endpoint.service_selection_order
                 == crate::BleServiceSelectionOrder::DeclarationOrder =>
