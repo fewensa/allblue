@@ -7,6 +7,11 @@ export interface OpenOptions extends AccessOptions { retry?: OpenRetry }
 
 const maxTimerMs = 0x7fffffff;
 
+function hostClock(): (() => number) | undefined {
+  const performance = (globalThis as { performance?: Performance }).performance;
+  return performance?.now.bind(performance);
+}
+
 function wait(ms: number, signal: AbortSignal): Promise<void> {
   throwIfAborted(signal);
   return new Promise((resolve, reject) => {
@@ -23,7 +28,7 @@ export async function openWithRetry<T, C extends { close(): Promise<void> }>(
   prepare: (signal?: AbortSignal) => Promise<T>,
   attempt: (target: T, signal?: AbortSignal, remainingMs?: number) => Promise<C>,
   transient: (error: unknown) => boolean,
-  now = () => performance.now(),
+  now: (() => number) | undefined = hostClock(),
 ): Promise<C> {
   const { retry, signal } = options;
   throwIfAborted(signal);
@@ -40,21 +45,25 @@ export async function openWithRetry<T, C extends { close(): Promise<void> }>(
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 1) {
     throw new InvalidArgumentError("Open retry requires positive attempts and timeout, and a nonnegative delay");
   }
-  const deadline = now() + timeoutMs;
+  const deadline = now ? now() + timeoutMs : undefined;
+  let timerBudget = timeoutMs;
   const controller = new AbortController();
   const timeout = () => controller.abort(new TimeoutError("Open deadline expired"));
   const cancel = () => controller.abort(signal?.reason ?? new CancelledError());
   let timer: ReturnType<typeof setTimeout>;
   function remaining() {
-    const ms = Math.ceil(deadline - now());
+    const ms = now && deadline !== undefined ? Math.ceil(deadline - now()) : timerBudget;
     if (ms <= 0) timeout();
     throwIfAborted(controller.signal);
     return ms;
   }
   function arm() {
-    const ms = deadline - now();
+    const ms = now && deadline !== undefined ? deadline - now() : timerBudget;
     if (ms <= 0) timeout();
-    else timer = setTimeout(arm, Math.min(maxTimerMs, Math.ceil(ms)));
+    else {
+      const part = Math.min(maxTimerMs, Math.ceil(ms));
+      timer = setTimeout(() => { timerBudget -= part; arm(); }, part);
+    }
   }
   arm();
   signal?.addEventListener("abort", cancel, { once: true });
@@ -72,9 +81,12 @@ export async function openWithRetry<T, C extends { close(): Promise<void> }>(
         remaining();
         if (count === maxAttempts || !transient(error)) throw error;
       }
-      const next = now() + delayMs;
-      while (now() < next) {
-        await wait(Math.min(maxTimerMs, remaining(), Math.ceil(next - now())), scope);
+      const next = now ? now() + delayMs : undefined;
+      let delay = delayMs;
+      while (delay > 0) {
+        const part = Math.min(maxTimerMs, remaining(), delay);
+        await wait(part, scope);
+        delay = next !== undefined && now ? Math.ceil(next - now()) : delay - part;
       }
     }
   } finally {

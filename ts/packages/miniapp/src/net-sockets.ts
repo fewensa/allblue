@@ -1,7 +1,9 @@
 import { InvalidArgumentError, IoError, UnsupportedError, type NetInfo, type AccessOptions } from "@allbluex/core";
-import { DeviceUnavailableError, netError } from "./host-call.js";
+import { DeviceUnavailableError, netError, SocketRefusedError, SocketTimedOutError } from "./host-call.js";
+import { connectFailure } from "./connect-errors.js";
 import { address } from "./net-channel.js";
 import { HotspotSocket, validateWifi } from "./hotspot-socket.js";
+import type { HotspotOpen } from "./hotspot-lease.js";
 import { MiniAppWifiHotspot } from "./hotspot.js";
 import type { MiniAppConfig } from "./host.js";
 import type { MiniAppNetApi, MiniAppWifiApi, TcpSocket, UdpSocket, SocketMessage } from "./net-host.js";
@@ -37,7 +39,7 @@ export class MiniAppTcpDriver extends HotspotSocket {
     super(tcp, ep.ringCapacity, 65536, false, ep.customFlow);
   }
   static async open(api: MiniAppNetApi & MiniAppWifiApi, ep: TcpEndpoint,
-    options: AccessOptions & Pick<MiniAppConfig, "platform"> = {}) {
+    options: AccessOptions & { hotspotOpen?: HotspotOpen } & Pick<MiniAppConfig, "platform"> = {}) {
     let { signal } = options;
     const { platform } = options;
     validateWifi(ep.wifi, ep.bind, ep.bindWifi);
@@ -49,6 +51,7 @@ export class MiniAppTcpDriver extends HotspotSocket {
     try { socket = api.createTCPSocket(); } catch (error) { throw netError(error); }
     let channel: MiniAppTcpDriver | undefined;
     let attached: Awaited<ReturnType<MiniAppTcpDriver["associate"]>> | undefined;
+    let connecting = false;
     try {
       channel = new MiniAppTcpDriver(socket, ep);
       channel.listen();
@@ -66,19 +69,25 @@ export class MiniAppTcpDriver extends HotspotSocket {
         const system = platform ?? api.getDeviceInfo?.().platform ?? api.getSystemInfoSync?.().platform;
         if (system?.toLowerCase() !== "ios") await channel.bind(api, ep, deadline, signal);
       }
+      connecting = true;
       await channel.handshake(
         ready => socket.onConnect(ready), ready => socket.offConnect?.(ready),
         () => socket.connect({ address: ep.host, port: ep.port, ...(bindWifi !== undefined && { bindWifi }) }),
         deadline, signal,
       );
-      if (attached) await attached.session.verify();
+      connecting = false;
+      if (attached) await channel.whileOpen(attached.session.verify);
       channel.connected();
       return channel;
     } catch (error) {
       if (channel) await channel.close().catch(() => {});
       else socket.close();
-      if (signal?.aborted) throw error;
-      throw netError(error);
+      if (options.signal?.aborted || ep.wifi?.signal?.aborted) throw error;
+      const failure = netError(error);
+      if (connecting && (failure instanceof SocketRefusedError || failure instanceof SocketTimedOutError)) {
+        throw connectFailure(failure);
+      }
+      throw failure;
     } finally { attached?.dispose(); }
   }
   private async bind(api: MiniAppWifiApi, ep: TcpEndpoint, deadline: number, signal?: AbortSignal) {
@@ -114,7 +123,7 @@ export class MiniAppUdpDriver extends HotspotSocket {
   private constructor(private udp: UdpSocket, private ep: UdpEndpoint, limit: number) {
     super(udp, ep.ringCapacity, limit, true, ep.customFlow);
   }
-  static async open(api: MiniAppNetApi & MiniAppWifiApi, ep: UdpEndpoint, options: AccessOptions = {}) {
+  static async open(api: MiniAppNetApi & MiniAppWifiApi, ep: UdpEndpoint, options: AccessOptions & { hotspotOpen?: HotspotOpen } = {}) {
     validateWifi(ep.wifi, ep.bind);
     check(options.signal);
     address(ep.remoteHost, ep.remotePort);
@@ -133,7 +142,7 @@ export class MiniAppUdpDriver extends HotspotSocket {
         await channel.bindSelected(socket, attached.session.info.bssid, deadline, attached.signal);
       }
       bindUdp(socket, ep.localPort, ep.broadcast);
-      if (attached) await attached.session.verify();
+      if (attached) await channel.whileOpen(attached.session.verify);
       channel.connected();
       return channel;
     } catch (error) {

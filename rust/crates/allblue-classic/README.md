@@ -233,3 +233,33 @@ fn insecure_vendor_endpoint(addr: &str) -> Result<ClassicEndpoint, uuid::Error> 
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### MFi accessory setup
+
+Declare the app's protocols in `UISupportedExternalAccessoryProtocols`. Subscribe
+before reading the connected snapshot so attachments and removals during selection
+are queued. Each notification includes the connection ID and advertised protocols.
+On iOS call the picker off the main thread while the app runs its UI loop. The
+default deadline is 60 seconds. A timeout ends the caller's wait; iOS retains
+control of the system picker until the user finishes.
+
+```rust,ignore
+let changes = classic::watch_accessories()?;
+classic::show_accessory_picker()?;
+let devices = ALLBlue::devices(Transport::Classic, None)?;
+let selected = devices.iter().find(|d| d.id == selected_id).ok_or_else(Error::disconnected)?;
+let mut endpoint = ClassicEndpoint::new(&selected.id);
+endpoint.mfi_protocol = Some(declared_protocol.to_owned());
+let channel = ALLBlue::open(endpoint)?;
+channel.close()?;
+changes.stop();
+```
+
+A successful picker also covers an already connected accessory. Refresh the
+snapshot and use the exact ID chosen by the app. Cancellation returns
+`Cancelled`, an unsuccessful search returns `NotFound`, and absent protocol
+declarations return `Permission`. Native macOS can observe attachments and
+open MFi protocols. Apple's picker availability lists iOS and Mac Catalyst.
+Other native hosts return `Unsupported` for ExternalAccessory operations.
+[Picker availability](https://developer.apple.com/documentation/externalaccessory/eaaccessorymanager/showbluetoothaccessorypicker(withnamefilter:completion:))
+· [Notifications](https://developer.apple.com/documentation/externalaccessory/eaaccessorymanager/registerforlocalnotifications())

@@ -22,6 +22,13 @@ pub trait UsbTransportBackend: Send + Sync {
     ) -> Result<Arc<dyn UsbConnection>>;
 }
 
+pub(crate) fn device_removed(sink: &dyn InboundSink, error: Error) {
+    sink.disconnect(
+        allblue_core::DisconnectReason::new(allblue_core::DisconnectKind::DeviceRemoved)
+            .with_error(error),
+    );
+}
+
 pub trait UsbConnection: Send + Sync {
     /// Largest single bulk transfer accepted by this backend.
     fn max_packet_size(&self) -> usize;
@@ -373,7 +380,9 @@ pub(crate) mod printer_stream {
                         let err = transfer_error(e);
                         if !self.closed.swap(true, Ordering::AcqRel) {
                             let _ = self.cancel.cancel();
-                            if err.code() == ErrorCode::Disconnected {
+                            if err.os_error() == Some(ERROR_DEVICE_NOT_CONNECTED as i32) {
+                                super::device_removed(sink, err);
+                            } else if err.code() == ErrorCode::Disconnected {
                                 sink.notify_state_changed(ConnectionState::Disconnected);
                             } else {
                                 sink.report_error(err);

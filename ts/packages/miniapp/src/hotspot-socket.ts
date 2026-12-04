@@ -1,5 +1,5 @@
 import { InvalidArgumentError, UnsupportedError, type AccessOptions, type WifiHotspotConfig } from "@allbluex/core";
-import { acquireHotspot } from "./hotspot-lease.js";
+import { acquireHotspot, type HotspotOpen } from "./hotspot-lease.js";
 import { NetChannel } from "./net-channel.js";
 import type { MiniAppWifiApi, WifiSocketBinding } from "./net-host.js";
 import { bounded, check } from "./wait.js";
@@ -12,7 +12,7 @@ export function validateWifi(wifi: WifiHotspotConfig | undefined, bind: unknown,
 
 export abstract class HotspotSocket extends NetChannel {
   private releasing?: Promise<void>;
-  protected async associate(api: MiniAppWifiApi, config: WifiHotspotConfig, options: AccessOptions, deadline: number) {
+  protected async associate(api: MiniAppWifiApi, config: WifiHotspotConfig, options: AccessOptions & { hotspotOpen?: HotspotOpen }, deadline: number) {
     const controller = new AbortController();
     const signals = [options.signal, config.signal].filter((s): s is AbortSignal => s !== undefined);
     const cancel = () => controller.abort(signals.find(s => s.aborted)?.reason);
@@ -21,9 +21,11 @@ export abstract class HotspotSocket extends NetChannel {
       else signal.addEventListener("abort", cancel, { once: true });
     }
     const dispose = () => { for (const s of signals) s.removeEventListener("abort", cancel); };
-    this.onTerminal(() => controller.abort());
+    let acquiring = true;
+    this.onTerminal(() => { if (acquiring) controller.abort(); });
     try {
-      const session = await acquireHotspot(api, config, !!options.interactive, () => this.networkLost(), controller.signal, deadline);
+      const session = await acquireHotspot(api, config, !!options.interactive, () => this.networkLost(), controller.signal, deadline, options.hotspotOpen);
+      acquiring = false;
       this.onTerminal(() => {
         this.releasing = session.close();
         void this.releasing.catch(() => {});

@@ -15,7 +15,14 @@ struct BleDetail {
     std::vector<std::string> service_uuids;
 };
 struct ClassicDetail { int16_t rssi; bool paired; std::vector<std::string> service_uuids; };
-struct UsbDetail { uint16_t vid, pid; int32_t interface_number; std::optional<std::string> serial_number; };
+using UsbInterfaceDescriptor = allblue_usb_interface_t;
+struct UsbDetail {
+    uint16_t vid, pid;
+    int32_t interface_number;
+    std::optional<std::string> serial_number;
+    std::optional<std::string> device_name{};
+    std::vector<UsbInterfaceDescriptor> interfaces{};
+};
 struct SerialDetail { std::string path; uint16_t vid, pid; std::optional<std::string> serial_number; };
 
 struct ALLBlueDevice {
@@ -56,9 +63,18 @@ inline ALLBlueDevice device_from_native(const allblue_device_t& raw) {
     std::vector<std::string> services;
     for (size_t i = 0; i < raw.service_uuids_len; ++i) services.emplace_back(raw.service_uuids[i]);
     switch (d.transport) {
-    case Transport::Usb:
-        d.detail = UsbDetail{raw.vid, raw.pid, raw.interface_number, optional_string(raw.serial_number)};
+    case Transport::Usb: {
+        UsbDetail usb{raw.vid, raw.pid, raw.interface_number, optional_string(raw.serial_number)};
+        usb.device_name = optional_string(raw.path);
+        if (usb.device_name) {
+            const allblue_usb_interface_t* items = nullptr;
+            size_t count = 0;
+            if (allblue_device_usb_interfaces(&raw, &items, &count) == ALLBLUE_OK && count)
+                usb.interfaces.assign(items, items + count);
+        }
+        d.detail = std::move(usb);
         break;
+    }
     case Transport::Serial:
         d.detail = SerialDetail{raw.path ? raw.path : raw.id, raw.vid, raw.pid, optional_string(raw.serial_number)};
         break;

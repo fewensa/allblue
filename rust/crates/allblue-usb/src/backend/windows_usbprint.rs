@@ -47,6 +47,7 @@ fn resolve_identity(
             pid,
             interface_number,
             serial_number,
+            ..Default::default()
         },
     ))
 }

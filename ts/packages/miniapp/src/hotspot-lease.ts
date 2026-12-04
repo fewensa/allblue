@@ -89,8 +89,24 @@ class Association {
   }
 }
 
+/** Holds the prepared association across socket attempts, including the retry delay. */
+export class HotspotOpen {
+  private release?: () => Promise<void>;
+  private closed = false;
+  retain(owner: Association) {
+    if (this.closed || this.release) return;
+    const pending = () => {};
+    owner.users.add(pending);
+    this.release = () => owner.release(pending);
+  }
+  async close() {
+    this.closed = true;
+    await this.release?.();
+  }
+}
+
 export async function acquireHotspot(api: MiniAppWifiApi, cfg: WifiHotspotConfig, interactive: boolean,
-  notify: () => void, signal: AbortSignal, deadline: number) {
+  notify: () => void, signal: AbortSignal, deadline: number, pending?: HotspotOpen) {
   const ssid = exact(cfg);
   deadline = Math.min(deadline, Date.now() + size(cfg.timeoutMs ?? 30000));
   check(signal, deadline);
@@ -111,6 +127,7 @@ export async function acquireHotspot(api: MiniAppWifiApi, cfg: WifiHotspotConfig
   const close = () => owner.release(notify);
   try {
     const info = await bounded(() => owner.verify(), signal, deadline);
+    pending?.retain(owner);
     return { info, verify: () => bounded(() => owner.verify(), signal, deadline), close };
   } catch (error) {
     void close().catch(() => {});

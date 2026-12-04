@@ -45,8 +45,13 @@ test "TCP channel exchanges a byte stream on an ephemeral port" {
     var ch = try sdk.open(.{ .tcp = .{ .host = host, .port = peer.port, .bind = .{ .local_ip = host } } });
     defer ch.close();
     try readable(peer.socket.handle);
-    const conn = std.net.Stream{ .handle = try posix.accept(peer.socket.handle, null, null, 0) };
+    var addr: std.net.Address = undefined;
+    var len: posix.socklen_t = @sizeOf(std.net.Address);
+    const conn = std.net.Stream{ .handle = try posix.accept(peer.socket.handle, &addr.any, &len, 0) };
     defer conn.close();
+    const info = try ch.netInfo();
+    try t.expect(info.local.?.eql(addr));
+    try t.expect(info.remote.?.eql(try std.net.Address.parseIp4(host, peer.port)));
     try ch.write(query, .default);
     var buf: [query.len]u8 = undefined;
     var n: usize = 0;

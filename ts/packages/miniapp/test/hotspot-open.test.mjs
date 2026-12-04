@@ -136,3 +136,19 @@ test("iOS requires advertised support for the connect option", async () => {
   assert.equal(f.tcp.at(-1).options.bindWifi, true);
   await socket.close();
 });
+
+test("TCP retry keeps the original join and releases each refused socket", async () => {
+  const f = radio();
+  const make = f.api.createTCPSocket;
+  f.api.createTCPSocket = () => {
+    const socket = make();
+    if (f.tcp.length === 1) socket.connect = () => queueMicrotask(() => socket.emit("Error", { errno: 111 }));
+    return socket;
+  };
+  const channel = await f.sdk.open(tcp, { interactive: true, retry: { maxAttempts: 2, delayMs: 1, timeoutMs: 1000 } });
+  assert.equal(f.tcp.length, 2);
+  assert.equal(f.tcp[0].closes, 1);
+  assert.deepEqual(f.calls, ["start", "join"]);
+  await channel.close();
+  assert.deepEqual(f.calls, ["start", "join", "stop"]);
+});
