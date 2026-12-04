@@ -219,6 +219,7 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(discover_net);
         OPTIONAL(net_interfaces);
         OPTIONAL(net_accept_udp);
+        OPTIONAL(discover_net_with_access);
         OPTIONAL(channel_watch_packet_details);
         OPTIONAL(channel_terminal_error);
         OPTIONAL(channel_write_report_v2);

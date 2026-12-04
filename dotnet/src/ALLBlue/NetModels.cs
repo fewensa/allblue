@@ -31,6 +31,7 @@ public sealed record NetDiscoveryOptions
     public IReadOnlyList<(string Host, ushort Port)> TcpCandidates { get; init; } = [];
     public bool DeduplicateResponses { get; init; } = true;
     public bool StopUdpOnFirstMatch { get; init; }
+    public bool Interactive { get; init; }
     public Func<ALLBlueDevice, bool>? Filter { get; init; }
     public string? MdnsDestination { get; init; }
 }
