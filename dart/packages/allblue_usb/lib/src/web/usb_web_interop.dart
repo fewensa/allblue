@@ -369,13 +369,10 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
       listener = onConnect.toJS;
       usb.addEventListener('connect', listener!);
     };
-    controller.onCancel = () async {
+    controller.onCancel = () {
       if (listener != null) {
         usb.removeEventListener('connect', listener!);
         listener = null;
-      }
-      if (!controller.isClosed) {
-        await controller.close();
       }
     };
     return controller.stream;

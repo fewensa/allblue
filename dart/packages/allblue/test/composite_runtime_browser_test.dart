@@ -103,6 +103,44 @@ void main() {
         emitsError(unsupported));
   });
 
+  test('WebUSB installs a single browser listener and removes it after last cancellation', () async {
+    final previous = _descriptor(_navigator, 'usb');
+    final usb = JSObject();
+    int starts = 0, stops = 0;
+    usb['addEventListener'] = ((JSString type, JSFunction callback) { starts++; }).toJS;
+    usb['removeEventListener'] = ((JSString type, JSFunction callback) { stops++; }).toJS;
+    _define(_navigator, 'usb', {'configurable': true, 'value': usb}.jsify() as JSObject);
+    addTearDown(() {
+      if (previous == null) {
+        _navigator.delete('usb'.toJS);
+      } else {
+        _define(_navigator, 'usb', previous);
+      }
+      ALLBlueWeb.configure();
+    });
+    ALLBlueWeb.configure();
+    final state = StreamIterator(ALLBlue.watchDiscoveryState(transport: Transport.usb));
+    addTearDown(state.cancel);
+    expect(await state.moveNext(), isTrue);
+    expect(state.current, isFalse);
+    expect(starts, 0);
+    final first = ALLBlue.discover(transport: Transport.usb).listen((_) {});
+    addTearDown(first.cancel);
+    expect(await state.moveNext(), isTrue);
+    expect(state.current, isTrue);
+    final second = ALLBlue.discover(transport: Transport.usb).listen((_) {});
+    addTearDown(second.cancel);
+    await Future<void>.delayed(Duration.zero);
+    await first.cancel();
+    expect(starts, 1);
+    expect(stops, 0);
+    expect(await ALLBlue.isDiscovering(Transport.usb), isTrue);
+    await second.cancel();
+    expect(await state.moveNext(), isTrue);
+    expect(state.current, isFalse);
+    expect(stops, 1);
+  });
+
   test('real WASM routes each endpoint and merges snapshots and live streams',
       () async {
     final response =

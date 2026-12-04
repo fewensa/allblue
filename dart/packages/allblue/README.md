@@ -209,6 +209,11 @@ try {
 ```
 
 
+On Web, USB and serial discovery share one browser connection listener per
+transport. Silent Web Bluetooth enumeration reads the granted-device list and
+leaves discovery idle. An explicit selector with no browser backend reports
+`ALLBlueUnsupportedException`. The aggregate selector observes installed backends.
+
 ### Unified `ALLBlueChannel` (11 Members)
 
 | Member | Signature | Track / Role |
