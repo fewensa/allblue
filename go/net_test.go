@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"runtime"
 	"strconv"
 	"testing"
 	"time"
@@ -199,5 +200,108 @@ func TestNetUdpProbe(t *testing.T) {
 	ep, err := d.ToEndpoint()
 	if err != nil || ep != (cfg.UdpEndpoint{RemoteHost: host, RemotePort: port, Bind: d.Net.Bind}) || string(d.Net.RawProbeResponse) != "r\x00!" {
 		t.Fatal(d, ep, err)
+	}
+}
+
+func TestNetBoundFallbacks(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	links, err := cfg.Interfaces(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected cfg.NetworkBinding
+	for _, row := range links {
+		if row.Bind.LocalIP == host && row.Kind == cfg.InterfaceLoopback && row.PrefixLen <= 32 {
+			selected = row.Bind
+			break
+		}
+	}
+	if selected.InterfaceIndex == 0 {
+		t.Fatal("missing loopback address")
+	}
+	first, firstPort := udpPeer(t)
+	second, secondPort := udpPeer(t)
+	late, latePort := udpPeer(t)
+	opts := cfg.NetDiscoveryOptions{Bind: selected, StopUDPOnFirstMatch: true,
+		Filter: func(n cfg.NetDetail) bool { return string(n.RawProbeResponse) == "valid" }}
+	for i, port := range []uint16{firstPort, secondPort, latePort} {
+		opts.UdpProbes = append(opts.UdpProbes, cfg.UdpProbeSpec{
+			Target: cfg.HostSweep, Host: "127.0.0.1/32", Port: port, Payload: []byte("query"),
+			IntervalMS: 100, StartAfterMS: []uint32{0, 100, 800}[i], MaxHosts: 1})
+	}
+	devices, err := cfg.Discover(ctx, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b [32]byte
+	for i, peer := range []*net.UDPConn{first, second} {
+		n, from, err := peer.ReadFromUDP(b[:])
+		if err != nil || string(b[:n]) != "query" {
+			t.Fatal(n, err)
+		}
+		if _, err := peer.WriteToUDP([]byte([]string{"wrong", "valid"}[i]), from); err != nil {
+			t.Fatal(err)
+		}
+	}
+	device, ok := <-devices
+	if !ok || device.Net == nil || device.Net.Port != secondPort {
+		t.Fatal(device, ok)
+	}
+	if _, ok := <-devices; ok || ctx.Err() != nil {
+		t.Fatal("discovery did not complete after acceptance", ctx.Err())
+	}
+	late.SetReadDeadline(time.Now().Add(900 * time.Millisecond))
+	if _, _, err := late.ReadFromUDP(b[:]); err == nil || !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatal("late fallback", err)
+	}
+}
+
+func TestNetAsyncDiscoveryError(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux rejects UDP sends to port zero")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	failures := make(chan error, 1)
+	stream, err := cfg.Discover(ctx, cfg.NetDiscoveryOptions{
+		Bind: cfg.NetworkBinding{LocalIP: host}, OnError: func(err error) { failures <- err },
+		UdpProbes: []cfg.UdpProbeSpec{{Target: cfg.Unicast, Host: host, Port: 0, Payload: []byte("q"), IntervalMS: 1000}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-failures:
+		if !errors.Is(err, ab.ErrInvalidArg) {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if _, ok := <-stream; ok || ctx.Err() != nil {
+		t.Fatal("stream did not complete")
+	}
+}
+
+func TestNetProcessLease(t *testing.T) {
+	ctx := context.Background()
+	cfgWifi := cfg.WifiHotspotConfig{SSID: "Station"}
+	selected := cfg.NetworkBinding{NetworkHandle: 42}
+	_, err := cfg.AcquireProcessNetwork(ctx, cfg.ProcessNetworkTarget{Binding: &selected, Wifi: &cfgWifi})
+	if !errors.Is(err, ab.ErrInvalidArg) {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "android" {
+		for _, target := range []cfg.ProcessNetworkTarget{{Binding: &selected}, {Wifi: &cfgWifi, Interactive: true}} {
+			if lease, err := cfg.AcquireProcessNetwork(ctx, target); lease != nil || !errors.Is(err, ab.ErrUnsupported) {
+				t.Fatal(lease, err)
+			}
+		}
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := cfg.AcquireProcessNetwork(cancelled, cfg.ProcessNetworkTarget{Wifi: &cfgWifi}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
 	}
 }

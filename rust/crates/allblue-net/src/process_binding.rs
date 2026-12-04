@@ -45,7 +45,7 @@ impl ProcessNetworkBinding {
             let info = association.info();
             let id = match info.binding.android_network_handle {
                 Some(handle) => android::acquire(handle)?,
-                None => android::acquire_wifi_link(info)?,
+                None => android::acquire_borrowed(association.framework_session()?)?,
             };
             let mut lease = Self::from_token(id);
             let token = lease.token.clone();
@@ -123,10 +123,7 @@ pub(crate) mod android {
                 &[
                     (c"acquireHandle", c"(J)I"),
                     (c"releaseHandle", c"(I)I"),
-                    (
-                        c"acquireWifiLink",
-                        c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I",
-                    ),
+                    (c"acquireBorrowed", c"(I)I"),
                     (c"abandonHandle", c"(I)V"),
                 ],
             )
@@ -164,26 +161,12 @@ pub(crate) mod android {
         result(reply)
     }
 
-    pub(super) fn acquire_wifi_link(info: &crate::WifiHotspotInfo) -> Result<i32> {
-        let interface = info
-            .binding
-            .interface_name
-            .as_deref()
-            .ok_or_else(Error::disconnected)?;
+    pub(super) fn acquire_borrowed(id: i32) -> Result<i32> {
         let env = PROCESS
             .attach()
             .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
-        let string = |s: &str| {
-            env.string_arg(s)
-                .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))
-        };
-        let args = [
-            string(&info.ssid)?,
-            string(interface)?,
-            string(&info.local_ip.to_string())?,
-        ];
-        // SAFETY: registered acquireWifiLink borrows three live Java strings and returns an int.
-        let reply = unsafe { env.invoke(2, &args, Return::Int) }
+        // SAFETY: acquireBorrowed takes the ID of the still-owned hotspot session.
+        let reply = unsafe { env.invoke(2, &[jvalue { i: id }], Return::Int) }
             .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
         result(reply)
     }

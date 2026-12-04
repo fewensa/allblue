@@ -22,6 +22,11 @@ internal static unsafe partial class Native
     internal static partial int Report(SafeChannelHandle channel, byte* bytes, nuint length, WriteMode mode,
         delegate* unmanaged[Cdecl]<nint, void> submitted, nint context, ref ReportInfo report);
 
+    [LibraryImport("allblue", EntryPoint = "allblue_ble_prepared_write_report", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int BlePreparedReport(PreparedWrite ticket, string? uuid, int response, WriteMode mode,
+        byte* bytes, nuint length, delegate* unmanaged[Cdecl]<nint, void> submitted, nint context, ref ReportInfo report);
+
     [LibraryImport("allblue", EntryPoint = "allblue_channel_cancel_writes")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int CancelWrites(SafeChannelHandle channel);
@@ -43,7 +48,7 @@ internal static unsafe class ReportInterop
         catch (Exception ex) { submission.Error = ex; }
     }
 
-    internal static WriteReport Write(SafeChannelHandle channel, ReadOnlySpan<byte> bytes, Action? callback, WriteMode mode, PreparedWrite? ticket = null)
+    internal static WriteReport Write(SafeChannelHandle channel, ReadOnlySpan<byte> bytes, Action? callback, WriteMode mode, PreparedWrite? ticket = null, BleWriteTarget? target = null)
     {
         var state = callback == null ? null : new Submission(callback);
         GCHandle pin = state == null ? default : GCHandle.Alloc(state);
@@ -53,9 +58,18 @@ internal static unsafe class ReportInterop
             fixed (byte* data = bytes)
             {
                 delegate* unmanaged[Cdecl]<nint, void> submitted = state == null ? null : &Submitted;
-                int status = ticket == null
-                    ? Native.Report(channel, data, (nuint)bytes.Length, mode, submitted, GCHandle.ToIntPtr(pin), ref report)
-                    : Native.PreparedReport(ticket, data, (nuint)bytes.Length, mode, submitted, GCHandle.ToIntPtr(pin), ref report);
+                nint ctx = GCHandle.ToIntPtr(pin);
+                nuint len = (nuint)bytes.Length;
+                int status;
+                if (target is { } ble)
+                {
+                    if (ble.CharacteristicUuid?.Contains('\0') == true)
+                        throw new ArgumentException("Embedded NUL in characteristic UUID.", nameof(target));
+                    int response = ble.WithResponse switch { true => 1, false => 0, null => -1 };
+                    status = Native.BlePreparedReport(ticket!, ble.CharacteristicUuid, response, mode, data, len, submitted, ctx, ref report);
+                }
+                else if (ticket != null) status = Native.PreparedReport(ticket, data, len, mode, submitted, ctx, ref report);
+                else status = Native.Report(channel, data, len, mode, submitted, ctx, ref report);
                 Errors.Check(status);
             }
             return new(report.Outcome, report.Confirmation, report.Confirmed,

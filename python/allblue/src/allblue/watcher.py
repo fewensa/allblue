@@ -18,6 +18,7 @@ class _Inbox(Generic[T]):
         self.condition = Condition()
         self.items: deque[T] = deque(maxlen=256)
         self.closed = False
+        self.error: BaseException | None = None
         self.waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = set()
 
     def _wake(self) -> None:
@@ -33,8 +34,11 @@ class _Inbox(Generic[T]):
                 self.items.append(value)
                 self._wake()
 
-    def complete(self) -> None:
+    def complete(self, error: BaseException | None = None) -> None:
         with self.condition:
+            if self.closed:
+                return
+            self.error = error
             self.closed = True
             self._wake()
 
@@ -42,6 +46,7 @@ class _Inbox(Generic[T]):
         with self.condition:
             self.closed = True
             self.items.clear()
+            self.error = None
             self._wake()
 
 
@@ -90,6 +95,9 @@ class _Subscription(Generic[T]):
             with box.condition:
                 box.condition.wait_for(lambda: box.closed or bool(box.items))
                 if box.closed and not box.items:
+                    if box.error is not None:
+                        error, box.error = box.error, None
+                        raise error
                     raise StopIteration
                 value = box.items.popleft()
             if self._predicate is None or self._predicate(value):
@@ -104,6 +112,9 @@ class _Subscription(Generic[T]):
         while True:
             with box.condition:
                 if box.closed and not box.items:
+                    if box.error is not None:
+                        error, box.error = box.error, None
+                        raise error
                     raise StopAsyncIteration
                 if box.items:
                     value = box.items.popleft()

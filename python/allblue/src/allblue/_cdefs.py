@@ -449,6 +449,12 @@ void allblue_prepared_write_free(allblue_prepared_write_t *);
 allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *);
 allblue_status_t allblue_channel_disconnect_reason(const allblue_channel_t *, int32_t *);
 allblue_status_t allblue_channel_disconnect_diagnostic(const allblue_channel_t *);
+struct allblue_accessory_watcher;
+allblue_status_t allblue_classic_show_accessory_picker(uint32_t timeout_ms);
+allblue_status_t allblue_classic_watch_accessories(struct allblue_accessory_watcher **out);
+allblue_status_t allblue_classic_accessory_next(const struct allblue_accessory_watcher *, uint8_t wait, uint8_t *attached, allblue_device_t **device);
+void allblue_classic_accessory_stop(const struct allblue_accessory_watcher *);
+void allblue_classic_accessory_free(struct allblue_accessory_watcher *);
 """)
 
 ffi.cdef("""

@@ -29,7 +29,14 @@ int main(int argc, char** argv) try {
         if (mode == WriteMode::IvtFf03) {
             if (auto* ble = std::get_if<BleEndpoint>(&ep)) ble->profile(BleProfile::IvtFf00);
         }
-        auto ch = ALLBlue::open(ep);
+        auto prepared = ALLBlue::request_access(AccessRequest::open(ep));
+        if (prepared.status != AccessStatus::Ready && prepared.status != AccessStatus::RequiresOperation) {
+            std::cerr << "Access status " << static_cast<int>(prepared.status) << '\n';
+            return 1;
+        }
+        OpenOptions options;
+        options.interactive = prepared.status == AccessStatus::RequiresOperation;
+        auto ch = options.interactive ? ALLBlue::open(ep, options) : ALLBlue::open(prepared.endpoint(), options);
         if (mode == WriteMode::CustomFlow) {
             ch.set_custom_flow({4, 16, [](const uint8_t* p, size_t n) {
                 return FlowDecision{n ? p[0] : 0, std::nullopt};

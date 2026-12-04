@@ -30,6 +30,22 @@ class NetworkBinding:
     network_handle: int = 0
 
 
+class InterfaceKind(IntEnum):
+    UNKNOWN = 0
+    WIFI = 1
+    ETHERNET = 2
+    CELLULAR = 3
+    LOOPBACK = 4
+    TUNNEL = 5
+
+
+@dataclass(frozen=True)
+class NetInterface:
+    bind: NetworkBinding
+    prefix_len: int
+    kind: InterfaceKind
+
+
 @dataclass(frozen=True)
 class TcpKeepalive:
     idle_seconds: int = 0
@@ -82,6 +98,8 @@ class UdpProbeTarget(IntEnum):
     GLOBAL_BROADCAST = 1
     MULTICAST = 2
     UNICAST = 3
+    DIRECTED_BROADCAST = 4
+    HOST_SWEEP = 5
 
 
 @dataclass(frozen=True)
@@ -93,6 +111,8 @@ class UdpProbeSpec:
     interval: float = 1.0
     response_port: int = 0
     local_port: int | None = None
+    start_after: float = 0
+    max_hosts: int = 0
 
 
 @dataclass(frozen=True)
@@ -103,6 +123,7 @@ class NetDiscoveryOptions:
     tcp_candidates: tuple[tuple[str, int], ...] = ()
     mdns_destination: str | None = None
     deduplicate_responses: bool = True
+    stop_udp_on_first_match: bool = False
 
 
 class WifiBand(IntEnum):

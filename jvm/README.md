@@ -32,6 +32,24 @@ HID report I/O uses the standalone companion. Android hotspot association requir
 
 ---
 
+## Classic accessory changes on macOS
+
+Register the observer before reading the initial `ALLBlue.devices(Transport.CLASSIC)` snapshot. Use the connection ID and one of the accessory's advertised, app-declared protocol strings when opening the channel.
+
+```java
+try (ALLBlueClassic.AccessoryWatcher changes = ALLBlueClassic.watchAccessories()) {
+    ALLBlueClassic.AccessoryEvent event = changes.next(true);
+    if (event != null && event.attached) {
+        try (ALLBlueChannel channel = ALLBlue.open(ClassicEndpoint.builder(event.device.id())
+                .mfiProtocol(declaredProtocol).build())) {
+            channel.write(payload);
+        }
+    }
+}
+```
+
+Kotlin exposes `io.allblue.kotlin.ALLBlueClassic.watchAccessories()` as a cold Flow. Cancelling collection unregisters the observer. The system Bluetooth accessory picker requires iOS and returns `Unsupported` on desktop and Android. Android and other non-Apple hosts also return `Unsupported` for ExternalAccessory observation.
+
 ## Caller-owned connections
 
 Implement `CustomDriver` around an existing connection. In `attach`, subscribe to incoming bytes and forward each stream fragment or complete datagram to `sink.receive(packet)`. In `detach`, unsubscribe that sink and wake pending operations. Use `Framing.DATAGRAM` for UDP. In `writePacket`, return the confirmed length, poll `write.isCancelled()` during waits, and call `write.submitted()` at backend submission when the driver advertises that observation.

@@ -52,6 +52,8 @@ typedef struct allblue_hid_watcher allblue_hid_watcher;
 
 typedef struct allblue_hid_discovery_state_watcher_t allblue_hid_discovery_state_watcher_t;
 
+typedef struct allblue_hid_open_control_t allblue_hid_open_control_t;
+
 typedef int32_t allblue_hid_status_t;
 
 typedef struct allblue_hid_input_sink allblue_hid_input_sink_t;
@@ -99,6 +101,13 @@ typedef struct allblue_hid_discoverer allblue_hid_discoverer_t;
 typedef void (*allblue_hid_doorbell_fn)(void*);
 
 typedef struct allblue_hid_discover_watcher allblue_hid_discover_watcher_t;
+
+typedef struct allblue_hid_open_retry_t {
+  uint32_t struct_size;
+  uint32_t max_attempts;
+  uint32_t delay_ms;
+  uint32_t timeout_ms;
+} allblue_hid_open_retry_t;
 
 typedef struct allblue_hid_prepared_write allblue_hid_prepared_write_t;
 
@@ -277,6 +286,43 @@ allblue_hid_status_t allblue_hid_devices(allblue_hid_filter_fn filter,
  * Release the original list and its exact count once. NULL is accepted.
  */
 void allblue_hid_devices_free(struct allblue_hid_info_t *p, size_t count);
+
+/**
+ * Start the deadline before access or device selection. Null retry selects one attempt.
+ */
+allblue_hid_status_t allblue_hid_open_control_new(const struct allblue_hid_open_retry_t *retry,
+                                                  struct allblue_hid_open_control_t **out);
+
+/**
+ * Remaining milliseconds rounded up, UINT32_MAX for unbounded, zero on error.
+ */
+allblue_hid_status_t allblue_hid_open_control_remaining(const struct allblue_hid_open_control_t *control,
+                                                        uint32_t *ms);
+
+/**
+ * Wake a concurrent open or retry delay.
+ */
+void allblue_hid_open_control_cancel(const struct allblue_hid_open_control_t *control);
+
+/**
+ * Free once all concurrent calls using this handle have returned.
+ */
+void allblue_hid_open_control_free(struct allblue_hid_open_control_t *control);
+
+/**
+ * Select one exact ID or path under the control's budget.
+ */
+allblue_hid_status_t allblue_hid_open_with_control(const char *key,
+                                                   const struct allblue_hid_open_control_t *control,
+                                                   allblue_hid_device_t **out);
+
+/**
+ * Duplicate an already granted Android USB descriptor before starting the bounded open.
+ */
+allblue_hid_status_t allblue_hid_open_android_fd_with_control(int32_t fd,
+                                                              uint8_t interface_number,
+                                                              const struct allblue_hid_open_control_t *control,
+                                                              allblue_hid_device_t **out);
 
 /**
  * Admit one output report at API entry. The ticket pins its device and can be

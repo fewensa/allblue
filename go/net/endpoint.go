@@ -5,10 +5,14 @@ import (
 	"context"
 
 	"github.com/fewensa/allblue/go"
+	"github.com/fewensa/allblue/go/internal/ffi"
+	"github.com/fewensa/allblue/go/internal/model"
 )
 
 type NetProtocol = allblue.NetProtocol
 type NetworkBinding = allblue.NetworkBinding
+type NetInterface = model.NetInterface
+type InterfaceKind = model.InterfaceKind
 type TcpKeepalive = allblue.TcpKeepalive
 type TcpEndpoint = allblue.TcpEndpoint
 type UdpEndpoint = allblue.UdpEndpoint
@@ -31,6 +35,14 @@ type WifiHotspot = allblue.WifiHotspot
 type WifiHotspotSession = allblue.WifiHotspotSession
 
 const (
+	InterfaceUnknown        = model.InterfaceUnknown
+	InterfaceWifi           = model.InterfaceWifi
+	InterfaceEthernet       = model.InterfaceEthernet
+	InterfaceCellular       = model.InterfaceCellular
+	InterfaceLoopback       = model.InterfaceLoopback
+	InterfaceTunnel         = model.InterfaceTunnel
+	DirectedBroadcast       = model.DirectedBroadcast
+	HostSweep               = model.HostSweep
 	BandUnknown             = allblue.BandUnknown
 	Band2GHz                = allblue.Band2GHz
 	Band5GHz                = allblue.Band5GHz
@@ -58,6 +70,15 @@ func OpenTCP(ctx context.Context, endpoint TcpEndpoint) (*allblue.Channel, error
 func OpenUDP(ctx context.Context, endpoint UdpEndpoint) (*allblue.Channel, error) {
 	return allblue.Open(ctx, endpoint)
 }
+
+// Interfaces returns one row per active IPv4 address, including loopback.
+func Interfaces(ctx context.Context) ([]NetInterface, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return ffi.NetInterfaces()
+}
+
 func Discover(ctx context.Context, options NetDiscoveryOptions) (<-chan allblue.ALLBlueDevice, error) {
 	return allblue.DiscoverNet(ctx, options)
 }

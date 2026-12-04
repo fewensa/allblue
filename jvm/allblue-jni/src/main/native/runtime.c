@@ -184,7 +184,12 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(open_custom_v2);
         OPTIONAL(custom_sink_disconnect);
         OPTIONAL(device_usb_interfaces);
-        OPTIONAL(usb_watch_hotplug);
+        OPTIONAL(classic_show_accessory_picker);
+    OPTIONAL(classic_watch_accessories);
+    OPTIONAL(classic_accessory_next);
+    OPTIONAL(classic_accessory_stop);
+    OPTIONAL(classic_accessory_free);
+    OPTIONAL(usb_watch_hotplug);
         OPTIONAL(usb_hotplug_next);
         OPTIONAL(usb_hotplug_close);
         OPTIONAL(open_with_options);

@@ -1,8 +1,37 @@
 part of 'ble_wasm_channel.dart';
 
+abstract interface class BleWebTargetedWriter {
+  Future<FrameWriteDriver> selectWriteTarget(
+      String? characteristicUuid, bool? withResponse);
+}
+
 extension _BleWasmWriter on BleWasmChannel {
+  Future<WriteReport> _targetReport(Uint8List data, String? uuid,
+      bool? response, WriteMode mode, void Function()? submitted) {
+    if (uuid == null && response == null) {
+      return writeReport(data, mode: mode, onSubmitted: submitted);
+    }
+    final driver = gatt;
+    if (driver is! BleWebTargetedWriter) {
+      throw const ALLBlueUnsupportedException(
+          'Driver cannot select another GATT write target');
+    }
+    return _writes.run(data, (bytes, p) async {
+      _requireOpen();
+      final target = await (driver as BleWebTargetedWriter)
+          .selectWriteTarget(uuid, response);
+      p.check();
+      p.confirmation = target.confirmation;
+      await _writeSerialized(bytes, mode, p, target: target);
+    },
+        confirmation: WriteConfirmation.driverAccepted,
+        observesSubmission: true,
+        onSubmitted: submitted);
+  }
+
   Future<void> _writeSerialized(
-      Uint8List data, WriteMode mode, WriteProgress progress) async {
+      Uint8List data, WriteMode mode, WriteProgress progress,
+      {FrameWriteDriver? target}) async {
     _requireOpen();
     var offset = 0;
     var effectiveMode = mode == WriteMode.defaultMode ? writeMode : mode;
@@ -62,7 +91,8 @@ extension _BleWasmWriter on BleWasmChannel {
           final slice =
               Uint8List.fromList(Uint8List.sublistView(data, start, end));
           try {
-            await progress.sendFrame(slice, trackedDriver, _driver.sendFrame);
+            await progress.sendFrame(
+                slice, target ?? trackedDriver, _driver.sendFrame);
           } on Object {
             if (!_closed && _engine != 0) {
               _wasm.allblueWasmRefundWriteCredit(_engine);
@@ -90,5 +120,4 @@ extension _BleWasmWriter on BleWasmChannel {
       }
     }
   }
-
 }

@@ -378,6 +378,17 @@ fn onState(channel: *allblue.Channel, state: allblue.ConnectionState) void {
 }
 ```
 
+Set `ble_target` on a write report to select its characteristic and response
+mode. Use the resulting confirmed prefix and unsubmitted count when cancelling
+a chunked transfer.
+
+```zig
+const report = try channel.writeReport(payload, .{
+    .ble_target = .{ .characteristic_uuid = "fff6", .with_response = false },
+    .mode = .chunked,
+});
+```
+
 Use `ALLBlueBle.adapterState()` for passive readiness or
 `ALLBlueBle.watchAdapterState()` to observe it. Open an ordered profile through
 the ordinary facade and use the channel's optional BLE capability.
@@ -442,3 +453,30 @@ const watcher = try hid.ALLBlueHidDevice.watchDiscoveryState();
 defer watcher.deinit();
 const initial = (try watcher.next(true)).?;
 ```
+
+### Classic accessory preparation
+
+`ALLBlueClassic.watchAccessories()` reports ExternalAccessory attach and detach events on macOS or iOS. The package's pinned Apple archive targets macOS. On an iOS host with a matching native build, call `showAccessoryPicker` on a worker thread while the app UI loop runs. The native picker returns `error.Unsupported` on non-iOS hosts. Hosts without ExternalAccessory also return it for the watcher.
+
+```zig
+const watcher = try sdk.ALLBlueClassic.watchAccessories();
+defer watcher.deinit();
+defer watcher.stop();
+// A reader can consume watcher.next(allocator, true). Deinit each event,
+// then join the reader after stop and before freeing the watcher.
+try sdk.ALLBlueClassic.showAccessoryPicker(60_000);
+const devices = try sdk.ALLBlue.devices(allocator, .classic, null);
+defer sdk.ALLBlue.freeDevices(allocator, devices);
+for (devices) |device| {
+    if (!std.mem.eql(u8, device.id, selected_id)) continue;
+    var channel = try sdk.ALLBlue.open(.{ .classic = .{
+        .device_id = device.id,
+        .mfi_protocol = declared_protocol,
+    } });
+    defer channel.close();
+    try channel.write(payload, .default);
+    break;
+}
+```
+
+Declare the protocol in `UISupportedExternalAccessoryProtocols`. Configure a direct Classic server channel using `rfcomm_channel`.

@@ -62,6 +62,10 @@ class WifiHotspotSession:
         await asyncio.to_thread(self.close)
 
 
+def native_wifi_config(config: WifiHotspotConfig, cancel_token: WifiConnectToken | None = None) -> abi.Config:
+    return native_wifi(config, cancel_token.handle if cancel_token else None)
+
+
 class WifiHotspot:
     @staticmethod
     def scan_access_points(timeout: float = 0) -> list[WifiAccessPoint]:
@@ -87,7 +91,7 @@ class WifiHotspot:
             raise UnsupportedError("Unsupported Wi-Fi security")
         infos: list[WifiHotspotInfo] = []
         cb = abi.Associated(lambda p, _: infos.append(_info(p)))
-        opts = native_wifi(config, cancel_token.handle if cancel_token else None)
+        opts = native_wifi_config(config, cancel_token)
         out = C.c_void_p()
         lib = abi.library()
         status = lib.allblue_wifi_connect(C.byref(opts), cb, None, C.byref(out))
