@@ -1,7 +1,7 @@
 #include "common.h"
 
 static void capture_failure(HidJob *j) {
-    if (j->status != ALLBLUE_HID_OK) {
+    if (j->status != ALLBLUE_HID_OK || (j->op == HID_OP_WRITE_REPORT && j->write_report.status)) {
         const char *why = j->api.allblue_hid_last_error_message();
         snprintf(j->diagnostic, sizeof(j->diagnostic), "%s", why ? why : "Native HID operation failed");
     }
@@ -29,9 +29,8 @@ static void execute(napi_env env, void *data) {
     case HID_OP_DEVICES:
         j->status = j->api.allblue_hid_devices(NULL, NULL, &j->devices, &j->count);
         break;
-    case HID_OP_WRITE_OUTPUT:
-        j->status = j->api.allblue_hid_write_output_report(
-            dev, j->report_id, j->bytes, j->length, &j->count);
+    case HID_OP_WRITE_OUTPUT: case HID_OP_WRITE_REPORT:
+        hid_execute_output(j);
         break;
     case HID_OP_READ_INPUT:
         j->status = j->api.allblue_hid_read_input_report(
@@ -67,6 +66,7 @@ static void execute(napi_env env, void *data) {
 
 static void discard(napi_env env, HidJob *j) {
     if (j->interrupt) uv_sem_destroy(&j->ready);
+    hid_release_output(j);
     if (j->owner) {
         hid_release_device_user(j->device);
         napi_delete_reference(env, j->owner);
@@ -86,6 +86,7 @@ static void complete(napi_env env, napi_status status, void *data) {
     napi_value value = NULL;
     napi_get_undefined(env, &value);
     if (j->op == HID_OP_CLOSE && j->device) j->device->closed = true;
+    if (j->op == HID_OP_WRITE_REPORT) hid_settle_output_submission(env, j);
     if (status != napi_ok || j->status != ALLBLUE_HID_OK) {
         value = hid_js_error(env, j->status ? j->status : ALLBLUE_HID_ERR_INTERNAL, j->diagnostic);
         napi_reject_deferred(env, j->promise, value);
@@ -103,6 +104,8 @@ static void complete(napi_env env, napi_status status, void *data) {
             }
         } else if (j->op == HID_OP_WRITE_OUTPUT) {
             value = hid_int(env, (int64_t)j->count);
+        } else if (j->op == HID_OP_WRITE_REPORT) {
+            value = hid_output_report_value(env, j);
         } else if (j->op == HID_OP_READ_INPUT) {
             napi_value data_arr = hid_bytes(env, j->bytes, j->count);
             if (data_arr && napi_create_object(env, &value) == napi_ok) {
@@ -173,10 +176,18 @@ static int prepare(napi_env env, HidJob *j, napi_value *args) {
     j->device = d;
     ++d->users;
 
-    if (j->op == HID_OP_WRITE_OUTPUT || j->op == HID_OP_SEND_FEATURE) {
+    if (j->op == HID_OP_WRITE_OUTPUT || j->op == HID_OP_WRITE_REPORT || j->op == HID_OP_SEND_FEATURE) {
         if (!hid_number(env, args[2], 0, 255, &n)) return 0;
         j->report_id = (uint8_t)n;
-        return prepare_payload(env, j, args[3]);
+        napi_value payload = args[3], callback = NULL;
+        if (j->op == HID_OP_WRITE_REPORT &&
+            (napi_get_named_property(env, args[3], "data", &payload) != napi_ok ||
+            napi_get_named_property(env, args[3], "onSubmitted", &callback) != napi_ok)) {
+            hid_fail(env, "Expected HID report options");
+            return 0;
+        }
+        return prepare_payload(env, j, payload) &&
+            (j->op == HID_OP_SEND_FEATURE || hid_prepare_output(env, j, callback));
     }
     if (j->op == HID_OP_READ_INPUT) {
         if (!hid_number(env, args[2], 0, UINT32_MAX, &n)) return 0;
@@ -210,7 +221,7 @@ napi_value hid_run_job(napi_env env, napi_callback_info info) {
     void *ctx = NULL;
     int64_t op = 0;
     if (!hid_get_args(env, info, 4, args, &ctx) ||
-        !hid_number(env, args[0], HID_OP_OPEN, HID_OP_CLOSE, &op)) {
+        !hid_number(env, args[0], HID_OP_OPEN, HID_OP_WRITE_REPORT, &op)) {
         return NULL;
     }
     HidBinding *b = ctx;

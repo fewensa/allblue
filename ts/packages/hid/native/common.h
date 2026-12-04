@@ -40,8 +40,11 @@ typedef enum {
     HID_OP_CLEAR = 5,
     HID_OP_SEND_FEATURE = 6,
     HID_OP_GET_FEATURE = 7,
-    HID_OP_CLOSE = 8
+    HID_OP_CLOSE = 8,
+    HID_OP_WRITE_REPORT = 9
 } HidOperation;
+
+typedef struct HidSubmission HidSubmission;
 
 typedef struct {
     napi_async_work work;
@@ -61,6 +64,9 @@ typedef struct {
     char *path;
     uint8_t report_id;
     uint8_t out_report_id;
+    allblue_hid_prepared_write_t *write_ticket;
+    allblue_hid_write_report_t write_report;
+    HidSubmission *submission;
     uint8_t *bytes;
     size_t length;
     size_t count;
@@ -86,6 +92,12 @@ void hid_release_device_user(HidDevice *dev);
 void hid_abandon_device(HidDevice *dev);
 
 int32_t hid_open_loopback(const HidSymbols *api, allblue_hid_device_t **out_dev);
+int hid_prepare_output(napi_env env, HidJob *job, napi_value callback);
+void hid_execute_output(HidJob *job);
+void hid_settle_output_submission(napi_env env, HidJob *job);
+void hid_release_output(HidJob *job);
+napi_value hid_output_report_value(napi_env env, HidJob *job);
+napi_value hid_cancel_writes(napi_env env, napi_callback_info info);
 napi_value hid_run_job(napi_env env, napi_callback_info info);
 napi_value hid_observe(napi_env env, napi_callback_info info);
 napi_value hid_discovery_status(napi_env env, napi_callback_info info);

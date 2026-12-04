@@ -213,6 +213,10 @@ HidDevice *hid_device_arg(napi_env env, napi_value value) {
 }
 
 static bool optional_symbol(const char *name) {
+    if (strcmp(name, "allblue_hid_prepare_output_write") == 0 ||
+        strcmp(name, "allblue_hid_prepared_output_write_report") == 0 ||
+        strcmp(name, "allblue_hid_prepared_write_free") == 0 ||
+        strcmp(name, "allblue_hid_cancel_writes") == 0) return true;
     return strncmp(name, "allblue_hid_open_control_", sizeof("allblue_hid_open_control_") - 1) == 0 ||
         strcmp(name, "allblue_hid_open_with_control") == 0 ||
         strcmp(name, "allblue_hid_open_android_fd_with_control") == 0 ||
@@ -270,6 +274,7 @@ NAPI_MODULE_INIT() {
     napi_property_descriptor methods[] = {
         METHOD("load", load),
         METHOD("run", hid_run_job),
+        METHOD("cancelWrites", hid_cancel_writes),
         METHOD("openToken", hid_open_token), METHOD("cancelOpen", hid_cancel_open),
         METHOD("discoveryCurrent", hid_discovery_current), METHOD("discoveryStart", hid_discovery_start),
         METHOD("discoveryNext", hid_discovery_next), METHOD("discoveryClose", hid_discovery_close),

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { hidBusFromCode, hidErrorFromStatus, type ALLBlueHidInfo, type HidInputReport } from "./hid_types.js";
+import { hidBusFromCode, hidErrorFromStatus, type ALLBlueHidInfo, type HidInputReport, type HidWriteReport } from "./hid_types.js";
 
 export const enum HidOp {
   Open = 0,
@@ -12,6 +12,7 @@ export const enum HidOp {
   SendFeature = 6,
   GetFeature = 7,
   Close = 8,
+  WriteReport = 9,
 }
 
 export const enum HidWatchKind {
@@ -20,6 +21,7 @@ export const enum HidWatchKind {
 }
 
 export type HidHandle = object;
+type RawHidWriteReport = Omit<HidWriteReport, "outcome" | "confirmation"> & { outcome: number; confirmation: number };
 
 export interface RawHidInfo {
   readonly id: string;
@@ -44,6 +46,8 @@ export interface HidNativeBinding {
   run(op: HidOp.Loopback, handle: null, arg: null, aux: number): Promise<HidHandle>;
   run(op: HidOp.Devices, handle: null, arg: null, aux: number): Promise<RawHidInfo[]>;
   run(op: HidOp.WriteOutput, handle: HidHandle, reportId: number, payload: Uint8Array): Promise<number>;
+  run(op: HidOp.WriteReport, handle: HidHandle, reportId: number, payload: object): Promise<RawHidWriteReport>;
+  cancelWrites(handle: HidHandle): void;
   run(op: HidOp.ReadInput, handle: HidHandle, maxBytes: number, timeoutMs: number): Promise<HidInputReport>;
   run(op: HidOp.Clear | HidOp.Close, handle: HidHandle, arg: null, aux: number): Promise<void>;
   run(op: HidOp.SendFeature, handle: HidHandle, reportId: number, payload: Uint8Array): Promise<void>;

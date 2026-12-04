@@ -28,6 +28,8 @@ export type {
   HidReadOptions,
   HidSignalOptions,
   HidWatchOptions,
+  HidWriteReport,
+  HidWriteReportOptions,
 } from "./hid_types.js";
 export { ALLBlueHidDevice, openCustomHidLoopback } from "./node_hid_device.js";
 export {

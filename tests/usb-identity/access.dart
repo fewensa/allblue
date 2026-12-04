@@ -21,7 +21,31 @@ Future<void> receipt(
   }
 }
 
-Future<void> main() async {
+Future<void> borrowedDescriptor() async {
+  final fd = int.parse(Platform.environment['USB_NATIVE_FD']!);
+  final target = UsbEndpoint(
+    vid: 0x1209,
+    pid: 1,
+    deviceId: 'borrowed-fd',
+    androidFd: fd,
+  );
+  final request = AccessRequest.open(target);
+  final access = await ALLBlue.requestAccess(request);
+  expectEqual(access.status, AccessStatus.ready);
+  final prepared = access.endpoint as UsbEndpoint;
+  expectEqual(prepared.androidFd, fd);
+  for (final interactive in [false, true]) {
+    try {
+      await (await ALLBlue.open(prepared, interactive: interactive)).close();
+      throw StateError('Unexpected USB channel for /dev/null');
+    } on ALLBlueInvalidArgException {
+      expectEqual(Link('/proc/self/fd/$fd').existsSync(), true);
+    }
+  }
+}
+
+Future<void> main(List<String> args) async {
+  if (args.contains('--native-fd')) return borrowedDescriptor();
   const discovery = AccessRequest.discover(Transport.usb);
   expectEqual(
     (await ALLBlue.accessStatus(discovery)).status,

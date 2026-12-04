@@ -41,7 +41,15 @@ results and descriptor cleanup on cancellation and invalid-device open.
 Run `tests/usb-identity/run.sh dart access` to check the Dart VM facade
 against the same hosted grant fixture. It checks passive status, explicit
 preparation, a noninteractive open of the returned attachment, typed denial
-and timeout, and stale-target rejection after attach A is removed.
+and timeout, and stale-target rejection after attachment A is removed. It also
+runs the unmodified Linux shared library to verify that preparation and failed
+open preserve the caller's borrowed descriptor.
+
+Run `tests/usb-identity/run.sh cpp access` for C++17 with exceptions enabled
+and disabled. The fixture checks the same exact attachment grants, denials,
+timeouts, and stale identity. Against the unmodified Linux shared library,
+the returned endpoint keeps its duplicated descriptor alive after the caller
+closes the original and releases it after a failed open and endpoint teardown.
 
 Run `tests/usb-identity/run.sh jvm access` or `tests/usb-identity/run.sh node access`
 to check the same hosted grant through Java, Kotlin coroutines, or Node.
