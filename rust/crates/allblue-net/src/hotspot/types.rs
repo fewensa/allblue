@@ -89,6 +89,16 @@ pub struct WifiHotspotConfig {
     pub join_once: bool,
     pub timeout: Duration,
 }
+impl std::fmt::Debug for WifiHotspotConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WifiHotspotConfig")
+            .field("ssid", &self.ssid)
+            .field("security", &self.security)
+            .field("join_once", &self.join_once)
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
+}
 impl WifiHotspotConfig {
     pub fn new(ssid: SsidMatch) -> Self {
         Self {

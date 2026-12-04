@@ -10,7 +10,30 @@ impl ALLBlue {
         control: &OpenControl,
     ) -> Result<Channel> {
         control.remaining()?;
-        let (repeatable, attempt) = prepare(endpoint.into())?;
+        let endpoint = endpoint.into();
+        #[cfg(feature = "net")]
+        match endpoint {
+            Endpoint::Tcp(ep) if ep.wifi.is_some() => {
+                return crate::net::TcpChannelDriver::open_with_control(
+                    ep,
+                    Default::default(),
+                    false,
+                    control,
+                )
+                .map(Channel)
+            }
+            Endpoint::Udp(ep) if ep.wifi.is_some() => {
+                return crate::net::UdpChannelDriver::open_with_control(
+                    ep,
+                    Default::default(),
+                    false,
+                    control,
+                )
+                .map(Channel)
+            }
+            _ => {}
+        }
+        let (repeatable, attempt) = prepare(endpoint)?;
         control.run(repeatable, attempt)
     }
 
@@ -20,7 +43,22 @@ impl ALLBlue {
         control: OpenControl,
     ) -> crate::OpenFuture {
         // Retain descriptors while the caller still owns them, before scheduling.
-        let prepared = control.remaining().and_then(|_| prepare(endpoint.into()));
+        let endpoint = endpoint.into();
+        #[cfg(feature = "net")]
+        if matches!(&endpoint, Endpoint::Tcp(ep) if ep.wifi.is_some())
+            || matches!(&endpoint, Endpoint::Udp(ep) if ep.wifi.is_some())
+        {
+            let mut cancel = CancelOnDrop(Some(control.clone()));
+            return Box::pin(async move {
+                let result = crate::async_channel::open_task(move || {
+                    Self::open_prepared_with_control(endpoint, &control)
+                })
+                .await;
+                cancel.0.take();
+                result
+            });
+        }
+        let prepared = control.remaining().and_then(|_| prepare(endpoint));
         let mut cancel = CancelOnDrop(Some(control.clone()));
         Box::pin(async move {
             let result = crate::async_channel::open_task(move || {

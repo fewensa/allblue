@@ -14,7 +14,38 @@ pub struct TcpChannelDriver {
     mtu: usize,
 }
 impl TcpChannelDriver {
-    pub fn open(ep: TcpEndpoint, mut config: ChannelConfig) -> Result<Channel> {
+    pub fn open(ep: TcpEndpoint, config: ChannelConfig) -> Result<Channel> {
+        if ep.wifi.is_some() {
+            return Self::open_with_control(
+                ep,
+                config,
+                false,
+                &allblue_core::OpenControl::new(None)?,
+            );
+        }
+        Self::open_socket(ep, config, None)
+    }
+    /// Prepare Wi-Fi once under the original open deadline, then retry only socket creation.
+    pub fn open_with_control(
+        mut ep: TcpEndpoint,
+        config: ChannelConfig,
+        interactive: bool,
+        control: &allblue_core::OpenControl,
+    ) -> Result<Channel> {
+        let lease = super::prepare_hotspot(&mut ep.bind, ep.wifi.take(), interactive, control)?;
+        control.run(true, move |budget| {
+            let mut ep = ep.clone();
+            if let Some(budget) = budget {
+                ep.connect_timeout = ep.connect_timeout.min(budget);
+            }
+            Self::open_socket(ep, config.clone(), lease.clone())
+        })
+    }
+    fn open_socket(
+        ep: TcpEndpoint,
+        mut config: ChannelConfig,
+        lease: Option<std::sync::Arc<crate::HotspotLease>>,
+    ) -> Result<Channel> {
         if config.overflow_policy == allblue_core::OverflowPolicy::TransportDefault {
             config.overflow_policy = ep.overflow_policy;
         }
@@ -39,7 +70,7 @@ impl TcpChannelDriver {
                 remote: socket.peer_addr().ok().and_then(|addr| addr.as_socket()),
             };
             let mtu = 16384;
-            let io = SocketIo::start(socket, sink, false, None)?;
+            let io = SocketIo::start(socket, sink, false, None, lease)?;
             Ok(Box::new(Self { io, mtu, info }))
         })
     }
