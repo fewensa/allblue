@@ -1,11 +1,37 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Union
+from dataclasses import dataclass, field
+from typing import Literal, Union
 
 from .net_types import NetDetail, NetProtocol, TcpEndpoint, UdpEndpoint
 from .types import (BleServiceSelectionOrder, ZeroLengthInPolicy, OverflowPolicy, BleProfile, CustomFlowConfig, SerialFlowControl, SerialParity,
                     Transport, UsbBackend, WriteMode, WriteWithResponse)
+
+
+@dataclass(frozen=True)
+class BleUuidMatch:
+    kind: Literal["exact", "prefix", "pattern"]
+    value: str
+
+    @staticmethod
+    def exact(value: str) -> BleUuidMatch:
+        return BleUuidMatch("exact", value)
+
+    @staticmethod
+    def prefix(value: str) -> BleUuidMatch:
+        return BleUuidMatch("prefix", value)
+
+    @staticmethod
+    def pattern(value: str) -> BleUuidMatch:
+        return BleUuidMatch("pattern", value)
+
+
+@dataclass(frozen=True)
+class BleProfileCandidate:
+    service: BleUuidMatch
+    write: BleUuidMatch
+    notify: BleUuidMatch | None = None
+    flow: BleUuidMatch | None = None
 
 
 @dataclass(frozen=True)
@@ -23,6 +49,15 @@ class BleEndpoint:
     connect_timeout: float = 0
     ring_capacity: int = 0
     service_selection_order: BleServiceSelectionOrder = BleServiceSelectionOrder.AUTO
+    preferred_mtu: int | None = None
+    write_stall_timeout: float = 0
+    ivt_fallback_on_credit_timeout: bool = False
+    profile_candidates: tuple[BleProfileCandidate, ...] = ()
+    inter_chunk_delay: float = 0
+
+    def __post_init__(self) -> None:
+        if self.preferred_mtu is not None and not 23 <= self.preferred_mtu <= 517:
+            raise ValueError("preferred_mtu must be between 23 and 517")
 
 
 @dataclass(frozen=True)
@@ -81,12 +116,23 @@ Endpoint = Union[BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint, TcpE
 
 
 @dataclass(frozen=True)
+class BleManufacturerRecord:
+    company_id: int
+    data: bytes
+
+
+@dataclass(frozen=True)
 class BleDetail:
     rssi: int
     connectable: bool
     manufacturer_company_id: int
     manufacturer_data: bytes
     service_uuids: tuple[str, ...]
+    local_name: str | None = None
+    address: str | None = None
+    tx_power_dbm: int | None = None
+    service_data: dict[str, bytes] = field(default_factory=dict, hash=False)
+    manufacturer_records: tuple[BleManufacturerRecord, ...] = ()
 
 
 @dataclass(frozen=True)
