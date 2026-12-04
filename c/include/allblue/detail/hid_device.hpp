@@ -1,7 +1,7 @@
 #pragma once
 
 #include <allblue/allblue_hid.h>
-#include "error.hpp"
+#include "flow.hpp"
 
 namespace allblue::hid {
 struct ALLBlueHidInfo {
@@ -97,6 +97,29 @@ public:
     Result<size_t> write_output_report_nothrow(uint8_t id, const std::vector<uint8_t>& bytes) noexcept {
         return write_output_report_nothrow(id, bytes.data(), bytes.size());
     }
+    Result<WriteReport> write_output_report_tracked_nothrow(uint8_t id, const std::vector<uint8_t>& bytes,
+                                                            SubmittedCallback submitted = {}) noexcept {
+        return detail::attempt([&]() -> Result<WriteReport> {
+            detail::CallbackPin<SubmittedCallback> pin(std::move(submitted));
+            allblue_hid_prepared_write_t* ticket = nullptr;
+            auto status = allblue_hid_prepare_output_write(raw(), &ticket);
+            if (status != ALLBLUE_HID_OK) return error(status);
+            std::unique_ptr<allblue_hid_prepared_write_t, decltype(&allblue_hid_prepared_write_free)>
+                owner(ticket, allblue_hid_prepared_write_free);
+            allblue_hid_write_report_t out{};
+            out.struct_size = sizeof(out);
+            status = allblue_hid_prepared_output_write_report(ticket, id, bytes.data(), bytes.size(),
+                [](void* ctx) noexcept { detail::callback<SubmittedCallback>(ctx, [](auto& fn) { if (fn) fn(); }); },
+                pin.context(), &out);
+            if (status != ALLBLUE_HID_OK) return error(status);
+            WriteReport report{static_cast<WriteOutcome>(out.outcome), static_cast<WriteConfirmation>(out.confirmation),
+                out.confirmed_bytes, {}, out.unsubmitted_bytes, out.observes_submission != 0, {}};
+            if (out.submitted_unknown_bytes != SIZE_MAX) report.submitted_unknown_bytes = out.submitted_unknown_bytes;
+            if (out.status != ALLBLUE_HID_OK) report.error = error(out.status);
+            return report;
+        });
+    }
+    Result<void> cancel_writes_nothrow() noexcept { return checked(allblue_hid_cancel_writes(raw())); }
     Result<void> send_feature_report_nothrow(uint8_t id, const uint8_t* bytes, size_t len) noexcept {
         auto keep = handle_;
         return checked(allblue_hid_send_feature_report(raw(), id, bytes, len));
@@ -178,6 +201,10 @@ public:
     size_t write_output_report(uint8_t id, const std::vector<uint8_t>& bytes) {
         return write_output_report_nothrow(id, bytes).unwrap();
     }
+    WriteReport write_output_report_tracked(uint8_t id, const std::vector<uint8_t>& bytes, SubmittedCallback submitted = {}) {
+        return write_output_report_tracked_nothrow(id, bytes, std::move(submitted)).unwrap();
+    }
+    void cancel_writes() { cancel_writes_nothrow().unwrap(); }
     void send_feature_report(uint8_t id, const uint8_t* bytes, size_t len) {
         return send_feature_report_nothrow(id, bytes, len).unwrap();
     }

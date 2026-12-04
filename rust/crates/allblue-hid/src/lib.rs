@@ -3,6 +3,10 @@
 pub mod backend;
 mod device;
 mod info;
+mod output;
+pub use output::{
+    HidOutputCapabilities, HidOutputControl, HidPreparedWrite, HidWriteConfirmation, HidWriteReport,
+};
 mod report_queue;
 mod watcher;
 

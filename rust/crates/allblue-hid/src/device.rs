@@ -13,17 +13,31 @@ pub trait Transport: Send + Sync {
     /// Wake platform I/O already in flight when the last device handle closes.
     fn cancel(&self) {}
     fn output(&self, id: u8, data: &[u8]) -> HidResult<usize>;
+    fn output_capabilities(&self) -> crate::HidOutputCapabilities {
+        Default::default()
+    }
+    fn output_tracked(
+        &self,
+        id: u8,
+        data: &[u8],
+        op: &mut crate::HidOutputControl<'_>,
+    ) -> HidResult<usize> {
+        op.attempting()?;
+        self.output(id, data)
+    }
     fn send_feature(&self, id: u8, data: &[u8]) -> HidResult<()>;
     fn get_feature(&self, id: u8, buf: &mut [u8]) -> HidResult<usize>;
 }
 
-struct Handle {
+pub(crate) struct Handle {
+    pub(crate) writes: crate::output::OutputQueue,
     transport: Mutex<Option<Arc<dyn Transport>>>,
     reports: Arc<Reports>,
 }
 
 impl Handle {
     fn close(&self) {
+        self.writes.close();
         let transport = lock(&self.transport).take();
         self.reports.close(HidError::disconnected());
         if let Some(transport) = transport {
@@ -38,17 +52,18 @@ impl Drop for Handle {
 }
 
 #[derive(Clone)]
-pub struct ALLBlueHidDevice(Arc<Handle>);
+pub struct ALLBlueHidDevice(pub(crate) Arc<Handle>);
 
 impl ALLBlueHidDevice {
     pub(crate) fn new(reports: Arc<Reports>, transport: Arc<dyn Transport>) -> Self {
         Self(Arc::new(Handle {
+            writes: Default::default(),
             transport: Mutex::new(Some(transport)),
             reports,
         }))
     }
 
-    fn transport(&self) -> HidResult<Arc<dyn Transport>> {
+    pub(crate) fn transport(&self) -> HidResult<Arc<dyn Transport>> {
         self.0.reports.check()?;
         lock(&self.0.transport)
             .clone()
@@ -76,7 +91,10 @@ impl ALLBlueHidDevice {
     }
 
     pub fn write_output_report(&self, report_id: u8, data: &[u8]) -> HidResult<usize> {
-        self.transport()?.output(report_id, data)
+        let report = self
+            .prepare_output_write()
+            .run(report_id, data, None, false);
+        report.error.map_or(Ok(report.confirmed_bytes), Err)
     }
 
     pub fn read_input_report(
