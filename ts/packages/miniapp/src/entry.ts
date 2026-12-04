@@ -1,5 +1,6 @@
 import { InvalidArgumentError, IoError, TimeoutError, UnsupportedError, type ALLBlueChannel,
   type ALLBlueDevice as CoreDevice, type DeviceOptions as CoreOptions, type Endpoint as CoreEndpoint, type SignalOptions } from "@allbluex/core";
+import { bleState } from "./ble-state.js";
 import { MiniAppBleChannel, type MiniAppBleEndpoint } from "./channel.js";
 import { devices, discover, scan } from "./discovery.js";
 import { adapter, call, host, type MiniAppConfig } from "./host.js";
@@ -79,6 +80,7 @@ function namespace(config: () => MiniAppConfig) {
     return options?.transport === "net" ? discoverNet(api, { ...options, transport: "net" }) : discover(api, settings, options);
   }
   return {
+    ble: bleState(config),
     open: open,
     devices: async (options?: CoreOptions) => devices(host(config()), options),
     discover: find,

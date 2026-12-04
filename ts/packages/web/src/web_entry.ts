@@ -8,12 +8,14 @@ import {
   type SignalOptions,
 } from "@allbluex/core";
 import type { WebALLBlueChannel } from "./web_channel.js";
-import { listWebBleDevices, openWebBle } from "./ble_web.js";
+import { webBleState } from "./ble-state.js";
+import { advertisedDevice, listWebBleDevices, openWebBle } from "./ble_web.js";
 import { listWebSerialDevices, openWebSerial, serialPortToALLBlueDevice } from "./serial_web.js";
 import { listWebUsbDevices, openWebUsb, usbDeviceToALLBlueDevice } from "./usb_web.js";
 import {
   getWebNavigator,
   raceAbort,
+  type WebBluetoothDevice,
   type WebSerialPort,
   type WebUsbConnectionEvent,
 } from "./web_types.js";
@@ -38,6 +40,8 @@ async function collectDevices({ transport = "all", filter, signal }: DeviceOptio
 }
 
 function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = {}): ReadableStream<ALLBlueDevice> {
+  const advertisements = new AbortController();
+  const removeListeners: (() => void)[] = [];
   let closed = false;
   let onUsbConnect: ((event: WebUsbConnectionEvent) => void) | undefined;
   let onSerialConnect: ((event: Event) => void) | undefined;
@@ -48,6 +52,8 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
       return;
     }
     closed = true;
+    advertisements.abort();
+    for (const remove of removeListeners) remove();
     const nav = getWebNavigator();
     if (onUsbConnect && nav.usb?.removeEventListener) {
       nav.usb.removeEventListener("connect", onUsbConnect);
@@ -107,12 +113,21 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
       }
 
       const query: DeviceOptions = { transport };
-      if (filter !== undefined) query.filter = filter;
       if (signal !== undefined) query.signal = signal;
       void collectDevices(query).then(
         initial => {
+          if (closed) return;
           for (const device of initial) {
             emit(device);
+            const endpoint = device.toEndpoint();
+            if (endpoint.transport !== "ble") continue;
+            const source = endpoint.device as WebBluetoothDevice;
+            if (!source.watchAdvertisements) continue;
+            const update = (event: Event) => emit(advertisedDevice(source, event));
+            source.addEventListener("advertisementreceived", update);
+            removeListeners.push(() => source.removeEventListener("advertisementreceived", update));
+            // Some browsers expose this experimental method but deny observations.
+            void source.watchAdvertisements({ signal: advertisements.signal }).catch(() => {});
           }
         },
         error => {
@@ -150,7 +165,8 @@ async function openEndpoint(endpoint: Endpoint, options?: SignalOptions): Promis
   }
 }
 
-export const ALLBlue: ALLBlueNamespace<WebALLBlueChannel> = {
+export const ALLBlue: ALLBlueNamespace<WebALLBlueChannel> & { ble: typeof webBleState } = {
+  ble: webBleState,
   open: openEndpoint,
   devices: collectDevices,
   discover: discoverDevices,
