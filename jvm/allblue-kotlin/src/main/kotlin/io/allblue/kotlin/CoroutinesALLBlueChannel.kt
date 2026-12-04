@@ -4,6 +4,7 @@ import io.allblue.core.ALLBlueChannel
 import io.allblue.core.ALLBlueException
 import io.allblue.core.ALLBluePacket
 import io.allblue.core.ConnectionState
+import io.allblue.core.DisconnectReason
 import io.allblue.core.CustomFlowConfig
 import io.allblue.core.WriteMode
 import java.nio.ByteBuffer
@@ -33,6 +34,9 @@ class CoroutinesALLBlueChannel(
     /** Current connection lifecycle state. */
     val state: ConnectionState
         get() = raw.state()
+
+    val disconnectReason: DisconnectReason?
+        get() = raw.disconnectReason()
 
     /** Effective maximum single-write packet size in bytes. */
     val maxPacketSize: Int

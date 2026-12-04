@@ -13,6 +13,23 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChannelLifecycleTest {
     private static final Duration WAIT = Duration.ofSeconds(2);
 
+    @Test void localCloseRetainsReasonThroughCallbackAndCleanup() throws Exception {
+        NativeChannel ch = NativeChannel.loopback();
+        BlockingQueue<DisconnectReason> reasons = new LinkedBlockingQueue<>();
+        try (WatchSubscription watch = ch.watchState(state -> {
+            if (state == ConnectionState.DISCONNECTED) reasons.add(ch.disconnectReason());
+        })) {
+            assertNull(ch.disconnectReason());
+            ch.close();
+            ch.close();
+            assertEquals(DisconnectReason.Kind.LOCAL_CLOSE, reasons.remove().kind());
+            assertTrue(reasons.isEmpty());
+            assertEquals(ConnectionState.DISCONNECTED, ch.state());
+            assertEquals(DisconnectReason.Kind.LOCAL_CLOSE, ch.disconnectReason().kind());
+            assertNull(ch.disconnectReason().diagnostic());
+        } finally { ch.close(); }
+    }
+
     @Test void watchPacketsPreservesBoundaries() throws Exception {
         BlockingQueue<ALLBluePacket> packets = new LinkedBlockingQueue<>();
         try (NativeChannel ch = NativeChannel.loopback(); WatchSubscription watch = ch.watchPackets(packets::add)) {
