@@ -150,3 +150,34 @@ test("TCP metadata retains socket observations and omits unobserved values", asy
     localIp: "192.168.4.7", localPort: 55000, remoteIp: "192.168.4.22", remotePort: 9100,
   });
 });
+
+for (const protocol of ["tcp", "udp"]) {
+  test("watch-only " + protocol + " drains successive host messages and bounds a paused subscriber", async t => {
+    const f = fixture();
+    const sdk = createMiniAppALLBlue({ api: f.api });
+    const target = protocol === "tcp" ? tcpEndpoint : udpEndpoint;
+    const ch = await sdk.open({ ...target, ringCapacity: 16 });
+    t.after(() => ch.close());
+    const socket = f[protocol][0];
+    const fast = ch.watch({ queueCapacity: 1 }).getReader();
+    const slow = ch.watch({ queueCapacity: 2 }).getReader();
+    const packets = protocol === "udp" ? ch.watchPackets().getReader() : undefined;
+    for (let frame = 0; frame < 128; frame++) {
+      const data = Uint8Array.from({ length: frame % 2 ? 13 : 7 }, (_, i) => frame + i);
+      socket.emit("Message", { message: data.buffer });
+      assert.deepEqual((await fast.read()).value, data);
+      if (packets) assert.deepEqual((await packets.read()).value.data, data);
+    }
+    assert.equal((await ch.tryRead(256)).length, 16);
+    await ch.clearReadBuffer();
+    assert.deepEqual((await slow.read()).value, Uint8Array.from({ length: 7 }, (_, i) => i));
+    assert.deepEqual((await slow.read()).value, Uint8Array.from({ length: 13 }, (_, i) => 1 + i));
+    socket.emit("Message", message(255));
+    assert.deepEqual((await slow.read()).value, bytes(255));
+    await fast.cancel();
+    await slow.cancel();
+    await packets?.cancel();
+    await ch.close();
+    assert.equal(socket.listeners(), 0);
+  });
+}
