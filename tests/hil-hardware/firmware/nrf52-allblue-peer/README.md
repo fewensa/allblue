@@ -106,3 +106,26 @@ response, and `0003` notifies the echo after subscription. A one-shot read at
 `00 0A 0D 11 13 FF`. A second read on the same connection returns ATT
 Read Not Permitted. Reconnecting resets the read. Record discovery, read,
 RSSI and address results from the central OS or SDK where each is available.
+
+## Native timing overlay
+
+Use the default IVT profile in a separate build directory.
+
+```sh
+west build -b nrf52840dk/nrf52840 -s "$peer" -d build/native-timing -- -DEXTRA_CONF_FILE=native-timing.conf
+west flash -d build/native-timing
+```
+
+For the Dongle, use the same overlay with the Dongle board target and install
+the image using the DFU steps above.
+
+In this dedicated fixture image, the marked
+acknowledged FF02 write `ABH-A` delays its response by 1200 ms and echoes its
+payload. The acknowledged `ABH-E` write delays 60 ms and returns ATT Write
+Not Permitted. FF04 is a counted sink for unacknowledged writes. FF01 stays
+subscribed and supports Read. Its first read sends N1, delays 150 ms, then
+returns R1. Later reads emit N3, N4, and so on, delay 1100 ms, and return R2,
+R3, and so on. The host can echo N0 and N2 around the first read. Reconnect
+to reset the read sequence. The console logs receipt and response times.
+Use the [native Bluetooth probes](../../native-bluetooth/README.md) to
+correlate them with the host and ATT or native callback trace.

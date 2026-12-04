@@ -104,6 +104,15 @@ jobs:
           else
             cargo test --manifest-path rust/Cargo.toml --workspace --all-features
           fi
+      - name: Build and smoke-test Bluetooth bench harnesses without a radio
+        if: runner.os == 'macOS' || runner.os == 'Windows'
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+        run: |
+          cargo build --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml --bins
+          cargo test --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml
+          cargo run --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml -- --help
       - uses: actions/setup-java@v6
         if: matrix.os == 'ubuntu-24.04'
         with: &java-with
