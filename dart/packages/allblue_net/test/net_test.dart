@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:allblue_core/allblue_core.dart' show ALLBlue, ALLBlueInvalidArgException;
 import 'package:allblue_net/allblue_net.dart';
 import 'package:test/test.dart';
 
@@ -33,6 +34,31 @@ Future<RawDatagramSocket> udpPeer(
 }
 
 void main() {
+  test('shared hotspot TCP and UDP', () async {
+    const wifi = WifiHotspotConfig(ssid: SsidMatch.exact('Printer'));
+    final tcp = await ALLBlue.open(TcpEndpoint(host: host,
+        port: int.parse(Platform.environment['ALLBLUE_HOTSPOT_TCP_PORT']!), wifi: wifi), interactive: true);
+    addTearDown(tcp.close);
+    final udp = await ALLBlue.open(UdpEndpoint(remoteHost: host,
+        remotePort: int.parse(Platform.environment['ALLBLUE_HOTSPOT_UDP_PORT']!), wifi: wifi));
+    addTearDown(udp.close);
+    await tcp.write(Uint8List.fromList([84]));
+    await tcp.close();
+    await udp.write(Uint8List.fromList([85]));
+    await udp.close();
+  }, skip: !Platform.environment.containsKey('ALLBLUE_HOTSPOT_TCP_PORT'));
+
+  test('TCP and UDP reject competing hotspot and explicit routes', () async {
+    const wifi = WifiHotspotConfig(ssid: SsidMatch.exact('Printer'));
+    const bind = NetworkBinding(localIp: host);
+    for (final endpoint in const <NetEndpoint>[
+      TcpEndpoint(host: host, port: 9100, bind: bind, wifi: wifi),
+      UdpEndpoint(remoteHost: host, remotePort: 9101, bind: bind, wifi: wifi),
+    ]) {
+      await expectLater(ALLBlue.open(endpoint), throwsA(isA<ALLBlueInvalidArgException>()));
+    }
+  });
+
   test('TCP streams binary data through the native channel', () async {
     final peer = await tcpPeer();
     final channel =

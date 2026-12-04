@@ -35,6 +35,7 @@ export interface TcpKeepalive {
   retries?: number;
 }
 interface NetEndpoint {
+  wifi?: WifiHotspotConfig;
   bind?: NetworkBinding;
   transport: "net";
   ringCapacity?: number;

@@ -38,6 +38,21 @@ public struct WifiHotspotConfig: Sendable {
         self.timeout = timeout
     }
 }
+extension WifiHotspotConfig {
+    func native(_ strings: Strings) throws -> allblue_wifi_config_t {
+        var raw = allblue_wifi_config_t()
+        raw.struct_size = UInt32(MemoryLayout.size(ofValue: raw))
+        switch ssid {
+        case .exact(let ssid): raw.ssid = try strings.copy(ssid)
+        case .prefix(let ssid): raw.ssid = try strings.copy(ssid); raw.match_prefix = 1
+        }
+        raw.passphrase = try strings.copy(passphrase)
+        raw.security = security.rawValue
+        raw.persistent = joinOnce ? 0 : 1
+        raw.timeout_ms = try milliseconds(timeout)
+        return raw
+    }
+}
 public struct WifiHotspotInfo: Sendable {
     public let ssid: String
     public let prefixLength: UInt8
@@ -140,18 +155,9 @@ public enum WifiHotspot {
             }
             let strings = Strings()
             defer { withExtendedLifetime(strings) {} }
-            var raw = allblue_wifi_config_t()
-            raw.struct_size = UInt32(MemoryLayout.size(ofValue: raw))
+            var raw = try config.native(strings)
             defer { withExtendedLifetime(cancellation) {} }
             raw.cancellation = cancellation.pointer
-            switch config.ssid {
-            case .exact(let ssid): raw.ssid = try strings.copy(ssid)
-            case .prefix(let ssid): raw.ssid = try strings.copy(ssid); raw.match_prefix = 1
-            }
-            raw.passphrase = try strings.copy(config.passphrase)
-            raw.security = config.security.rawValue
-            raw.persistent = config.joinOnce ? 0 : 1
-            raw.timeout_ms = try milliseconds(config.timeout)
             var pointer: OpaquePointer?
             var info: WifiHotspotInfo?
             do {
