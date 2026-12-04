@@ -9,6 +9,7 @@ const (
 	USB
 	Serial
 	Net
+	Custom
 )
 
 type Endpoint interface{ EndpointKind() Transport }
