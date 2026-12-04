@@ -14,6 +14,58 @@ function monitor(snapshot) {
     removeEventListener(_type, fn) { this.removes++; listeners.delete(fn); },
     emit(event) { for (const fn of listeners) fn(event); } };
 }
+for (const transport of ["usb", "serial"]) {
+  test(transport + " discover access accepts a listener-only host without a snapshot", { timeout: 5000 }, async t => {
+    const chooser = transport === "usb" ? "requestDevice" : "requestPort";
+    const target = { vendorId: 7, productId: 8, getInfo: () => ({ usbVendorId: 7, usbProductId: 8 }) };
+    let prompts = 0;
+    const api = monitor({ [chooser]() { prompts++; assert.fail("unexpected chooser"); } });
+    host(t, { [transport]: api });
+
+    const request = AccessRequest.discover(transport);
+    const status = await ALLBlue.accessStatus(request);
+    const authorization = await ALLBlue.requestAccess(request);
+    const aggregate = await ALLBlue.accessStatus(AccessRequest.discover("all"));
+    assert.deepEqual(await ALLBlue.devices({ transport }), []);
+    assert.deepEqual([api.adds, api.removes, prompts], [0, 0, 0]);
+
+    for (const interactive of [false, true]) {
+      // Interactive discovery may use its usual chooser when one is available.
+      if (interactive) delete api[chooser];
+      const reader = ALLBlue.discover({ transport, interactive }).getReader();
+      try {
+        api.emit(transport === "usb" ? { device: target } : { target });
+        const { value, done } = await reader.read();
+        assert.equal(done, false);
+        assert.equal(value.transport, transport);
+        const endpoint = value.toEndpoint();
+        assert.equal(endpoint.device ?? endpoint.port, target);
+        const exact = transport === "usb" ? { transport, deviceId: endpoint.deviceId } : { transport, path: endpoint.path };
+        assert.equal((await ALLBlue.accessStatus(AccessRequest.open(exact))).status, "unknown");
+        assert.equal((await ALLBlue.requestAccess(AccessRequest.open(exact))).status, "unknown");
+        await assert.rejects(ALLBlue.open(exact, { interactive: true }), /unknown/);
+      } finally {
+        await reader.cancel();
+      }
+      assert.equal(api.listeners.size, 0);
+    }
+    assert.deepEqual([api.adds, api.removes, prompts], [2, 2, 0]);
+    const ready = { status: "ready", endpoint: undefined };
+    assert.deepEqual(status, ready);
+    assert.deepEqual(authorization, ready);
+    assert.deepEqual(aggregate, ready);
+  });
+
+  test(transport + " discover access rejects a host without a snapshot or removable listener", async t => {
+    host(t, { [transport]: { addEventListener() { assert.fail("registered an unremovable listener"); } } });
+    const request = AccessRequest.discover(transport);
+    assert.equal((await ALLBlue.accessStatus(request)).status, "unsupported");
+    assert.equal((await ALLBlue.requestAccess(request)).status, "unsupported");
+    assert.deepEqual(await ALLBlue.devices({ transport }), []);
+    await assert.rejects(ALLBlue.discover({ transport }).getReader().read(), UnsupportedError);
+  });
+}
+
 test("USB and serial share listeners across aggregate demand with per-subscriber filters", async t => {
   const usb = monitor({ getDevices: async () => [] }), serial = monitor({ getPorts: async () => [] });
   host(t, { usb, serial });

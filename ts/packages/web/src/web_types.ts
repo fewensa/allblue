@@ -177,6 +177,12 @@ export interface WebNavigatorLike {
   readonly serial?: WebSerialApi;
 }
 
+export function supportsConnectionEvents<T extends WebUsbApi | WebSerialApi>(
+  api: T | undefined,
+): api is T & Required<Pick<T, "addEventListener" | "removeEventListener">> {
+  return typeof api?.addEventListener === "function" && typeof api?.removeEventListener === "function";
+}
+
 export function getWebNavigator(): WebNavigatorLike {
   return (globalThis.navigator ?? {}) as unknown as WebNavigatorLike;
 }

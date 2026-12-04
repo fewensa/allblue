@@ -7,7 +7,7 @@ import { bleChooserOptions, listWebBleDevices } from "./ble_web.js";
 import { serialPortId, listWebSerialDevices } from "./serial_web.js";
 import { usbDeviceId, listWebUsbDevices } from "./usb_web.js";
 import {
-  getWebNavigator, mapWebError, raceAbort,
+  getWebNavigator, mapWebError, raceAbort, supportsConnectionEvents,
   type WebBluetoothDevice, type WebSerialPort, type WebUsbDevice,
 } from "./web_types.js";
 
@@ -144,8 +144,12 @@ export async function prepareWebAccess(request: AccessRequest, intent: Intent, o
     }
     if (request.operation === "pair") return { status: "unsupported" };
     if (request.operation === "discover") {
-      const devices = await grantedDevices({ transport: request.transport, ...options });
-      return devices === undefined ? { status: "unsupported" } : { status: "ready", endpoint: undefined };
+      const { transport } = request;
+      const { usb, serial } = getWebNavigator();
+      const live = ((transport === "all" || transport === "usb") && supportsConnectionEvents(usb))
+        || ((transport === "all" || transport === "serial") && supportsConnectionEvents(serial));
+      const devices = await grantedDevices({ transport, ...options });
+      return devices !== undefined || live ? { status: "ready", endpoint: undefined } : { status: "unsupported" };
     }
     const select = request.operation === "select" || (intent === "interactiveOpen" && template(request.endpoint));
     return await resolveTarget(request.endpoint, select, intent, signal);
