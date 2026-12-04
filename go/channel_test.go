@@ -301,3 +301,25 @@ func TestFlowReplacementWaitsForCallback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAdmittedWriteStalledBeforeExecution(t *testing.T) {
+	c, _ := loop(t)
+	ticket, err := c.raw.PrepareWrite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CancelWrites(); err != nil {
+		t.Fatal(err)
+	}
+	report, err := ticket.Execute([]byte("old"), WriteOptions{}, nil)
+	if !errors.Is(err, context.Canceled) || report.UnsubmittedBytes != 3 || report.ConfirmedBytes != 0 {
+		t.Fatalf("stale: %+v %v", report, err)
+	}
+	if fresh, err := c.WriteReport([]byte("new"), func() { t.Fatal("unobserved callback") }); err != nil || fresh.ConfirmedBytes != 3 || fresh.ObservesSubmission {
+		t.Fatalf("fresh: %+v %v", fresh, err)
+	}
+	buf := make([]byte, 3)
+	if err := c.ReadExact(buf); err != nil || string(buf) != "new" {
+		t.Fatal(buf, err)
+	}
+}

@@ -152,3 +152,82 @@ func TestNetUdpProbe(t *testing.T) {
 		t.Fatal(d, ep, err)
 	}
 }
+
+func TestTCPStateCarriesFirstReasonAfterFree(t *testing.T) {
+	peer, port := tcpPeer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ch, err := ab.Open(ctx, cfg.TcpEndpoint{Host: host, Port: port})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.Close()
+	if r := ch.DisconnectReason(); r != nil {
+		t.Fatal(r)
+	}
+	states := ch.WatchState(ctx)
+	conn, err := peer.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	seen := 0
+	for s := range states {
+		if s == ab.StateDisconnected {
+			seen++
+			if r := ch.DisconnectReason(); r == nil || r.Kind != ab.DisconnectPeerClosed {
+				t.Fatalf("reason at EOF: %+v", r)
+			}
+		}
+	}
+	if seen != 1 {
+		t.Fatalf("got %d terminal events", seen)
+	}
+	if err := ch.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if r := ch.DisconnectReason(); r == nil || r.Kind != ab.DisconnectPeerClosed {
+		t.Fatalf("reason after close: %+v", r)
+	}
+}
+
+func TestUDPWriteReportRetainsCancellationAndNextDatagram(t *testing.T) {
+	peer, port := udpPeer(t)
+	ch, err := ab.Open(context.Background(), cfg.UdpEndpoint{RemoteHost: host, RemotePort: port, MaxDatagramSize: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ch.Close()
+	calls := 0
+	report, err := ch.WriteReport([]byte("one"), func() {
+		calls++
+		if err := ch.CancelWrites(); err != nil {
+			panic(err)
+		}
+	})
+	if !errors.Is(err, context.Canceled) || report.Outcome != ab.WriteCancelled || report.ConfirmedBytes != 3 ||
+		!report.ObservesSubmission || calls != 1 || report.Confirmation != ab.WriteOSAccepted {
+		t.Fatalf("cancel: %+v %v", report, err)
+	}
+	failed, err := ch.WriteReport(make([]byte, 9), nil)
+	if !errors.Is(err, ab.ErrPacketTooBig) || failed.UnsubmittedBytes != 9 || failed.Outcome != ab.WriteFailure {
+		t.Fatalf("oversize: %+v %v", failed, err)
+	}
+	fresh, err := ch.WriteReport([]byte("two"), nil)
+	if err != nil || fresh.Outcome != ab.WriteSuccess || fresh.ConfirmedBytes != 3 {
+		t.Fatalf("fresh: %+v %v", fresh, err)
+	}
+	for _, want := range []string{"one", "two"} {
+		var b [32]byte
+		n, _, err := peer.ReadFromUDP(b[:])
+		if err != nil || string(b[:n]) != want {
+			t.Fatalf("received %q %v", b[:n], err)
+		}
+	}
+	if err := ch.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if r := ch.DisconnectReason(); r == nil || r.Kind != ab.DisconnectLocalClose {
+		t.Fatal(r)
+	}
+}
