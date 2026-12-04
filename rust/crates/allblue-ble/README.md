@@ -71,6 +71,12 @@ Use `allblue::Channel::write_ble_with_control` or
 `BleChannelDriver::write_characteristic_with_control` on WinRT and CoreBluetooth.
 The common write report observes the last packet handoff on CoreBluetooth and WinRT. Without-response writes confirm host acceptance. With-response writes confirm the peer's ATT acknowledgement. Cancelling after submission can leave the attempted packet's delivery unknown. The report retains the confirmed prefix and unsent suffix. CoreBluetooth keeps the outstanding acknowledgement slot reserved until its delegate callback arrives, and WinRT cancels only the admitted operation. A new write has its own cutoff.
 
+The current Android bridge observes handoff when the OS accepts the last GATT
+write. A cancellation after handoff leaves that packet's delivery unknown until
+the platform callback arrives. The connection keeps its GATT write slot until
+that callback, so a late callback cannot complete the next write. Older Android
+bridges can still write and report completion, with no submission notification.
+
 Pass a `WriteControl::new(deadline)` with an absolute `Instant`. Clone it before
 the call to cancel that write from another thread. One control applies to the
 entire message, including waiting for the channel's write turn, flow credits, OS
