@@ -41,8 +41,24 @@ public sealed partial class ALLBlueChannel : Stream, IAsyncDisposable
         => WriteAsync(buffer, WriteMode.Default, ct);
     public ValueTask WriteAsync(byte[] buffer, WriteMode mode = WriteMode.Default, CancellationToken ct = default)
         => WriteAsync(buffer.AsMemory(), mode, ct);
-    public ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, WriteMode mode, CancellationToken ct = default)
-        => new(Task.Run(() => Write(buffer.Span, mode), ct));
+    public async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, WriteMode mode, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        PreparedWrite ticket;
+        try { ticket = PreparedWrite.Reserve(handle); }
+        catch (EntryPointNotFoundException)
+        {
+            // Legacy assets implement the original stream write without write tickets.
+            await Task.Run(() => Write(buffer.Span, mode), ct).ConfigureAwait(false);
+            return;
+        }
+        using (ticket)
+        {
+            var report = await Task.Run(() => ReportInterop.Write(handle, buffer.Span, null, mode, ticket), ct)
+                .ConfigureAwait(false);
+            if (report.Error is { } code) Errors.Throw((int)code, report.Diagnostic ?? code.ToString(), ct);
+        }
+    }
 
     public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
     public override int Read(Span<byte> buffer) => ReadCore(buffer, new(Timeout.InfiniteTimeSpan), default, eof: true);
