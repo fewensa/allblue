@@ -60,6 +60,23 @@ type NetDetail struct {
 	TxtRecords                                 []TxtRecord
 	RawProbeResponse                           []byte
 }
+type InterfaceKind int32
+
+const (
+	InterfaceUnknown InterfaceKind = iota
+	InterfaceWifi
+	InterfaceEthernet
+	InterfaceCellular
+	InterfaceLoopback
+	InterfaceTunnel
+)
+
+type NetInterface struct {
+	Bind      NetworkBinding
+	PrefixLen uint8
+	Kind      InterfaceKind
+}
+
 type UdpProbeTarget int32
 
 const (
@@ -67,12 +84,16 @@ const (
 	GlobalBroadcast
 	Multicast
 	Unicast
+	DirectedBroadcast
+	HostSweep
 )
 
 type UdpProbeSpec struct {
 	Target                        UdpProbeTarget
 	Host                          string
 	Port, ResponsePort, LocalPort uint16
+	StartAfterMS                  uint32
+	MaxHosts                      uint16
 	IntervalMS                    uint32
 	Payload                       []byte
 }
@@ -81,6 +102,11 @@ type TcpCandidate struct {
 	Port uint16
 }
 type NetDiscoveryOptions struct {
+	StopUDPOnFirstMatch bool
+	// Filter runs on the discovery goroutine before a UDP reply can stop fallback work.
+	Filter func(NetDetail) bool
+	// OnError receives an asynchronous backend failure, including observed Bonjour policy denial.
+	OnError              func(error)
 	DeduplicateResponses *bool
 	Bind                 NetworkBinding
 	UdpProbes            []UdpProbeSpec

@@ -15,9 +15,9 @@ from .discovery_state import is_discovering, watch_discovery_state
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
                         BleManufacturerRecord, BleProfileCandidate, DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
 from .errors import InvalidArgError, _start_cancellable, check
-from .net import _tcp_options, _udp_options
+from .net import _tcp_options, _udp_options, discover_net
 from .open_retry import OpenRetry, _OpenControl
-from .net_types import TcpEndpoint, UdpEndpoint
+from .net_types import NetDiscoveryOptions, TcpEndpoint, UdpEndpoint
 from .types import ClassicDiscoveryOptions, Transport
 from .watcher import DeviceWatcher, _Inbox
 
@@ -197,7 +197,14 @@ class ALLBlue:
     def discover(transport: Transport = Transport.ALL,
                  filter: Callable[[ALLBlueDevice], bool] | None = None, *,
                  classic: ClassicDiscoveryOptions | None = None,
+                 net: NetDiscoveryOptions | None = None,
                  interactive: bool = False) -> DeviceWatcher:
+        if net is not None:
+            if interactive:
+                raise InvalidArgError("Use transport=NET for interactive transport discovery")
+            if transport not in (Transport.NET, Transport.ALL) or classic is not None:
+                raise ValueError("Network discovery options require the network transport")
+            return discover_net(net, filter)
         box: _Inbox[ALLBlueDevice] = _Inbox()
         ctx = ffi.new_handle(box)
         callback = ffi.callback("allblue_discover_fn", _discovered)
@@ -220,10 +227,11 @@ class ALLBlue:
     async def discover_async(transport: Transport = Transport.ALL,
                              filter: Callable[[ALLBlueDevice], bool] | None = None, *,
                              classic: ClassicDiscoveryOptions | None = None,
+                             net: NetDiscoveryOptions | None = None,
                              interactive: bool = False) -> DeviceWatcher:
         """Start discovery off the event loop, then consume the async watcher."""
         return await _start_cancellable(
-            lambda: ALLBlue.discover(transport, filter, classic=classic, interactive=interactive),
+            lambda: ALLBlue.discover(transport, filter, classic=classic, net=net, interactive=interactive),
             DeviceWatcher.close,
         )
 

@@ -2,15 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import ctypes as C
-from typing import Any
+from threading import Lock
+from typing import Any, Callable
 
 from . import _net_abi as abi
 from ._cdefs import ffi
 from .channel import AsyncChannel, Channel, open_cancellable, _milliseconds
 from .endpoints import ALLBlueDevice
-from .errors import check
-from .net_types import (NetDetail, NetDiscoveryOptions, NetProtocol, NetworkBinding,
+from .errors import UnsupportedError, check, status_error
+from .net_types import (InterfaceKind, NetInterface, NetDetail, NetDiscoveryOptions, NetProtocol, NetworkBinding,
                         TcpEndpoint, UdpEndpoint)
+from .process_network import ProcessNetworkBinding as ProcessNetworkBinding
 from .open_retry import _OpenControl
 from .types import Transport
 from .watcher import DeviceWatcher, _Inbox
@@ -81,7 +83,32 @@ def _udp_options(ep: UdpEndpoint) -> abi.Udp:
                    _encode(ep.multicast_group), _bind(ep.bind))
 
 
-def discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:
+def interfaces() -> tuple[NetInterface, ...]:
+    lib = abi.library()
+    if not hasattr(lib, "allblue_net_interfaces"):
+        raise UnsupportedError("The loaded native library cannot list interfaces")
+    rows: list[NetInterface] = []
+
+    @abi.InterfaceRow
+    def capture(pointer: Any, _: Any) -> None:
+        row = pointer.contents
+        rows.append(NetInterface(_binding(row.bind), row.prefix_len, InterfaceKind(row.kind)))
+
+    check(lib.allblue_net_interfaces(capture, None))
+    return tuple(rows)
+
+
+async def async_interfaces() -> tuple[NetInterface, ...]:
+    return await asyncio.to_thread(interfaces)
+
+
+def discover_net(options: NetDiscoveryOptions,
+                 filter: Callable[[ALLBlueDevice], bool] | None = None) -> DeviceWatcher:
+    lib = abi.library()
+    needs_schedule = options.stop_udp_on_first_match or any(
+        p.target >= 4 or p.start_after != 0 for p in options.udp_probes)
+    if needs_schedule and not hasattr(lib, "allblue_net_accept_udp"):
+        raise UnsupportedError("The loaded native library cannot schedule UDP fallbacks")
     probes = (abi.Probe * len(options.udp_probes))(*(
         abi.Probe(p.target, _encode(p.host), _uint(p.port, 16), _uint(p.response_port if p.local_port is None else p.local_port, 16),
                   _uint(_milliseconds(p.interval), 32), C.cast(C.c_char_p(p.payload), C.c_void_p),
@@ -93,6 +120,19 @@ def discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:
                        services, len(services), candidates, len(candidates),
                        _encode(options.mdns_destination), not options.deduplicate_responses)
     box: _Inbox[ALLBlueDevice] = _Inbox()
+    schedules = (abi.Schedule * len(probes))(*(
+        abi.Schedule(_uint(_milliseconds(p.start_after), 32), _uint(p.max_hosts, 16))
+        for p in options.udp_probes))
+    opts.udp_schedules = schedules
+    opts.stop_udp_on_first_match = options.stop_udp_on_first_match
+    deferred = options.stop_udp_on_first_match and filter is not None
+    opts.defer_udp_match = deferred
+
+    @abi.Finished
+    def finished(status: int, message: bytes | None, _: Any) -> None:
+        box.complete(status_error(status, (message or b"").decode("utf-8", "replace")) if status else None)
+
+    opts.on_finished = finished
 
     def found(pointer: Any, ctx: Any) -> None:
         d = pointer.contents
@@ -107,9 +147,30 @@ def discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:
 
     callback = abi.Found(found)
     out = C.c_void_p()
-    lib = abi.library()
     check(lib.allblue_discover_net(C.byref(opts), callback, None, C.byref(out)))
-    return DeviceWatcher(box, lambda: lib.allblue_discover_stop(out), (callback,))
+    guard = Lock()
+    stopped = matched = False
+
+    def stop() -> None:
+        nonlocal stopped
+        with guard:
+            stopped = True
+        lib.allblue_discover_stop(out)
+
+    def accepted(device: ALLBlueDevice) -> bool:
+        nonlocal matched
+        if filter is not None and not filter(device):
+            return False
+        detail = device.detail
+        if deferred and isinstance(detail, NetDetail) and detail.protocol == NetProtocol.UDP and detail.service_type is None:
+            with guard:
+                if stopped or matched:
+                    return False
+                check(lib.allblue_net_accept_udp(out))
+                matched = True
+        return True
+
+    return DeviceWatcher(box, stop, (callback, finished), accepted if filter is not None else None)
 
 
 async def async_open_tcp(ep: TcpEndpoint) -> AsyncChannel:
@@ -120,5 +181,6 @@ async def async_open_udp(ep: UdpEndpoint) -> AsyncChannel:
     return await open_cancellable(lambda: open_udp(ep))
 
 
-async def async_discover_net(options: NetDiscoveryOptions) -> DeviceWatcher:
-    return await asyncio.to_thread(discover_net, options)
+async def async_discover_net(options: NetDiscoveryOptions,
+                             filter: Callable[[ALLBlueDevice], bool] | None = None) -> DeviceWatcher:
+    return await asyncio.to_thread(discover_net, options, filter)

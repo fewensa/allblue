@@ -6,6 +6,8 @@ from . import ble, classic
 from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
 from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
 from .net_types import (
+    InterfaceKind,
+    NetInterface,
     NetProtocol,
     NetInfo,
     NetworkBinding,
@@ -30,6 +32,7 @@ from .hotspot import (
     AsyncWifiHotspot,
 )
 from .net import (
+    ProcessNetworkBinding,
     open_tcp,
     open_udp,
     discover_net,
@@ -123,6 +126,9 @@ __all__ = [
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",
+    "ProcessNetworkBinding",
+    "InterfaceKind",
+    "NetInterface",
     "NetInfo",
     "NetworkBinding",
     "TcpKeepalive",

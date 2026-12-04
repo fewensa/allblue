@@ -108,7 +108,7 @@ ALLBlueBusyError = BusyError
 ALLBlueIOError = IoError
 ALLBlueInternalError = InternalError
 
-_ERRORS = {
+_ERRORS: dict[int, type[ALLBlueError]] = {
     StatusCode.INVALID_ARG: InvalidArgError,
     StatusCode.NOT_FOUND: NotFoundError,
     StatusCode.PERMISSION: PermissionError,
@@ -123,7 +123,11 @@ _ERRORS = {
 }
 
 
+def status_error(status: int, message: str) -> ALLBlueError:
+    return _ERRORS.get(status, ALLBlueError)(message)
+
+
 def check(status: int) -> None:
     if status:
         message = ffi.string(native().allblue_last_error_message()).decode("utf-8", "replace")
-        raise _ERRORS.get(StatusCode(status), ALLBlueError)(message)
+        raise status_error(status, message)
