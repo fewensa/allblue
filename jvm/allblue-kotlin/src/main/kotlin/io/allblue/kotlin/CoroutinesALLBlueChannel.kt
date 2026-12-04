@@ -51,6 +51,11 @@ open class CoroutinesALLBlueChannel(
                             onSubmitted: (() -> Unit)? = null): WriteReport =
         raw.writeReportAsync(data, mode, onSubmitted?.let { Runnable(it) }, dispatcher.asExecutor()).await()
 
+    suspend fun writeReport(data: ByteArray, withResponse: Boolean?, characteristicUuid: String? = null,
+                            mode: WriteMode = WriteMode.DEFAULT, onSubmitted: (() -> Unit)? = null): WriteReport =
+        raw.writeReportAsync(data, mode, withResponse, characteristicUuid, onSubmitted?.let { Runnable(it) },
+            dispatcher.asExecutor()).await()
+
     fun cancelWrites() = raw.cancelWrites()
 
     /** Writes [data] using [mode]. */
@@ -60,7 +65,7 @@ open class CoroutinesALLBlueChannel(
 
     suspend fun write(data: ByteArray, withResponse: Boolean?, characteristicUuid: String? = null,
                       mode: WriteMode = WriteMode.DEFAULT) {
-        withContext(dispatcher) { raw.write(data, mode, withResponse, characteristicUuid) }
+        raw.writeAsync(data, mode, withResponse, characteristicUuid, dispatcher.asExecutor()).await()
     }
 
     /** Writes [length] bytes from [data] starting at [offset] using [mode]. */

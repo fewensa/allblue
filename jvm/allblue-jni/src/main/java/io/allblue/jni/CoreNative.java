@@ -33,6 +33,9 @@ public final class CoreNative {
     public static native int transfer(long channel, int operation, byte[] array, ByteBuffer direct,
                                       int offset, int length, long timeout, int mode);
     public static native void writeCharacteristic(long channel, byte[] data, byte[] uuid, int response, int mode);
+    public static native boolean supportsTargetedReports();
+    public static native byte[] targetedWriteProgress(long channel, long ticket, byte[] payload, byte[] uuid,
+                                                      int response, int mode, Events submitted, long[] fields);
     public static native long prepareWrite(long channel);
     public static native void freePrepared(long ticket);
     public static native byte[] writeProgress(long channel, long ticket, byte[] payload, ByteBuffer direct,

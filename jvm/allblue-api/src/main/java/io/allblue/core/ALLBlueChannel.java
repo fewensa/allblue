@@ -21,12 +21,25 @@ public interface ALLBlueChannel extends AutoCloseable {
     default void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {
         throw new UnsupportedOperationException("This channel does not support GATT writes");
     }
+    default CompletableFuture<Void> writeAsync(byte[] data, WriteMode mode, Boolean withResponse,
+                                               String characteristicUuid, Executor executor) {
+        return CompletableFuture.runAsync(() -> write(data, mode, withResponse, characteristicUuid), executor);
+    }
     default void checkTerminalError() {}
     default WriteReport writeReport(byte[] data, Runnable onSubmitted) {
         return writeReport(data, WriteMode.DEFAULT, onSubmitted);
     }
     default WriteReport writeReport(byte[] data, WriteMode mode, Runnable onSubmitted) {
         throw new UnsupportedOperationException("This driver does not implement write reports");
+    }
+    default WriteReport writeReport(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid,
+                                    Runnable onSubmitted) {
+        throw new UnsupportedOperationException("This driver does not implement targeted GATT write reports");
+    }
+    default CompletableFuture<WriteReport> writeReportAsync(byte[] data, WriteMode mode, Boolean withResponse,
+            String characteristicUuid, Runnable onSubmitted, Executor executor) {
+        return CompletableFuture.supplyAsync(() -> writeReport(data, mode, withResponse, characteristicUuid,
+                onSubmitted), executor);
     }
     default CompletableFuture<WriteReport> writeReportAsync(byte[] data, WriteMode mode, Runnable onSubmitted,
                                                           Executor executor) {
