@@ -300,3 +300,21 @@ fn onState(channel: *allblue.Channel, state: allblue.ConnectionState) void {
     }
 }
 ```
+
+A BLE snapshot owns its advertisement records until `freeDevices`. In live
+discovery callbacks, clone the device to retain the records after return.
+
+```zig
+const devices = try allblue.devices(allocator, .ble, null);
+defer allblue.freeDevices(allocator, devices);
+for (devices) |device| {
+    const ad = device.detail.ble;
+    for (0..ad.manufacturer_records.len) |i| {
+        const frame = ad.manufacturer_records.get(i);
+        std.debug.print("{s} company={x} bytes={any}\n", .{ device.id, frame.company_id, frame.data });
+    }
+}
+```
+
+`local_name`, `address` and `tx_power_dbm` are optional. Use
+`service_data.get(i)` to read each service UUID and its bytes.
