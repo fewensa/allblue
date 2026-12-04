@@ -37,7 +37,7 @@ class CoroutinesBleChannel internal constructor(private val ble: BleChannel, pri
         val sub = ble.watchMtu({ trySend(it) }, { close(it) })
         awaitClose { sub.close() }
     }.buffer(Channel.UNLIMITED)
-}
 
-suspend inline fun <R> CoroutinesBleChannel.use(block: (CoroutinesBleChannel) -> R): R =
-    (this as CoroutinesALLBlueChannel).use { block(this) }
+    suspend fun <R> use(block: suspend (CoroutinesBleChannel) -> R): R =
+        (this as CoroutinesALLBlueChannel).use { block(this) }
+}
