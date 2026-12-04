@@ -10,6 +10,10 @@ typedef struct {
     allblue_status_t (*channel_write)(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode);
     allblue_status_t (*channel_write_report_v2)(allblue_channel_t *, const uint8_t *, size_t, int32_t,
                                                 allblue_write_submitted_fn, void *, allblue_write_report_t *);
+    allblue_status_t (*channel_prepare_write)(const allblue_channel_t *, allblue_prepared_write_t **);
+    allblue_status_t (*prepared_write_report)(const allblue_prepared_write_t *, const uint8_t *, size_t, int32_t,
+                                               allblue_write_submitted_fn, void *, allblue_write_report_t *);
+    void (*prepared_write_free)(allblue_prepared_write_t *);
     allblue_status_t (*channel_cancel_writes)(allblue_channel_t *);
     allblue_status_t (*channel_read)(allblue_channel_t *ch, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);
     allblue_status_t (*channel_read_exact)(allblue_channel_t *ch, uint8_t *buf, size_t len, uint32_t timeout_ms);

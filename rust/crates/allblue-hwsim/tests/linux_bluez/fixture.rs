@@ -1,7 +1,7 @@
 use allblue_ble::backend::LinuxBluezBackend;
 use rustix::net::{socketpair, AddressFamily, SocketFlags, SocketType};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::os::fd::OwnedFd;
 use std::process::{Child, Command, Stdio};
 use std::sync::{
@@ -28,10 +28,12 @@ pub struct Record {
     pub resolved: AtomicBool,
     pub connected: AtomicBool,
     pub scanning: AtomicBool,
+    pub advertise_on_start: AtomicBool,
     pub disconnects: AtomicUsize,
     pub stops: AtomicUsize,
     pub acquire_writes: AtomicUsize,
     pub writes: Mutex<Vec<(String, Vec<u8>)>>,
+    pub packet_log: Mutex<Option<std::fs::File>>,
     pub notify: Mutex<Option<OwnedFd>>,
     pub write: Mutex<Option<OwnedFd>>,
     pub write_client: Mutex<Option<OwnedFd>>,
@@ -67,8 +69,23 @@ impl Adapter {
         }
         Ok(())
     }
-    fn start_discovery(&self) {
+    async fn start_discovery(&self, #[zbus(connection)] bus: &zbus::Connection) -> fdo::Result<()> {
         self.0.scanning.store(true, Ordering::Release);
+        if self.0.advertise_on_start.load(Ordering::Acquire) {
+            bus.emit_signal(
+                None::<&str>,
+                DEVICE,
+                "org.freedesktop.DBus.Properties",
+                "PropertiesChanged",
+                &(
+                    "org.bluez.Device1",
+                    HashMap::from([("RSSI", Value::from(-57i16))]),
+                    Vec::<String>::new(),
+                ),
+            )
+            .await?;
+        }
+        Ok(())
     }
     fn stop_discovery(&self) {
         self.0.scanning.store(false, Ordering::Release);
@@ -93,6 +110,14 @@ impl Device {
     #[zbus(property)]
     fn alias(&self) -> &str {
         "Sample device"
+    }
+    #[zbus(property)]
+    fn name(&self) -> &str {
+        "Broadcast name"
+    }
+    #[zbus(property, name = "TxPower")]
+    fn tx_power(&self) -> i16 {
+        -12
     }
     #[zbus(property, name = "RSSI")]
     fn rssi(&self) -> i16 {
@@ -206,11 +231,18 @@ impl Characteristic {
     ) -> Result<(zbus::zvariant::OwnedFd, u16), BluezError> {
         self.socket(&self.state.notify)
     }
-    async fn start_notify(&self, #[zbus(connection)] bus: &zbus::Connection) -> fdo::Result<()> {
+    async fn start_notify(
+        &self,
+        #[zbus(connection)] bus: &zbus::Connection,
+        #[zbus(header)] header: zbus::message::Header<'_>,
+    ) -> fdo::Result<()> {
+        let path = header
+            .path()
+            .ok_or_else(|| fdo::Error::InvalidArgs("Missing path".into()))?;
         let changed = HashMap::from([("Value", Value::from(vec![1u8, 7]))]);
         bus.emit_signal(
             None::<&str>,
-            CHARACTERISTIC,
+            path,
             "org.freedesktop.DBus.Properties",
             "PropertiesChanged",
             &(
@@ -233,6 +265,18 @@ impl Characteristic {
             .get("type")
             .and_then(|v| <&str>::try_from(v).ok())
             .ok_or_else(|| fdo::Error::InvalidArgs("Missing write type".into()))?;
+        if let Some(log) = self
+            .state
+            .packet_log
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
+            for byte in &bytes {
+                write!(log, "{byte:02x}").map_err(|e| fdo::Error::Failed(e.to_string()))?;
+            }
+            writeln!(log).map_err(|e| fdo::Error::Failed(e.to_string()))?;
+        }
         self.state
             .writes
             .lock()

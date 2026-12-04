@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.LongFunction;
+import java.util.concurrent.Executor;
 
 class NativeChannel implements ALLBlueChannel {
     private static final int WRITE = 0, READ = 1, EXACT = 2, TRY = 3;
@@ -105,19 +107,23 @@ class NativeChannel implements ALLBlueChannel {
     }
 
     @Override public WriteReport writeReport(byte[] data, WriteMode mode, Runnable onSubmitted) {
-        Objects.requireNonNull(data);
+        return progress(0, data, null, 0, data.length, mode, onSubmitted);
+    }
+
+    private WriteReport progress(long ticket, byte[] data, ByteBuffer direct, int offset, int length,
+                                 WriteMode mode, Runnable onSubmitted) {
         Objects.requireNonNull(mode);
         Submitted submitted = onSubmitted == null ? null : new Submitted(onSubmitted);
         WriteReport report = handle.inspect(h -> {
             long[] fields = new long[7];
-            byte[] message = CoreNative.writeReport(h, data, mode.code(), submitted, fields);
+            byte[] message = CoreNative.writeProgress(h, ticket, data, direct, offset, length, mode.code(), submitted, fields);
             ALLBlueException error = fields[2] == 0 ? null : ALLBlueException.fromStatus((int)fields[2],
                     message == null ? "Write failed" : new String(message, java.nio.charset.StandardCharsets.UTF_8));
             return new WriteReport(WriteReport.Outcome.values()[(int)fields[0]],
                     WriteReport.Confirmation.values()[(int)fields[1]], fields[3], fields[4] < 0 ? null : fields[4],
                     fields[5], fields[6] != 0, error);
         }, () -> new WriteReport(WriteReport.Outcome.FAILURE, WriteReport.Confirmation.DRIVER_ACCEPTED,
-                0, 0L, data.length, false, new ALLBlueException.Disconnected("Channel closed")));
+                0, 0L, length, false, new ALLBlueException.Disconnected("Channel closed")));
         if (submitted != null && submitted.delivery != null) submitted.delivery.join();
         return report;
     }
@@ -146,24 +152,71 @@ class NativeChannel implements ALLBlueChannel {
         transfer(WRITE, buffer, Duration.ZERO, mode);
     }
 
-    @Override public CompletableFuture<Void> writeAsync(byte[] data) {
-        return CompletableFuture.runAsync(() -> write(data), Desktop.IO);
+    private <T> CompletableFuture<T> enqueue(Executor executor, LongFunction<T> operation) {
+        Objects.requireNonNull(executor);
+        long token = handle.inspect(CoreNative::prepareWrite, () -> 0L);
+        NativeResource ticket = token == 0 ? null : new NativeResource(token, ignored -> {}, CoreNative::freePrepared,
+                error -> ALLBlueException.fromStatus(error.code, error.getMessage()));
+        CompletableFuture<T> result = new CompletableFuture<>();
+        try {
+            executor.execute(() -> {
+                try {
+                    if (!result.isCancelled()) result.complete(ticket == null ? operation.apply(0) : ticket.use(operation));
+                } catch (Throwable failure) { result.completeExceptionally(failure); }
+                finally { if (ticket != null) ticket.close(); }
+            });
+        } catch (RuntimeException | Error rejected) {
+            if (ticket != null) ticket.close();
+            throw rejected;
+        }
+        return result;
     }
 
+    @Override public CompletableFuture<WriteReport> writeReportAsync(byte[] data, WriteMode mode, Runnable onSubmitted,
+                                                                    Executor executor) {
+        return enqueue(executor, ticket -> progress(ticket, data, null, 0, data.length, mode, onSubmitted));
+    }
+
+    @Override public CompletableFuture<Void> writeAsync(byte[] data) { return writeAsync(data, WriteMode.DEFAULT); }
+
     @Override public CompletableFuture<Void> writeAsync(byte[] data, WriteMode mode) {
-        return CompletableFuture.runAsync(() -> write(data, mode), Desktop.IO);
+        return writeAsync(data, 0, data.length, mode);
     }
 
     @Override public CompletableFuture<Void> writeAsync(byte[] data, int offset, int length, WriteMode mode) {
-        return CompletableFuture.runAsync(() -> write(data, offset, length, mode), Desktop.IO);
+        return enqueue(Desktop.IO, ticket -> {
+            if (ticket == 0) write(data, offset, length, mode);
+            else {
+                ChannelStreams.checkRange(offset, length, data.length);
+                WriteReport report = progress(ticket, data, null, offset, length, mode, null);
+                if (report.error() != null) throw report.error();
+            }
+            return null;
+        });
     }
 
-    @Override public CompletableFuture<Void> writeAsync(ByteBuffer buffer) {
-        return CompletableFuture.runAsync(() -> write(buffer), Desktop.IO);
-    }
-
+    @Override public CompletableFuture<Void> writeAsync(ByteBuffer buffer) { return writeAsync(buffer, WriteMode.DEFAULT); }
     @Override public CompletableFuture<Void> writeAsync(ByteBuffer buffer, WriteMode mode) {
-        return CompletableFuture.runAsync(() -> write(buffer, mode), Desktop.IO);
+        return writeAsync(buffer, mode, Desktop.IO);
+    }
+
+    @Override public CompletableFuture<Void> writeAsync(ByteBuffer buffer, WriteMode mode, Executor executor) {
+        return enqueue(executor, ticket -> {
+            if (ticket == 0) { write(buffer, mode); return null; }
+            int position = buffer.position();
+            int length = buffer.remaining();
+            WriteReport report;
+            if (buffer.isDirect()) report = progress(ticket, null, buffer, position, length, mode, null);
+            else if (buffer.hasArray()) report = progress(ticket, buffer.array(), null, buffer.arrayOffset() + position, length, mode, null);
+            else {
+                byte[] copy = new byte[length];
+                buffer.duplicate().get(copy);
+                report = progress(ticket, copy, null, 0, length, mode, null);
+            }
+            if (report.error() != null) throw report.error();
+            buffer.position(position + length);
+            return null;
+        });
     }
 
     @Override public byte[] read(int maxBytes, Duration timeout) {

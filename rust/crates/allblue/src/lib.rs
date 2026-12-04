@@ -15,6 +15,8 @@ pub use discovery_state::DiscoveryStateWatcher;
 mod endpoint;
 mod io_adapter;
 mod native;
+mod open_control;
+pub use allblue_core::{OpenControl, OpenRetry};
 #[cfg(feature = "net")]
 mod net_info;
 #[cfg(feature = "net")]
@@ -31,11 +33,14 @@ pub use allblue_core::{
     PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher,
     WatcherOptions, WriteMode,
 };
-pub use allblue_core::{CustomDriver, CustomEndpoint, DriverOwnership};
+pub use allblue_core::{
+    BleChannel, BleMtu, BleObserver, CustomDriver, CustomEndpoint, DriverOwnership,
+    RawBleCapability, ResolvedProfile, Uuid, WritePropertyMode,
+};
 pub use allblue_core::{
     WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
 };
-#[cfg(all(feature = "async", feature = "ble"))]
+#[cfg(feature = "async")]
 pub use async_channel::AsyncBleChannel;
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};

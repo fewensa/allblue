@@ -2,6 +2,7 @@
 
 #include "allblue.h"
 #include "detail/error.hpp"
+#include "detail/open_control.hpp"
 #include "detail/flow.hpp"
 #include "detail/endpoint.hpp"
 #include "detail/watch.hpp"

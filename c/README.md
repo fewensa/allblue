@@ -283,3 +283,14 @@ C11 callers acquire a watcher using `allblue_watch_discovery_state`, then read
 the initial state and transitions with `allblue_discovery_state_next`. A waiting
 read wakes when another thread calls `allblue_discovery_state_stop`. Free the
 watcher after its readers return. Querying `allblue_is_discovering` is passive.
+
+
+A vendor-managed GATT connection can set the trailing `gatt` pointer on
+`allblue_custom_driver_v2_t` before calling `allblue_open_custom_v2`. Supply
+the resolved profile, a single-read callback, and an MTU snapshot. The read
+callback receives service UUID (or NULL), characteristic UUID, timeout in ms,
+destination, capacity and output count. The MTU callback receives the shared
+flow controller’s peer limit (zero if unavailable). Set `observes_mtu` only
+when successive snapshots can observe the live connection. Both tables are
+copied at open. Synchronize concurrent operations and wake pending reads when
+detaching. See the [public C adapter test](tests/custom_gatt.h).
