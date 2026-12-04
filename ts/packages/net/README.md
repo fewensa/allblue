@@ -46,4 +46,39 @@ TCP can split or combine writes. For a datagram protocol, open a UDP endpoint wi
 
 Pass `net.udpProbes`, `net.mdnsServiceTypes` or `net.tcpCandidates` to `ALLBlue.discover({ transport: "net", net })`. A UDP sighting includes the raw response so the application can identify its device. Use `device.toEndpoint()` to retain the selected interface.
 
+On Node, `ALLBlue.net.interfaces()` lists one row per IPv4 address on an up
+interface. Select the local address connected to the device network. Use
+`directedBroadcast` with an explicit subnet and limit each `hostSweep` to the
+intended number of addresses.
+
+```ts
+const bind = (await ALLBlue.net.interfaces()).find(row => row.localIp === selectedAddress);
+if (!bind) throw new Error("The selected interface is unavailable");
+const reader = ALLBlue.discover({
+  transport: "net",
+  filter: device => device.detail?.kind === "net"
+    && isPrinterReply(device.detail.rawProbeResponse),
+  net: {
+    bind,
+    stopUdpOnFirstMatch: true,
+    udpProbes: [
+      { target: { kind: "directedBroadcast", cidr: "192.168.4.0/24" }, port, payload },
+      { target: { kind: "hostSweep", cidr: "192.168.5.0/28", maxHosts: 14 },
+        port, payload, startAfterMs: 700 },
+    ],
+  },
+}).getReader();
+try {
+  const { value: printer } = await reader.read();
+  if (printer) usePrinter(printer.toEndpoint());
+} finally {
+  await reader.cancel();
+}
+```
+
+The first UDP response accepted by the filter cancels pending UDP probes.
+TCP and DNS-SD discovery can continue while the reader stays open. Ordinary
+browsers report raw discovery and interface listing as unsupported. MiniApp
+uses the network capabilities supplied by its host.
+
 If the device provides its own access point, `WifiHotspot.connect` returns a session with `info.binding` and any gateway the OS reports. Use that binding on the endpoint and keep the session open while communicating. For WeChat, UniApp or Taro, use the [MiniApp transport](https://www.npmjs.com/package/@allbluex/miniapp).

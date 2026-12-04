@@ -43,7 +43,7 @@ async function select(kind: Source, signal: AbortSignal) {
   }
 }
 
-export function discoverDevices({ transport = "all", interactive, filter, signal }: DeviceOptions = {}): ReadableStream<ALLBlueDevice> {
+export function discoverDevices({ net, transport = net ? "net" : "all", interactive, filter, signal }: DeviceOptions = {}): ReadableStream<ALLBlueDevice> {
   const nav = getWebNavigator(), host = discoveryHost(nav);
   let stop = () => {};
   return new ReadableStream({

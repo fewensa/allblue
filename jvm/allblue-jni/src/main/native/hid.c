@@ -61,3 +61,46 @@ void HID(close)(JNIEnv *env, jclass type, jlong token) {
     check(env, hid.close(HANDLE(allblue_hid_device_t, token)), 1);
 }
 void HID(free)(JNIEnv *env, jclass type, jlong token) { hid.free(HANDLE(allblue_hid_device_t, token)); }
+
+jlong HID(prepareOutput)(JNIEnv *env, jclass type, jlong token) {
+    if (!hid.prepare_output_write || !hid.prepared_output_write_report || !hid.prepared_write_free) return 0;
+    allblue_hid_prepared_write_t *ticket = NULL;
+    check(env, hid.prepare_output_write(HANDLE(allblue_hid_device_t, token), &ticket), 1);
+    return TOKEN(ticket);
+}
+void HID(freeOutput)(JNIEnv *env, jclass type, jlong token) {
+    hid.prepared_write_free(HANDLE(allblue_hid_prepared_write_t, token));
+}
+void HID(cancelWrites)(JNIEnv *env, jclass type, jlong token) {
+    if (!hid.cancel_writes) { throw_status(env, ALLBLUE_HID_ERR_UNSUPPORTED, "Native runtime lacks HID cancellation"); return; }
+    check(env, hid.cancel_writes(HANDLE(allblue_hid_device_t, token)), 1);
+}
+
+jbyteArray HID(outputReport)(JNIEnv *env, jclass type, jlong token, jint id, jbyteArray payload,
+                             jobject submitted, jlongArray result) {
+    if (!payload || !result || (*env)->GetArrayLength(env, result) != 7 || id < 0 || id > 255) {
+        raise_java(env, "java/lang/IllegalArgumentException", "Invalid output report arguments");
+        return NULL;
+    }
+    char *data = copy_array(env, payload, 0);
+    if (!data) return NULL;
+    subscription *sub = submitted ? subscribe(env, submitted) : NULL;
+    jbyteArray diagnostic = NULL;
+    if (!submitted || sub) {
+        allblue_hid_write_report_t report = {.struct_size = sizeof(report)};
+        allblue_hid_status_t status = hid.prepared_output_write_report(HANDLE(allblue_hid_prepared_write_t, token),
+                (uint8_t)id, (const uint8_t *)data, (size_t)(*env)->GetArrayLength(env, payload),
+                sub ? on_complete : NULL, sub, &report);
+        if (check(env, status, 1)) {
+            const char *msg = report.status ? hid.last_error_message() : NULL;
+            if (msg) diagnostic = bytes(env, msg, strlen(msg));
+            jlong fields[] = {report.outcome, report.confirmation, report.status, (jlong)report.confirmed_bytes,
+                    report.submitted_unknown_bytes == SIZE_MAX ? -1 : (jlong)report.submitted_unknown_bytes,
+                    (jlong)report.unsubmitted_bytes, report.observes_submission};
+            if (!(*env)->ExceptionCheck(env)) (*env)->SetLongArrayRegion(env, result, 0, 7, fields);
+        }
+    }
+    release(env, sub);
+    free(data);
+    return diagnostic;
+}

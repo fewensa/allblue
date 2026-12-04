@@ -167,6 +167,10 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL_HID(discovery_state_stop);
         OPTIONAL_HID(discovery_state_free);
         OPTIONAL_HID(discover_status);
+        OPTIONAL_HID(prepare_output_write);
+        OPTIONAL_HID(prepared_output_write_report);
+        OPTIONAL_HID(prepared_write_free);
+        OPTIONAL_HID(cancel_writes);
 #undef OPTIONAL_HID
         hid = api;
     } else {

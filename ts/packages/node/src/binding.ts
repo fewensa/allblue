@@ -36,6 +36,8 @@ export interface Binding {
   discoveryStop(token: Handle): void;
   wifiToken(): Handle | undefined;
   wifiCancel(token: Handle): void;
+  netInterfaces(): import("@allbluex/core").NetInterface[];
+  acceptUdp(subscription: Handle): void;
   netInfo(handle: Handle): import("@allbluex/core").NetInfo;
   inspect(handle: Handle, field: number): number;
   observe<T>(kind: StreamKind, handle: Handle | null, option: number | object, notify: (value: T) => void): Handle;

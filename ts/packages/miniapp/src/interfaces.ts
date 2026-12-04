@@ -1,12 +1,9 @@
-import { InvalidArgumentError, UnsupportedError } from "@allbluex/core";
+import { InvalidArgumentError, UnsupportedError, type NetInterface } from "@allbluex/core";
 import { invoke, netError } from "./host-call.js";
 import type { MiniAppNetApi } from "./net-host.js";
 import { ipv4Number } from "./probe-targets.js";
 
-export interface NetInterface {
-  readonly localIp: string;
-  readonly prefixLen?: number;
-}
+export type { NetInterface } from "@allbluex/core";
 
 export async function interfaces(api: MiniAppNetApi): Promise<NetInterface[]> {
   const method = api.getLocalIPAddress;
