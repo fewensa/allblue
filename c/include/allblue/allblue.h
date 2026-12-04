@@ -109,6 +109,9 @@ typedef struct allblue_discover_watcher allblue_discover_watcher;
 
 typedef struct allblue_discoverer allblue_discoverer;
 
+// Opaque owned process-network lease.
+typedef struct allblue_process_network_lease_t allblue_process_network_lease_t;
+
 typedef struct allblue_watcher allblue_watcher;
 
 typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
@@ -543,6 +546,13 @@ allblue_status_t allblue_open_udp(const struct allblue_udp_endpoint_t *opts, all
 // The callback borrows one detail and its fields for the duration of the invocation.
 // Release the resulting scan with allblue_discover_stop.
 allblue_status_t allblue_discover_net(const struct allblue_net_discovery_options_t *opts, allblue_net_device_fn on_device, void *user_data, allblue_discoverer_t **out);
+
+// On success the caller owns one lease. Release once after concurrent uses finish.
+allblue_status_t allblue_process_network_acquire(const struct allblue_network_binding_t *selected, struct allblue_process_network_lease_t **out);
+
+// Release an owned lease. On success it is consumed; on error it remains owned and can be retried.
+// Null is accepted.
+allblue_status_t allblue_process_network_release(struct allblue_process_network_lease_t *handle);
 
 allblue_status_t allblue_open_ble(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
 

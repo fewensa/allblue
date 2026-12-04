@@ -1,6 +1,7 @@
 export * from "@allbluex/core";
 export {
   ALLBlue,
+  ProcessNetworkBinding,
   WebALLBlueChannel,
   WasmChannelEngine,
   WASM_ABI_VERSION,

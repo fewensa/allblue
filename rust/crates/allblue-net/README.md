@@ -74,3 +74,23 @@ available after close while the channel handle is live. A UDP channel has no
 TCP snapshot. C11 callers use `allblue_channel_net_info(channel, &info)`.
 C++17 callers use `channel.net_info()` or `channel.net_info_nothrow()`.
 The C query returns `ALLBLUE_ERR_UNSUPPORTED` for a non-TCP handle.
+
+### Explicit process network binding
+
+On Android, acquire a selected network through
+`let mut lease = allblue_net::ProcessNetworkBinding::acquire(&selected)?;`.
+While it is held, Android directs new unbound sockets and OS hostname lookups
+through that network. `lease.close()?` restores the previous default on final
+release if the process is still bound to the selected network. Per-socket
+opens are independent of this operation. Existing sockets keep their route.
+
+The C ABI offers `allblue_process_network_acquire` and
+`allblue_process_network_release`. C++ offers
+`allblue::ProcessNetworkBinding::acquire(selected)` with RAII and
+`acquire_nothrow` / `close_nothrow`. Android applications can also use a
+framework `Network` object directly with the host bridge's
+`io.allblue.android.ProcessNetworkBinding.acquire(network)` and
+try-with-resources. The Android app needs `ACCESS_NETWORK_STATE` and
+`CHANGE_NETWORK_STATE` in its manifest.
+
+[Per-platform primitives and binding coverage](../../../docs/PROCESS_NETWORK_BINDING.md)

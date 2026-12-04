@@ -10,6 +10,7 @@ mod discovery;
 mod flow;
 mod net;
 mod net_abi;
+mod process_network;
 mod transport;
 mod watch;
 mod wifi;
