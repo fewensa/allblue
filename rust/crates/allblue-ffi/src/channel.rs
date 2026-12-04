@@ -158,6 +158,19 @@ pub unsafe extern "C" fn allblue_channel_state(ch: *const allblue_channel_t) -> 
     })
 }
 #[no_mangle]
+pub unsafe extern "C" fn allblue_channel_disconnect_reason(
+    ch: *const allblue_channel_t,
+    out_kind: *mut i32,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: the caller borrows a live handle and a writable output slot.
+        unsafe {
+            let reason = handle(ch)?.core.disconnect_reason();
+            output(out_kind, reason.map_or(0, |r| r.kind as i32))
+        }
+    })
+}
+#[no_mangle]
 pub unsafe extern "C" fn allblue_channel_max_packet_size(ch: *const allblue_channel_t) -> usize {
     // SAFETY: a non-null channel stays live for this call.
     guard(0, || Ok(unsafe { handle(ch)? }.core.max_packet_size()))

@@ -51,6 +51,18 @@ typedef enum allblue_conn_state_t {
     ALLBLUE_STATE_DISCONNECTED  = 3,
 } allblue_conn_state_t;
 
+/* Zero until disconnected. The first terminal cause is retained through close. */
+typedef enum allblue_disconnect_kind_t {
+    ALLBLUE_DISCONNECT_NONE = 0,
+    ALLBLUE_DISCONNECT_LOCAL_CLOSE = 1,
+    ALLBLUE_DISCONNECT_DEVICE_REMOVED = 2,
+    ALLBLUE_DISCONNECT_BLUETOOTH_LINK_LOST = 3,
+    ALLBLUE_DISCONNECT_NETWORK_LOST = 4,
+    ALLBLUE_DISCONNECT_PEER_CLOSED = 5,
+    ALLBLUE_DISCONNECT_TRANSPORT_ERROR = 6,
+    ALLBLUE_DISCONNECT_UNKNOWN = 7,
+} allblue_disconnect_kind_t;
+
 /* Unified Pluggable Write & Flow-Control Modes (1-to-1 with WriteMode; 4..999 reserved for future built-ins) */
 typedef enum allblue_write_mode_t {
     ALLBLUE_WRITE_DEFAULT       = 0,    /* Uses channel's configured write_mode */
@@ -438,6 +450,8 @@ allblue_status_t allblue_channel_try_read(allblue_channel_t *ch, uint8_t *buf, s
 allblue_status_t allblue_channel_clear_read_buffer(allblue_channel_t *ch);
 
 int32_t allblue_channel_state(const allblue_channel_t *ch);
+// Read the stable kind; use allblue_channel_terminal_error for optional diagnostics.
+allblue_status_t allblue_channel_disconnect_reason(const allblue_channel_t *ch, int32_t *out_kind);
 
 size_t allblue_channel_max_packet_size(const allblue_channel_t *ch);
 
@@ -463,6 +477,8 @@ void allblue_custom_sink_push_flow_control(const allblue_custom_sink_t *p, const
 
 void allblue_custom_sink_notify_write_ready(const allblue_custom_sink_t *p);
 
+// Report the observed terminal event. Further reports and local close preserve the first cause.
+allblue_status_t allblue_custom_sink_disconnect(const allblue_custom_sink_t *p, int32_t kind);
 void allblue_custom_sink_notify_state(const allblue_custom_sink_t *p, int32_t state);
 
 void allblue_custom_sink_free(allblue_custom_sink_t *p);

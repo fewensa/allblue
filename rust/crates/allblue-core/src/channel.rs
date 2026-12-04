@@ -1,7 +1,7 @@
 use crate::{
-    next_chunk, AtomicStateCell, ConnectionState, CustomFlowConfig, Error, ErrorCode, FlowGate,
-    InboundSink, OverflowPolicy, RawDriver, Result, RingBuffer, StateWatcher, WatchHub, Watcher,
-    WriteControl, WriteMode,
+    next_chunk, AtomicStateCell, ConnectionState, CustomFlowConfig, DisconnectKind,
+    DisconnectReason, Error, ErrorCode, FlowGate, InboundSink, OverflowPolicy, RawDriver, Result,
+    RingBuffer, StateWatcher, WatchHub, Watcher, WriteControl, WriteMode,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
@@ -114,7 +114,7 @@ pub(crate) struct ChannelShared {
     state: AtomicStateCell,
     driver: OnceLock<Box<dyn RawDriver>>,
     reliable_stream: bool,
-    terminal: OnceLock<Option<Error>>,
+    terminal: OnceLock<DisconnectReason>,
     driver_closed: AtomicBool,
     write_gate: WriteGate,
     flow: FlowGate,
@@ -130,7 +130,7 @@ impl ChannelShared {
         if next == ConnectionState::Disconnected {
             // Some drivers report the terminal state again from their close hook.
             if self.state.load() != ConnectionState::Disconnected {
-                let _ = self.close();
+                let _ = self.disconnect(DisconnectReason::new(DisconnectKind::Unknown));
             }
         } else if self.state.transition(next) {
             self.hub.push_state(next);
@@ -138,11 +138,11 @@ impl ChannelShared {
     }
 
     pub(crate) fn close(&self) -> Result<()> {
-        self.close_with_error(None)
+        self.disconnect(DisconnectReason::new(DisconnectKind::LocalClose))
     }
 
-    fn close_with_error(&self, cause: Option<Error>) -> Result<()> {
-        let error = self.terminal.get_or_init(|| cause);
+    fn disconnect(&self, reason: DisconnectReason) -> Result<()> {
+        let reason = self.terminal.get_or_init(|| reason);
         self.state.transition(ConnectionState::Disconnected);
         self.ring.close();
         self.flow.disconnect();
@@ -150,7 +150,7 @@ impl ChannelShared {
         #[cfg(feature = "async")]
         self.readers.wake();
         self.hub
-            .finish(error.as_ref().unwrap_or(&Error::disconnected()));
+            .finish(reason.error.as_ref().unwrap_or(&Error::disconnected()));
         if let Some(driver) = self.driver.get() {
             if !self.driver_closed.swap(true, Ordering::AcqRel) {
                 return driver.close();
@@ -319,12 +319,21 @@ impl InboundSink for WeakChannelSink {
             err.code(),
             ErrorCode::Io | ErrorCode::Disconnected | ErrorCode::Internal
         ) {
-            self.notify_state_changed(ConnectionState::Disconnected);
+            self.report_terminal_error(err);
         }
     }
     fn report_terminal_error(&self, err: Error) {
+        let kind = if err.code() == ErrorCode::Disconnected {
+            DisconnectKind::Unknown
+        } else {
+            DisconnectKind::TransportError
+        };
+        self.disconnect(DisconnectReason::new(kind).with_error(err));
+    }
+
+    fn disconnect(&self, reason: DisconnectReason) {
         if let Some(shared) = self.0.upgrade() {
-            let _ = shared.close_with_error(Some(err));
+            let _ = shared.disconnect(reason);
         }
     }
 }
@@ -525,8 +534,16 @@ impl Channel {
             .watch_packet_details(callback)
             .map(|w| self.subscribed(w))
     }
+    pub fn disconnect_reason(&self) -> Option<DisconnectReason> {
+        if self.state() == ConnectionState::Disconnected {
+            self.shared().terminal.get().cloned()
+        } else {
+            None
+        }
+    }
+
     pub fn terminal_error(&self) -> Option<Error> {
-        self.shared().terminal.get().and_then(Clone::clone)
+        self.disconnect_reason().and_then(|reason| reason.error)
     }
     fn read_error(&self, e: Error) -> Error {
         if e.code() == ErrorCode::Disconnected {
