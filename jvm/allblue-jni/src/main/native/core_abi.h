@@ -6,6 +6,14 @@
 typedef struct {
     allblue_status_t (*discover_watcher_open_with_access)(int32_t, size_t, uint8_t,
             const allblue_open_control_t *, allblue_doorbell_fn, void *, allblue_discover_watcher_t **);
+    int32_t (*request_access_with_pairing_dialog)(const allblue_access_request_t *,
+            const allblue_pairing_dialog_t *, allblue_access_result_t **);
+    int32_t (*pairing_dialog_new)(uint32_t, allblue_pairing_dialog_t **);
+    int32_t (*pairing_dialog_take)(const allblue_pairing_dialog_t *, allblue_pairing_prompt_t **);
+    int32_t (*pairing_dialog_reply)(const allblue_pairing_dialog_t *, uint64_t, int32_t, const char *);
+    void (*pairing_prompt_free)(allblue_pairing_prompt_t *);
+    void (*pairing_dialog_cancel)(const allblue_pairing_dialog_t *);
+    void (*pairing_dialog_free)(allblue_pairing_dialog_t *);
     allblue_status_t (*request_access)(const allblue_access_request_t *, allblue_access_result_t **);
     allblue_status_t (*access_status)(const allblue_access_request_t *, allblue_access_result_t **);
     int32_t (*access_result_status)(const allblue_access_result_t *);
