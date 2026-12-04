@@ -25,6 +25,8 @@ async function openBle(config: MiniAppConfig, ep: CoreEndpoint | MiniAppBleEndpo
       ep.writeStallTimeoutMs < 0 || ep.writeStallTimeoutMs > 2147483647)) {
     throw new InvalidArgumentError("Invalid writeStallTimeoutMs");
   }
+  if (ep.interChunkDelayMs !== undefined && (!Number.isSafeInteger(ep.interChunkDelayMs) ||
+      ep.interChunkDelayMs < 0 || ep.interChunkDelayMs > 2147483647)) throw new InvalidArgumentError("Invalid interChunkDelayMs");
   const deadline = Date.now() + (ep.connectTimeoutMs ?? 15000);
   const guard = <T>(op: () => Promise<T>) => bounded(op, signal, deadline);
   const routes = router(api);

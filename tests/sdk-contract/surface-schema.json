@@ -221,7 +221,7 @@
     },
     "ts-web": {
       "operation_cancel": true,
-      "write_stall_timeout": false,
+      "write_stall_timeout": true,
       "hid": true,
       "wifi_band": true,
       "native_net": false,
@@ -232,7 +232,7 @@
     },
     "ts-miniapp": {
       "operation_cancel": true,
-      "write_stall_timeout": false,
+      "write_stall_timeout": true,
       "hid": false,
       "wifi_band": true,
       "native_net": false,
