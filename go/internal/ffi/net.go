@@ -185,7 +185,7 @@ func goNetFinished(status C.int32_t, message *C.char, token C.uintptr_t) {
 	ob.finish()
 }
 
-func DiscoverNet(e model.NetDiscoveryOptions, emit func(Device), finish func()) (ack func(), stop func(), err error) {
+func DiscoverNet(e model.NetDiscoveryOptions, interactive bool, emit func(Device), finish func()) (ack func(), stop func(), err error) {
 	var a netArgs
 	defer a.free()
 	probes := nativeArray[C.allblue_udp_probe_t](&a, len(e.UdpProbes))
@@ -236,7 +236,7 @@ func DiscoverNet(e model.NetDiscoveryOptions, emit func(Device), finish func()) 
 	}
 	var out *C.allblue_discoverer_t
 	h := cgo.NewHandle(&netObserver{emit: emit, finish: finish, onError: e.OnError})
-	if err := call(func() C.allblue_status_t { return C.net_discover(&opts, C.uintptr_t(h), &out) }); err != nil {
+	if err := call(func() C.allblue_status_t { return C.net_discover(&opts, flag(interactive), C.uintptr_t(h), &out) }); err != nil {
 		h.Delete()
 		return nil, nil, err
 	}

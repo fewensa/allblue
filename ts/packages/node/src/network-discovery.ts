@@ -5,7 +5,7 @@ import type { Subscription } from "./stream.js";
 const targets = ["subnetBroadcast", "globalBroadcast", "multicast", "unicast", "directedBroadcast", "hostSweep"];
 
 export function networkDiscovery(sink: Subscription<ALLBlueDevice>, net?: NetDiscoveryOptions,
-  filter?: (device: ALLBlueDevice) => boolean) {
+  filter?: (device: ALLBlueDevice) => boolean, interactive = false) {
   const udpProbes = net?.udpProbes?.map(probe => {
     const target = typeof probe.target === "string" ? { kind: "unicast", host: probe.target } : probe.target;
     return {
@@ -17,7 +17,7 @@ export function networkDiscovery(sink: Subscription<ALLBlueDevice>, net?: NetDis
   });
   const defer = !!(net?.stopUdpOnFirstMatch && filter);
   const options = { ...net, udpProbes, repeatResponses: +(net?.deduplicateResponses === false),
-    stopUdpOnFirstMatch: +(net?.stopUdpOnFirstMatch ?? false), deferUdpMatch: +defer };
+    stopUdpOnFirstMatch: +(net?.stopUdpOnFirstMatch ?? false), deferUdpMatch: +defer, interactive: +interactive };
   let accepted = false;
   const token = addon().observe<NetDetail | Error | null>(StreamKind.Net, null, options, detail => {
     if (sink.done) return;

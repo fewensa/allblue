@@ -845,6 +845,10 @@ allblue_status_t allblue_open_udp(const struct allblue_udp_endpoint_t *opts, all
 // Release the resulting scan with allblue_discover_stop.
 allblue_status_t allblue_discover_net(const struct allblue_net_discovery_options_t *opts, allblue_net_device_fn on_device, void *user_data, allblue_discoverer_t **out);
 
+// Prepare common host access, then start the configured network discovery operation.
+// The optional startup control is borrowed only until this function returns.
+allblue_status_t allblue_discover_net_with_access(const struct allblue_net_discovery_options_t *opts, uint8_t interactive, const struct allblue_open_control_t *control, allblue_net_device_fn on_device, void *user_data, allblue_discoverer_t **out);
+
 // Stop this discovery's pending UDP probes after its asynchronous consumer accepted a reply.
 // The caller must retain the discoverer for the duration of this call.
 allblue_status_t allblue_net_accept_udp(const allblue_discoverer_t *scan);

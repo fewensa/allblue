@@ -56,7 +56,7 @@ export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>,
     return stream<ALLBlueDevice>(signal, async sink => {
       await load();
       if (sink.done) return () => {};
-      if (transport === "net") return networkDiscovery(sink, net, filter);
+      if (transport === "net") return networkDiscovery(sink, net, filter, interactive);
       if (interactive && !classic) return interactiveDiscovery(sink, transport, filter);
       const token = addon().observe<RawDevice | null>(classic ? StreamKind.Classic : StreamKind.Discover, null,
         classic ? +(classic.includeCached !== false) : transports[transport], raw => {
