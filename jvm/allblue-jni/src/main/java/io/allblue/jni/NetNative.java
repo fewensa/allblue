@@ -63,4 +63,9 @@ public final class NetNative {
     public static native void cancel(long cancellation);
     public static native void freeCancellation(long cancellation);
     public static native void closeSession(long session);
+    public static native long processAcquire(byte[] name, long index, byte[] localIp, long handle);
+    public static native long processAcquireWifi(byte[] ssid, boolean prefix, byte[] passphrase, int security,
+        boolean persistent, long timeout, boolean interactive);
+    public static native void processRelease(long lease);
+    public static native void processFree(long lease);
 }

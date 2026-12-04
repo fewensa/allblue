@@ -65,3 +65,21 @@ C11 callers pass an `allblue_wifi_config_t` and the interactive flag to
 Closing restores the route before releasing this owner's hotspot reference.
 If restoration fails, the handle remains valid for a retry. C finalizers can
 use `allblue_process_network_free` for best-effort cleanup.
+
+## Peer SDK calls
+
+| SDK | Acquire from Wi-Fi | Acquire from a selected network | Release |
+| --- | --- | --- | --- |
+| Dart / Flutter | `await ProcessNetworkBinding.acquire(wifi: wifi, interactive: true)` | `await ProcessNetworkBinding.acquire(binding: selected)` | `await lease.close()` |
+| Go | `net.AcquireProcessNetwork(ctx, net.ProcessNetworkTarget{Wifi: &wifi, Interactive: true})` | `net.AcquireProcessNetwork(ctx, net.ProcessNetworkTarget{Binding: &selected})` | `lease.Close()` |
+| Python | `net.ProcessNetworkBinding.acquire(wifi=wifi, interactive=True)` | `net.ProcessNetworkBinding.acquire(binding=selected)` | `lease.close()` or a context manager |
+| Java / Kotlin | `ProcessNetworkBinding.acquire(wifi, true)` | `ProcessNetworkBinding.acquire(selected)` | `lease.close()` or structured resource ownership |
+| Zig | `try ProcessNetworkBinding.acquireWifi(wifi, true)` | `try ProcessNetworkBinding.acquire(selected)` | `try lease.close()` |
+| .NET | `ProcessNetworkBinding.Acquire(wifi, interactive: true)` | `ProcessNetworkBinding.Acquire(selected)` | `lease.Close()` or `using` |
+| Swift | `try await ProcessNetworkBinding.acquire(wifi: wifi, interactive: true)` | `try await ProcessNetworkBinding.acquire(binding: selected)` | `try lease.close()` |
+
+Use the Java or Kotlin network package in a JVM application with the Android
+host bridge installed. Android code can also acquire directly from a framework
+`Network` using `io.allblue.android.ProcessNetworkBinding.acquire(network)`,
+including API 21–22 where numeric network handles are unavailable. On the
+published desktop, Web, and MiniApp targets the SDK reports unsupported.
