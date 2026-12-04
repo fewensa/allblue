@@ -19,6 +19,14 @@ static void exchange(int type) {
     } else {
         assert(!info.ok());
     }
+    assert(!channel.value().disconnect_reason_nothrow().value());
+    std::promise<std::optional<DisconnectReason>> terminal;
+    auto disconnected = terminal.get_future();
+    auto states = channel.value().watch_state_nothrow([&](ConnectionState state) {
+        if (state == ConnectionState::Disconnected)
+            terminal.set_value(channel.value().disconnect_reason_nothrow().value());
+    });
+    assert(states.ok());
     std::promise<uint16_t> sender;
     auto observed = sender.get_future();
     auto subscription = channel.value().watch_packet_details_nothrow([&](const allblue_packet_detail_t& packet) {
@@ -36,6 +44,12 @@ static void exchange(int type) {
     assert(reply.ok() && reply.value() == std::vector<uint8_t>{'R'});
     assert(observed.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
     assert(observed.get() == (type == SOCK_DGRAM ? port : 0));
+    const auto expected = type == SOCK_STREAM ? DisconnectKind::PeerClosed : DisconnectKind::LocalClose;
+    if (type == SOCK_DGRAM) assert(channel.value().close_nothrow().ok());
+    assert(disconnected.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
+    assert(disconnected.get()->kind == expected);
+    assert(channel.value().close_nothrow().ok());
+    assert(channel.value().disconnect_reason_nothrow().value()->kind == expected);
     peer_close(peer);
 }
 

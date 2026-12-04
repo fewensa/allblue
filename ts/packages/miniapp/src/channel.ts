@@ -1,6 +1,7 @@
-import { DisconnectedError, PacketTooBigError, UnsupportedError, type ALLBlueChannel, type BleEndpoint,
+import { DisconnectedError, PacketTooBigError, UnsupportedError, TimeoutError, type BleChannel, type BleMtu, type GattReadOptions, type BleEndpoint,
   type ConnectionState, type CustomFlowConfig, type ReadOptions, type SignalOptions, type WatchOptions,
   type WriteMode, type WriteOptions } from "@allbluex/core";
+import { GattReads, readTarget } from "./gatt-read.js";
 import { call, type MiniAppBleApi, type ValueEvent } from "./host.js";
 import { notifies, uuid, type Handles } from "./profile.js";
 import { Ring, size } from "./ring.js";
@@ -17,7 +18,7 @@ export interface MiniAppBleWriteOptions extends Omit<WriteOptions, "mode"> {
 }
 type Balance = { credits: number; mtu: number | undefined };
 
-export class MiniAppBleChannel implements ALLBlueChannel {
+export class MiniAppBleChannel implements BleChannel {
   private status: ConnectionState = "connected";
   get state() { return this.status; }
   private ring: Ring;
@@ -29,12 +30,15 @@ export class MiniAppBleChannel implements ALLBlueChannel {
   private custom: (Balance & { config: CustomFlowConfig }) | undefined;
   private linkPayload?: number;
   private mtuEvents = 0;
+  private limits = new Broadcast<BleMtu>(value => ({ ...value }));
+  private gatt: GattReads;
   private writes = Promise.resolve();
   private closing: Promise<void> | undefined;
   readonly writable: WritableStream<Uint8Array>;
 
   constructor(private api: MiniAppBleApi, private deviceId: string, private ep: MiniAppBleEndpoint,
     private handles: Handles, private android: boolean) {
+    this.gatt = new GattReads(api);
     this.ring = new Ring(ep.ringCapacity ?? 65536);
     if (ep.overrideChunkSize !== undefined) size(ep.overrideChunkSize, 1);
     this.configureFlow(ep.customFlow ?? null);
@@ -52,7 +56,7 @@ export class MiniAppBleChannel implements ALLBlueChannel {
       const mtu = Math.max(23, Math.min(512, Math.round(preferredMtu) || 247));
       const previousEvents = this.mtuEvents;
       const result = await guard(() => call(this.api, "setBLEMTU", { deviceId: this.deviceId, mtu }).catch(() => null));
-      if (result && this.mtuEvents === previousEvents) this.mtu(result.mtu ?? mtu);
+      if (result?.mtu !== undefined && this.mtuEvents === previousEvents) this.mtuChanged(result.mtu);
     }
     const { flow, input } = this.handles;
     for (const id of new Set([flow?.uuid, input && notifies(input) ? input.uuid : undefined])) {
@@ -61,20 +65,49 @@ export class MiniAppBleChannel implements ALLBlueChannel {
     }
     this.connected();
   }
-  mtu(att: number) {
+  private snapshot(): BleMtu {
+    return {
+      ...(this.linkPayload !== undefined && { attMtu: this.linkPayload + 3, maxWritePayload: this.linkPayload }),
+      ...(this.ivt.mtu !== undefined && { peerLimit: this.ivt.mtu }),
+      effectivePayload: this.maxPacketSize,
+    };
+  }
+  async mtu() { this.connected(); return this.snapshot(); }
+  watchMtu({ signal }: SignalOptions = {}) {
+    this.connected();
+    if (!this.android || !this.api.onBLEMTUChange) throw new UnsupportedError("Host cannot observe MTU changes");
+    return this.limits.watch(signal, 64, this.snapshot());
+  }
+  async readCharacteristic(characteristic: string, { serviceUuid, timeoutMs = 30000, signal }: GattReadOptions = {}) {
+    const deadline = Date.now() + size(timeoutMs);
+    const guard = <T>(op: () => Promise<T>) => {
+      this.connected();
+      return bounded(op, signal, deadline);
+    };
+    const address = await readTarget(this.api, this.deviceId, this.handles, characteristic, serviceUuid, guard);
+    this.connected();
+    return this.gatt.request(address, deadline, signal);
+  }
+  mtuChanged(att: number) {
     if (this.android && Number.isInteger(att) && att >= 23) {
-      this.linkPayload = att - 3;
       this.mtuEvents++;
+      if (this.linkPayload === att - 3) return;
+      this.linkPayload = att - 3;
+      this.limits.send(this.snapshot());
     }
   }
   value(event: ValueEvent) {
-    if (this.state !== "connected" || uuid(event.serviceId) !== uuid(this.handles.serviceId)) return;
+    if (this.state !== "connected" || this.gatt.value(event) || uuid(event.serviceId) !== uuid(this.handles.serviceId)) return;
     const id = uuid(event.characteristicId);
     const packet = new Uint8Array(event.value);
     const { flow, input } = this.handles;
     if (flow && id === uuid(flow.uuid)) {
       if (packet[0] === 1 && packet.length >= 2) this.ivt.credits += packet[1];
-      if (packet[0] === 2 && packet.length >= 3) this.ivt.mtu = (packet[1] | packet[2] << 8) || undefined;
+      if (packet[0] === 2 && packet.length >= 3) {
+        const previous = this.ivt.mtu;
+        this.ivt.mtu = (packet[1] | packet[2] << 8) || undefined;
+        if (previous !== this.ivt.mtu) this.limits.send(this.snapshot());
+      }
       const custom = this.custom;
       if (custom) {
         try {
@@ -123,18 +156,31 @@ export class MiniAppBleChannel implements ALLBlueChannel {
   private async send(bytes: Uint8Array, mode: WriteMode, writeType?: MiniAppWriteType, signal?: AbortSignal) {
     if (mode === "single-packet" && bytes.length > this.packetSize(mode)) throw new PacketTooBigError("Payload exceeds MTU");
     let offset = 0;
+    const stallMs = this.ep.writeStallTimeoutMs || Infinity;
+    let deadline = Date.now() + stallMs;
     while (offset < bytes.length) {
       this.connected();
       check(signal);
       const balance = mode === "ivt-ff03" ? this.ivt : mode === "custom-flow" ? this.custom : undefined;
       if (mode === "custom-flow" && !balance) throw new UnsupportedError("Custom flow is not configured");
-      if (balance && balance.credits <= 0) { await this.permits.wait(signal); continue; }
+      if (balance && balance.credits <= 0) {
+        try {
+          await this.permits.wait(signal, deadline);
+        } catch (error) {
+          check(signal);
+          this.connected();
+          if (!(error instanceof TimeoutError) || mode !== "ivt-ff03" || !this.ep.ivtFallbackOnCreditTimeout) throw error;
+          mode = "chunked";
+        }
+        continue;
+      }
       const chunk = bytes.subarray(offset, offset + this.packetSize(mode));
       if (balance) balance.credits--;
       try {
         await this.writePacket(chunk, writeType);
       } catch (error) { if (balance) balance.credits++; throw error; }
       offset += chunk.length;
+      deadline = Date.now() + stallMs;
     }
   }
   private async receive(limit: number, deadline: number, signal?: AbortSignal) {
@@ -146,7 +192,12 @@ export class MiniAppBleChannel implements ALLBlueChannel {
       const input = this.handles.input;
       if (request && input?.properties.read && !notifies(input)) {
         request = false;
-        await bounded(() => call(this.api, "readBLECharacteristicValue", this.address(input.uuid)), signal, deadline);
+        const value = await this.gatt.request(this.address(input.uuid), deadline, signal);
+        if (value.length) {
+          this.ring.append(value);
+          this.data.send(value);
+          this.reads.wake();
+        }
       } else {
         await this.reads.wait(signal, deadline);
       }
@@ -189,6 +240,8 @@ export class MiniAppBleChannel implements ALLBlueChannel {
     this.states.send(this.status);
     this.states.close();
     this.data.close();
+    this.limits.close();
+    this.gatt.close();
     this.reads.wake();
     this.permits.wake();
   }
@@ -196,6 +249,7 @@ export class MiniAppBleChannel implements ALLBlueChannel {
     if (this.closing) return this.closing;
     if (this.state === "disconnected") return Promise.resolve();
     this.status = "disconnecting";
+    this.gatt.close();
     this.states.send(this.status);
     this.reads.wake();
     this.permits.wake();

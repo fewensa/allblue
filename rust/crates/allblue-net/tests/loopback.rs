@@ -45,6 +45,10 @@ fn duplex_tcp_watch_read_and_remote_close() -> Result<(), Box<dyn std::error::Er
     assert_eq!(&buffer, b"xyz");
     drop(peer);
     wait(|| channel.state() == ConnectionState::Disconnected);
+    assert_eq!(
+        channel.disconnect_reason().map(|r| r.kind),
+        Some(allblue_core::DisconnectKind::PeerClosed)
+    );
     Ok(())
 }
 #[test]
