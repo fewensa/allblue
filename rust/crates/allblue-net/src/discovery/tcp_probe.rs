@@ -17,12 +17,15 @@ pub(super) fn start(
     candidates: Vec<(String, u16)>,
     links: Vec<Interface>,
     scan: Arc<Scan>,
+    finite: bool,
 ) -> io::Result<()> {
     let count = candidates.len();
     let candidates = Arc::new(candidates);
     let links = Arc::new(links);
     let next = Arc::new(AtomicUsize::new(0));
+    let remaining = Arc::new(AtomicUsize::new(count.min(4)));
     for _ in 0..count.min(4) {
+        let remaining = remaining.clone();
         let (candidates, links, scan, next) = (
             candidates.clone(),
             links.clone(),
@@ -59,6 +62,9 @@ pub(super) fn start(
                             }
                         }
                     }
+                }
+                if finite && remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
+                    scan.complete();
                 }
             }),
         )?;

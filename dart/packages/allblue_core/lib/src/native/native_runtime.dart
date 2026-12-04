@@ -4,6 +4,7 @@ import '../endpoint.dart';
 import '../runtime.dart';
 import '../transport.dart';
 import 'custom_flow_bridge.dart';
+import 'discovery_state.dart';
 import 'ffi_channel.dart';
 import 'library_loader.dart';
 import 'net_open.dart';
@@ -14,8 +15,14 @@ import 'worker_isolate.dart';
 ALLBlueRuntime createPlatformRuntime() => const NativeALLBlueRuntime();
 
 /// Native FFI implementation of [ALLBlueRuntime].
-final class NativeALLBlueRuntime implements ALLBlueRuntime {
+final class NativeALLBlueRuntime implements ALLBlueRuntime, DiscoveryStateRuntime {
   const NativeALLBlueRuntime();
+
+  @override
+  Future<bool> isDiscovering(Transport transport) async => nativeIsDiscovering(transport);
+
+  @override
+  Stream<bool> watchDiscoveryState(Transport transport) => nativeDiscoveryState(transport);
 
   @override
   Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) async {

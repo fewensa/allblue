@@ -10,6 +10,8 @@ pub mod ble;
 pub mod classic;
 mod client;
 mod discovery;
+mod discovery_state;
+pub use discovery_state::DiscoveryStateWatcher;
 mod endpoint;
 mod io_adapter;
 mod native;
@@ -32,6 +34,8 @@ pub use allblue_core::{
 pub use allblue_core::{
     WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
 };
+#[cfg(all(feature = "async", feature = "ble"))]
+pub use async_channel::AsyncBleChannel;
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};
 pub use client::{ALLBlue, Channel};

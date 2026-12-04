@@ -145,8 +145,15 @@ pub(crate) fn locks(needed: bool) -> Result<Locks> {
     if needed {
         let env = NET.attach().map_err(err)?;
         // SAFETY: method 0 is the registered zero-argument integer acquireLocks.
-        if let Reply::Int(n) = unsafe { env.invoke(0, &[], Return::Int) }.map_err(err)? {
-            status(n)?
+        match unsafe { env.invoke(0, &[], Return::Int) }.map_err(err)? {
+            Reply::Int(-3) => {
+                return Err(Error::new(
+                    ErrorCode::Permission,
+                    "Android multicast requires android.permission.CHANGE_WIFI_MULTICAST_STATE",
+                ))
+            }
+            Reply::Int(n) => status(n)?,
+            _ => return Err(err("Invalid multicast lock reply")),
         }
     }
     Ok(Locks(needed))

@@ -87,25 +87,17 @@ public final class ALLBlueNetBridge {
         } catch (SecurityException e) { return -3; }
         catch (IOException | RuntimeException e) { return -9; }
     }
-    private static WifiManager.MulticastLock multicast;
-    private static WifiManager.WifiLock wifi;
-    private static int users;
-    public static synchronized int acquireLocks() {
-        try {
-            if (users == 0) {
-                multicast = radio().createMulticastLock("allblue-net");
-                wifi = radio().createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "allblue-net");
-                multicast.acquire();
-                try { wifi.acquire(); } catch (RuntimeException e) { multicast.release(); throw e; }
-            }
-            users++;
-            return 0;
-        } catch (SecurityException e) { return -3; }
+    private static final MulticastOwner multicast = new MulticastOwner(() -> {
+        WifiManager.MulticastLock lock = radio().createMulticastLock("allblue-net");
+        lock.acquire();
+        return lock::release;
+    });
+
+    public static int acquireLocks() {
+        try { multicast.acquire(); return 0; }
+        catch (SecurityException e) { return -3; }
         catch (RuntimeException e) { return -9; }
     }
-    public static synchronized void releaseLocks() {
-        if (users > 0 && --users == 0) {
-            try { wifi.release(); } finally { multicast.release(); }
-        }
-    }
+
+    public static void releaseLocks() { multicast.release(); }
 }

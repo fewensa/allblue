@@ -136,6 +136,16 @@ abstract final class ALLBlue {
     return core.ALLBlue.devices(transport: transport, filter: filter);
   }
 
+  static Future<bool> isDiscovering(Transport transport) {
+    if (!_installed) _install();
+    return core.ALLBlue.isDiscovering(transport);
+  }
+
+  static Stream<bool> watchDiscoveryState({Transport transport = Transport.all}) {
+    if (!_installed) _install();
+    return core.ALLBlue.watchDiscoveryState(transport: transport);
+  }
+
   static Stream<ALLBlueDevice> discover(
       {Transport transport = Transport.all,
       DeviceFilter? filter,

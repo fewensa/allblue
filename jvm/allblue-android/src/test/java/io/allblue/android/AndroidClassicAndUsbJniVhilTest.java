@@ -79,6 +79,16 @@ public class AndroidClassicAndUsbJniVhilTest {
 
     @Test
     @Config(sdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    public void observationDoesNotRequireScanPermissionOrStartDiscovery() throws Exception {
+        BlockingQueue<Boolean> states = new LinkedBlockingQueue<>();
+        try (WatchSubscription watch = ALLBlueAndroid.watchDiscoveryState(Transport.NET, states::add)) {
+            assertEquals(Boolean.FALSE, states.poll(3, TimeUnit.SECONDS));
+            assertFalse(ALLBlueAndroid.isDiscovering(Transport.NET));
+        }
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public void classicCancelDiscoveryPrecedesConnectAndSupportsInsecureFallback() throws Exception {
         Application app = ApplicationProvider.getApplicationContext();
         shadowOf(app)

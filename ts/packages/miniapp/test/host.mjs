@@ -9,6 +9,7 @@ export function fixture({ profiles = { FF00: ivt }, platform = "ios", promise = 
   const api = { getDeviceInfo: () => ({ platform }) };
   const handlers = {};
   const defaults = {
+    getSetting: () => ({ authSetting: { "scope.bluetooth": true } }),
     getBLEDeviceServices: () => ({ services: Object.keys(profiles).map(uuid => ({ uuid })) }),
     getBLEDeviceCharacteristics: o => ({ characteristics: Object.entries(profiles[o.serviceId])
       .map(([uuid, properties]) => ({ uuid, properties })) }),

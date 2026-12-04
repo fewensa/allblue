@@ -4,7 +4,7 @@ using AllBlue.Interop;
 
 namespace AllBlue;
 
-public static class ALLBlue
+public static partial class ALLBlue
 {
     public static ALLBlueChannel Open(Endpoint endpoint)
     {

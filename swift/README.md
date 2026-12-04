@@ -32,6 +32,16 @@ HID report I/O uses the standalone companion.
 
 ---
 
+## Discovery activity
+
+```swift
+for try await active in ALLBlue.watchDiscoveryState(transport: .net) {
+    showDiscovering(active)
+}
+```
+
+The first value is the current state. Cancel the observing task to end a pending read. Use `try ALLBlue.isDiscovering()` for an aggregate snapshot.
+
 ## `ALLBlueHid` Products
 
 | Marine Codename | Hardware Bus | SwiftPM Product | Native OS Drivers |
