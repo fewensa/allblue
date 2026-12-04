@@ -60,6 +60,12 @@
       {"op":"peer_tx_rule","call":1,"status":-10},
       {"op":"assert_write_error","hex":"00","variant":"Internal","status":-10},
       {"op":"assert_tx_empty"}
+    ]},
+    {"id": "error_cancelled", "steps": [
+      {"op":"open_channel","ring_capacity":4096,"write_mode":"chunked","max_packet_size":64},
+      {"op":"peer_tx_rule","call":1,"status":-11},
+      {"op":"assert_write_error","hex":"00","variant":"Cancelled","status":-11},
+      {"op":"assert_tx_empty"}
     ]}
   ]
 }

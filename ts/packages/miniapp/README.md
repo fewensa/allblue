@@ -253,3 +253,30 @@ A read matches the host device, service and characteristic. A service can be omi
 On Android, the host MTU response or change event supplies the ATT MTU. The snapshot reports ATT MTU, its write payload limit, the IVT peer announcement, and the sender's effective chunk size separately. A host without observable MTU changes raises `UnsupportedError` on `watchMtu()`. Cancel the reader when finished.
 
 A positive stall timeout bounds each wait for a new credit. With `ivtFallbackOnCreditTimeout: true`, credit starvation switches the remaining bytes of that write to chunked mode. A host submission failure ends the write. Host submission success does not measure peripheral delivery.
+
+For ordered profile selection, pass `profileCandidates` with `BleUuidMatch.exact`, `prefix`, or `pattern` selectors for the service and its characteristics. Prefixes and globs match lowercase canonical UUIDs. The resolver checks each candidate's write and notification properties before accepting it. Ambiguous matches raise `InvalidArgumentError`. Explicit profile configuration takes precedence. Call `await channel.profileInfo()` for the selected UUIDs and mode. Set `interChunkDelayMs` to pace successive chunks within one write.
+
+### Bluetooth access and device selection
+
+Call the shared access API from the user's Find Devices action. The default namespace resolves WeChat, UniApp, or Taro. An injected host passed to `createMiniAppALLBlue({ api })` follows the same sequence.
+
+```ts
+import { ALLBlue, AccessRequest } from "@allbluex/miniapp";
+
+async function findScanner() {
+  const request = AccessRequest.discover("ble");
+  const access = await ALLBlue.requestAccess(request);
+  if (access.status !== "ready" && access.status !== "requiresOperation") return;
+  const reader = ALLBlue.discover({
+    transport: "ble", interactive: access.status === "requiresOperation",
+  }).getReader();
+  try {
+    const found = await reader.read();
+    if (!found.done) return found.value.toEndpoint();
+  } finally {
+    await reader.cancel();
+  }
+}
+```
+
+Show the discovered devices in the application and open the user's chosen endpoint. Use `ALLBlue.accessStatus(AccessRequest.open(endpoint))` for a silent check. Use `ALLBlue.open(endpoint, { interactive: true })` from the connect button on hosts that can grant consent only during the operation. Snapshots and passive reconnects never initialize Bluetooth to obtain permission. The three host adapters use the methods available on the configured host. Their BLE discovery and socket APIs expose no standalone hardware chooser, Classic pairing, RFCOMM or MFi accessory session.

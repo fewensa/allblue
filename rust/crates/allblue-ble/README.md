@@ -268,3 +268,33 @@ fn extract_embedded_mac(name: Option<&str>, detail: &BleDetail) -> Option<MacAdd
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+## Observing and selecting a BLE connection
+
+`allblue::ble::adapter_state()` queries the platform without starting discovery or a permission request. `watch_adapter_state()` returns an initial observation followed by distinct sampled values. Use `next(timeout)` to read, and drop or cancel the observer to finish. On Apple, undetermined authorization gives `Unknown`. A physical address is separate from the openable device ID. CoreBluetooth peripheral IDs are UUIDs.
+
+```rust
+use allblue::{ALLBlue, ble::{BleEndpoint, BleProfileCandidate, BleUuidMatch, Uuid}};
+use std::time::Duration;
+
+let mut ep = BleEndpoint::new(device_id);
+ep.profile_candidates = vec![BleProfileCandidate {
+    service: BleUuidMatch::prefix("0000fff0-")?,
+    write: BleUuidMatch::exact("fff1")?,
+    notify: Some(BleUuidMatch::exact("fff2")?),
+    flow: None,
+}];
+ep.inter_chunk_delay = Duration::from_millis(8);
+ep.preferred_mtu = Some(247);
+ep.write_stall_timeout = Some(Duration::from_secs(3));
+let channel = ALLBlue::open(ep)?;
+let ble = channel.ble().unwrap();
+let selected = ble.profile_info()?;
+let limits = ble.mtu()?;
+let battery = ble.read_characteristic(Uuid::assigned(0x2a19), None, Duration::from_secs(2))?;
+channel.close()?;
+```
+
+With automatic selection, the first complete candidate wins. All selectors in a candidate refer to one service. An explicit service configuration or preset takes precedence. Exact matches expand standard 16- and 32-bit UUIDs. Prefix and pattern selectors match the lowercase canonical UUID including hyphens; `?` matches one character and `*` any sequence. Required characteristic properties are checked first. More than one valid assignment for the selected candidate is an ambiguity error.
+
+Pacing applies between successful data submissions within a single write. Zero delay preserves the existing sender schedule. Closing or cancelling an operation wakes a paced sender. Credit starvation defaults to waiting for credits; a configured stall timeout bounds each wait. Opt-in fallback continues from the unsent suffix. Peer announcements remain separate from observed ATT MTU and OS write payload limits. Apple supplies a maximum write payload and does not expose ATT MTU or a negotiated-MTU change event. C callers can read an ATT value once with a 512-byte buffer; retrying the raw read performs another device operation.

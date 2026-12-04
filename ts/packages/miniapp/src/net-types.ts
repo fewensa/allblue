@@ -1,4 +1,4 @@
-import type { DeviceOptions as CoreOptions, NetDevice, NetDiscoveryOptions as CoreNetDiscoveryOptions, UdpProbeSpec as CoreProbe, SignalOptions } from "@allbluex/core";
+import type { DeviceOptions as CoreOptions, NetDevice, NetDiscoveryOptions as CoreNetDiscoveryOptions, UdpProbeSpec as CoreProbe, AccessOptions } from "@allbluex/core";
 export * from "@allbluex/core";
 
 export type UdpProbeTarget = CoreProbe["target"]
@@ -13,7 +13,7 @@ export interface NetDiscoveryOptions extends Omit<CoreNetDiscoveryOptions, "udpP
   stopUdpOnFirstMatch?: boolean;
 }
 
-export interface NetDeviceOptions extends SignalOptions {
+export interface NetDeviceOptions extends AccessOptions {
   transport: "net";
   net?: NetDiscoveryOptions;
   filter?: (device: NetDevice) => boolean;

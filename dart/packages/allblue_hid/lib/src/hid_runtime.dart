@@ -14,3 +14,8 @@ abstract interface class ALLBlueHidRuntime {
 
   Future<ALLBlueHidDevice> openPath(String deviceIdOrPath);
 }
+
+abstract interface class HidDiscoveryStateRuntime {
+  Future<bool> isDiscovering();
+  Stream<bool> watchDiscoveryState();
+}

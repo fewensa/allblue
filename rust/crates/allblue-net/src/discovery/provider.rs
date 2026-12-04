@@ -1,4 +1,8 @@
-use super::{interfaces, mdns, tcp_probe, udp_probe};
+#[cfg(target_os = "ios")]
+use super::bonjour as mdns;
+#[cfg(not(target_os = "ios"))]
+use super::mdns;
+use super::{interfaces, tcp_probe, udp_probe};
 use crate::{socket_sys::error, NetDetail, NetDiscoveryConfig, NetProtocol, NetworkBinding};
 use allblue_core::{
     ALLBlueDevice, DeviceDetail, DiscoveryBackend, DiscoverySink, Error, Result, Transport,
@@ -147,7 +151,17 @@ impl NetDiscoveryProvider {
             scan.complete();
             return Ok(Box::new(session));
         }
-        let mut links = interfaces::active().map_err(error)?;
+        // An unbound system Bonjour browse lets mDNSResponder select interfaces as
+        // they appear, including when a user grants Local Network access mid-browse.
+        let system_selects_links = cfg!(target_os = "ios")
+            && cfg.bind.is_none()
+            && cfg.udp_probes.is_empty()
+            && cfg.tcp_candidates.is_empty();
+        let mut links = if system_selects_links {
+            Vec::new()
+        } else {
+            interfaces::active().map_err(error)?
+        };
         let explicit = cfg.bind.as_ref();
         links.retain(|link| match explicit {
             Some(b) => link.matches(b),
@@ -158,7 +172,7 @@ impl NetDiscoveryProvider {
                 link.binding.android_network_handle = b.android_network_handle;
             }
         }
-        if links.is_empty() {
+        if links.is_empty() && !system_selects_links {
             return Err(error(std::io::Error::new(
                 std::io::ErrorKind::NotFound,
                 "No matching active LAN interface",

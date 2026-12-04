@@ -31,9 +31,12 @@ pub use allblue_core::{
     PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail,
     UsbInterfaceDescriptor, Watcher, WatcherOptions, WriteMode,
 };
+pub use allblue_core::{CustomDriver, CustomEndpoint, DriverOwnership};
 pub use allblue_core::{
     WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
 };
+#[cfg(all(feature = "async", feature = "ble"))]
+pub use async_channel::AsyncBleChannel;
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};
 pub use client::{ALLBlue, Channel};

@@ -14,6 +14,21 @@
 
 ---
 
+## WebHID discovery activity
+
+```dart
+final state = ALLBlueHidDevice.watchDiscoveryState().listen(print);
+try {
+  final searching = await ALLBlueHidDevice.isDiscovering();
+  print(searching);
+} finally {
+  await state.cancel();
+}
+```
+
+The observer emits the current Boolean before subsequent changes. Overlapping
+searches share the browser's HID connect listener until the last cancellation.
+
 ## Platform & Capability Support
 
 | Capability | Android | iOS | macOS | Windows | Linux | Web |

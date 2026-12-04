@@ -10,9 +10,13 @@ export interface BleEndpoint extends BufferOptions {
   deviceId?: string;
   serviceSelectionOrder?: BleServiceSelectionOrder;
   preferredMtu?: number;
+  profileCandidates?: readonly import("./ble-profile.js").BleProfileCandidate[];
+  interChunkDelayMs?: number;
   ivtFallbackOnCreditTimeout?: boolean;
   writeStallTimeoutMs?: number;
   acceptAllDevices?: boolean;
+  /** Concrete additional GATT services to request from a browser chooser. */
+  optionalServices?: readonly string[];
   profile?: BleProfile;
   serviceUuid?: string;
   writeUuid?: string;

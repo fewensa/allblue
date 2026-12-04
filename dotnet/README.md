@@ -32,6 +32,15 @@ HID report I/O uses the standalone companion.
 
 ---
 
+## Discovery activity
+
+```csharp
+await foreach (bool active in ALLBlue.WatchDiscoveryStateAsync(Transport.Net, cancellationToken))
+    ShowDiscovering(active);
+```
+
+The first value is the current state. Cancelling the token ends a pending read. Use `ALLBlue.IsDiscovering()` for an aggregate snapshot.
+
 ## Marine Codenames
 
 `ALLBlue` connects five transports behind typed `Endpoint` records in `AllBlue.Endpoints` and one `ALLBlueChannel`:
@@ -221,6 +230,16 @@ All endpoint records inherit `RingCapacity` (`nuint`) from `Endpoint`:
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+A reported write preserves progress on cancellation and operational failure. Call
+`CancelWrites()` from another thread to cancel writes underway on the channel.
+The callback runs inside the write when the backend observes full submission.
+Exceptions from the callback are returned in `CallbackError`.
+
+```csharp
+var report = channel.WriteReport(payload, onSubmitted: () => Console.WriteLine("Submitted"));
+Console.WriteLine($"{report.Outcome}: {report.ConfirmedBytes} bytes at {report.Confirmation}");
+```
 
 When a state watcher reports a disconnect, inspect the channel's first terminal
 cause. It stays available after close.

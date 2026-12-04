@@ -38,6 +38,39 @@ impl WriteCancellation {
     }
 }
 
+/// A one-use write admitted before scheduling a worker. It stays bound to
+/// the channel and cutoff captured at admission, even if execution is delayed.
+pub struct PreparedWrite {
+    channel: crate::Channel,
+    cancellation: WriteCancellation,
+}
+
+impl crate::Channel {
+    pub fn prepare_write(&self) -> PreparedWrite {
+        PreparedWrite {
+            channel: self.clone(),
+            cancellation: self.shared().write_ticket(),
+        }
+    }
+}
+
+impl PreparedWrite {
+    pub fn channel(&self) -> &crate::Channel {
+        &self.channel
+    }
+
+    pub fn execute(
+        self,
+        data: &[u8],
+        mode: crate::WriteMode,
+        submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> WriteReport {
+        self.channel
+            .shared()
+            .tracked_write(data, mode, self.cancellation, submitted)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(i32)]
 pub enum WriteOutcome {

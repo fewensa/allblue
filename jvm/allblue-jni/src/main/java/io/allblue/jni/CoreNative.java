@@ -15,6 +15,10 @@ public final class CoreNative {
     public static native DeviceRecord usbHotplugNext(long handle, int timeout, int[] kind);
     public static native void usbHotplugClose(long handle);
     public static native DeviceRecord[] devices(int transport);
+    public static native boolean isDiscovering(int transport);
+    public static native long watchDiscoveryState(int transport);
+    public static native int nextDiscoveryState(long watcher);
+    public static native void closeDiscoveryState(long watcher);
     public static native long openDiscovery(int transport);
     public static native DeviceRecord nextDevice(long watcher);
     public static native void closeDiscovery(long watcher);

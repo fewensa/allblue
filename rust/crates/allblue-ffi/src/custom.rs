@@ -5,6 +5,8 @@ use allblue_core::{
     Channel, ChannelConfig, ConnectionState, Error, ErrorCode, InboundSink, RawDriver, Result,
     Transport,
 };
+pub(crate) mod external;
+
 use std::any::Any;
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -117,18 +119,22 @@ pub unsafe extern "C" fn allblue_open_custom(
             destroy: table.destroy,
         };
         let channel = Channel::open_with(config, |inner| {
-            let sink = Box::new(Sink {
-                prefix: allblue_custom_sink_t {
-                    struct_size: size_of::<allblue_custom_sink_t>() as u32,
-                },
-                inner,
-            });
-            bind(driver.ctx.ptr(), Box::into_raw(sink).cast());
+            bind(driver.ctx.ptr(), own_sink(inner));
             Ok(Box::new(driver))
         })?;
         // SAFETY: the output was validated before binding.
         unsafe { output(out_ch, Box::into_raw(Box::new(ChannelHandle::new(channel)))) }
     })
+}
+
+fn own_sink(inner: Arc<dyn InboundSink>) -> *mut allblue_custom_sink_t {
+    Box::into_raw(Box::new(Sink {
+        prefix: allblue_custom_sink_t {
+            struct_size: size_of::<allblue_custom_sink_t>() as u32,
+        },
+        inner,
+    }))
+    .cast()
 }
 
 unsafe fn sink(p: *const allblue_custom_sink_t) -> Result<Arc<dyn InboundSink>> {
