@@ -45,6 +45,11 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSObjCRuntime", "NSObject", "NSRunLoop", "NSStream", "NSString", "bitflags",
 ] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2-external-accessory = { version = "0.3", default-features = false, features = ["block2"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-io-bluetooth = { version = "0.3", default-features = false, features = [
     "std", "objc2", "objc2-foundation", "Bluetooth", "IOBluetoothObject",

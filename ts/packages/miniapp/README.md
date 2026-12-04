@@ -70,7 +70,9 @@ Supply the device address and port from your configuration or a discovery result
 ```ts
 import { ALLBlue } from "@allbluex/miniapp";
 
-const tcp = await ALLBlue.open({ transport: "net", protocol: "tcp", host, port, bindWifi: true });
+const tcp = await ALLBlue.open({ transport: "net", protocol: "tcp", host, port, bindWifi: true }, {
+  retry: { maxAttempts: 2, delayMs: 300, timeoutMs: 8000 },
+});
 try {
   await tcp.write(request);
   const reply = await tcp.readExact(replyLength, { timeoutMs });
@@ -160,6 +162,8 @@ import { createMiniAppALLBlue } from "allbluex/miniapp";
 const ble = createMiniAppALLBlue({ api: Taro, preferredMtu: 247, allowUnnamedDevices: false });
 const devices = await ble.devices();
 ```
+
+`channel.disconnectReason` becomes available with the first disconnected state. Explicit close records `localClose`. The MiniApp Bluetooth connection-state event identifies `bluetoothLinkLost`. A socket error records `transportError` with its diagnostic. A bare host socket close gives `unknown` because the callback supplies no peer or network cause. A confirmed loss of the socket’s associated network records `networkLost`.
 
 ## Packet sizing and flow control
 
@@ -278,5 +282,7 @@ async function findScanner() {
   }
 }
 ```
+
+Open makes one attempt by default. An optional retry budget covers access preparation, stopping an SDK-owned scan, connecting to the selected device and waiting between attempts. BLE connect retries wait for the host to acknowledge cleanup. If a cancelled connect is still pending, another open of that device returns busy until its callback settles and any late connection is closed.
 
 Show the discovered devices in the application and open the user's chosen endpoint. Use `ALLBlue.accessStatus(AccessRequest.open(endpoint))` for a silent check. Use `ALLBlue.open(endpoint, { interactive: true })` from the connect button on hosts that can grant consent only during the operation. Snapshots and passive reconnects never initialize Bluetooth to obtain permission. The three host adapters use the methods available on the configured host. Their BLE discovery and socket APIs expose no standalone hardware chooser, Classic pairing, RFCOMM or MFi accessory session.

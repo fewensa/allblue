@@ -5,6 +5,7 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 public interface ALLBlueChannel extends AutoCloseable {
@@ -13,6 +14,8 @@ public interface ALLBlueChannel extends AutoCloseable {
     default DisconnectReason disconnectReason() {
         return state() == ConnectionState.DISCONNECTED ? new DisconnectReason(DisconnectReason.Kind.UNKNOWN, null) : null;
     }
+    /** Observed socket endpoints, or null when unavailable. */
+    default NetInfo netInfo() { return null; }
     int maxPacketSize();
 
     default void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {
@@ -24,6 +27,13 @@ public interface ALLBlueChannel extends AutoCloseable {
     }
     default WriteReport writeReport(byte[] data, WriteMode mode, Runnable onSubmitted) {
         throw new UnsupportedOperationException("This driver does not implement write reports");
+    }
+    default CompletableFuture<WriteReport> writeReportAsync(byte[] data, WriteMode mode, Runnable onSubmitted,
+                                                          Executor executor) {
+        return CompletableFuture.supplyAsync(() -> writeReport(data, mode, onSubmitted), executor);
+    }
+    default CompletableFuture<Void> writeAsync(ByteBuffer buffer, WriteMode mode, Executor executor) {
+        return CompletableFuture.runAsync(() -> write(buffer, mode), executor);
     }
     default void cancelWrites() {
         throw new UnsupportedOperationException("This driver does not implement write cancellation");

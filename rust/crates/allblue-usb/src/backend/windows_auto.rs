@@ -172,6 +172,7 @@ mod platform {
                         pid: info.product_id(),
                         serial_number: info.serial_number().map(str::to_owned),
                         interface_number: None,
+                        ..Default::default()
                     },
                 )
             });

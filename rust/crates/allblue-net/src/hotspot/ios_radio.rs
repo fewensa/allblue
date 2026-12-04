@@ -110,6 +110,25 @@ fn current_with(
 pub(crate) fn current() -> Result<Option<WifiHotspotInfo>> {
     current_with(Duration::from_secs(5), None)
 }
+pub(crate) fn matching(pattern: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
+    Ok(current()?.filter(|link| pattern.matches(&link.ssid)))
+}
+pub(crate) fn selected(original: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
+    if let Some(network) = current()? {
+        return Ok(Some(network));
+    }
+    // A nil NEHotspotNetwork can also indicate revoked location access. Only
+    // report loss if the bound interface/address has independently disappeared.
+    let interfaces = crate::discovery::interfaces::active().map_err(crate::socket_sys::error)?;
+    if interfaces.iter().any(|i| i.matches(&original.binding)) {
+        Err(Error::new(
+            ErrorCode::NotFound,
+            "Current Wi-Fi identity is unavailable",
+        ))
+    } else {
+        Ok(None)
+    }
+}
 fn remove(ssid: &str) {
     let text = NSString::from_str(ssid);
     // SAFETY: removeConfigurationForSSID: takes an NSString on the shared manager.
@@ -120,6 +139,12 @@ fn remove(ssid: &str) {
     }
 }
 pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
+    apply(cfg, false)
+}
+pub(crate) fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
+    apply(cfg, true)
+}
+fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
     if NSThread::isMainThread_class() {
         return Err(Error::new(
             ErrorCode::Busy,
@@ -184,7 +209,13 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     }
     let start = std::time::Instant::now();
     let cancel = cfg.cancellation.as_ref();
-    let joined_here = wait(&rx, cfg.timeout, cancel)??;
+    // A shared lease has independent waiter deadlines. Retain the radio until
+    // this apply completes so late cleanup cannot remove a newer request.
+    let joined_here = if settle {
+        rx.recv().map_err(|_| Error::disconnected())??
+    } else {
+        wait(&rx, cfg.timeout, cancel)??
+    };
     while let Some(left) = cfg.timeout.checked_sub(start.elapsed()) {
         if let Some(err) = cfg.cancellation.as_ref().and_then(|c| c.check().err()) {
             if joined_here {

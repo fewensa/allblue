@@ -11,6 +11,7 @@ export 'src/exception.dart';
 export 'src/net.dart';
 export 'src/net_info.dart';
 export 'src/options.dart';
+export 'src/open_retry.dart' show OpenRetry, OpenCancelToken, HostOpenScope;
 export 'src/platform/ble_state_stub.dart'
     if (dart.library.ffi) 'src/native/ble_observer.dart'
     show nativeBleAdapterState, nativeBleAdapterChanges;
@@ -23,3 +24,5 @@ export 'src/platform/net_stub.dart'
 export 'src/runtime.dart';
 export 'src/transport.dart';
 export 'src/write_mode.dart';
+export 'src/platform/usb_hotplug_stub.dart'
+    if (dart.library.ffi) 'src/native/usb_hotplug.dart' show watchUsbHotplug;

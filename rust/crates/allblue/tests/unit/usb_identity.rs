@@ -30,6 +30,7 @@ fn public_usb_selector_survives_open_and_detach() -> Result<()> {
                     pid: 1,
                     serial_number: serial.map(str::to_owned),
                     interface_number: Some(1),
+                    ..Default::default()
                 },
                 vec![UsbInterface {
                     number: 1,

@@ -76,9 +76,8 @@ impl ALLBlue {
 pub struct Channel(pub(crate) allblue_core::Channel);
 
 impl Channel {
-    #[cfg(feature = "ble")]
-    pub fn ble(&self) -> Option<allblue_ble::BleChannel> {
-        allblue_ble::BleChannel::from_channel(&self.0)
+    pub fn ble(&self) -> Option<allblue_core::BleChannel> {
+        allblue_core::BleChannel::from_channel(&self.0)
     }
     pub fn state(&self) -> crate::ConnectionState {
         self.0.state()

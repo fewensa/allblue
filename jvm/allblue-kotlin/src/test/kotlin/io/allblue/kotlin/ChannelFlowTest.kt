@@ -50,6 +50,38 @@ class ChannelFlowTest {
     }
 
     @Test
+    fun tcpMetadataUsesObservedPeer() = runTest {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            val endpoint = io.allblue.core.endpoint.TcpEndpoint.builder("127.0.0.1", server.localPort).build()
+            ALLBlue.open(endpoint).use { channel ->
+                server.accept().use { peer ->
+                    assertEquals(peer.port, channel.netInfo()?.localPort())
+                    assertEquals(peer.localPort, channel.netInfo()?.remotePort())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun writeIsAdmittedBeforeDispatcherRuns() = kotlinx.coroutines.runBlocking {
+        val tasks = java.util.concurrent.LinkedBlockingQueue<Runnable>()
+        val dispatcher = object : kotlinx.coroutines.CoroutineDispatcher() {
+            override fun dispatch(context: kotlin.coroutines.CoroutineContext, block: Runnable) { tasks.add(block) }
+        }
+        TestLoopback.open().use { raw ->
+            val ch = raw.asCoroutines(dispatcher)
+            val queued = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ch.writeReport(byteArrayOf(1)) }
+            ch.cancelWrites()
+            val later = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { ch.write(byteArrayOf(2)) }
+            tasks.remove().run()
+            tasks.remove().run()
+            assertEquals(io.allblue.core.WriteReport.Outcome.CANCELLED, queued.await().outcome())
+            later.await()
+            assertArrayEquals(byteArrayOf(2), raw.readExact(1, java.time.Duration.ofSeconds(2)))
+        }
+    }
+
+    @Test
     fun writeReportRetainsBackendCapabilities() = runTest {
         TestLoopback.open().asCoroutines().use { ch ->
             ch.cancelWrites()

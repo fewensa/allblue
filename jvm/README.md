@@ -414,3 +414,8 @@ MTU snapshots distinguish observed ATT MTU, platform payload, IVT peer limit and
 MTU observation is available when the backend can report changes. Explicit profile UUIDs take precedence
 over ordered candidates. The native resolver checks matching properties and rejects unresolved ties.
 The optional delay applies between chunks of one write. Default pacing is zero and credit fallback is opt-in.
+
+Java and Kotlin TCP channels expose `channel.netInfo()`. It retains the
+observed local and remote IP, port, and IPv6 scope after close. Missing fields,
+non-TCP channels, and older libraries without the native query return null
+for the respective field or snapshot.

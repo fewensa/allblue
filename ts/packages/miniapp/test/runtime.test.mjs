@@ -66,7 +66,7 @@ test("open stops discovery, closes before retry, subscribes flow first and colle
     if (o.characteristicId === "FF03") f.packet("ff03", [1, 1]);
     o.success({});
   };
-  const channel = await ble.open({ ...endpoint, writeWithResponse: false });
+  const channel = await ble.open({ ...endpoint, writeWithResponse: false }, { retry: { maxAttempts: 2, delayMs: 0, timeoutMs: 3000 } });
   assert.equal((await reader.read()).done, true);
   const sequence = f.calls.map(c => c.name);
   assert.equal(f.named("stopBluetoothDevicesDiscovery").length, 1);
@@ -126,12 +126,12 @@ test("bounded attempts, stalled connect deadline, abort and unsupported hosts", 
   const ble = using(f);
   f.handlers.createBLEConnection = o => o.fail({ errCode: 10003 });
   await assert.rejects(ble.open(endpoint), IoError);
-  assert.equal(f.named("createBLEConnection").length, 3);
-  assert.equal(f.named("closeBLEConnection").length, 3);
+  assert.equal(f.named("createBLEConnection").length, 1);
+  assert.equal(f.named("closeBLEConnection").length, 1);
   f.handlers.createBLEConnection = () => {};
   await assert.rejects(ble.open({ ...endpoint, connectTimeoutMs: 20 }), TimeoutError);
   const abort = new AbortController();
-  const pending = ble.open(endpoint, { signal: abort.signal });
+  const pending = ble.open({ ...endpoint, deviceId: "second" }, { signal: abort.signal });
   await tick();
   abort.abort();
   await assert.rejects(pending, { name: "AbortError" });
