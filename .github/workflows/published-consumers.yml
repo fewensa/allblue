@@ -56,6 +56,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang cmake ninja-build pkg-config libgtk-3-dev xvfb xauth
           git clone --quiet --depth 1 --branch 3.47.4 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Install private BlueZ fixture dependencies
+        if: matrix.lane == 'jvm' || matrix.lane == 'dotnet' || matrix.lane == 'zig'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus-daemon python3-dbus-next
       - name: Resolve release and exercise public I/O
         shell: bash
         env:

@@ -43,6 +43,13 @@ def main():
     receipt = {"sdk": lane, "version": version, "platform": platform.platform(),
                "arch": platform.machine(), "transport": transport, "fixture": fixture,
                "result": result, "artifact_sha256": assets}
+    if Path("ble-fixture-commit").is_file():
+        receipt["ble"] = {
+            "fixture": "private Linux BlueZ D-Bus service",
+            "tag_commit": Path("ble-fixture-commit").read_text().strip(),
+            "callers": {"dotnet": ["C#"], "jvm": ["Java", "Kotlin"], "zig": ["Zig"]}[lane],
+            "checks": ["512-byte characteristic read", "paced 42-byte write", "exact IVT payloads"],
+        }
     if lane == "dart":
         receipt["device"] = os.environ["FLUTTER_DEVICE"]
     if lane in {"zig", "c_cpp", "ts-miniapp"}:

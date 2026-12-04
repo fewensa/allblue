@@ -14,7 +14,7 @@ unset ALLBLUE_LIB_DIR ALLBLUE_BUILD_FROM_SOURCE ALLBLUE_MIRROR_URL ALLBLUE_OFFLI
 unset ALLBLUE_LIB_FILENAME ALLBLUE_WHEEL_TAG NODE_PATH PYTHONPATH PYTHONOPTIMIZE
 export ALLBLUE_CACHE_DIR="$PWD/native-cache" GOWORK=off
 checkout_tag() {
-    git clone --quiet --depth 1 --branch "v$VERSION" https://github.com/fewensa/allblue.git tagged
+    git clone --quiet --depth 1 --branch "v$VERSION" https://github.com/fewensa/allblue.git "${1:-tagged}"
 }
 tagged_native() {
     # Consume the exact public tag and its checksum-verified native release archive.
@@ -145,4 +145,18 @@ EOF
     ;;
   *) echo "Unknown consumer lane: $lane" >&2; exit 2 ;;
 esac
+# The paired GATT/IVT consumers first ship in 0.2.6. Older tags can still replay TCP.
+if [[ "$lane" == dotnet || "$lane" == jvm || "$lane" == zig ]]; then
+    if python3 -c 'import sys; sys.exit(tuple(map(int, sys.argv[1].split("."))) < (0, 2, 6))' "$VERSION"; then
+        if [[ "$lane" == zig ]]; then
+            source_tag="$PWD/tagged"
+        else
+            # Keep tagged SDK projects outside the .NET consumer's recursive source glob.
+            source_tag=$(mktemp -d)
+            trap 'rm -rf -- "$source_tag"' EXIT
+            checkout_tag "$source_tag"
+        fi
+        bash "$fixtures/ble-host.sh" "$lane" "$source_tag" "${libdir:-}"
+    fi
+fi
 python3 "$fixtures/receipt.py" "$lane" "$VERSION"
