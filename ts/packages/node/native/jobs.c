@@ -77,6 +77,7 @@ static void discard(napi_env env, Job *j) {
     for (size_t i = 0; i < sizeof(j->strings)/sizeof(*j->strings); ++i) free(j->strings[i]);
     arena_free(&j->arena);
     if (j->open_token) napi_delete_reference(env, j->open_token);
+    release_pairing_dialog(env, j);
     if (j->radio.token) napi_delete_reference(env, j->radio.token);
     if (j->radio.session) j->api.allblue_wifi_session_close(j->radio.session);
     if (j->ble_observer) j->api.allblue_ble_observer_free(j->ble_observer);

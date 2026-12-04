@@ -7,6 +7,7 @@ export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Cle
 export const enum StreamKind { Data, State, Discover, Packet, Net, Classic }
 export type Handle = object;
 export type RawAccess = { status: number; target?: { identity?: string; protocol?: string } };
+export type RawPairingPrompt = { ticket: bigint; kind: number; deviceId: string; displayPin?: string; passkey?: number };
 export interface Binding {
   load(path: string): void;
   run(op: Op.Open | Op.Loopback, handle: null, arg: unknown, aux: number): Promise<Handle>;
@@ -29,6 +30,11 @@ export interface Binding {
   run(op: Op.BleProfile, handle: Handle, arg: null, aux: number): Promise<Omit<import("@allbluex/core").BleProfileInfo, "writeMode"> & {mode: number}>;
   bleNext<T>(token: Handle): T | null | undefined;
   bleStop(token: Handle): void;
+  pairingCreate(timeoutMs: number): Handle;
+  pairingTake(handle: Handle): RawPairingPrompt | undefined;
+  pairingReply(handle: Handle, ticket: bigint, decision: number, pin?: string): void;
+  pairingCancel(handle: Handle): void;
+  pairingClose(handle: Handle): void;
   openToken(retry: import("@allbluex/core").OpenRetry | null): Handle | undefined;
   cancelOpen(token: Handle): void;
   discoveryCurrent(transport: number): boolean;

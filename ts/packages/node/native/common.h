@@ -25,6 +25,7 @@ typedef struct {
     struct AccessPoint *points;
     allblue_wifi_session_t *session;
 } RadioJob;
+typedef struct Pairing Pairing;
 typedef struct Parser Parser;
 typedef struct {
     Api api;
@@ -67,6 +68,9 @@ typedef struct {
     allblue_device_t *devices;
     int32_t access_operation;
     allblue_access_result_t *access_result;
+    const allblue_pairing_dialog_t *pairing_dialog;
+    napi_ref pairing_dialog_ref;
+    Pairing *pairing_owner;
     allblue_custom_flow_t flow;
     Parser *parser;
     union {
@@ -106,6 +110,13 @@ napi_value cancel_open(napi_env env, napi_callback_info info);
 int prepare_open_control(napi_env env, Job *job, napi_value endpoint);
 int open_controlled_channel(Job *job);
 allblue_endpoint_t job_endpoint(const Job *job);
+int retain_pairing_dialog(napi_env env, Job *job, napi_value token);
+void release_pairing_dialog(napi_env env, Job *job);
+napi_value pairing_create(napi_env env, napi_callback_info info);
+napi_value pairing_take(napi_env env, napi_callback_info info);
+napi_value pairing_reply(napi_env env, napi_callback_info info);
+napi_value pairing_cancel(napi_env env, napi_callback_info info);
+napi_value pairing_close(napi_env env, napi_callback_info info);
 int prepare_access(napi_env env, Job *job, napi_value request);
 void execute_access(Job *job);
 napi_value access_value(napi_env env, Job *job);
