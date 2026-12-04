@@ -63,6 +63,44 @@ extension BleCharacteristicWriting on ALLBlueChannel {
   }
 }
 
+/// The first terminal cause observed by a channel.
+enum DisconnectKind {
+  localClose,
+  deviceRemoved,
+  bluetoothLinkLost,
+  networkLost,
+  peerClosed,
+  transportError,
+  unknown
+}
+
+final class DisconnectReason {
+  const DisconnectReason(this.kind, {this.status, this.message});
+
+  final DisconnectKind kind;
+  final int? status;
+  final String? message;
+}
+
+/// Optional source of a witnessed terminal cause on a driver or channel.
+abstract interface class DisconnectReasonSource {
+  DisconnectReason? get disconnectReason;
+}
+
+abstract interface class DisconnectReasonChannel
+    implements ALLBlueChannel, DisconnectReasonSource {}
+
+extension ChannelDisconnectReason on ALLBlueChannel {
+  /// Available when the channel first reports a terminal state.
+  DisconnectReason? get disconnectReason {
+    final channel = this;
+    if (channel is DisconnectReasonChannel) return channel.disconnectReason;
+    return state == ConnectionState.disconnected
+        ? const DisconnectReason(DisconnectKind.unknown)
+        : null;
+  }
+}
+
 /// Unified 11-member bidirectional byte channel contract.
 ///
 /// Inbound traffic follows Broadcast-Tee semantics:
