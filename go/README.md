@@ -30,6 +30,18 @@
 
 HID report I/O uses the standalone companion.
 
+## Bounded open
+
+```go
+channel, err := allblue.Open(ctx, endpoint, allblue.OpenOptions{
+    Retry: &allblue.OpenRetry{MaxAttempts: 2, Delay: 300 * time.Millisecond, Timeout: 8 * time.Second},
+})
+if err != nil { return err }
+defer channel.Close()
+```
+
+The timeout includes preparation and retry waits. A shorter context deadline wins. Set `Interactive: true` only when the caller can request access.
+
 ## Discovery activity
 
 Pass a transport to observe its current activity and subsequent changes. Cancel the context to release the watcher.

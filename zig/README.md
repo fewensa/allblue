@@ -32,6 +32,19 @@ HID report I/O uses the standalone companion.
 
 *Cross-compiled Android NDK and Apple `XCFramework` targets link via `-Dallblue-lib-dir=<dir>`.*
 
+## Bounded open
+
+```zig
+var channel = try allblue.ALLBlue.open(.{ .tcp = .{
+    .host = "127.0.0.1",
+    .port = 9100,
+    .open_options = .{ .retry = .{ .max_attempts = 2, .delay_ms = 300, .timeout_ms = 8000 } },
+} });
+defer channel.close();
+```
+
+Use the same `open_options` field on each native endpoint. For cancellation from another thread, create an `OpenControl` with the policy, pass it in `open_options.control`, and call `cancel()` from the other thread. Release it after open and cancellation return. Pass `interactive = true` in the open options to allow a user-driven access request.
+
 ## Discovery activity
 
 ```zig

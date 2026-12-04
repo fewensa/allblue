@@ -103,6 +103,8 @@ impl UdpEndpoint {
 pub enum UdpProbeTarget {
     SubnetBroadcast,
     GlobalBroadcast,
+    DirectedBroadcast(String),
+    HostSweep { cidr: String, max_hosts: u16 },
     Multicast(String),
     Unicast(String),
 }
@@ -111,6 +113,7 @@ pub struct UdpProbeSpec {
     pub port: u16,
     pub payload: Vec<u8>,
     pub target: UdpProbeTarget,
+    pub start_after: Duration,
     pub interval: Duration,
     /// Local UDP reply port. Probes on the same interface share a nonzero port.
     pub response_port: Option<u16>,
@@ -119,6 +122,7 @@ pub struct UdpProbeSpec {
 pub struct NetDiscoveryConfig {
     pub bind: Option<NetworkBinding>,
     pub deduplicate_responses: bool,
+    pub stop_udp_on_first_match: bool,
     pub udp_probes: Vec<UdpProbeSpec>,
     pub mdns_service_types: Vec<String>,
     /// Override the standard link-local DNS-SD destination for a private responder.
@@ -131,6 +135,7 @@ impl Default for NetDiscoveryConfig {
         Self {
             bind: None,
             deduplicate_responses: true,
+            stop_udp_on_first_match: false,
             udp_probes: Vec::new(),
             mdns_service_types: Vec::new(),
             mdns_destination: None,

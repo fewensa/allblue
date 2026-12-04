@@ -83,6 +83,8 @@ impl DiscoverySink for Receiver {
 }
 
 pub struct Discoverer {
+    #[cfg(feature = "net")]
+    pub(crate) udp_match: Option<allblue_net::UdpMatch>,
     pub(crate) calls: Arc<Callbacks>,
     pub(crate) backend: Box<dyn DiscoveryBackend>,
 }
@@ -200,6 +202,8 @@ unsafe fn discover(
             output(
                 out_discoverer,
                 Box::into_raw(Box::new(Discoverer {
+                    #[cfg(feature = "net")]
+                    udp_match: None,
                     calls: receiver.calls.clone(),
                     backend,
                 })),

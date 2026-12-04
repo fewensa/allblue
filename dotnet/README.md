@@ -32,10 +32,19 @@ HID report I/O uses the standalone companion.
 
 ---
 
+## Bounded open
+
+```csharp
+var retry = new OpenRetry(2, TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(8));
+await using var channel = await AllBlue.ALLBlue.OpenAsync(endpoint, ct: cancellationToken, retry: retry);
+```
+
+The timeout covers preparation and retry waits. Pass `interactive: true` to allow a user-driven access request.
+
 ## Discovery activity
 
 ```csharp
-await foreach (bool active in ALLBlue.WatchDiscoveryStateAsync(Transport.Net, cancellationToken))
+await foreach (bool active in AllBlue.ALLBlue.WatchDiscoveryStateAsync(Transport.Net, cancellationToken))
     ShowDiscovering(active);
 ```
 
