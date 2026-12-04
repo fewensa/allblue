@@ -221,3 +221,13 @@ All endpoint records inherit `RingCapacity` (`nuint`) from `Endpoint`:
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+When a state watcher reports a disconnect, inspect the channel's first terminal
+cause. It stays available after close.
+
+```csharp
+await using var channel = await ALLBlue.OpenAsync(endpoint, ct);
+await foreach (var state in channel.WatchStateAsync(ct))
+    if (state == ConnectionState.Disconnected && channel.DisconnectReason is { } reason)
+        Console.WriteLine($"{reason.Kind} {reason.Message}");
+```
