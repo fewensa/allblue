@@ -16,6 +16,11 @@ export interface Binding {
   run(op: Op.WifiCurrent, handle: null, arg: null, aux: number): Promise<import("@allbluex/core").WifiHotspotInfo | null>;
   run(op: Op.WifiConnect, handle: null, arg: object, aux: number): Promise<{info: import("@allbluex/core").WifiHotspotInfo; handle: Handle}>;
   run(op: Op.WifiClose, handle: null, arg: Handle, aux: number): Promise<void>;
+  openToken(retry: import("@allbluex/core").OpenRetry | null): Handle | undefined;
+  cancelOpen(token: Handle): void;
+  discoveryCurrent(transport: number): boolean;
+  discoveryObserve(transport: number, notify: (value: boolean | Error) => void): Handle;
+  discoveryStop(token: Handle): void;
   wifiToken(): Handle | undefined;
   wifiCancel(token: Handle): void;
   netInfo(handle: Handle): import("@allbluex/core").NetInfo;

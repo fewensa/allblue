@@ -45,6 +45,9 @@ typedef enum { OPEN, LOOPBACK, DEVICES, WRITE, READ, EXACT, TRY_READ, CLEAR,
 typedef struct {
     napi_async_work work;
     napi_deferred promise;
+    napi_ref open_token;
+    const allblue_open_control_t *open_control;
+    bool interactive;
     napi_ref owner;
     Operation op;
     Api api;
@@ -88,6 +91,13 @@ Channel *channel_arg(napi_env env, napi_value value);
 void tag_channel(napi_env env, napi_value value);
 void release_channel_user(Channel *c);
 int get_args(napi_env env, napi_callback_info info, size_t want, napi_value *args, void **context);
+napi_value discovery_current(napi_env env, napi_callback_info info);
+napi_value discovery_observe(napi_env env, napi_callback_info info);
+napi_value discovery_stop(napi_env env, napi_callback_info info);
+napi_value open_token(napi_env env, napi_callback_info info);
+napi_value cancel_open(napi_env env, napi_callback_info info);
+int prepare_open_control(napi_env env, Job *job, napi_value endpoint);
+int open_controlled_channel(Job *job);
 int parse_endpoint(napi_env env, Job *job, napi_value obj);
 int parse_flow(napi_env env, Job *job, napi_value obj);
 void release_parser(Parser *parser);
