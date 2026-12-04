@@ -85,7 +85,8 @@ Future<_Outcome> _bleAccess(BleEndpoint endpoint, _AccessCall call) async {
 }
 
 final class _AccessCall {
-  const _AccessCall(this.operation, this.transport, this.interactive, this.pairingDialog);
+  const _AccessCall(
+      this.operation, this.transport, this.interactive, this.pairingDialog);
   final AccessOperation operation;
   final Transport transport;
   final bool interactive;
@@ -180,18 +181,21 @@ final class _AccessCall {
       Pointer<Pointer<_AccessResult>> out) {
     if (pairingDialog != 0) {
       final pair = dll.lookupFunction<
-          Int32 Function(Pointer<_AccessRequest>, Pointer<Void>, Pointer<Pointer<_AccessResult>>),
-          int Function(Pointer<_AccessRequest>, Pointer<Void>, Pointer<Pointer<_AccessResult>>)>(
+          Int32 Function(Pointer<_AccessRequest>, Pointer<Void>,
+              Pointer<Pointer<_AccessResult>>),
+          int Function(Pointer<_AccessRequest>, Pointer<Void>,
+              Pointer<Pointer<_AccessResult>>)>(
         'allblue_request_access_with_pairing_dialog',
       );
       return pair(args, Pointer<Void>.fromAddress(pairingDialog), out);
     }
     final evaluate = dll.lookupFunction<
-        Int32 Function(Pointer<_AccessRequest>, Pointer<Pointer<_AccessResult>>),
-        int Function(Pointer<_AccessRequest>, Pointer<Pointer<_AccessResult>>)>(symbol);
+        Int32 Function(
+            Pointer<_AccessRequest>, Pointer<Pointer<_AccessResult>>),
+        int Function(
+            Pointer<_AccessRequest>, Pointer<Pointer<_AccessResult>>)>(symbol);
     return evaluate(args, out);
   }
-
 }
 
 String? _text(Pointer<Utf8> value) =>

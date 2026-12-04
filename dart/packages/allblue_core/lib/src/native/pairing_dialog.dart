@@ -43,7 +43,8 @@ final class _NativeDialog {
       'allblue_request_access_with_pairing_dialog',
     ];
     if (!requiredSymbols.every(lib.library.providesSymbol)) {
-      throw const ALLBlueUnsupportedException('Native managed pairing is unavailable');
+      throw const ALLBlueUnsupportedException(
+          'Native managed pairing is unavailable');
     }
     final create = lib.library.lookupFunction<
         Int32 Function(Uint32, Pointer<Pointer<_Dialog>>),
@@ -61,7 +62,8 @@ final class _NativeDialog {
         int Function(Pointer<_Dialog>, Pointer<Pointer<_Prompt>>)>(
       'allblue_pairing_dialog_take',
     );
-    final freePrompt = lib.library.lookupFunction<Void Function(Pointer<_Prompt>),
+    final freePrompt = lib.library.lookupFunction<
+        Void Function(Pointer<_Prompt>),
         void Function(Pointer<_Prompt>)>('allblue_pairing_prompt_free');
     return using((arena) {
       final out = arena<Pointer<_Prompt>>();
@@ -74,13 +76,16 @@ final class _NativeDialog {
           1 => PairingChallengeKind.requestPin,
           2 => PairingChallengeKind.confirm,
           3 => PairingChallengeKind.displayPin,
-          _ => throw const ALLBlueInvalidArgException('Unknown pairing challenge'),
+          _ =>
+            throw const ALLBlueInvalidArgException('Unknown pairing challenge'),
         };
         return (
           ticket: data.ticket,
           challenge: PairingChallenge(kind, data.deviceId.toDartString(),
               passkey: data.passkey < 0 ? null : data.passkey,
-              pin: data.displayPin == nullptr ? null : data.displayPin.toDartString()),
+              pin: data.displayPin == nullptr
+                  ? null
+                  : data.displayPin.toDartString()),
         );
       } finally {
         freePrompt(prompt);
@@ -94,10 +99,12 @@ final class _NativeDialog {
         int Function(Pointer<_Dialog>, int, int, Pointer<Utf8>)>(
       'allblue_pairing_dialog_reply',
     );
-    final decision = reply.decision == PairingDecision.cancel ? -11 : reply.decision.index;
+    final decision =
+        reply.decision == PairingDecision.cancel ? -11 : reply.decision.index;
     final pin = reply.pin;
     if (pin?.contains('\u0000') ?? false) {
-      throw const ALLBlueInvalidArgException('Pairing PIN contains an embedded null');
+      throw const ALLBlueInvalidArgException(
+          'Pairing PIN contains an embedded null');
     }
     using((arena) {
       lib.checkStatus(send(handle, ticket, decision,
@@ -120,7 +127,7 @@ Future<T> withNativePairingDialog<T>(
   Future<T> Function(int dialogAddress) request,
 ) async {
   final dialog = _NativeDialog.create(timeout);
-  final work = request(dialog.handle.address);
+  final work = Future<T>.sync(() => request(dialog.handle.address));
   var finished = false;
 
   Future<T> respond() async {

@@ -67,10 +67,12 @@ final class AccessRequest {
     Duration timeout = const Duration(seconds: 30),
   }) : this._(AccessOperation.pair, target,
             pairingHandler: handler, pairingTimeout: timeout);
-  AccessRequest._(this.operation, ALLBlueEndpoint target, {
+  AccessRequest._(
+    this.operation,
+    ALLBlueEndpoint target, {
     this.pairingHandler,
     this.pairingTimeout = const Duration(seconds: 30),
-  }) : endpoint = target,
+  })  : endpoint = target,
         transport = target.transport;
 
   final AccessOperation operation;
