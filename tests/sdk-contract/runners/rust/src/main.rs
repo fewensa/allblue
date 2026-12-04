@@ -39,6 +39,7 @@ fn code(s: &str) -> ErrorCode {
         Busy,
         Io,
         Internal,
+        Cancelled,
     ][s.parse::<i32>().unwrap().unsigned_abs() as usize - 1]
 }
 
