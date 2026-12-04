@@ -227,3 +227,20 @@ test("watch-only BLE drains past the pull ring and bounds a slow subscriber inde
   await ch.close();
   assert.equal(f.listeners.get("BLECharacteristicValueChange").size, 0);
 });
+
+test("BLE connection loss and local close retain their first terminal reason", async () => {
+  for (const local of [false, true]) {
+    const host = fixture();
+    const ch = await open(host);
+    const states = ch.watchState().getReader();
+    assert.equal((await states.read()).value, "connected");
+    assert.equal(ch.disconnectReason, undefined);
+    if (local) await ch.close();
+    host.emit("BLEConnectionStateChange", { deviceId: "printer", connected: false });
+    if (local) assert.equal((await states.read()).value, "disconnecting");
+    assert.equal((await states.read()).value, "disconnected");
+    await ch.close();
+    assert.equal(ch.disconnectReason.kind, local ? "localClose" : "bluetoothLinkLost");
+    assert.equal((await states.read()).done, true);
+  }
+});
