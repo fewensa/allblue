@@ -58,3 +58,6 @@ required-features = ["usb"]
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31", features = ["fs"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+allblue-pal = { version = "0.2.5", path = "../allblue-pal" }

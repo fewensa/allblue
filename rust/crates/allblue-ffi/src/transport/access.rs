@@ -29,6 +29,23 @@ pub struct allblue_open_options_t {
     /// Optional borrowed control started before access. May be cancelled concurrently.
     pub control: *const allblue_open_control_t,
 }
+/// Kinds: 1 request PIN, 2 confirm (passkey -1 if absent), 3 display PIN.
+/// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), or -11 cancel.
+/// All pointers are borrowed for this single callback only.
+pub type allblue_pairing_challenge_fn = Option<
+    extern "C" fn(
+        kind: i32,
+        device_id: *const std::ffi::c_char,
+        display_pin: *const std::ffi::c_char,
+        passkey_or_minus_one: i32,
+        pin_out: *mut std::ffi::c_char,
+        pin_capacity: usize,
+        user_data: *mut c_void,
+    ) -> i32,
+>;
+
+#[cfg(feature = "classic")]
+mod pairing;
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct allblue_access_request_t {
@@ -38,6 +55,9 @@ pub struct allblue_access_request_t {
     pub transport: i32,
     pub endpoint: *const allblue_endpoint_t,
     pub control: *const allblue_open_control_t,
+    /// Optional per-request handler, used only for interactive Classic pairing.
+    pub challenge: allblue_pairing_challenge_fn,
+    pub user_data: *mut c_void,
 }
 
 // SAFETY: v1 endpoint, request and option structures contain only integers and raw pointers.
@@ -50,7 +70,7 @@ unsafe impl Versioned for allblue_open_options_t {
 }
 // SAFETY: every field in this v1 prefix permits a zero bit pattern.
 unsafe impl Versioned for allblue_access_request_t {
-    const V1_SIZE: usize = size_of::<Self>();
+    const V1_SIZE: usize = std::mem::offset_of!(Self, challenge);
 }
 
 pub struct allblue_access_result_t {
@@ -132,7 +152,13 @@ unsafe fn evaluate(
                     (2, target) => AccessRequest::open(target),
                     (3, target) => AccessRequest::select(target),
                     #[cfg(feature = "classic")]
-                    (4, Endpoint::Classic(ep)) => AccessRequest::pair(ep),
+                    (4, Endpoint::Classic(ep)) => {
+                        match pairing::handler(req.challenge, req.user_data).filter(|_| interactive)
+                        {
+                            Some(handler) => AccessRequest::pair_with_handler(ep, handler),
+                            None => AccessRequest::pair(ep),
+                        }
+                    }
                     _ => return Err(invalid("Pairing requires a Classic endpoint")),
                 }
             }

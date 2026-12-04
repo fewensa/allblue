@@ -15,7 +15,10 @@ static void access_open(uint16_t port, allblue_channel_t **out) {
     opts.port = port;
     opts.bind = &binding;
     allblue_endpoint_t endpoint = {sizeof(endpoint), 5, &opts};
-    allblue_access_request_t request = {sizeof(request), ALLBLUE_ACCESS_OPEN, 0, &endpoint, NULL};
+    allblue_access_request_t request = {0};
+    request.struct_size = sizeof(request);
+    request.operation = ALLBLUE_ACCESS_OPEN;
+    request.endpoint = &endpoint;
     allblue_access_result_t *prepared = NULL;
     assert(allblue_access_status(&request, &prepared) == ALLBLUE_OK);
     assert(allblue_access_result_status(prepared) == ALLBLUE_ACCESS_READY);
