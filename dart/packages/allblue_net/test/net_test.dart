@@ -38,6 +38,10 @@ void main() {
     final channel =
         await ALLBlueNet.open(TcpEndpoint(host: host, port: peer.port));
     addTearDown(channel.close);
+    expect(channel.netInfo?.localIp, host);
+    expect(channel.netInfo?.localPort, greaterThan(0));
+    expect(channel.netInfo?.remoteIp, host);
+    expect(channel.netInfo?.remotePort, peer.port);
     final data = Uint8List.fromList([0, 3, 255]);
     await channel.write(data);
     expect(await channel.readExact(data.length, timeout: timeout), data);

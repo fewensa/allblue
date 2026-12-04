@@ -15,6 +15,14 @@ type NetworkBinding struct {
 }
 
 type TcpKeepalive struct{ IdleSeconds, IntervalSeconds, Retries uint32 }
+
+// NetInfo describes observed TCP endpoints. Empty IP and zero port mean unavailable.
+type NetInfo struct {
+	LocalIP, RemoteIP           string
+	LocalPort, RemotePort       uint16
+	LocalScopeID, RemoteScopeID uint32
+}
+
 type TcpEndpoint struct {
 	Host                           string
 	Port                           uint16

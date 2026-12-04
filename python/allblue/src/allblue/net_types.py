@@ -13,6 +13,16 @@ class NetProtocol(IntEnum):
 
 
 @dataclass(frozen=True)
+class NetInfo:
+    local_ip: str | None
+    local_port: int | None
+    remote_ip: str | None
+    remote_port: int | None
+    local_scope_id: int = 0
+    remote_scope_id: int = 0
+
+
+@dataclass(frozen=True)
 class NetworkBinding:
     interface_name: str | None = None
     interface_index: int = 0

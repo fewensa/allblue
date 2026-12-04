@@ -46,6 +46,11 @@ func TestNetTCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
+	info, err := ch.NetInfo()
+	if err != nil || info.RemoteIP != host || info.RemotePort != port || info.LocalIP != host ||
+		int(info.LocalPort) != conn.RemoteAddr().(*net.TCPAddr).Port {
+		t.Fatalf("socket snapshot %+v: %v", info, err)
+	}
 	conn.SetDeadline(time.Now().Add(5 * time.Second))
 	ch.SetDeadline(time.Now().Add(5 * time.Second))
 	if _, err = ch.Write([]byte("ping")); err != nil {

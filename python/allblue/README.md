@@ -299,3 +299,8 @@ Platform wheels use their bundled `_libs/` shared library automatically. When ru
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+Use `info = tcp.net_info()` on either a sync or async channel to inspect its
+observed TCP endpoints, including `info.local_port` for an ephemeral source
+port. UDP returns `None`. Read the snapshot before closing the channel; the
+immutable result remains usable afterwards.

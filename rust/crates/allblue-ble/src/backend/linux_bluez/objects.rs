@@ -49,6 +49,7 @@ pub(super) fn advertisement(path: &str, props: &Props) -> Advertisement {
             .or_else(|| string(props, "Name"))
             .map(str::to_owned),
         detail: BleDetail {
+            address: string(props, "Address").map(str::to_owned),
             rssi: props
                 .get("RSSI")
                 .and_then(Property::rssi)
@@ -56,9 +57,12 @@ pub(super) fn advertisement(path: &str, props: &Props) -> Advertisement {
             connectable: true,
             service_uuids: strings(props, "UUIDs").to_vec(),
             manufacturer_data,
+            service_data: match props.get("ServiceData") {
+                Some(Property::ServiceData(data)) => data.clone(),
+                _ => Vec::new(),
+            },
             local_name: string(props, "Name").map(str::to_owned),
             tx_power_level: props.get("TxPower").and_then(Property::rssi),
-            ..Default::default()
         },
     }
 }

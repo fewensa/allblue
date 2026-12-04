@@ -8,6 +8,7 @@ from weakref import WeakSet
 
 from ._cdefs import ffi
 from ._loader import native
+from .net_types import NetInfo
 from .errors import DisconnectedError, TimeoutError, cancellable, check
 from .types import Buffer, ConnectionState, CustomFlowConfig, Packet, PacketKind, WriteMode
 from .watcher import PacketWatcher, StateWatcher, Watcher, _Inbox, _Subscription
@@ -90,6 +91,17 @@ class Channel:
     @property
     def max_packet_size(self) -> int:
         return int(self._lib.allblue_channel_max_packet_size(self._live()))
+
+    def net_info(self) -> NetInfo | None:
+        """Read the connected TCP endpoints while the channel handle is live."""
+        info = ffi.new("allblue_net_info_t *")
+        status = self._lib.allblue_channel_net_info(self._live(), info)
+        if status == self._lib.ALLBLUE_ERR_UNSUPPORTED:
+            return None
+        check(status)
+        return NetInfo(bytes(ffi.string(info.local_ip)).decode() or None, info.local_port or None,
+                       bytes(ffi.string(info.remote_ip)).decode() or None, info.remote_port or None,
+                       info.local_scope_id, info.remote_scope_id)
 
     def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
               characteristic_uuid: str | None = None, with_response: bool | None = None) -> None:
@@ -206,6 +218,9 @@ class AsyncChannel:
     @property
     def max_packet_size(self) -> int:
         return self._channel.max_packet_size
+
+    def net_info(self) -> NetInfo | None:
+        return self._channel.net_info()
 
     async def write(self, data: Buffer, mode: WriteMode = WriteMode.DEFAULT, *,
                     characteristic_uuid: str | None = None, with_response: bool | None = None) -> None:

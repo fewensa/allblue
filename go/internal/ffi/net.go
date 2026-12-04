@@ -120,6 +120,21 @@ func openNet(ep model.Endpoint, timeout uint32) (*Channel, error) {
 	return &Channel{ptr: ch}, nil
 }
 
+func (c *Channel) NetInfo() (*model.NetInfo, error) {
+	var info C.allblue_net_info_t
+	err := call(func() C.allblue_status_t {
+		return C.allblue_channel_net_info(c.ptr, &info)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &model.NetInfo{
+		LocalIP: C.GoString(&info.local_ip[0]), RemoteIP: C.GoString(&info.remote_ip[0]),
+		LocalPort: uint16(info.local_port), RemotePort: uint16(info.remote_port),
+		LocalScopeID: uint32(info.local_scope_id), RemoteScopeID: uint32(info.remote_scope_id),
+	}, nil
+}
+
 func DiscoverNet(e model.NetDiscoveryOptions, emit func(Device)) (func(), error) {
 	var a netArgs
 	defer a.free()

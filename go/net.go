@@ -13,6 +13,7 @@ type TcpKeepalive = model.TcpKeepalive
 type TcpEndpoint = model.TcpEndpoint
 type UdpEndpoint = model.UdpEndpoint
 type TxtRecord = model.TxtRecord
+type NetInfo = model.NetInfo
 type NetDetail = model.NetDetail
 type UdpProbeTarget = model.UdpProbeTarget
 type UdpProbeSpec = model.UdpProbeSpec
@@ -59,6 +60,15 @@ func DiscoverNet(ctx context.Context, opts NetDiscoveryOptions) (<-chan ALLBlueD
 	return lifetime.Discover(ctx, nil, func(emit func(ALLBlueDevice)) (func(), error) {
 		return ffi.DiscoverNet(opts, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
 	})
+}
+
+// NetInfo returns the connected TCP snapshot while the channel handle is live.
+func (c *Channel) NetInfo() (*NetInfo, error) {
+	if !c.owner.Start() {
+		return nil, ErrDisconnected
+	}
+	defer c.owner.End()
+	return c.raw.NetInfo()
 }
 
 type WifiHotspot struct{}

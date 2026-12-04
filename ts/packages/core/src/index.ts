@@ -1,3 +1,4 @@
+export * from "./ble-channel.js";
 export * from "./access.js";
 export * from "./abort.js";
 export * from "./channel.js";
