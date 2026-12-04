@@ -6,7 +6,13 @@ namespace AllBlue;
 public sealed partial class ALLBlueChannel : Stream, IAsyncDisposable
 {
     private readonly SafeChannelHandle handle;
-    internal ALLBlueChannel(SafeChannelHandle handle) => this.handle = handle;
+    internal ALLBlueChannel(SafeChannelHandle handle, bool hasBle = false)
+    {
+        this.handle = handle;
+        Ble = hasBle ? new BleChannel(handle) : null;
+    }
+
+    public BleChannel? Ble { get; }
 
     public ConnectionState State
     {

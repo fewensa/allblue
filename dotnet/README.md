@@ -251,6 +251,29 @@ await foreach (var state in channel.WatchStateAsync(ct))
         Console.WriteLine($"{reason.Kind} {reason.Message}");
 ```
 
+Query passive readiness with `ALLBlueBle.AdapterStateAsync(ct)` or watch it
+with `ALLBlueBle.WatchAdapterStateAsync(ct)`. Use the typed BLE capability on a
+channel opened through the ordinary facade.
+
+```csharp
+var endpoint = new BleEndpoint(device.Id) {
+    PreferredMtu = 247, WriteStallTimeout = TimeSpan.FromSeconds(3),
+    InterChunkDelay = TimeSpan.FromMilliseconds(8),
+    ProfileCandidates = [new(BleUuidMatch.Prefix("0000fff0-"), BleUuidMatch.Exact("fff1"))]
+};
+await using var channel = await ALLBlue.OpenAsync(endpoint, ct);
+if (channel.Ble is { } ble) {
+    var resolved = await ble.GetProfileInfoAsync(ct);
+    var value = await ble.ReadCharacteristicAsync(statusUuid, resolved.ServiceUuid, ct: ct);
+    var limits = await ble.GetMtuAsync(ct);
+}
+```
+
+`WatchMtuAsync(ct)` yields the initial snapshot and observed changes. Unknown
+limits are null. An ordinary write uses the selected profile. Pacing defaults
+to zero and IVT fallback defaults to false. The private BlueZ test exercises
+credit exhaustion and opt-in fallback. [Provider test](../tests/ble-dotnet-zig/README.md)
+
 BLE discovery keeps the device ID for opening and the advertised local name
 separate from the display name. Payloads remain available after discovery ends.
 

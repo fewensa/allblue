@@ -5,6 +5,11 @@ const Channel = @import("channel.zig").Channel;
 const CustomFlowConfig = @import("flow.zig").CustomFlowConfig;
 
 pub const BleEndpoint = struct {
+    preferred_mtu: ?u16 = null,
+    write_stall_timeout_ms: u32 = 0,
+    ivt_fallback_on_credit_timeout: bool = false,
+    inter_chunk_delay_ms: u32 = 0,
+    profile_candidates: []const @import("ble.zig").ProfileCandidate = &.{},
     service_selection_order: types.BleServiceSelectionOrder = .auto,
     device_id: [:0]const u8,
     profile: types.BleProfile = .auto,
@@ -22,6 +27,12 @@ pub const BleEndpoint = struct {
     pub fn toNative(self: BleEndpoint) c.allblue_ble_open_opts_t {
         return .{
             .struct_size = @sizeOf(c.allblue_ble_open_opts_t),
+            .preferred_mtu = self.preferred_mtu orelse 0,
+            .write_stall_timeout_ms = self.write_stall_timeout_ms,
+            .ivt_fallback_on_credit_timeout = @intFromBool(self.ivt_fallback_on_credit_timeout),
+            .inter_chunk_delay_ms = self.inter_chunk_delay_ms,
+            .profile_candidates = if (self.profile_candidates.len == 0) null else @ptrCast(self.profile_candidates.ptr),
+            .profile_candidate_count = self.profile_candidates.len,
             .service_selection_order = @intFromEnum(self.service_selection_order),
             .device_id = self.device_id.ptr,
             .profile = @intFromEnum(self.profile),
@@ -148,7 +159,10 @@ pub const Endpoint = union(enum) {
         const status = switch (self) {
             .tcp => |ep| ep.open(&handle),
             .udp => |ep| ep.open(&handle),
-            .ble => |ep| c.allblue_open_ble(&ep.toNative(), &handle),
+            .ble => |ep| blk: {
+                if (ep.preferred_mtu) |n| if (n < 23 or n > 517) return error.InvalidArg;
+                break :blk c.allblue_open_ble(&ep.toNative(), &handle);
+            },
             .classic => |ep| blk: {
                 if (ep.rfcomm_channel) |channel| {
                     if (channel < 1 or channel > 30) return error.InvalidArg;
@@ -159,6 +173,6 @@ pub const Endpoint = union(enum) {
             .serial => |ep| c.allblue_open_serial(&ep.toNative(), &handle),
         };
         try errors.check(status);
-        return .{ .raw = handle.? };
+        return .{ .raw = handle.?, .has_ble = self == .ble };
     }
 };

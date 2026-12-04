@@ -38,7 +38,13 @@ pub const Channel = struct {
     read_timeout_ms: u32 = 2000,
     default_write_mode: types.WriteMode = .default,
 
-    fn borrow(self: *Channel) Error!*c.allblue_channel_t {
+    has_ble: bool = false,
+
+    pub fn asBle(self: *Channel) ?@import("ble.zig").BleChannel {
+        return if (self.has_ble) .{ .channel = self } else null;
+    }
+
+    pub fn borrow(self: *Channel) Error!*c.allblue_channel_t {
         self.lock.lockShared();
         return self.raw orelse {
             self.lock.unlockShared();
