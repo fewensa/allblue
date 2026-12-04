@@ -10,5 +10,6 @@ export { MiniAppWifiHotspot } from "./hotspot.js";
 export { DeviceUnavailableError, PermissionDeniedError } from "./host-call.js";
 export { transports } from "./net-types.js";
 export type { ALLBlueDevice, DeviceDetail, DeviceOptions, Endpoint, NetDetail, NetDevice, NetDeviceOptions,
-  NetDiscoveryOptions, NetworkBinding, TcpEndpoint, Transport, UdpEndpoint, UdpProbeSpec, WifiAccessPoint,
+  NetDiscoveryOptions, NetworkBinding, TcpEndpoint, Transport, UdpEndpoint, UdpProbeSpec, UdpProbeTarget, WifiAccessPoint,
   WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession } from "./net-types.js";
+export type { NetInterface } from "./interfaces.js";

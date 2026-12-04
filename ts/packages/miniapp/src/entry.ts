@@ -7,6 +7,7 @@ import { resolveProfile } from "./profile.js";
 import { router } from "./router.js";
 import { bounded, check } from "./wait.js";
 import { MiniAppTcpDriver, MiniAppUdpDriver } from "./net-sockets.js";
+import { interfaces } from "./interfaces.js";
 import { discoverNet } from "./net-discovery.js";
 import type { ALLBlueDevice, DeviceOptions, Endpoint, NetDevice, NetDeviceOptions, TcpEndpoint, UdpEndpoint } from "./net-types.js";
 
@@ -79,6 +80,7 @@ function namespace(config: () => MiniAppConfig) {
     return options?.transport === "net" ? discoverNet(api, { ...options, transport: "net" }) : discover(api, settings, options);
   }
   return {
+    net: { interfaces: () => interfaces(host(config())) },
     open: open,
     devices: async (options?: CoreOptions) => devices(host(config()), options),
     discover: find,
