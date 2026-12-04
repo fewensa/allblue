@@ -43,7 +43,21 @@ static void check_fd_handoff(int interactive) {
     assert(fcntl(owned, F_GETFD) == -1 && errno == EBADF);
 }
 
+static void check_cancelled_discovery(void) {
+    allblue_open_control_t *control = NULL;
+    allblue_discover_watcher_t *watcher = NULL;
+    assert(allblue_open_control_new(NULL, &control) == ALLBLUE_OK);
+    allblue_open_control_cancel(control);
+    assert(allblue_discover_watcher_open_with_access(ALLBLUE_TRANSPORT_USB, 32, 1, control,
+            NULL, NULL, &watcher) == ALLBLUE_ERR_CANCELLED);
+    assert(!watcher);
+    uint8_t active = 1;
+    assert(allblue_is_discovering(ALLBLUE_TRANSPORT_USB, &active) == ALLBLUE_OK && !active);
+    allblue_open_control_free(control);
+}
+
 int main(void) {
     check_fd_handoff(0);
     check_fd_handoff(1);
+    check_cancelled_discovery();
 }

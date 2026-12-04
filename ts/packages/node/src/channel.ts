@@ -1,10 +1,16 @@
 import { throwIfAborted, writeModes, DisconnectedError, TimeoutError, type ALLBlueChannel, type ConnectionState,
-  type CustomFlowConfig, type Packet, type ReadOptions, type WriteOptions, type WatchOptions, type SignalOptions, abortable } from "@allbluex/core";
-import { addon, nativeCall, Op, StreamKind, type Handle } from "./binding.js";
+  type CustomFlowConfig, type DisconnectReason, type Packet, type ReadOptions, type WriteOptions,
+  type WriteReport, type WriteReportOptions, type WatchOptions, type SignalOptions, abortable } from "@allbluex/core";
+import { addon, nativeCall, Op, StreamKind, translate, type Handle } from "./binding.js";
 import { nativeFlow } from "./endpoint.js";
 import { stream } from "./stream.js";
 
 const states: ConnectionState[] = ["connecting", "connected", "disconnecting", "disconnected"];
+const disconnectKinds = [undefined, "localClose", "deviceRemoved", "bluetoothLinkLost",
+  "networkLost", "peerClosed", "transportError", "unknown"] as const;
+const writeOutcomes = ["success", "failure", "cancelled"] as const;
+const writeConfirmations = ["driverAccepted", "osAccepted", "peerAcknowledged"] as const;
+
 export class NodeALLBlueChannel implements ALLBlueChannel {
   readonly writable: WritableStream<Uint8Array>;
   private closing?: Promise<void>;
@@ -16,12 +22,39 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
   }
   netInfo() { return nativeCall(async () => addon().netInfo(this.handle)); }
   get state() { return states[addon().inspect(this.handle, 0)]; }
+  get disconnectReason(): DisconnectReason | undefined {
+    const raw = addon().disconnectReason(this.handle);
+    if (!raw) return undefined;
+    return { ...raw, kind: disconnectKinds[raw.kind] ?? "unknown" };
+  }
   get maxPacketSize() { return addon().inspect(this.handle, 1); }
   write(data: Uint8Array, { mode = "default", signal, withResponse, characteristicUuid }: WriteOptions = {}) {
     return abortable(signal, () => nativeCall(() => addon().run(Op.Write, this.handle,
       withResponse === undefined && characteristicUuid === undefined ? data :
         { data, characteristicUuid, response: withResponse === undefined ? -1 : +withResponse }, writeModes[mode])),
       () => { void this.close().catch(() => {}); });
+  }
+  async writeReport(data: Uint8Array, { mode = "default", withResponse, characteristicUuid,
+    onSubmitted }: WriteReportOptions = {}): Promise<WriteReport> {
+    let callbackFailure: { error: unknown } | undefined;
+    const raw = await nativeCall(() => addon().run(Op.WriteReport, this.handle, {
+      data, characteristicUuid,
+      response: withResponse === undefined ? undefined : +withResponse,
+      onSubmitted: onSubmitted && (() => {
+        try { onSubmitted(); } catch (error) { callbackFailure = { error }; }
+      }),
+    }, writeModes[mode]));
+    if (callbackFailure) throw callbackFailure.error;
+    const { error, ...counts } = raw;
+    return {
+      ...counts,
+      outcome: writeOutcomes[raw.outcome] ?? "failure",
+      confirmation: writeConfirmations[raw.confirmation] ?? "driverAccepted",
+      ...(error ? { error: translate(error) as Error } : {}),
+    };
+  }
+  cancelWrites(): void {
+    try { addon().cancelWrites(this.handle); } catch (error) { throw translate(error); }
   }
   private readBytes(op: Op.Read | Op.Exact, n: number, { timeoutMs = 30000, signal }: ReadOptions) {
     if (!signal || !Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 0xffffffff) {
@@ -69,13 +102,23 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
     convert: (raw: R) => T) {
     return stream<T>(signal, sink => {
       if (this.closing) throw new DisconnectedError("Channel closed");
-      const token = addon().observe<R>(kind, this.handle, capacity ?? 0, raw => sink.push(convert(raw)));
+      let terminalSeen = false;
+      const token = addon().observe<R>(kind, this.handle, capacity ?? 0, raw => {
+        if (kind === StreamKind.State && raw === 3) {
+          if (terminalSeen) return;
+          terminalSeen = true;
+          sink.push(convert(raw));
+          void finish();
+        } else sink.push(convert(raw));
+      });
       let stateToken: Handle | undefined;
       let finishing: Promise<void> | undefined;
       const drain = () => Promise.all([addon().stop(token), stateToken && addon().stop(stateToken)]);
       const finish = () => finishing ??= (async () => {
         let cause: unknown;
-        try { addon().inspect(this.handle, 2); } catch (error) { cause = error; }
+        if (kind !== StreamKind.State) {
+          try { addon().inspect(this.handle, 2); } catch (error) { cause = error; }
+        }
         await drain();
         if (cause) sink.fail(cause); else sink.finish();
       })();
@@ -91,8 +134,8 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
       return () => { this.subscriptions.delete(finish); void drain(); };
     }, capacity);
   }
-  watch({ signal, queueCapacity }: WatchOptions = {}) {
-    if (queueCapacity !== undefined && (!Number.isSafeInteger(queueCapacity) || queueCapacity < 1))
+  watch({ signal, queueCapacity = 256 }: WatchOptions = {}) {
+    if (!Number.isSafeInteger(queueCapacity) || queueCapacity < 1)
       throw new RangeError("queueCapacity must be positive");
     return this.observe(StreamKind.Data, signal, queueCapacity, (raw: Uint8Array) => raw);
   }

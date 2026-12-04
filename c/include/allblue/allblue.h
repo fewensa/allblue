@@ -832,6 +832,10 @@ void allblue_discover_stop(allblue_discoverer_t *p);
 
 allblue_status_t allblue_discover_watcher_open(int32_t transport, size_t queue_capacity, allblue_doorbell_fn on_readable, void *user_data, allblue_discover_watcher_t **out_watcher);
 
+// Starts a queued discovery session with optional user-initiated access.
+// The optional control must remain live until this function returns.
+allblue_status_t allblue_discover_watcher_open_with_access(int32_t transport, size_t queue_capacity, uint8_t interactive, const struct allblue_open_control_t *control, allblue_doorbell_fn on_readable, void *user_data, allblue_discover_watcher_t **out_watcher);
+
 allblue_status_t allblue_discover_watcher_try_next(allblue_discover_watcher_t *watcher, struct allblue_device_t **out_device);
 
 void allblue_discover_watcher_close(allblue_discover_watcher_t *p);

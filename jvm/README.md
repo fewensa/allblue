@@ -513,6 +513,9 @@ async methods return cancellable futures. Kotlin exposes suspend functions
 for both operations. Android apps use the same flow through `ALLBlueAndroid`
 after installing the app host with `init(Context)` and supplying the
 foreground activity when the platform requires one.
+Java and Kotlin also accept `interactive` on transport discovery so SDK host
+authorization runs during discovery startup. Closing the subscription cancels
+startup and releases the scan lease.
 
 ```java
 AccessRequest request = AccessRequest.open(device.toEndpoint());
@@ -523,3 +526,12 @@ if (access.status() == AccessStatus.READY && access.endpoint() != null) {
     }
 }
 ```
+
+
+### Standalone HID open retry
+
+Java accepts a `HidOpenRetry` on `ALLBlueHidDevice.open(info, retry)` or
+`openAsync(info, retry, executor)`. Kotlin uses `ALLBlueHid.open(info, retry)`
+and propagates coroutine cancellation to native open. Android clients can pass
+an already granted USB descriptor through the corresponding `openAndroidFd`
+methods while retaining ownership of the original descriptor.

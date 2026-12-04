@@ -24,6 +24,11 @@ unsafe impl Versioned for allblue_open_retry_t {
 #[allow(non_camel_case_types)]
 pub struct allblue_open_control_t(pub(super) OpenControl);
 
+pub(crate) unsafe fn clone_control(raw: *const allblue_open_control_t) -> Result<OpenControl> {
+    // SAFETY: the caller keeps the optional input handle live while it is cloned.
+    unsafe { raw.as_ref() }.map_or_else(|| OpenControl::new(None), |c| Ok(c.0.clone()))
+}
+
 /// Start the total deadline before access preparation. Null retry selects one attempt.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_open_control_new(

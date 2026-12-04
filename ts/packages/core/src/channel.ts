@@ -22,6 +22,18 @@ export interface DeviceOptions extends AccessOptions {
 }
 export interface ReadOptions extends SignalOptions { timeoutMs?: number }
 export interface WriteOptions extends SignalOptions { mode?: WriteMode; characteristicUuid?: string; withResponse?: boolean }
+export interface WriteReportOptions extends Omit<WriteOptions, "signal"> { onSubmitted?: () => void }
+export type WriteOutcome = "success" | "failure" | "cancelled";
+export type WriteConfirmation = "driverAccepted" | "osAccepted" | "peerAcknowledged";
+export interface WriteReport {
+  readonly outcome: WriteOutcome;
+  readonly confirmation: WriteConfirmation;
+  readonly confirmedBytes: number;
+  readonly submittedUnknownBytes: number | null;
+  readonly unsubmittedBytes: number;
+  readonly observesSubmission: boolean;
+  readonly error?: Error;
+}
 export interface WatchOptions extends SignalOptions { queueCapacity?: number }
 export type PacketKind = "data" | "flowControl";
 export interface Packet {

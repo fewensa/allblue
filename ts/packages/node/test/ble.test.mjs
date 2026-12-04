@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { ALLBlue, BleUuidMatch, isBleChannel, TimeoutError } from "@allbluex/node";
+import { setTimeout as delay } from "node:timers/promises";
+import { ALLBlue, BleUuidMatch, CancelledError, isBleChannel, TimeoutError } from "@allbluex/node";
 
 const id = process.env.ALLBLUE_FIXTURE_BLE_ID;
 const fixture = { skip: id ? false : "requires ble_sdk_fixture private BlueZ bus", timeout: 8000 };
@@ -57,6 +58,38 @@ test("IVT stalls after seven credits and writes only the remaining suffix when e
     assert.deepEqual((await packets()).slice(start),
       ["0001","0203","0405","0607","0809","0a0b","0c0d", ...(fallback ? ["0e0f","10"] : [])]);
   }
+});
+
+test("targeted BLE reports preserve ACK and cancel before the IVT suffix", fixture, async () => {
+  const packets = async () => (await readFile(process.env.ALLBLUE_FIXTURE_BLE_PACKETS, "utf8")).split("\n").filter(Boolean);
+  await using ch = await ALLBlue.open({ transport: "ble", deviceId: id, profile: "ivt-ff00", overrideChunkSize: 2 });
+  const start = (await packets()).length;
+  const value = Uint8Array.from({ length: 17 }, (_, i) => i);
+  const writing = ch.writeReport(value, { characteristicUuid: "FF04", withResponse: false, mode: "ivt-ff03" });
+  try {
+    const deadline = Date.now() + 2000;
+    while ((await packets()).length < start + 7 && Date.now() < deadline) await delay(5);
+    assert.equal((await packets()).length, start + 7);
+  } finally { ch.cancelWrites(); }
+  const report = await writing;
+  assert.equal(report.outcome, "cancelled");
+  assert.equal(report.confirmedBytes, 14);
+  assert.equal(report.unsubmittedBytes, 3);
+  assert.ok(report.error instanceof CancelledError);
+
+  const observed = [];
+  const next = await ch.writeReport(Uint8Array.of(0xaa), {
+    characteristicUuid: "FF04", withResponse: true, mode: "single-packet",
+    onSubmitted: () => observed.push("submitted"),
+  });
+  assert.equal(next.outcome, "success");
+  assert.equal(next.confirmation, "peerAcknowledged");
+  assert.equal(next.confirmedBytes, 1);
+  assert.equal(next.observesSubmission, false);
+  assert.deepEqual(observed, []);
+  const frames = (await packets()).slice(start);
+  assert.deepEqual(frames.map(frame => frame.split(" ").at(-1)),
+    ["0001", "0203", "0405", "0607", "0809", "0a0b", "0c0d", "aa"]);
 });
 
 test("invalid BLE selector and timing fail before connecting", async () => {

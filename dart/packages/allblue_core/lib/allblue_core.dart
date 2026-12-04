@@ -23,6 +23,9 @@ export 'src/platform/custom_loopback_stub.dart'
 export 'src/platform/net_stub.dart'
     if (dart.library.ffi) 'src/native/net_api.dart'
     show discoverNet, nativeNetInterfaces, WifiHotspot;
+export 'src/platform/net_stub.dart'
+    if (dart.library.ffi) 'src/native/process_network.dart'
+    show ProcessNetworkBinding;
 export 'src/platform/usb_hotplug_stub.dart'
     if (dart.library.ffi) 'src/native/usb_hotplug.dart' show watchUsbHotplug;
 export 'src/accessory_event.dart';

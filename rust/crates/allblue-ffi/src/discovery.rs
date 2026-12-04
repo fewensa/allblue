@@ -235,15 +235,45 @@ pub unsafe extern "C" fn allblue_discover_watcher_open(
     user_data: *mut c_void,
     out_watcher: *mut *mut allblue_discover_watcher_t,
 ) -> allblue_status_t {
+    // SAFETY: forward the same borrowed callback context and writable output.
+    unsafe {
+        allblue_discover_watcher_open_with_access(
+            transport,
+            queue_capacity,
+            0,
+            ptr::null(),
+            on_readable,
+            user_data,
+            out_watcher,
+        )
+    }
+}
+
+/// Starts a queued discovery session with optional user-initiated access.
+/// The optional control must remain live until this function returns.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_discover_watcher_open_with_access(
+    transport: i32,
+    queue_capacity: usize,
+    interactive: u8,
+    control: *const transport::allblue_open_control_t,
+    on_readable: allblue_doorbell_fn,
+    user_data: *mut c_void,
+    out_watcher: *mut *mut allblue_discover_watcher_t,
+) -> allblue_status_t {
     status(|| {
         // SAFETY: caller provides writable handle storage.
         unsafe {
             output(out_watcher, ptr::null_mut())?;
         }
         let t = transport::selector(transport)?;
+        // SAFETY: the external caller retains this optional handle through startup.
+        let control = unsafe { transport::clone_control(control) }?;
         let (enabled, bell) = doorbell(on_readable, Context(user_data));
-        let w = DeviceWatcher::open(queue_capacity, bell, |sink| transport::start(t, sink))
-            .inspect_err(|_| enabled.store(false, Ordering::Release))?;
+        let w = DeviceWatcher::open(queue_capacity, bell, |sink| {
+            transport::start_with_access_control(t, sink, interactive != 0, &control)
+        })
+        .inspect_err(|_| enabled.store(false, Ordering::Release))?;
         // SAFETY: validated storage receives the newly owned handle.
         unsafe {
             output(

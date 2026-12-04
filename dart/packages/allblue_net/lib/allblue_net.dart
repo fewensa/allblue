@@ -19,6 +19,7 @@ export 'package:allblue_core/allblue_core.dart'
         ConnectedSocketInfo,
         NetProtocol,
         NetworkBinding,
+        ProcessNetworkBinding,
         NetInterface,
         NetInterfaceKind,
         TcpKeepalive,

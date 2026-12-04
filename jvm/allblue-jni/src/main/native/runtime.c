@@ -166,6 +166,12 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL_HID(discovery_state_next);
         OPTIONAL_HID(discovery_state_stop);
         OPTIONAL_HID(discovery_state_free);
+        OPTIONAL_HID(open_control_new);
+        OPTIONAL_HID(open_control_cancel);
+        OPTIONAL_HID(open_control_free);
+        OPTIONAL_HID(open_with_control);
+        OPTIONAL_HID(open_android_fd);
+        OPTIONAL_HID(open_android_fd_with_control);
         OPTIONAL_HID(discover_status);
         OPTIONAL_HID(prepare_output_write);
         OPTIONAL_HID(prepared_output_write_report);
@@ -197,6 +203,7 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(usb_hotplug_next);
         OPTIONAL(usb_hotplug_close);
         OPTIONAL(open_with_options);
+        OPTIONAL(discover_watcher_open_with_access);
         OPTIONAL(request_access);
         OPTIONAL(access_status);
         OPTIONAL(access_result_status);
@@ -251,6 +258,10 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(wifi_current);
         OPTIONAL(wifi_connect);
         OPTIONAL(wifi_session_close);
+        OPTIONAL(process_network_acquire);
+        OPTIONAL(process_network_acquire_wifi);
+        OPTIONAL(process_network_release);
+        OPTIONAL(process_network_free);
 #undef OPTIONAL
         core = api;
     }

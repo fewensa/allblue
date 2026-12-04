@@ -149,6 +149,18 @@ object ALLBlue {
         awaitClose { sub.close() }
     }.buffer(Channel.UNLIMITED)
 
+    fun discover(
+        transport: Transport,
+        interactive: Boolean,
+        filter: ((ALLBlueDevice) -> Boolean)? = null,
+    ): Flow<ALLBlueDevice> = callbackFlow {
+        val predicate = filter?.let { Predicate<ALLBlueDevice>(it) }
+        val sub = io.allblue.java.ALLBlue.discover(
+            transport, interactive, predicate, { trySend(it) }, { close() }, { close(it) },
+        )
+        awaitClose { sub.close() }
+    }.buffer(Channel.UNLIMITED)
+
     /**
      * Starts live device discovery for [transport] as a cold [Flow].
      *
