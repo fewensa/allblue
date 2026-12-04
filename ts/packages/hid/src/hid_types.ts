@@ -1,4 +1,4 @@
-import { CancelledError, type OpenRetry } from "@allbluex/core";
+import { CancelledError, type OpenRetry, type WriteReport } from "@allbluex/core";
 
 export type HidBusType = "unknown" | "usb" | "bluetooth" | "ble-hogp";
 
@@ -29,6 +29,8 @@ export interface HidInputReport {
   readonly reportId: number;
   readonly data: Uint8Array;
 }
+export interface HidWriteReport extends WriteReport { readonly reportId: number }
+export interface HidWriteReportOptions { onSubmitted?: () => void }
 
 export type HidDeviceFilter = (info: ALLBlueHidInfo) => boolean;
 

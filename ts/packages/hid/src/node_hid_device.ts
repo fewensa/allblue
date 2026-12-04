@@ -24,6 +24,8 @@ import {
   type HidReadOptions,
   type HidSignalOptions,
   type HidWatchOptions,
+  type HidWriteReport,
+  type HidWriteReportOptions,
 } from "./hid_types.js";
 import { resolveHidLibrary } from "./resolver.js";
 
@@ -288,6 +290,29 @@ export class ALLBlueHidDevice implements AsyncDisposable {
         void this.close().catch(() => {});
       },
     );
+  }
+
+  async writeReport(reportId: number, data: Uint8Array, { onSubmitted }: HidWriteReportOptions = {}): Promise<HidWriteReport> {
+    validateReportId(reportId);
+    if (!(data instanceof Uint8Array)) throw new HidInvalidArgumentError("payload must be a Uint8Array");
+    let callbackFailure: { error: unknown } | undefined;
+    const raw = await nativeHidCall(() => hidAddon().run(HidOp.WriteReport, this.handle, reportId, {
+      data, onSubmitted: onSubmitted && (() => {
+        try { onSubmitted(); } catch (error) { callbackFailure = { error }; }
+      }),
+    }));
+    if (callbackFailure) throw callbackFailure.error;
+    const { error, ...progress } = raw;
+    return {
+      ...progress,
+      outcome: (["success", "failure", "cancelled"] as const)[raw.outcome] ?? "failure",
+      confirmation: raw.confirmation === 1 ? "osAccepted" : "driverAccepted",
+      ...(error ? { error: translateHidError(error) as Error } : {}),
+    };
+  }
+
+  cancelWrites(): void {
+    try { hidAddon().cancelWrites(this.handle); } catch (error) { throw translateHidError(error); }
   }
 
   async readInputReport(maxBytes = 64, options?: HidReadOptions): Promise<HidInputReport> {

@@ -28,5 +28,7 @@ export type {
   HidReadOptions,
   HidSignalOptions,
   HidWatchOptions,
+  HidWriteReport,
+  HidWriteReportOptions,
 } from "./hid_types.js";
 export { ALLBlueHidDevice } from "./web_hid_device.js";
