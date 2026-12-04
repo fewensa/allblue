@@ -1,11 +1,12 @@
-use super::*;
+use super::browse::{dns_error, Browse, Event, Instance, Query, Resolved};
 use crate::{
     discovery::{interfaces::Interface, provider::Scan},
-    NetDiscoveryConfig,
+    NetDiscoveryConfig, NetProtocol,
 };
 use std::{
     ffi::{c_char, c_void, CStr, CString},
-    ptr,
+    io, ptr,
+    time::Instant,
 };
 
 use std::cell::UnsafeCell;
@@ -287,12 +288,7 @@ pub(in crate::discovery) fn prepare(
                     )
                 }
             })?;
-            browsers.push(Browser(Browse {
-                query,
-                pending: BTreeMap::new(),
-                service: service.clone(),
-                protocol,
-            }));
+            browsers.push(Browser(Browse::new(query, service.clone(), protocol)));
         }
     }
     Ok(browsers)
