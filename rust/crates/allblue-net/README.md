@@ -74,3 +74,13 @@ available after close while the channel handle is live. A UDP channel has no
 TCP snapshot. C11 callers use `allblue_channel_net_info(channel, &info)`.
 C++17 callers use `channel.net_info()` or `channel.net_info_nothrow()`.
 The C query returns `ALLBLUE_ERR_UNSUPPORTED` for a non-TCP handle.
+
+### Android multicast reception
+
+Declare `<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />`
+in the application manifest when using multicast. The Android bridge acquires
+one Wi-Fi multicast lock before joining a UDP group or starting multicast
+discovery. Each active listener and scan owns a reference. A failed join
+releases its reference, and closing one listener preserves the lock for other
+users. Unicast TCP and UDP do not acquire a multicast lock. Applications
+open and close regular UDP channels and have no lock calls to make.
