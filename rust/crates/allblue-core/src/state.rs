@@ -33,6 +33,15 @@ impl DisconnectReason {
         Self { kind, error: None }
     }
 
+    pub(crate) fn from_error(error: crate::Error) -> Self {
+        let kind = if error.code() == crate::ErrorCode::Disconnected {
+            DisconnectKind::Unknown
+        } else {
+            DisconnectKind::TransportError
+        };
+        Self::new(kind).with_error(error)
+    }
+
     pub fn with_error(mut self, error: crate::Error) -> Self {
         self.error = Some(error);
         self

@@ -450,8 +450,10 @@ allblue_status_t allblue_channel_try_read(allblue_channel_t *ch, uint8_t *buf, s
 allblue_status_t allblue_channel_clear_read_buffer(allblue_channel_t *ch);
 
 int32_t allblue_channel_state(const allblue_channel_t *ch);
-// Read the stable kind; use allblue_channel_terminal_error for optional diagnostics.
+// Read the stable kind; use allblue_channel_disconnect_diagnostic for optional diagnostics.
 allblue_status_t allblue_channel_disconnect_reason(const allblue_channel_t *ch, int32_t *out_kind);
+// Returns OK without a diagnostic, otherwise the status and thread-local error message.
+allblue_status_t allblue_channel_disconnect_diagnostic(const allblue_channel_t *ch);
 
 size_t allblue_channel_max_packet_size(const allblue_channel_t *ch);
 

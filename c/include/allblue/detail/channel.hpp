@@ -39,7 +39,7 @@ public:
         if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
         if (kind == ALLBLUE_DISCONNECT_NONE) return std::optional<DisconnectReason>{};
         DisconnectReason reason{static_cast<DisconnectKind>(kind), std::nullopt};
-        status = allblue_channel_terminal_error(raw());
+        status = allblue_channel_disconnect_diagnostic(raw());
         if (status != ALLBLUE_OK) reason.diagnostic = detail::failure(status, allblue_last_error_message());
         return std::optional<DisconnectReason>{std::move(reason)};
     }

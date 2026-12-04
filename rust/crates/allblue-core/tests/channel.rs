@@ -440,3 +440,32 @@ fn first_disconnect_reason_is_visible_from_terminal_callback() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn racing_close_and_loss_publish_one_matching_reason() -> Result<()> {
+    for _ in 0..32 {
+        let ch = open(Default::default())?;
+        let mut states = ch.watch_state();
+        let start = Barrier::new(2);
+        let sink = driver(&ch).sink.clone();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                start.wait();
+                sink.disconnect(DisconnectReason::new(DisconnectKind::DeviceRemoved));
+            });
+            start.wait();
+            ch.close()
+        })?;
+        let first = ch.disconnect_reason().map(|r| r.kind);
+        assert!(matches!(
+            first,
+            Some(DisconnectKind::LocalClose | DisconnectKind::DeviceRemoved)
+        ));
+        assert_eq!(states.next(), Some(ConnectionState::Disconnected));
+        assert_eq!(states.next(), None);
+        sink.disconnect(DisconnectReason::new(DisconnectKind::NetworkLost));
+        assert_eq!(ch.disconnect_reason().map(|r| r.kind), first);
+        assert_eq!(driver(&ch).closed.load(Ordering::Acquire), 1);
+    }
+    Ok(())
+}

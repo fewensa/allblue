@@ -170,6 +170,17 @@ pub unsafe extern "C" fn allblue_channel_disconnect_reason(
         }
     })
 }
+/// Returns the optional backend diagnostic, recording its message for this thread.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_disconnect_diagnostic(
+    ch: *const allblue_channel_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller borrows a live handle.
+        let reason = unsafe { handle(ch)? }.core.disconnect_reason();
+        reason.and_then(|r| r.error).map_or(Ok(()), Err)
+    })
+}
 #[no_mangle]
 pub unsafe extern "C" fn allblue_channel_max_packet_size(ch: *const allblue_channel_t) -> usize {
     // SAFETY: a non-null channel stays live for this call.

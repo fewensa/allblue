@@ -144,6 +144,13 @@ fn wake_test(unplug: bool) -> TestResult {
         assert!(end - start < CLOSE, "Waiter woke after {:?}", end - start);
     }
     assert_eq!(ch.state(), ConnectionState::Disconnected);
+    // PTY hangup supplies no evidence about the state of a remote UART.
+    let kind = if unplug {
+        allblue_core::DisconnectKind::Unknown
+    } else {
+        allblue_core::DisconnectKind::LocalClose
+    };
+    assert_eq!(ch.disconnect_reason().map(|r| r.kind), Some(kind));
     read.join().map_err(|_| "Read waiter panicked")?;
     watch.join().map_err(|_| "Watch waiter panicked")?;
     Ok(())
