@@ -15,8 +15,10 @@ from allblue_resolver import PACKAGES, SUFFIXES, VERSION, asset_name, layout, sh
 
 CRATES = (
     ("allblue-core", "allblue-pal", "allblue-wasm"),
-    ("allblue-ble", "allblue-classic", "allblue-usb", "allblue-serial", "allblue-net", "allblue-hid"),
-    ("allblue", "allblue-ffi", "allblue-hid-ffi"),
+    ("allblue-ble", "allblue-classic", "allblue-usb", "allblue-net", "allblue-hid"),
+    ("allblue-serial", "allblue-hid-ffi"),
+    ("allblue",),
+    ("allblue-ffi",),
 )
 DART = (
     ("allblue_core", "allblue_hid"),

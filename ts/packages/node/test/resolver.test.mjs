@@ -81,7 +81,7 @@ test("16 processes share one verified download; tampering, retry and offline reu
   const env = { ALLBLUE_CACHE_DIR: join(temp, "cache"),
     ALLBLUE_MIRROR_URL: "http://127.0.0.1:" + server.address().port + "/releases" };
   const target = { x64: "linux-x86_64-gnu", arm64: "linux-aarch64-gnu", arm: "linux-armv7-gnueabihf" }[process.arch];
-  const asset = "allblue-v0.2.5-" + target + ".tar.gz";
+  const asset = "allblue-v0.2.6-" + target + ".tar.gz";
   const pins = { [asset]: sha(payload) };
   reply = Buffer.from("invalid compressed bytes");
   await assert.rejects(resolveLibrary(env, pins), ChecksumMismatchError);
@@ -104,5 +104,5 @@ test("16 processes share one verified download; tampering, retry and offline reu
   retry = true;
   assert.equal(await resolveLibrary(env, pins), primary);
   assert.equal(urls.length, 4);
-  assert.deepEqual(new Set(urls), new Set(["/releases/v0.2.5/" + asset]));
+  assert.deepEqual(new Set(urls), new Set(["/releases/v0.2.6/" + asset]));
 });

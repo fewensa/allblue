@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Carry the discovered Windows USB selector through the native open path and share WebUSB discovery activity.
+
 ## 0.2.5
 
 - Synchronize package versions for ALLBlue 0.2.5.

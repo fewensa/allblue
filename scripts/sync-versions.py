@@ -21,7 +21,7 @@ def manifests(root):
             package = tomllib.loads(text)["package"]
             if package["name"] != name or package["version"] != {"workspace": True}:
                 raise ValueError(f"{name} must inherit its workspace version")
-            yield path, re.sub(r'(?m)^(allblue[\w-]*\s*=\s*\{\s*version\s*=\s*")[^"]+',
+            yield path, re.sub(r'(?m)^(allblue[\w-]*\s*=\s*\{[^}\n]*?\bversion\s*=\s*")[^"]+',
                                lambda m: m[1] + version, text)
     for wave in DART:
         for name in wave:

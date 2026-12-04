@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Expose BLE advertisement records and the typed GATT read, MTU and profile controls in the Dart binding.
+
 ## 0.2.5
 
 - Synchronize package versions for ALLBlue 0.2.5.

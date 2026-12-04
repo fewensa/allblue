@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Carry the selected RFCOMM channel through the native endpoint when opening a Classic connection.
+
 ## 0.2.5
 
 - Synchronize package versions for ALLBlue 0.2.5.

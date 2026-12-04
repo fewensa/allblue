@@ -1,14 +1,13 @@
 # Native Bluetooth compatibility probes
 
-Run these Rust probes from the **ALLBlue v0.2.5** release tag, which
-includes the opt-in controlled BLE read and WinRT watcher APIs.
+After publication, run these Rust probes from the **ALLBlue v0.2.6** release tag.
 Record `git rev-parse HEAD` for each run. Use stable Rust and the default native
 toolchain (Xcode Command Line Tools on macOS, MSVC Build Tools and Windows SDK
 on Windows).
 
 ```sh
-git fetch origin refs/tags/v0.2.5:refs/tags/v0.2.5
-git switch --detach refs/tags/v0.2.5
+git fetch origin refs/tags/v0.2.6:refs/tags/v0.2.6
+git switch --detach refs/tags/v0.2.6
 git rev-parse HEAD
 rustc -Vv
 cargo build --manifest-path tests/hil-hardware/native-bluetooth/Cargo.toml --bins
