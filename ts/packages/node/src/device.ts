@@ -2,13 +2,19 @@ import type { ALLBlueDevice, DeviceDetail, Endpoint } from "@allbluex/core";
 export interface RawDevice {
   transport: number; id: string; name: string | null; path: string | null;
   vid: number; pid: number; interfaceNumber: number; serialNumber: string | null;
+  localName?: string; address?: string; txPowerDbm?: number; serviceData?: Record<string, Uint8Array>;
+  manufacturerData?: { companyId: number; data: Uint8Array }[];
   connectable: number; paired: number; rssi: number; services: string[]; companyId: number; data: Uint8Array;
 }
 function detailOf(d: RawDevice): Exclude<DeviceDetail, {kind: "net"}> {
   const serial = d.serialNumber === null ? {} : { serialNumber: d.serialNumber };
   switch (d.transport) {
     case 1: return { kind: "ble", rssi: d.rssi, connectable: !!d.connectable,
-      serviceUuids: d.services, manufacturerData: d.data.length ? [{ companyId: d.companyId, data: d.data }] : [] };
+      ...(d.localName === undefined ? {} : { localName: d.localName }),
+      ...(d.address === undefined ? {} : { address: d.address }),
+      ...(d.txPowerDbm === undefined ? {} : { txPowerDbm: d.txPowerDbm }),
+      ...(d.serviceData === undefined ? {} : { serviceData: d.serviceData }),
+      serviceUuids: d.services, manufacturerData: d.manufacturerData ?? (d.data.length ? [{ companyId: d.companyId, data: d.data }] : []) };
     case 2: {
       const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
       return { kind: "classic", paired: !!d.paired, rssi: d.rssi,
