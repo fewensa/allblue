@@ -393,6 +393,13 @@ for device := range devices {
 return <-failures
 ```
 
+### Standalone HID open retry
+
+Use `hid.OpenContext(ctx, selected, hid.OpenRetry{MaxAttempts: 2, Delay: 100 * time.Millisecond, Timeout: 2 * time.Second})`
+to bound acquisition of the selected collection. `hid.Open(selected)` makes a
+single attempt. An Android host can use `hid.OpenAndroidFD` after authorizing
+the exact USB device. It retains ownership of its original descriptor.
+
 ### HID discovery activity
 
 A standalone HID state watcher sends the current state when it opens. Cancel its context to release it.

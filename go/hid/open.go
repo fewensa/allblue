@@ -9,19 +9,26 @@ import (
 
 type OpenRetry = model.OpenRetry
 
-// Open opens a selected HID collection. With no retry policy it attempts once.
-func Open(d Info, retry ...OpenRetry) (*Device, error) {
-	return OpenContext(context.Background(), d, retry...)
+// Open opens the selected HID collection once.
+func Open(d Info) (*Device, error) {
+	raw, err := native.Open(deviceID(d))
+	if err != nil {
+		return nil, err
+	}
+	return newDevice(raw), nil
+}
+
+func deviceID(d Info) string {
+	if d.ID != "" {
+		return d.ID
+	}
+	return d.Path
 }
 
 // OpenContext cancels acquisition when ctx ends.
 func OpenContext(ctx context.Context, d Info, retry ...OpenRetry) (*Device, error) {
-	id := d.ID
-	if id == "" {
-		id = d.Path
-	}
 	return openHID(ctx, retry, func(control *native.OpenControl) (*native.Device, error) {
-		return control.Open(id)
+		return control.Open(deviceID(d))
 	})
 }
 

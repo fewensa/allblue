@@ -234,8 +234,14 @@ class ALLBlueHidDevice:
 
     @staticmethod
     def open(info: ALLBlueHidInfo, *, retry: OpenRetry | None = None) -> ALLBlueHidDevice:
-        control = _OpenControl(retry)
-        return ALLBlueHidDevice(control.open(info.id or info.path))
+        identifier = info.id or info.path
+        if retry is not None:
+            return ALLBlueHidDevice(_OpenControl(retry).open(identifier))
+        if "\0" in identifier:
+            raise ValueError("NUL in HID identifier")
+        out = ffi.new("allblue_hid_device_t **")
+        _check(native().allblue_hid_open(identifier.encode("utf-8"), out))
+        return ALLBlueHidDevice(out[0])
 
     @staticmethod
     async def open_async(info: ALLBlueHidInfo, *, retry: OpenRetry | None = None) -> ALLBlueHidDevice:
