@@ -6,6 +6,7 @@ import '../device.dart';
 import '../transport.dart';
 import 'bindings.dart';
 import 'ble_advertisement.dart';
+import 'usb_interfaces.dart';
 
 /// Marshals a borrowed C `allblue_device_t` struct into an immutable Dart value.
 ALLBlueDevice marshalNativeDevice(Pointer<AllblueDeviceNative> device) {
@@ -40,6 +41,8 @@ ALLBlueDevice marshalNativeDevice(Pointer<AllblueDeviceNative> device) {
       );
     case Transport.usb:
       detail = UsbDetail(
+        deviceName: native.path == nullptr ? null : native.path.toDartString(),
+        interfaces: native.path == nullptr ? const [] : usbInterfaces(device),
         vid: native.vid,
         pid: native.pid,
         serialNumber: serialNumber,

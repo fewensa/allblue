@@ -125,9 +125,12 @@ abstract final class ALLBlue {
     _install();
   }
 
-  static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) {
+  static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint, {
+    OpenRetry? retry,
+    OpenCancelToken? cancelToken,
+  }) {
     if (!_installed) _install();
-    return core.ALLBlue.open(endpoint);
+    return core.ALLBlue.open(endpoint, retry: retry, cancelToken: cancelToken);
   }
 
   static Future<List<ALLBlueDevice>> devices(

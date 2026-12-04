@@ -390,48 +390,51 @@ final class _BrowserBleHostAdapter
         'Selected Web Bluetooth device does not expose a GATT server.',
       );
     }
-    final server = await gatt.connect().toALLBlueFuture;
-    _BrowserBleGattAdapter? adapter;
-    try {
-      final picked = endpoint.profileCandidates.isEmpty
-          ? await _legacyProfile(server, endpoint)
-          : await _pickCandidate(server, endpoint);
-      final (service, write, notify, flow) = picked;
-      final response = _writeProperty(write, endpoint.writeWithResponse);
-      if (response == null) {
-        throw const ALLBlueUnsupportedException(
-            'Selected characteristic lacks the requested write property');
+    return withSelectedWebDevice(device, () async {
+      final server = await acquireWebDevice(() => gatt.connect(), timeout: endpoint.connectTimeout);
+      _BrowserBleGattAdapter? adapter;
+      try {
+        HostOpenScope.current?.check();
+        final picked = endpoint.profileCandidates.isEmpty
+            ? await _legacyProfile(server, endpoint)
+            : await _pickCandidate(server, endpoint);
+        final (service, write, notify, flow) = picked;
+        final response = _writeProperty(write, endpoint.writeWithResponse);
+        if (response == null) {
+          throw const ALLBlueUnsupportedException(
+              'Selected characteristic lacks the requested write property');
+        }
+        final defaultMode = service.uuid == BleGattProfileUuids.ivtService &&
+                flow?.uuid == BleGattProfileUuids.ivtFlow
+            ? WriteMode.ivtFf03
+            : WriteMode.chunked;
+        adapter = _BrowserBleGattAdapter(
+            device: device,
+            server: server,
+            writeChar: write,
+            notifyChar: notify,
+            flowChar: flow,
+            writeWithResponse: response,
+            profile: BleProfileInfo(
+                serviceUuid: service.uuid,
+                writeUuid: write.uuid,
+                notifyUuid: notify?.uuid,
+                flowUuid: flow?.uuid,
+                writeWithResponse: response,
+                writeMode: endpoint.writeMode == WriteMode.defaultMode
+                    ? defaultMode
+                    : endpoint.writeMode));
+        await adapter.start();
+        return adapter;
+      } catch (_) {
+        if (adapter != null) {
+          await adapter.close();
+        } else if (server.connected) {
+          server.disconnect();
+        }
+        rethrow;
       }
-      final defaultMode = service.uuid == BleGattProfileUuids.ivtService &&
-              flow?.uuid == BleGattProfileUuids.ivtFlow
-          ? WriteMode.ivtFf03
-          : WriteMode.chunked;
-      adapter = _BrowserBleGattAdapter(
-          device: device,
-          server: server,
-          writeChar: write,
-          notifyChar: notify,
-          flowChar: flow,
-          writeWithResponse: response,
-          profile: BleProfileInfo(
-              serviceUuid: service.uuid,
-              writeUuid: write.uuid,
-              notifyUuid: notify?.uuid,
-              flowUuid: flow?.uuid,
-              writeWithResponse: response,
-              writeMode: endpoint.writeMode == WriteMode.defaultMode
-                  ? defaultMode
-                  : endpoint.writeMode));
-      await adapter.start();
-      return adapter;
-    } catch (_) {
-      if (adapter != null) {
-        await adapter.close();
-      } else if (server.connected) {
-        server.disconnect();
-      }
-      rethrow;
-    }
+    });
   }
 
   Future<_Selection> _legacyProfile(

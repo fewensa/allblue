@@ -3,9 +3,9 @@ package ffi
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/include
-#cgo linux,amd64 LDFLAGS: -L${SRCDIR}/lib/linux_amd64
-#cgo linux,arm64 LDFLAGS: -L${SRCDIR}/lib/linux_arm64
-#cgo linux,arm LDFLAGS: -L${SRCDIR}/lib/linux_arm
+#cgo linux,!android,amd64 LDFLAGS: -L${SRCDIR}/lib/linux_amd64
+#cgo linux,!android,arm64 LDFLAGS: -L${SRCDIR}/lib/linux_arm64
+#cgo linux,!android,arm LDFLAGS: -L${SRCDIR}/lib/linux_arm
 #cgo darwin,!ios LDFLAGS: -framework CoreWLAN
 #cgo ios LDFLAGS: -framework NetworkExtension -framework SystemConfiguration
 #cgo windows LDFLAGS: -lws2_32 -liphlpapi -lwlanapi
@@ -15,7 +15,7 @@ package ffi
 #cgo windows,386 LDFLAGS: -L${SRCDIR}/lib/windows_386
 #cgo windows,arm64 LDFLAGS: -L${SRCDIR}/lib/windows_arm64
 #cgo LDFLAGS: -lallblue
-#cgo linux LDFLAGS: -ldbus-1
+#cgo linux,!android LDFLAGS: -ldbus-1
 #cgo darwin LDFLAGS: -lobjc -framework Foundation -framework CoreFoundation -framework CoreBluetooth -framework IOBluetooth -framework IOKit -framework ExternalAccessory
 #include "bridge.h"
 */

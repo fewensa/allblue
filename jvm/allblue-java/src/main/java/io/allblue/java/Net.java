@@ -15,6 +15,16 @@ final class Net {
     private static final NetworkBinding DEFAULT = new NetworkBinding(null, 0, null, 0);
     private static NetworkBinding binding(NetworkBinding b) { return b == null ? DEFAULT : b; }
 
+    static NetInfo snapshot(long token) {
+        NetInfo[] result = new NetInfo[1];
+        NetNative.channelNetInfo(token, (names, nums, response, keys, values) -> {
+            String local = text(names[0]), remote = text(names[1]);
+            result[0] = new NetInfo(local, local == null ? null : (int)nums[0], nums[2] == 0 ? null : nums[2],
+                    remote, remote == null ? null : (int)nums[1], nums[3] == 0 ? null : nums[3]);
+        });
+        return result[0];
+    }
+
     static long open(TcpEndpoint e) {
         NetworkBinding b = binding(e.bind());
         TcpKeepalive k = e.keepalive();

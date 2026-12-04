@@ -29,6 +29,8 @@ typedef struct Parser Parser;
 typedef struct {
     Api api;
     allblue_channel_t *raw;
+    allblue_net_info_t net_info;
+    bool has_net_info;
     Parser *flow;
     size_t users;
     bool closing, closed, changing_flow;
@@ -94,6 +96,7 @@ bool track_channel(napi_env env, Channel *c);
 void abandon_channel(Channel *c);
 int open_channel(Job *job);
 napi_value run_job(napi_env env, napi_callback_info info);
+napi_value channel_net_info(napi_env env, napi_callback_info info);
 napi_value wifi_token(napi_env env, napi_callback_info info);
 napi_value wifi_cancel(napi_env env, napi_callback_info info);
 napi_value observe(napi_env env, napi_callback_info info);

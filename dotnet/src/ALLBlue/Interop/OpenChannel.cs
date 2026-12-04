@@ -70,6 +70,8 @@ internal sealed unsafe partial class OpenChannel : IDisposable
             }
         }
         catch { if (context.IsAllocated) context.Free(); throw; }
-        return new ALLBlueChannel(new SafeChannelHandle(channel, context), endpoint is BleEndpoint or CustomEndpoint { Driver: ICustomGattDriver });
+        var handle = new SafeChannelHandle(channel, context);
+        bool hasBle = endpoint is BleEndpoint or CustomEndpoint { Driver: ICustomGattDriver };
+        return new ALLBlueChannel(handle, hasBle) { NetInfo = endpoint is TcpEndpoint ? NetInfoReader.Snapshot(handle) : null };
     }
 }

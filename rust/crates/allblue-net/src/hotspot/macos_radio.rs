@@ -89,12 +89,63 @@ pub(crate) fn scan(_: Duration) -> Result<Vec<WifiAccessPoint>> {
         .collect())
 }
 pub(crate) fn current() -> Result<Option<WifiHotspotInfo>> {
-    let iface = iface()?;
-    let Some(ssid) = name(&iface) else {
+    current_on(&*iface()?)
+}
+pub(crate) fn matching(pattern: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
+    // SAFETY: CWWiFiClient exposes the host's available CoreWLAN interfaces.
+    let interfaces: Option<Retained<objc2_foundation::NSArray<AnyObject>>> = unsafe {
+        let client: Retained<AnyObject> = msg_send![class!(CWWiFiClient), sharedWiFiClient];
+        msg_send![&*client, interfaces]
+    };
+    if let Some(interfaces) = interfaces {
+        for iface in interfaces.iter() {
+            if name(&iface).is_some_and(|ssid| pattern.matches(&ssid)) {
+                return current_on(&iface);
+            }
+        }
+    }
+    Ok(None)
+}
+pub(crate) fn selected(info: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
+    let name = info
+        .binding
+        .interface_name
+        .as_deref()
+        .ok_or_else(|| Error::new(ErrorCode::InvalidArg, "Missing Wi-Fi interface"))?;
+    let iface = named_iface(name);
+    match iface {
+        Some(i) => {
+            let current = current_on(&i)?;
+            if current.is_none()
+                && crate::discovery::interfaces::active()
+                    .map_err(crate::socket_sys::error)?
+                    .iter()
+                    .any(|i| i.matches(&info.binding))
+            {
+                return Err(Error::new(
+                    ErrorCode::NotFound,
+                    "Current Wi-Fi identity is unavailable",
+                ));
+            }
+            Ok(current)
+        }
+        None => Ok(None),
+    }
+}
+fn named_iface(name: &str) -> Option<Retained<AnyObject>> {
+    let name = NSString::from_str(name);
+    // SAFETY: interfaceWithName: accepts the BSD interface name and returns an optional CWInterface.
+    unsafe {
+        let client: Retained<AnyObject> = msg_send![class!(CWWiFiClient), sharedWiFiClient];
+        msg_send![&*client, interfaceWithName:&*name]
+    }
+}
+fn current_on(iface: &AnyObject) -> Result<Option<WifiHotspotInfo>> {
+    let Some(ssid) = name(iface) else {
         return Ok(None);
     };
     // SAFETY: interfaceName returns the BSD interface's NSString.
-    let n: Retained<NSString> = unsafe { msg_send![&*iface, interfaceName] };
+    let n: Retained<NSString> = unsafe { msg_send![iface, interfaceName] };
     info(
         ssid,
         NetworkBinding {
@@ -103,7 +154,7 @@ pub(crate) fn current() -> Result<Option<WifiHotspotInfo>> {
         },
     )
     .map(|mut link| {
-        link.radio = radio(&iface);
+        link.radio = radio(iface);
         Some(link)
     })
 }
@@ -136,7 +187,7 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         }
     }
 }
-fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
+pub(crate) fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let iface = iface()?;
     let set = networks(&iface)?;
     let net = set
@@ -166,12 +217,22 @@ fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             }
             return Err(err);
         }
-        if let Ok(Some(details)) = current() {
+        if let Ok(Some(details)) = current_on(&iface) {
             if cfg.ssid.matches(&details.ssid) {
-                let joined = details.ssid.clone();
+                let joined = details.clone();
                 return Ok(WifiHotspotSession::new(details, move || {
-                    let iface = self::iface()?;
-                    if cfg.join_once && name(&iface).as_ref() == Some(&joined) {
+                    let Some(iface) = joined
+                        .binding
+                        .interface_name
+                        .as_deref()
+                        .and_then(named_iface)
+                    else {
+                        return Ok(());
+                    };
+                    if cfg.join_once
+                        && name(&iface).as_ref() == Some(&joined.ssid)
+                        && radio(&iface).bssid == joined.bssid
+                    {
                         // SAFETY: disassociate is a void method on the selected CWInterface.
                         let (): () = unsafe { msg_send![&*iface, disassociate] };
                     }

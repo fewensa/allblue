@@ -51,6 +51,7 @@ type ALLBlueChannel = Channel
 
 // Channel owns a native byte stream. Its methods may be used concurrently.
 type Channel struct {
+	ble           bool
 	raw           *ffi.Channel
 	owner         *lifetime.Owner
 	readDeadline  atomic.Pointer[time.Time]

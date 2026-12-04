@@ -79,6 +79,9 @@ public class NetTests
         server.Start();
         using var channel = ALLBlue.Open(new TcpEndpoint(Local.ToString(), Port((IPEndPoint)server.LocalEndpoint)));
         using var peer = await server.AcceptTcpClientAsync(limit.Token);
+        var observed = new NetInfo(Local.ToString(), Port((IPEndPoint)peer.Client.RemoteEndPoint!),
+            Local.ToString(), Port((IPEndPoint)server.LocalEndpoint), null, null);
+        Assert.Equal(observed, channel.NetInfo);
         byte[] data = [1, 2, 0, 3];
         channel.Write(data);
         var received = new byte[data.Length];
@@ -86,6 +89,8 @@ public class NetTests
         Assert.Equal(data, received);
         await peer.GetStream().WriteAsync(received, limit.Token);
         Assert.Equal(data, await channel.ReadExactAsync(data.Length, TimeSpan.FromSeconds(3), limit.Token));
+        channel.Dispose();
+        Assert.Equal(observed, channel.NetInfo);
     }
 
     [Fact]

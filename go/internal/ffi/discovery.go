@@ -34,15 +34,30 @@ func device(p *C.allblue_device_t) Device {
 		for _, uuid := range unsafe.Slice(p.service_uuids, int(p.service_uuids_len)) {
 			b.ServiceUUIDs = append(b.ServiceUUIDs, C.GoString(uuid))
 		}
+		copyAdvertisement(p, b)
 		d.Ble = b
 	case model.Classic:
 		d.Classic = &model.ClassicDetail{Paired: p.paired != 0}
 	case model.USB:
 		d.Usb = &model.UsbDetail{
+			DeviceName:      C.GoString(p.path),
 			VID:             uint16(p.vid),
 			PID:             uint16(p.pid),
 			InterfaceNumber: int32(p.interface_number),
 			SerialNumber:    C.GoString(p.serial_number),
+		}
+		if p.path != nil {
+			var fields *C.allblue_usb_interface_t
+			var count C.size_t
+			if C.allblue_device_usb_interfaces(p, &fields, &count) == C.ALLBLUE_OK {
+				for _, f := range unsafe.Slice(fields, int(count)) {
+					d.Usb.Interfaces = append(d.Usb.Interfaces, model.UsbInterfaceDescriptor{
+						Number: uint8(f.number), AlternateSetting: uint8(f.alternate_setting),
+						ClassCode: uint8(f.class_code), SubclassCode: uint8(f.subclass_code),
+						ProtocolCode: uint8(f.protocol_code), EndpointCount: uint8(f.endpoint_count),
+					})
+				}
+			}
 		}
 	case model.Serial:
 		d.Serial = &model.SerialDetail{Path: C.GoString(p.path)}

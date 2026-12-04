@@ -3,6 +3,7 @@ import 'device.dart';
 import 'endpoint.dart';
 import 'exception.dart';
 import 'net.dart';
+import 'open_retry.dart';
 import 'options.dart';
 import 'platform/net_stub.dart' if (dart.library.ffi) 'native/net_api.dart'
     as network;
@@ -26,8 +27,13 @@ abstract final class ALLBlue {
   }
 
   /// Opens a bidirectional [ALLBlueChannel] to [endpoint].
-  static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) {
-    return _runtime.open(endpoint);
+  static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint, {
+    OpenRetry? retry,
+    OpenCancelToken? cancelToken,
+  }) {
+    final runtime = _runtime;
+    if (retry == null && cancelToken == null) return runtime.open(endpoint);
+    return HostOpenScope.run(retry, cancelToken, () => runtime.open(endpoint));
   }
 
   /// Returns an immediate snapshot of discovered devices across [transport].
