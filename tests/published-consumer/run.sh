@@ -13,9 +13,12 @@ cd -- "$destination"
 unset ALLBLUE_LIB_DIR ALLBLUE_BUILD_FROM_SOURCE ALLBLUE_MIRROR_URL ALLBLUE_OFFLINE
 unset ALLBLUE_LIB_FILENAME ALLBLUE_WHEEL_TAG NODE_PATH PYTHONPATH PYTHONOPTIMIZE
 export ALLBLUE_CACHE_DIR="$PWD/native-cache" GOWORK=off
+checkout_tag() {
+    git clone --quiet --depth 1 --branch "v$VERSION" https://github.com/fewensa/allblue.git tagged
+}
 tagged_native() {
     # Consume the exact public tag and its checksum-verified native release archive.
-    git clone --quiet --depth 1 --branch "v$VERSION" https://github.com/fewensa/allblue.git tagged
+    checkout_tag
     lib=$(python3 - "$fixtures/../../scripts" "$VERSION" <<'PY'
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -37,14 +40,8 @@ case "$lane" in
   ts-miniapp)
     npm init --yes >/dev/null
     npm install --registry=https://registry.npmjs.org --save-exact "allbluex@$VERSION" "@allbluex/miniapp@$VERSION"
-    suite="$fixtures/../../ts/packages/miniapp/test"
-    cp "$fixtures/miniapp.mjs" "$suite/"{net-host,host}.mjs .
-    node miniapp.mjs
-    # Reuse the host scenarios with the same public import a consumer writes.
-    for name in runtime net-channel net-discovery hotspot; do
-      sed 's|"../build/index.mjs"|"allbluex/miniapp"|' "$suite/$name.test.mjs" > "$name.test.mjs"
-    done
-    node --test --test-concurrency=1 ./*.test.mjs
+    checkout_tag
+    bash "$fixtures/miniapp-tests.sh" "$PWD/tagged"
     ;;
   ts-web)
     suite="$fixtures/../web-vhil"

@@ -18,7 +18,7 @@ FLUTTER_DEVICE=linux xvfb-run -a bash tests/published-consumer/run.sh 0.2.5 dart
 | `python` | Exact PyPI wheel in a fresh virtual environment. Both sync and async channels use its bundled shared library. |
 | `ts-node` | Exact npm umbrella, Node addon and pinned native library. |
 | `ts-web` | Public npm browser exports and shipped WASM in Chromium. BLE, USB, serial and HID use the CDP and W3C simulator fixtures. |
-| `ts-miniapp` | Both public npm entry points with default WeChat, UniApp and Taro namespaces and injected hosts. Host scenarios cover discovery, connection, GATT, flow control, TCP/UDP and Wi-Fi. |
+| `ts-miniapp` | Both public npm entry points with default WeChat, UniApp and Taro namespaces and injected hosts. All host test suites from the matching tag run against installed npm exports. The receipt lists the suites and tag commit. The JUnit artifact records the individual access, discovery, channel, GATT and network cases available in that release. |
 | `jvm` | Exact Java and Kotlin coordinates from the anonymous Maven repository, with the published JNI artifact. Both facades exchange bytes. |
 | `zig` | Public Zig module from the exact Git tag linked to the checksum-verified native release archive. |
 | `dotnet` | Exact NuGet dependency with its bundled runtime asset. The consumer uses asynchronous open, write, read and disposal. |

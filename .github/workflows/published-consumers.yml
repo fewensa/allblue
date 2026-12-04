@@ -76,6 +76,7 @@ jobs:
             ${{ runner.temp }}/consumer/*-lock.json
             ${{ runner.temp }}/consumer/packages.lock.json
             ${{ runner.temp }}/consumer/Package.resolved
+            ${{ runner.temp }}/consumer/miniapp-tests.xml
             ${{ runner.temp }}/consumer/go.sum
             ${{ runner.temp }}/consumer/gradle.lockfile
           if-no-files-found: warn

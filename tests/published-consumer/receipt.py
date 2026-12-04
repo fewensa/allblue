@@ -45,10 +45,12 @@ def main():
                "result": result, "artifact_sha256": assets}
     if lane == "dart":
         receipt["device"] = os.environ["FLUTTER_DEVICE"]
-    if lane in {"zig", "c_cpp"}:
+    if lane in {"zig", "c_cpp", "ts-miniapp"}:
         receipt["tag_commit"] = subprocess.check_output(["git", "-C", "tagged", "rev-parse", "HEAD"], text=True).strip()
     if lane == "ts-miniapp":
-        receipt["hosts"] = ["wx", "uni", "Taro"]
+        receipt["host_profiles"] = json.loads(Path("miniapp-hosts.json").read_text())
+        receipt["hosts"] = sorted({profile["framework"] for profile in receipt["host_profiles"]})
+        receipt["host_suites"] = sorted(path.name for path in Path("ts/packages/miniapp/test").glob("*.test.mjs"))
     Path("receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
     print(json.dumps(receipt))
 

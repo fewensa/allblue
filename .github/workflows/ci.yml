@@ -480,6 +480,14 @@ jobs:
         env:
           SDK_LANE: ${{ matrix.lang }}
         run: bash tests/vhil-polyglot/ci/sdk-lane.sh
+      - name: Exercise the BLE SDK against a private BlueZ service
+        if: matrix.lang == 'dotnet' || matrix.lang == 'zig'
+        env:
+          SDK_LANE: ${{ matrix.lang }}
+          PYTHON: /usr/bin/python3
+        run: |
+          sudo apt-get install -y --no-install-recommends dbus-daemon python3-dbus-next
+          bash tests/ble-dotnet-zig/run.sh "$SDK_LANE"
 
   vhil-web-android:
     name: vHIL Web & Android (${{ matrix.suite }})
