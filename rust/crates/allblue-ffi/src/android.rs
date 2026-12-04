@@ -11,7 +11,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _reserved: *mut c_void
         if vm.is_null() {
             return Err(invalid("Missing Java VM"));
         }
-        #[cfg(any(feature = "ble", feature = "classic", feature = "net"))]
+        #[cfg(any(feature = "ble", feature = "classic", feature = "net", feature = "usb"))]
         let env = {
             let mut raw = std::ptr::null_mut();
             // SAFETY: The VM owns this calling thread during JNI_OnLoad.
@@ -33,6 +33,8 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _reserved: *mut c_void
             methods::classic(&env)
                 .map_err(|_| invalid("Could not register Classic native methods"))?;
         }
+        #[cfg(feature = "usb")]
+        allblue_usb::backend::android_host::register(&env)?;
         #[cfg(feature = "net")]
         allblue_net::hotspot::android::register(&env)?;
         Ok(JNI_VERSION_1_6)

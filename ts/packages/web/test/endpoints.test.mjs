@@ -88,7 +88,7 @@ for (const combined of [false, true]) {
     } } });
     const channel = await ALLBlue.open({ transport: "ble", profile: combined ? "custom" : "fsc-uart",
       serviceUuid: FSC_SERVICE_UUID, writeUuid: FSC_WRITE_UUID, acceptAllDevices: true,
-      ...(combined ? { device, deviceId: device.id, notifyUuid: FSC_WRITE_UUID } : {}) });
+      ...(combined ? { device, deviceId: device.id, notifyUuid: FSC_WRITE_UUID } : {}) }, { interactive: !combined });
     assert.equal(requests, combined ? 0 : 1);
     if (combined) {
       const reader = channel.watchPackets().getReader();
@@ -131,7 +131,7 @@ for (const pullMode of [false, true]) {
       assert.deepEqual(options.filters, filters);
       return device;
     } } });
-    const channel = await ALLBlue.open({ transport: "usb", pullMode, ...(pullMode ? { device } : { filters }) });
+    const channel = await ALLBlue.open({ transport: "usb", pullMode, ...(pullMode ? { device } : { filters }) }, { interactive: !pullMode });
     t.after(() => channel.close());
     assert.equal(pending.length, pullMode ? 0 : 1);
     for (const status of ["stall", "babble"]) {

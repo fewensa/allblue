@@ -1,0 +1,12 @@
+{
+  "id": "opaque-peripheral-id",
+  "displayName": "Stored sensor",
+  "localName": "Tag 17",
+  "txPowerDbm": -9,
+  "serviceData": { "180f": [0, 100] },
+  "manufacturerData": [
+    { "companyId": 76, "data": [2, 21, 0, 255] },
+    { "companyId": 4660, "data": [0, 128] },
+    { "companyId": 76, "data": [16, 0] }
+  ]
+}

@@ -320,30 +320,7 @@ class WebBleAdapter implements WebTransportAdapter {
   }
 }
 
-async function acquireBluetoothDevice(
-  endpoint: BleEndpoint,
-  signal?: AbortSignal,
-): Promise<WebBluetoothDevice> {
-  if (endpoint.device !== undefined) {
-    const device = endpoint.device as Partial<WebBluetoothDevice> | null;
-    if (!device || typeof device.gatt?.connect !== "function" ||
-        (endpoint.deviceId !== undefined && device.id !== endpoint.deviceId)) {
-      throw new InvalidArgumentError("Bluetooth handle does not match endpoint");
-    }
-    return device as WebBluetoothDevice;
-  }
-  const bluetooth = getWebNavigator().bluetooth;
-  if (!bluetooth) {
-    throw new UnsupportedError("Web Bluetooth API (navigator.bluetooth) is unavailable");
-  }
-  if (endpoint.deviceId && typeof bluetooth.getDevices === "function") {
-    const granted = await raceAbort(signal, bluetooth.getDevices());
-    const match = granted.find(d => d.id === endpoint.deviceId);
-    if (match) {
-      return match;
-    }
-  }
-
+export function bleChooserOptions(endpoint: BleEndpoint) {
   const optionalServices = new Set<string>([IVT_SERVICE_UUID, FSC_SERVICE_UUID]);
   if (endpoint.serviceUuid) {
     optionalServices.add(normalizeUuid(endpoint.serviceUuid));
@@ -361,24 +338,17 @@ async function acquireBluetoothDevice(
     filters.push({ services: [IVT_SERVICE_UUID] }, { services: [FSC_SERVICE_UUID] });
   }
 
-  try {
-    return await raceAbort(
-      signal,
-      bluetooth.requestDevice({
-        ...(endpoint.acceptAllDevices ? { acceptAllDevices: true } : { filters }),
-        optionalServices: Array.from(optionalServices),
-      }),
-    );
-  } catch (error) {
-    throw mapWebError(error, "Web Bluetooth device selection failed");
-  }
+  return {
+    ...(endpoint.acceptAllDevices ? { acceptAllDevices: true } : { filters }),
+    optionalServices: Array.from(optionalServices),
+  };
 }
 
 export async function openWebBle(
   endpoint: BleEndpoint,
+  device: WebBluetoothDevice,
   signal?: AbortSignal,
 ): Promise<WebALLBlueChannel> {
-  const device = await acquireBluetoothDevice(endpoint, signal);
   if (!device.gatt) {
     throw new UnsupportedError("Selected Web Bluetooth device does not expose GATT");
   }
@@ -424,21 +394,27 @@ export async function listWebBleDevices(): Promise<ALLBlueDevice[]> {
     return [];
   }
   const devices = await bluetooth.getDevices();
-  return devices.map(device => ({
+  return devices.map(device => advertisedDevice(device));
+}
+
+export function advertisedDevice(device: WebBluetoothDevice,
+  ad?: import("./web_types.js").WebAdvertisement): ALLBlueDevice {
+  return {
     id: device.id,
     name: device.name ?? null,
-    transport: "ble" as const,
+    transport: "ble",
     detail: {
-      kind: "ble" as const,
-      rssi: 0,
+      kind: "ble",
+      rssi: ad?.rssi ?? 0,
       connectable: true,
-      serviceUuids: [],
-      manufacturerData: [],
+      serviceUuids: [...(ad?.uuids ?? [])],
+      manufacturerData: Array.from(ad?.manufacturerData ?? [], ([companyId, view]) =>
+        ({ companyId, data: copyBuffer(view) })),
+      ...(ad?.serviceData && { serviceData: Object.fromEntries(Array.from(ad.serviceData,
+        ([key, view]) => [key, copyBuffer(view)])) }),
+      ...(ad?.name !== undefined && { localName: ad.name }),
+      ...(ad?.txPower !== undefined && { txPowerDbm: ad.txPower }),
     },
-    toEndpoint: () => ({
-      transport: "ble" as const,
-      deviceId: device.id,
-      device,
-    }),
-  }));
+    toEndpoint: () => ({ transport: "ble", deviceId: device.id, device }),
+  };
 }

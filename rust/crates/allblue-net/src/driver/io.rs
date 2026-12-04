@@ -1,5 +1,5 @@
 use crate::socket_sys::{error, poll};
-use allblue_core::{ConnectionState, Error, InboundSink, Result};
+use allblue_core::{DisconnectKind, DisconnectReason, Error, InboundSink, Result};
 use socket2::Socket;
 use std::{
     io::{self, Read},
@@ -79,7 +79,10 @@ impl SocketIo {
                             (&*reader).read(&mut buf).map(|n| (n, None))
                         };
                         match read {
-                            Ok((0, None)) => break None,
+                            Ok((0, None)) => {
+                                sink.disconnect(DisconnectReason::new(DisconnectKind::PeerClosed));
+                                return;
+                            }
                             Ok((n, remote)) => {
                                 if let Some(addr) = remote {
                                     sink.push_datagram(&buf[..n], addr);
@@ -105,7 +108,6 @@ impl SocketIo {
                         sink.report_terminal_error(error(e));
                     }
                 }
-                sink.notify_state_changed(ConnectionState::Disconnected);
             }),
         )
         .map_err(error)?;

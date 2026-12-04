@@ -82,6 +82,9 @@ impl Channel {
     pub fn terminal_error(&self) -> Option<crate::Error> {
         self.0.terminal_error()
     }
+    pub fn disconnect_reason(&self) -> Option<crate::DisconnectReason> {
+        self.0.disconnect_reason()
+    }
     pub fn max_packet_size(&self) -> usize {
         self.0.max_packet_size()
     }

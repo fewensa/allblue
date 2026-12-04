@@ -1,43 +1,38 @@
-import { throwIfAborted } from "@allbluex/core";
+import { grantedDevices, prepareWebAccess, requireReady } from "./access.js";
+import { AccessRequest, type AccessOptions, throwIfAborted } from "@allbluex/core";
 import {
   UnsupportedError,
   type ALLBlueDevice,
-  type ALLBlueNamespace,
+  type AccessResult,
   type DeviceOptions,
   type Endpoint,
   type SignalOptions,
 } from "@allbluex/core";
 import type { WebALLBlueChannel } from "./web_channel.js";
-import { listWebBleDevices, openWebBle } from "./ble_web.js";
-import { listWebSerialDevices, openWebSerial, serialPortToALLBlueDevice } from "./serial_web.js";
-import { listWebUsbDevices, openWebUsb, usbDeviceToALLBlueDevice } from "./usb_web.js";
+import { webBleState } from "./ble-state.js";
+import { advertisedDevice, openWebBle } from "./ble_web.js";
+import { openWebSerial, serialPortToALLBlueDevice } from "./serial_web.js";
+import { openWebUsb, usbDeviceToALLBlueDevice } from "./usb_web.js";
 import {
   getWebNavigator,
-  raceAbort,
+  mapWebError,
   type WebSerialPort,
+  type WebUsbDevice,
+  type WebBluetoothDevice,
   type WebUsbConnectionEvent,
 } from "./web_types.js";
 
-async function collectDevices({ transport = "all", filter, signal }: DeviceOptions = {}): Promise<
-  ALLBlueDevice[]
-> {
-  throwIfAborted(signal);
-  const batches: Array<Promise<ALLBlueDevice[]>> = [];
-  if (transport === "all" || transport === "ble") {
-    batches.push(listWebBleDevices());
+async function collectDevices(options?: DeviceOptions): Promise<ALLBlueDevice[]> {
+  try {
+    return await grantedDevices(options) ?? [];
+  } catch (error) {
+    throw mapWebError(error, "Browser device enumeration failed");
   }
-  if (transport === "all" || transport === "usb") {
-    batches.push(listWebUsbDevices());
-  }
-  if (transport === "all" || transport === "serial") {
-    batches.push(listWebSerialDevices());
-  }
-  const results = await raceAbort(signal, Promise.all(batches));
-  const combined = results.flat();
-  return filter ? combined.filter(filter) : combined;
 }
 
 function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = {}): ReadableStream<ALLBlueDevice> {
+  const advertisements = new AbortController();
+  const removeListeners: (() => void)[] = [];
   let closed = false;
   let onUsbConnect: ((event: WebUsbConnectionEvent) => void) | undefined;
   let onSerialConnect: ((event: Event) => void) | undefined;
@@ -48,6 +43,8 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
       return;
     }
     closed = true;
+    advertisements.abort();
+    for (const remove of removeListeners) remove();
     const nav = getWebNavigator();
     if (onUsbConnect && nav.usb?.removeEventListener) {
       nav.usb.removeEventListener("connect", onUsbConnect);
@@ -107,19 +104,33 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
       }
 
       const query: DeviceOptions = { transport };
-      if (filter !== undefined) query.filter = filter;
       if (signal !== undefined) query.signal = signal;
-      void collectDevices(query).then(
+      void grantedDevices(query).then(
         initial => {
+          if (closed) return;
+          if (!initial) {
+            cleanup();
+            controller.error(new UnsupportedError("Browser discovery is unavailable for " + transport));
+            return;
+          }
           for (const device of initial) {
             emit(device);
+            const endpoint = device.toEndpoint();
+            if (endpoint.transport !== "ble") continue;
+            const source = endpoint.device as WebBluetoothDevice;
+            if (!source.watchAdvertisements) continue;
+            const update = (event: Event) => emit(advertisedDevice(source, event));
+            source.addEventListener("advertisementreceived", update);
+            removeListeners.push(() => source.removeEventListener("advertisementreceived", update));
+            // Some browsers expose this experimental method but deny observations.
+            void source.watchAdvertisements({ signal: advertisements.signal }).catch(() => {});
           }
         },
         error => {
           if (!closed) {
             cleanup();
             try {
-              controller.error(error);
+              controller.error(mapWebError(error, "Browser discovery failed"));
             } catch {
               // Stream already closed.
             }
@@ -133,15 +144,17 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
   });
 }
 
-async function openEndpoint(endpoint: Endpoint, options?: SignalOptions): Promise<WebALLBlueChannel> {
+async function openEndpoint(target: Endpoint, options?: AccessOptions): Promise<WebALLBlueChannel> {
+  const endpoint = requireReady(await prepareWebAccess(AccessRequest.open(target),
+    options?.interactive ? "interactiveOpen" : "passiveOpen", options));
   throwIfAborted(options?.signal);
   switch (endpoint.transport) {
     case "ble":
-      return openWebBle(endpoint, options?.signal);
+      return openWebBle(endpoint, endpoint.device as WebBluetoothDevice, options?.signal);
     case "usb":
-      return openWebUsb(endpoint, options?.signal);
+      return openWebUsb(endpoint, endpoint.device as WebUsbDevice, options?.signal);
     case "serial":
-      return openWebSerial(endpoint, options?.signal);
+      return openWebSerial(endpoint, endpoint.port as WebSerialPort, options?.signal);
     case "net": throw new UnsupportedError("Raw network sockets are unavailable in browsers");
     case "classic":
       throw new UnsupportedError(
@@ -150,8 +163,17 @@ async function openEndpoint(endpoint: Endpoint, options?: SignalOptions): Promis
   }
 }
 
-export const ALLBlue: ALLBlueNamespace<WebALLBlueChannel> = {
+function requestAccess(request: Exclude<AccessRequest, { operation: "discover" }>, options?: SignalOptions): Promise<AccessResult<Endpoint>>;
+function requestAccess(request: AccessRequest, options?: SignalOptions): Promise<AccessResult>;
+function requestAccess(request: AccessRequest, options?: SignalOptions) {
+  return prepareWebAccess(request, "request", options);
+}
+
+export const ALLBlue = {
+  ble: webBleState,
   open: openEndpoint,
   devices: collectDevices,
   discover: discoverDevices,
+  requestAccess,
+  accessStatus: (request: AccessRequest, options?: SignalOptions) => prepareWebAccess(request, "status", options),
 };

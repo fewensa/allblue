@@ -46,7 +46,17 @@ export interface WebBluetoothGattServer {
   getPrimaryServices?(): Promise<WebBluetoothService[]>;
 }
 
+export interface WebAdvertisement extends Event {
+  readonly name?: string;
+  readonly rssi?: number;
+  readonly txPower?: number;
+  readonly uuids?: readonly string[];
+  readonly manufacturerData?: ReadonlyMap<number, DataView>;
+  readonly serviceData?: ReadonlyMap<string, DataView>;
+}
+
 export interface WebBluetoothDevice {
+  watchAdvertisements?(options: { signal: AbortSignal }): Promise<void>;
   readonly id: string;
   readonly name?: string | null;
   readonly gatt?: WebBluetoothGattServer;
