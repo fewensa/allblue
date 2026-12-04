@@ -23,3 +23,5 @@ export 'src/platform/net_stub.dart'
 export 'src/runtime.dart';
 export 'src/transport.dart';
 export 'src/write_mode.dart';
+export 'src/platform/usb_hotplug_stub.dart'
+    if (dart.library.ffi) 'src/native/usb_hotplug.dart' show watchUsbHotplug;

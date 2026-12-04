@@ -7,8 +7,7 @@ use crate::{
     UsbConnection, UsbDetail, UsbEndpoint, UsbTransportBackend,
 };
 use allblue_core::{
-    ALLBlueDevice, ConnectionState, DiscoveryBackend, DiscoverySink, Error, ErrorCode, InboundSink,
-    Result,
+    ALLBlueDevice, DiscoveryBackend, DiscoverySink, Error, ErrorCode, InboundSink, Result,
 };
 use async_channel::Receiver;
 use futures_lite::{future, StreamExt};
@@ -41,6 +40,7 @@ fn describe(info: &DeviceInfo) -> ALLBlueDevice {
             pid: info.product_id(),
             serial_number: info.serial_number().map(str::to_owned),
             interface_number: None,
+            ..Default::default()
         },
     )
 }
@@ -184,7 +184,11 @@ impl Input {
                         sink.push_data(&completion.data);
                     }
                     if let Err(e) = completion.status {
-                        sink.report_error(transfer_error(e));
+                        if e == TransferError::Disconnected {
+                            crate::driver::device_removed(sink, transfer_error(e));
+                        } else {
+                            sink.report_error(transfer_error(e));
+                        }
                         break;
                     }
                     queue.submit(RequestBuffer::reuse(completion.data, READ_SIZE));
@@ -193,7 +197,7 @@ impl Input {
             Self::WriteOnly(mut watch, id) => {
                 while let Some(Some(event)) = until_stopped(stop, watch.next()).await {
                     if matches!(event, HotplugEvent::Disconnected(gone) if gone == id) {
-                        sink.notify_state_changed(ConnectionState::Disconnected);
+                        crate::driver::device_removed(sink, Error::disconnected());
                         break;
                     }
                 }

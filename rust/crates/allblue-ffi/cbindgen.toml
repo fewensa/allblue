@@ -138,6 +138,7 @@ args = "horizontal"
 "WatcherHandle" = "allblue_watcher"
 "Observer" = "allblue_ble_observer"
 "Discoverer" = "allblue_discoverer"
+"UsbHotplugHandle" = "allblue_usb_hotplug"
 "DiscoverWatcher" = "allblue_discover_watcher"
 
 [defines]

@@ -37,7 +37,7 @@ pub use chunker::next_chunk;
 pub use custom_driver::{CustomDriver, CustomEndpoint, DriverOwnership};
 pub use device::{
     ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, NetDetail, NetProtocol, SerialDetail,
-    Transport, UsbDetail,
+    Transport, UsbDetail, UsbInterfaceDescriptor,
 };
 pub use discovery_sessions::DiscoverySessions;
 pub use driver::{spawn_worker, DiscoveryBackend, DiscoverySink, InboundSink, RawDriver};

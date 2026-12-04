@@ -81,6 +81,10 @@ typedef struct {
     void (*wifi_cancellation_free)(struct allblue_wifi_cancellation_t *token);
     const struct allblue_wifi_radio_t *(*wifi_access_point_radio)(const struct allblue_wifi_access_point_t *ap);
     const struct allblue_wifi_radio_t *(*wifi_info_radio)(const struct allblue_wifi_info_t *info);
+    allblue_status_t (*device_usb_interfaces)(const allblue_device_t *, const allblue_usb_interface_t **, size_t *);
+    allblue_status_t (*usb_watch_hotplug)(allblue_usb_hotplug_t **);
+    allblue_status_t (*usb_hotplug_next)(const allblue_usb_hotplug_t *, uint32_t, int32_t *, allblue_device_t **);
+    void (*usb_hotplug_close)(allblue_usb_hotplug_t *);
 } core_api;
 extern core_api core;
 

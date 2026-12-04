@@ -11,6 +11,9 @@ public final class CoreNative {
                                    int credits, int mtu);
     public static native long loopback();
     public static native void pushFlow(long channel, byte[] packet);
+    public static native long usbWatchHotplug();
+    public static native DeviceRecord usbHotplugNext(long handle, int timeout, int[] kind);
+    public static native void usbHotplugClose(long handle);
     public static native DeviceRecord[] devices(int transport);
     public static native boolean isDiscovering(int transport);
     public static native long watchDiscoveryState(int transport);
