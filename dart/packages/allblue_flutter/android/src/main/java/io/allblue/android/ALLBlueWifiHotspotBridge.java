@@ -194,6 +194,8 @@ public final class ALLBlueWifiHotspotBridge {
         synchronized WifiInfo radio() { return radio; }
     }
 
+    static Network borrowedNetwork(int id) { return BORROWED.get(id); }
+
     /** Recheck this request's selected Network, even if the default network changes. */
     public static String[] sessionDetailed(int id) {
         Network borrowed = BORROWED.get(id);

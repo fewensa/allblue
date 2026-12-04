@@ -122,6 +122,8 @@ pub struct WifiHotspotInfo {
 }
 type Observer = Box<dyn Fn() -> Result<Option<WifiHotspotInfo>> + Send>;
 pub struct WifiHotspotSession {
+    #[cfg(target_os = "android")]
+    pub(super) framework_session: Option<i32>,
     pub(super) observer: Option<Observer>,
     info: WifiHotspotInfo,
     release: Option<Box<dyn FnMut() -> Result<()> + Send>>,
@@ -135,6 +137,8 @@ impl WifiHotspotSession {
             info,
             release: Some(Box::new(release)),
             observer: None,
+            #[cfg(target_os = "android")]
+            framework_session: None,
         }
     }
     pub fn info(&self) -> &WifiHotspotInfo {
