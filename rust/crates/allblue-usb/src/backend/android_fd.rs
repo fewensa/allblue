@@ -37,6 +37,16 @@ fn io_error(e: io::Error) -> Error {
     };
     Error::new(code, e.to_string()).with_os_error(e.raw_os_error().unwrap_or(0))
 }
+/// Own a duplicate before transferring endpoint work to another thread.
+pub fn duplicate_descriptor(raw: i32) -> Result<File> {
+    // SAFETY: fcntl checks the supplied integer in the kernel; no Rust borrow is fabricated.
+    let duplicate = unsafe { libc::fcntl(raw, libc::F_DUPFD_CLOEXEC, 0) };
+    if duplicate < 0 {
+        return Err(io_error(io::Error::last_os_error()));
+    }
+    // SAFETY: successful F_DUPFD_CLOEXEC returned a newly owned descriptor.
+    Ok(unsafe { File::from_raw_fd(duplicate) })
+}
 fn pal(e: allblue_pal::PalError) -> Error {
     Error::new(ErrorCode::Io, e.to_string())
 }
@@ -115,13 +125,7 @@ impl Device {
             .android_fd
             .filter(|n| *n >= 0)
             .ok_or_else(|| Error::new(ErrorCode::InvalidArg, "Missing USB descriptor"))?;
-        // SAFETY: fcntl checks the supplied integer in the kernel; no Rust borrow is fabricated.
-        let duplicate = unsafe { libc::fcntl(raw, libc::F_DUPFD_CLOEXEC, 0) };
-        if duplicate < 0 {
-            return Err(io_error(io::Error::last_os_error()));
-        }
-        // SAFETY: successful F_DUPFD_CLOEXEC returned a newly owned descriptor.
-        let file = unsafe { File::from_raw_fd(duplicate) };
+        let file = duplicate_descriptor(raw)?;
         let meta = file.metadata().map_err(io_error)?;
         if !meta.file_type().is_char_device() || libc::major(meta.rdev() as _) != 189 {
             return Err(Error::new(

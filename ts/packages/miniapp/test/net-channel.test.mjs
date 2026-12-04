@@ -181,3 +181,38 @@ for (const protocol of ["tcp", "udp"]) {
     assert.equal(socket.listeners(), 0);
   });
 }
+
+for (const protocol of ["tcp", "udp"]) {
+  test(protocol + " publishes the first terminal cause and releases its lease once", async () => {
+    for (const kind of ["networkLost", "transportError", "unknown", "localClose"]) {
+      const host = fixture();
+      const ch = await createMiniAppALLBlue({ api: host.api }).open(protocol === "tcp" ? tcpEndpoint : udpEndpoint);
+      const [socket] = host[protocol];
+      const states = ch.watchState().getReader();
+      assert.equal((await states.read()).value, "connected");
+      assert.equal(ch.disconnectReason, undefined);
+      const pending = assert.rejects(ch.readExact(1));
+      let calls = 0;
+      ch.onTerminal(() => { calls++; assert.equal(ch.disconnectReason.kind, kind); });
+      if (kind === "networkLost") ch.networkLost();
+      if (kind === "transportError") socket.emit("Error", { errMsg: "socket failure" });
+      if (kind === "unknown") socket.emit("Close");
+      if (kind === "localClose") await ch.close();
+      const next = await states.read();
+      const last = next.value === "disconnecting" ? await states.read() : next;
+      assert.equal(last.value, "disconnected");
+      assert.equal(ch.state, "disconnected");
+      assert.equal(ch.disconnectReason.kind, kind);
+      if (kind === "transportError") assert.match(ch.disconnectReason.message, /socket failure/);
+      const first = ch.disconnectReason;
+      ch.networkLost();
+      await ch.close();
+      socket.emit("Close");
+      assert.equal(ch.disconnectReason, first);
+      assert.equal((await states.read()).done, true);
+      ch.onTerminal(() => calls++);
+      assert.equal(calls, 2);
+      await pending;
+    }
+  });
+}

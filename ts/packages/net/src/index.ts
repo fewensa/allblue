@@ -1,2 +1,2 @@
 export * from "@allbluex/core";
-export { ALLBlue, WifiHotspot } from "@allbluex/node";
+export { ALLBlue, ProcessNetworkBinding, WifiHotspot } from "@allbluex/node";
