@@ -89,12 +89,40 @@ func Discover(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool)
 
 func DiscoverWithOptions(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool, options DiscoverOptions) (<-chan ALLBlueDevice, error) {
 	return lifetime.Discover(ctx, filter, func(emit func(ALLBlueDevice)) (func(), error) {
-		stop, err := ffi.Discover(t, options.Interactive, func(d ffi.Device) { emit(ALLBlueDevice(d)) })
-		if err == nil && ctx.Err() != nil {
-			stop()
+		onDevice := func(d ffi.Device) { emit(ALLBlueDevice(d)) }
+		if !options.Interactive {
+			return ffi.Discover(t, false, onDevice)
+		}
+		type registration struct {
+			stop func()
+			err  error
+		}
+		registered := make(chan registration)
+		go func() {
+			if ctx.Err() != nil {
+				return
+			}
+			stop, err := ffi.Discover(t, true, onDevice)
+			select {
+			case registered <- registration{stop, err}:
+			case <-ctx.Done():
+				if stop != nil {
+					stop()
+				}
+			}
+		}()
+		select {
+		case result := <-registered:
+			if err := ctx.Err(); err != nil {
+				if result.stop != nil {
+					result.stop()
+				}
+				return nil, model.ContextError(err)
+			}
+			return result.stop, result.err
+		case <-ctx.Done():
 			return nil, model.ContextError(ctx.Err())
 		}
-		return stop, err
 	})
 }
 

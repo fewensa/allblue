@@ -396,6 +396,7 @@ status, err := allblue.AccessStatus(ctx, request)
 if err != nil {
     return err
 }
+defer status.Close()
 showStatus(status.Status)
 
 // In the user's Authorize action, use the exact returned endpoint.
@@ -403,6 +404,7 @@ prepared, err := allblue.RequestAccess(ctx, request)
 if err != nil {
     return err
 }
+defer prepared.Close()
 if prepared.Status == allblue.AccessReady && prepared.Endpoint != nil {
     channel, err := allblue.OpenWithOptions(ctx, prepared.Endpoint, allblue.OpenOptions{Interactive: false})
     if err != nil {

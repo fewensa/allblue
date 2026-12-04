@@ -88,7 +88,9 @@ public static partial class ALLBlue
     {
         ct.ThrowIfCancellationRequested();
         using var bell = new DiscoveryEvents();
-        using var registration = Discovery.Start(transport, bell, options, interactive);
+        using var registration = interactive
+            ? await Task.Run(() => Discovery.Start(transport, bell, options, true), ct).ConfigureAwait(false)
+            : Discovery.Start(transport, bell, options);
         using var cancellation = registration.DrainOnCancellation(ct);
         while (true)
         {

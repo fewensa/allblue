@@ -154,7 +154,7 @@ fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) A
         .serial => |e| call.call(4, &e.toNative()),
         .tcp => |e| e.withNative(call),
         .udp => |e| e.withNative(call),
-        else => return error.Unsupported,
+        .custom => return .{ .status = .unsupported, .allocator = options.allocator },
     } else call.call(0, null);
     try errors.check(status);
     const handle = raw orelse return error.Internal;

@@ -340,11 +340,11 @@ have a null snapshot.
 
 ```csharp
 var request = AccessRequest.Open(endpoint);
-var passive = await ALLBlue.AccessStatusAsync(request, ct: ct);
+using var passive = await ALLBlue.AccessStatusAsync(request, ct: ct);
 ShowStatus(passive.Status);
 
 // In the user's Authorize action.
-var prepared = await ALLBlue.RequestAccessAsync(request, ct: ct);
+using var prepared = await ALLBlue.RequestAccessAsync(request, ct: ct);
 if (prepared is { Status: AccessStatus.Ready, Endpoint: { } target })
 {
     await using var channel = await ALLBlue.OpenAsync(target, new OpenOptions(Interactive: false), ct);

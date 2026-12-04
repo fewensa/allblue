@@ -385,13 +385,18 @@ unknown. Synchronous channels expose the same methods without `await`.
 
 ```python
 request = allblue.AccessRequest.open(endpoint)
-show_status(allblue.access_status(request).status)
+status = allblue.access_status(request)
+show_status(status.status)
+status.close()
 
 # In the user's Authorize action.
 prepared = await allblue.request_access_async(request, timeout=10)
-if prepared.status == allblue.AccessStatus.READY and prepared.endpoint is not None:
-    async with await allblue.open_async(prepared.endpoint, interactive=False) as channel:
-        await channel.write(payload)
+try:
+    if prepared.status == allblue.AccessStatus.READY and prepared.endpoint is not None:
+        async with await allblue.open_async(prepared.endpoint, interactive=False) as channel:
+            await channel.write(payload)
+finally:
+    prepared.close()
 ```
 
 The same request type supports `AccessRequest.discover(transport)` and `AccessRequest.select(template)`. The async discovery starter is `await discover_async(transport, interactive=True)`. Close the watcher or use an `async with` block.
