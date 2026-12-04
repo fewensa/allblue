@@ -16,12 +16,7 @@ void release(JNIEnv *env, subscription *sub) {
     }
 }
 
-typedef struct {
-    JNIEnv *env;
-    int attached;
-} callback_thread;
-
-static int enter(callback_thread *thread) {
+int enter_callback_thread(callback_thread *thread) {
     jint status = (*vm)->GetEnv(vm, (void **)&thread->env, JNI_VERSION_1_6);
     if (status == JNI_EDETACHED) {
 #ifdef __ANDROID__
@@ -34,7 +29,7 @@ static int enter(callback_thread *thread) {
     return status == JNI_OK;
 }
 
-static void leave(callback_thread *thread) {
+void leave_callback_thread(callback_thread *thread) {
     JNIEnv *env = thread->env;
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (thread->attached) (*vm)->DetachCurrentThread(vm);
@@ -42,21 +37,21 @@ static void leave(callback_thread *thread) {
 
 void on_report(uint8_t id, const uint8_t *data, size_t size, void *ctx) {
     callback_thread t = {0};
-    if (!enter(&t)) return;
+    if (!enter_callback_thread(&t)) return;
     JNIEnv *env = t.env;
     jbyteArray packet = bytes(env, data, size);
     if (packet && !(*env)->ExceptionCheck(env))
         (*env)->CallVoidMethod(env, ((subscription *)ctx)->events, packet_method, (jint)id, packet);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, packet);
-    leave(&t);
+    leave_callback_thread(&t);
 }
 
 void on_data(const uint8_t *data, size_t size, void *ctx) { on_report(0, data, size, ctx); }
 
 void on_packet(const uint8_t *data, size_t size, const char *service, const char *characteristic, void *ctx) {
     callback_thread t = {0};
-    if (!enter(&t)) return;
+    if (!enter_callback_thread(&t)) return;
     JNIEnv *env = t.env;
     jbyteArray packet = bytes(env, data, size);
     jstring sid = NULL, cid = NULL;
@@ -69,12 +64,12 @@ void on_packet(const uint8_t *data, size_t size, const char *service, const char
     (*env)->DeleteLocalRef(env, cid);
     (*env)->DeleteLocalRef(env, sid);
     (*env)->DeleteLocalRef(env, packet);
-    leave(&t);
+    leave_callback_thread(&t);
 }
 
 void on_detail(const allblue_packet_detail_t *p, void *ctx) {
     callback_thread t = {0};
-    if (!enter(&t)) return;
+    if (!enter_callback_thread(&t)) return;
     JNIEnv *env = t.env;
     if ((*env)->PushLocalFrame(env, 5) == 0) {
         jbyteArray packet = bytes(env, p->data, p->length);
@@ -87,28 +82,28 @@ void on_detail(const allblue_packet_detail_t *p, void *ctx) {
                 values[0], values[1], (jint)p->kind, values[2], (jint)p->remote_port, values[3]);
         (*env)->PopLocalFrame(env, NULL);
     }
-    leave(&t);
+    leave_callback_thread(&t);
 }
 
 void on_complete(void *ctx) {
     callback_thread t = {0};
-    if (!enter(&t)) return;
+    if (!enter_callback_thread(&t)) return;
     (*t.env)->CallVoidMethod(t.env, ((subscription *)ctx)->events, complete_method);
-    leave(&t);
+    leave_callback_thread(&t);
 }
 
 void on_state(int32_t state, void *ctx) {
     callback_thread t = {0};
-    if (!enter(&t)) return;
+    if (!enter_callback_thread(&t)) return;
     (*t.env)->CallVoidMethod(t.env, ((subscription *)ctx)->events, state_method, (jint)state);
-    leave(&t);
+    leave_callback_thread(&t);
 }
 
 void on_flow(const uint8_t *data, size_t size, int32_t *credits, int32_t *mtu, void *ctx) {
     *credits = 0;
     *mtu = 0;
     callback_thread t = {0};
-    if (!enter(&t)) return;
+    if (!enter_callback_thread(&t)) return;
     JNIEnv *env = t.env;
     jbyteArray packet = bytes(env, data, size);
     if (packet && !(*env)->ExceptionCheck(env)) {
@@ -120,26 +115,26 @@ void on_flow(const uint8_t *data, size_t size, int32_t *credits, int32_t *mtu, v
     }
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, packet);
-    leave(&t);
+    leave_callback_thread(&t);
 }
 
 static void deliver_device(const void *device, int is_hid, void *ctx) {
     callback_thread t = {0};
-    if (!enter(&t)) return;
+    if (!enter_callback_thread(&t)) return;
     JNIEnv *env = t.env;
     jobject record = is_hid ? hid_record(env, device) : core_record(env, device);
     if (record && !(*env)->ExceptionCheck(env))
         (*env)->CallVoidMethod(env, ((subscription *)ctx)->events, device_method, record);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, record);
-    leave(&t);
+    leave_callback_thread(&t);
 }
 
 void net_found(const allblue_net_detail_t *d, void *ctx) {
     callback_thread t = {0};
-    if (!enter(&t)) return;
+    if (!enter_callback_thread(&t)) return;
     net_deliver(t.env, ((subscription *)ctx)->events, d);
-    leave(&t);
+    leave_callback_thread(&t);
 }
 
 void on_device(const allblue_device_t *device, void *ctx) { deliver_device(device, 0, ctx); }

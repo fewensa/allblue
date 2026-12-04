@@ -26,6 +26,8 @@ typedef struct {
     allblue_status_t (*channel_close)(allblue_channel_t *ch);
     void (*channel_free)(allblue_channel_t *ch);
     allblue_status_t (*open_custom)(const struct allblue_custom_driver_vtable_t *vtable, size_t ring_capacity, int32_t write_mode, allblue_channel_t **out_ch);
+    allblue_status_t (*open_custom_v2)(const allblue_custom_driver_v2_t *, int32_t, size_t, int32_t, allblue_channel_t **);
+    allblue_status_t (*custom_sink_disconnect)(const allblue_custom_sink_t *, int32_t);
     void (*custom_sink_push_data)(const allblue_custom_sink_t *p, const uint8_t *data, size_t len);
     void (*custom_sink_push_flow_control)(const allblue_custom_sink_t *p, const uint8_t *data, size_t len);
     void (*custom_sink_notify_write_ready)(const allblue_custom_sink_t *p);
