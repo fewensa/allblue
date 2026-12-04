@@ -107,6 +107,31 @@ pub trait BleConnection: Send + Sync {
         property: WritePropertyMode,
         packet: &[u8],
     ) -> Result<usize>;
+    /// Return the confirmation supplied by this connection for the selected property.
+    fn write_capabilities(&self, property: WritePropertyMode) -> allblue_core::WriteCapabilities {
+        allblue_core::WriteCapabilities {
+            confirmation: if property == WritePropertyMode::WithResponse {
+                allblue_core::WriteConfirmation::PeerAcknowledged
+            } else {
+                allblue_core::WriteConfirmation::OsAccepted
+            },
+            ..Default::default()
+        }
+    }
+
+    fn write_tracked(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        property: WritePropertyMode,
+        packet: &[u8],
+        cancel: &allblue_core::WriteCancellation,
+        _submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        cancel.check()?;
+        self.write(service, characteristic, property, packet)
+    }
+
     /// Current MTU for a controlled write, or `None` if unsupported.
     /// Must be callable without waiting on the native operation queue.
     fn controlled_write_mtu(&self) -> Option<usize> {
@@ -209,15 +234,38 @@ impl BleChannelDriver {
         data: &[u8],
         request: crate::BleWriteRequest,
     ) -> Result<()> {
+        Self::write_prepared(channel.prepare_write(), data, request, None)?
+            .error
+            .map_or(Ok(()), Err)
+    }
+
+    pub fn write_prepared(
+        prepared: allblue_core::PreparedWrite,
+        data: &[u8],
+        request: crate::BleWriteRequest,
+        submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> Result<allblue_core::WriteReport> {
+        let channel = prepared.channel().clone();
         let driver = channel
             .driver_as::<Self>()
             .ok_or_else(|| Error::new(ErrorCode::InvalidArg, "Expected BLE channel"))?;
         let (uuid, property) = driver.write_target(request)?;
-        channel.write_using(data, request.mode, &|_, packet| {
-            driver
-                .connection
-                .write(driver.profile.service_uuid, uuid, property, packet)
-        })
+        Ok(prepared.execute_using(
+            data,
+            request.mode,
+            driver.connection.write_capabilities(property),
+            &|packet, cancel, notify| {
+                driver.connection.write_tracked(
+                    driver.profile.service_uuid,
+                    uuid,
+                    property,
+                    packet,
+                    cancel,
+                    notify,
+                )
+            },
+            submitted,
+        ))
     }
 
     /// Write through the channel's existing packet sizing and flow control.
@@ -410,6 +458,25 @@ impl RawDriver for BleChannelDriver {
             self.profile.write_uuid,
             self.profile.write_property,
             packet,
+        )
+    }
+    fn write_capabilities(&self) -> allblue_core::WriteCapabilities {
+        self.connection
+            .write_capabilities(self.profile.write_property)
+    }
+    fn write_packet_tracked(
+        &self,
+        packet: &[u8],
+        cancel: &allblue_core::WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        self.connection.write_tracked(
+            self.profile.service_uuid,
+            self.profile.write_uuid,
+            self.profile.write_property,
+            packet,
+            cancel,
+            submitted,
         )
     }
     fn close(&self) -> Result<()> {

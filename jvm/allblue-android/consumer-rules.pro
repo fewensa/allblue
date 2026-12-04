@@ -1,6 +1,10 @@
 # Preserve Android JNI bridge classes and callback methods invoked from liballblue.so.
 -keep class io.allblue.android.ALLBlueAndroid { *; }
+-keep class io.allblue.android.ALLBlueBluetoothAccess { *; }
+-keep class io.allblue.android.ALLBluePermissionFragment { *; }
 -keep class io.allblue.android.ALLBlueAndroidHost { *; }
+-keep class io.allblue.android.ALLBlueBluetoothAccess { *; }
+-keep class io.allblue.android.ALLBluePermissionFragment { *; }
 -keep class io.allblue.android.ALLBlueAndroidHost$* { *; }
 -keep class io.allblue.android.ALLBlueBleBridge { *; }
 -keep class io.allblue.android.ALLBlueClassicBridge { *; }

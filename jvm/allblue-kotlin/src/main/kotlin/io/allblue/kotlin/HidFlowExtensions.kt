@@ -14,6 +14,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -70,6 +72,14 @@ suspend fun ALLBlueHidDevice.getFeatureReportAsync(
 
 /** Coroutines and Flow helpers for standalone [ALLBlueHidDevice] enumeration and discovery. */
 object ALLBlueHid {
+    suspend fun isDiscovering(dispatcher: CoroutineDispatcher = Dispatchers.IO): Boolean =
+        withContext(dispatcher) { ALLBlueHidDevice.isDiscovering() }
+
+    fun watchDiscoveryState(): Flow<Boolean> = callbackFlow {
+        val sub = ALLBlueHidDevice.watchDiscoveryState({ trySend(it) }, { close(it) })
+        awaitClose { sub.close() }
+    }.buffer(Channel.UNLIMITED)
+
     /** Returns a snapshot of connected HID devices filtered by [filter]. */
     suspend fun devices(
         filter: ((ALLBlueHidInfo) -> Boolean)? = null,
@@ -85,7 +95,14 @@ object ALLBlueHid {
         val sub = ALLBlueHidDevice.discover(predicate) { info ->
             trySend(info)
         }
-        awaitClose { sub.close() }
+        // The native callback ABI exposes terminal provider errors on the subscription.
+        val status = launch {
+            while (true) {
+                delay(250)
+                sub.checkStatus()
+            }
+        }
+        awaitClose { status.cancel(); sub.close() }
     }.buffer(Channel.UNLIMITED)
 
     /** Opens a HID device by descriptor [info] on [dispatcher]. */

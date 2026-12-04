@@ -13,6 +13,7 @@ import 'bindings.dart';
 import 'device_marshal.dart';
 import 'library_loader.dart';
 import 'worker_start.dart';
+import 'write_report.dart';
 
 export 'transport_openers.dart';
 
@@ -105,6 +106,11 @@ final class ChannelIoWorker {
       if (bleOptions != null) bleOptions,
     ]);
     _unwrapStatus(raw);
+  }
+
+  Future<Object?> writeReport(List<Object> command) async {
+    await _ensureStarted();
+    return _dispatch(command);
   }
 
   Future<Uint8List> read(int chAddress, int maxBytes, int timeoutMs) async {
@@ -235,6 +241,7 @@ List<Object?> _executeIoCommand(List<Object> cmd) {
   final lib = AllblueNativeLibrary.instance;
   final bindings = lib.bindings;
   final op = cmd[0] as String;
+  if (op == 'report') return executePreparedWrite(cmd);
   final ch = Pointer<AllblueChannel>.fromAddress(cmd[1] as int);
 
   if (op == 'write') {

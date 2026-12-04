@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:allblue_core/allblue_core.dart';
 
+part 'dart_tcp_byte_watcher.dart';
+
 /// An opt-in TCP channel using one public Dart VM [Socket].
 ///
 /// The channel owns the socket's single inbound stream subscription and the
@@ -13,7 +15,8 @@ import 'package:allblue_core/allblue_core.dart';
 /// independently close it while channel operations are pending. Drain inbound
 /// bytes with [watch], [read], or [readExact]. Until the first pull read, a
 /// live watcher receives the stream and the read buffer keeps its newest tail.
-final class DartTcpChannel implements NetInfoChannel, DisconnectReasonChannel {
+final class DartTcpChannel
+    implements NetInfoChannel, DisconnectReasonChannel, WriteReportingChannel {
   DartTcpChannel._(this.socket, this._readBufferCapacity)
       : netInfo = NetInfo(
             localIp: socket.address.address,
@@ -108,7 +111,7 @@ final class DartTcpChannel implements NetInfoChannel, DisconnectReasonChannel {
   final Set<StreamController<ConnectionState>> _stateWatchers = {};
   _PendingWrite? _activeWrite;
   Future<void>? _closeFuture;
-  Future<void> _writeTail = Future<void>.value();
+  final _writes = ChannelWriteQueue();
   int _bufferOffset = 0;
   int _bufferLength = 0;
   bool _pullStarted = false;
@@ -139,30 +142,42 @@ final class DartTcpChannel implements NetInfoChannel, DisconnectReasonChannel {
 
   @override
   Future<void> write(Uint8List data, {WriteMode mode = WriteMode.defaultMode}) {
-    try {
-      _requireWritable();
-      if (mode != WriteMode.defaultMode && mode != WriteMode.singlePacket) {
-        throw ALLBlueUnsupportedException(
-          'Write mode ${mode.name} is unavailable for Dart TCP',
-        );
-      }
-      if (mode == WriteMode.singlePacket && data.length > maxPacketSize) {
-        throw const ALLBluePacketTooBigException(
-          'singlePacket exceeds Dart TCP maxPacketSize',
-        );
-      }
-    } catch (error, stack) {
-      return Future<void>.error(error, stack);
-    }
-    // Copy before the caller can mutate the bytes while queued behind a write.
-    final bytes = Uint8List.fromList(data);
-    final result = _writeTail.then((_) async {
-      _requireWritable();
-      socket.add(bytes);
-      await _flushCurrentWrite();
-    });
-    _writeTail = result.catchError((Object _) {});
-    return result;
+    return writeReport(data, mode: mode)
+        .then((report) => report.throwIfFailed());
+  }
+
+  @override
+  Future<WriteReport> writeReport(Uint8List data,
+          {WriteMode mode = WriteMode.defaultMode,
+          void Function()? onSubmitted}) =>
+      _writes.run(data, (bytes, p) async {
+        _requireWritable();
+        if (mode != WriteMode.defaultMode && mode != WriteMode.singlePacket) {
+          throw ALLBlueUnsupportedException(
+            'Write mode ${mode.name} is unavailable for Dart TCP',
+          );
+        }
+        if (mode == WriteMode.singlePacket && bytes.length > maxPacketSize) {
+          throw const ALLBluePacketTooBigException(
+            'singlePacket exceeds Dart TCP maxPacketSize',
+          );
+        }
+        socket.add(bytes);
+        p.submit(bytes.length);
+        final flushing = _flushCurrentWrite();
+        p.submitted();
+        await flushing;
+        p.confirm(bytes.length);
+      },
+          confirmation: WriteConfirmation.osAccepted,
+          observesSubmission: true,
+          onSubmitted: onSubmitted);
+
+  @override
+  Future<void> cancelWrites() async {
+    _writes.cancel();
+    _interruptWrite(
+        const ALLBlueCancelledException('Dart TCP write cancelled'));
   }
 
   Future<void> _flushCurrentWrite() {
@@ -535,67 +550,5 @@ final class _PendingRead {
   void fail(Object error, [StackTrace? stack]) {
     timer?.cancel();
     if (!completer.isCompleted) completer.completeError(error, stack);
-  }
-}
-
-final class _ByteWatcher {
-  _ByteWatcher(
-    this.capacity, {
-    required this.onListen,
-    required this.onCancel,
-  }) {
-    controller = StreamController<Uint8List>(
-      sync: true,
-      onListen: () {
-        active = true;
-        onListen();
-      },
-      onPause: () => paused = true,
-      onResume: _drain,
-      onCancel: onCancel,
-    );
-  }
-  final int capacity;
-  final void Function() onListen;
-  final void Function() onCancel;
-  late final StreamController<Uint8List> controller;
-  final ListQueue<Uint8List> pending = ListQueue<Uint8List>();
-  int pendingBytes = 0;
-  bool active = false;
-  bool paused = false;
-  Stream<Uint8List> get stream => controller.stream;
-  void add(Uint8List chunk) {
-    if (!active || controller.isClosed) return;
-    if (!paused && pending.isEmpty) {
-      controller.add(chunk);
-      return;
-    }
-    if (pendingBytes + chunk.length > capacity) {
-      controller.addError(StateError('Dart TCP watch queue overflow'));
-      close();
-      return;
-    }
-    pending.add(chunk);
-    pendingBytes += chunk.length;
-    _drain();
-  }
-
-  void addError(Object error, StackTrace stack) {
-    if (active && !controller.isClosed) controller.addError(error, stack);
-  }
-
-  void _drain() {
-    paused = controller.isPaused;
-    while (!paused && pending.isNotEmpty && !controller.isClosed) {
-      final chunk = pending.removeFirst();
-      pendingBytes -= chunk.length;
-      controller.add(chunk);
-      paused = controller.isPaused;
-    }
-  }
-
-  void close() {
-    if (!controller.isClosed) unawaited(controller.close());
-    onCancel();
   }
 }

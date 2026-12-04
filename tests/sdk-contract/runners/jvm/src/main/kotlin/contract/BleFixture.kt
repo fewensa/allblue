@@ -38,7 +38,7 @@ fun main() = runBlocking {
         interChunkDelay = 8.milliseconds
         ivtFallbackOnCreditTimeout = true
     }
-    ALLBlue.open(kotlinEndpoint).use { ch ->
+    ALLBlue.open(kotlinEndpoint, retry = OpenRetry(2, Duration.ZERO, Duration.ofSeconds(2))).use { ch ->
         check(ch.readCharacteristic("status", "FFF0").size == 512)
         check(ch.profileInfo().writeMode() == WriteMode.CHUNKED)
         val updates = withTimeout(3000) { ch.watchMtu().take(2).toList() }
