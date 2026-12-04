@@ -62,7 +62,16 @@ pub(super) fn ble(env: &Env) -> Result<(), PalError> {
                 callback!(nativeOnBleRead, "(J[BI)V"),
                 callback!(nativeOnBleRssiRead, "(JII)V"),
             ],
-        )
+        )?;
+        // Older bridge classes only declare the legacy scan callback.
+        let _ = env.register(
+            c"io/allblue/android/ALLBlueBleBridge",
+            &[callback!(
+                nativeOnBleScanResultV2,
+                "(JLjava/lang/String;Ljava/lang/String;IZ[Ljava/lang/String;[I[[BLjava/lang/String;I[Ljava/lang/String;[[B)V"
+            )],
+        );
+        Ok(())
     }
 }
 

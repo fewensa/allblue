@@ -87,6 +87,68 @@ pub unsafe extern "C" fn allblue_channel_write_report(
     })
 }
 
+/// Initialize out->struct_size before calling. On OK, inspect out->status and outcome,
+/// including operational failure or cancellation. Copy any diagnostic on this thread.
+/// A submitted callback runs at most once during this call, after full payload submission.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_write_report_v2(
+    ch: *mut allblue_channel_t,
+    data: *const u8,
+    len: usize,
+    write_mode: i32,
+    submitted: allblue_write_submitted_fn,
+    user_data: *mut std::ffi::c_void,
+    out: *mut allblue_write_report_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller supplies a readable size prefix and storage of that size,
+        // disjoint from the borrowed input. The callback and context stay live
+        // until this synchronous call returns.
+        unsafe {
+            let size = size_of::<allblue_write_report_t>() as u32;
+            if out.is_null() || out.cast::<u32>().read() < size {
+                return Err(invalid("Write report output is too small"));
+            }
+            let channel = &handle(ch)?.core;
+            let bytes = input(data, len)?;
+            let mode = mode(write_mode)?;
+            let _batch = custom_batch(channel);
+            let ctx = Context(user_data);
+            let notify = || {
+                if let Some(cb) = submitted {
+                    cb(ctx.ptr());
+                }
+            };
+            let report = channel.write_report_with(bytes, mode, Some(&notify));
+            let code = status(|| report.error.map_or(Ok(()), Err));
+            output(
+                out,
+                allblue_write_report_t {
+                    struct_size: size,
+                    outcome: report.outcome as i32,
+                    confirmation: report.confirmation as i32,
+                    status: code,
+                    confirmed_bytes: report.confirmed_bytes,
+                    submitted_unknown_bytes: report.submitted_unknown_bytes.unwrap_or(usize::MAX),
+                    unsubmitted_bytes: report.unsubmitted_bytes,
+                    observes_submission: report.observes_submission.into(),
+                },
+            )
+        }
+    })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_cancel_writes(
+    ch: *mut allblue_channel_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller borrows the live channel for this call.
+        unsafe { handle(ch)? }.core.cancel_writes();
+        Ok(())
+    })
+}
+
 /// Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_channel_read(

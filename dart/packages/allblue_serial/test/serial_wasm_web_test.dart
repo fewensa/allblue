@@ -5,7 +5,8 @@ import 'package:allblue_core/allblue_core.dart';
 import 'package:allblue_serial/allblue_serial.dart';
 import 'package:test/test.dart';
 
-final class _FakeSerialPortAdapter implements SerialWebPortAdapter {
+final class _FakeSerialPortAdapter
+    implements SerialWebPortAdapter, DisconnectReasonSource {
   _FakeSerialPortAdapter({this.maxPacketSize = 32});
 
   @override
@@ -16,6 +17,8 @@ final class _FakeSerialPortAdapter implements SerialWebPortAdapter {
       StreamController<Uint8List>.broadcast();
   final StreamController<void> _disconnects =
       StreamController<void>.broadcast();
+  @override
+  DisconnectReason? disconnectReason;
   bool closed = false;
 
   void emitChunk(Uint8List bytes) => _readable.add(bytes);
@@ -61,6 +64,28 @@ final class _FakeSerialHost implements SerialWebHostAdapter {
 }
 
 void main() {
+  test(
+      'device removal is visible in the first terminal event and survives close',
+      () async {
+    final adapter = _FakeSerialPortAdapter();
+    final host = _FakeSerialHost([], adapter);
+    addTearDown(host.close);
+    final driver = SerialWebDriver(wasm: SerialInMemoryWasmAbi(), host: host);
+    final channel = await driver.open(const SerialEndpoint(path: 'port'));
+    expect(channel.disconnectReason, isNull);
+    final reason = channel
+        .watchState()
+        .where((s) => s == ConnectionState.disconnected)
+        .map((_) => channel.disconnectReason!.kind)
+        .first;
+    adapter.disconnectReason =
+        const DisconnectReason(DisconnectKind.deviceRemoved);
+    adapter._disconnects.add(null);
+    expect(await reason.timeout(const Duration(seconds: 2)),
+        DisconnectKind.deviceRemoved);
+    await channel.close();
+    expect(channel.disconnectReason!.kind, DisconnectKind.deviceRemoved);
+  });
   group(
       'SerialWebDriver & SerialWasmChannel (Web Serial + 26 allblue_wasm_* exports)',
       () {

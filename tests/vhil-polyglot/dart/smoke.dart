@@ -31,7 +31,10 @@ Future<void> bus(String kind) async {
   }
   final endpoint = switch (kind) {
     'ble' => BleEndpoint(deviceId: env['VHIL_BLE_ADDR']!),
-    'spp' => ClassicEndpoint(deviceId: env['VHIL_SPP_ADDR']!, secure: false),
+    'spp' => ClassicEndpoint(
+        deviceId: env['VHIL_SPP_ADDR']!, secure: false,
+        rfcommChannel: int.tryParse(env['VHIL_RFCOMM_CHANNEL'] ?? ''),
+      ),
     'usb' => UsbEndpoint(vid: id('VHIL_USB_VID'), pid: id('VHIL_USB_PID')),
     _ => throw ArgumentError(kind),
   };

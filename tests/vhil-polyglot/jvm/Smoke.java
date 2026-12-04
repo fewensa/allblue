@@ -37,7 +37,11 @@ public class Smoke {
         Endpoint endpoint;
         switch (kind) {
             case "ble": endpoint = BleEndpoint.builder(System.getenv("VHIL_BLE_ADDR")).build(); break;
-            case "spp": endpoint = ClassicEndpoint.builder(System.getenv("VHIL_SPP_ADDR")).secure(false).build(); break;
+            case "spp":
+                String channel = System.getenv("VHIL_RFCOMM_CHANNEL");
+                endpoint = ClassicEndpoint.builder(System.getenv("VHIL_SPP_ADDR")).secure(false)
+                    .rfcommChannel(channel == null ? null : Integer.valueOf(channel)).build();
+                break;
             case "usb": endpoint = UsbEndpoint.builder(id("VHIL_USB_VID"), id("VHIL_USB_PID")).build(); break;
             default: throw new IllegalArgumentException(kind);
         }

@@ -76,6 +76,28 @@ final class _FakeBleHost implements BleWebHostAdapter {
 }
 
 void main() {
+  test('GATT disconnection publishes one cause through repeated close',
+      () async {
+    final adapter = _FakeBleGattAdapter();
+    final driver = BleWebDriver(
+        wasm: BleInMemoryWasmAbi(), host: _FakeBleHost([], adapter));
+    final channel = await driver.open(const BleEndpoint(deviceId: 'peer'));
+    expect(channel.disconnectReason, isNull);
+    final observed = Completer<void>();
+    final reasons = <DisconnectKind>[];
+    channel.watchState().listen((state) {
+      if (state != ConnectionState.disconnected) return;
+      reasons.add(channel.disconnectReason!.kind);
+      if (!observed.isCompleted) observed.complete();
+    });
+    adapter.emitDisconnect();
+    adapter.emitDisconnect();
+    await observed.future.timeout(const Duration(seconds: 3));
+    await channel.close();
+    expect(reasons, [DisconnectKind.bluetoothLinkLost]);
+    expect(channel.disconnectReason!.kind, DisconnectKind.bluetoothLinkLost);
+  });
+
   test('IVT writes fall back to chunked when GATT discovery finds no FF03',
       () async {
     final adapter =

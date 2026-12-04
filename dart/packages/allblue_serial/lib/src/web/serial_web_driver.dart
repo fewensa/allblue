@@ -53,9 +53,15 @@ final class SerialWebDriver implements ALLBlueRuntime {
     );
 
     readSub = adapter.readableChunks.listen(channel.pushInboundData);
+    final source = adapter is DisconnectReasonSource
+        ? adapter as DisconnectReasonSource
+        : null;
     disconnectSub = adapter.disconnects.listen((_) {
-      channel.notifyDisconnected();
+      channel.notifyDisconnected(source?.disconnectReason ??
+          const DisconnectReason(DisconnectKind.unknown));
     });
+    final early = source?.disconnectReason;
+    if (early != null) channel.notifyDisconnected(early);
     return channel;
   }
 

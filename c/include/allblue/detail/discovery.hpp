@@ -1,6 +1,7 @@
 #pragma once
 
 #include "channel.hpp"
+#include "discovery_state.hpp"
 #include "endpoint.hpp"
 #include "net_discovery.hpp"
 
@@ -78,6 +79,22 @@ class ALLBlue {
     using Callbacks = detail::DiscoveryCallbacks<ALLBlueDevice, allblue_device_t, detail::device_from_native>;
 public:
     ALLBlue() = delete;
+    static Result<bool> is_discovering_nothrow(Transport transport) noexcept {
+        return detail::attempt([&]() -> Result<bool> {
+            uint8_t active = 0;
+            auto status = allblue_is_discovering(static_cast<int32_t>(transport), &active);
+            if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+            return active != 0;
+        });
+    }
+    static Result<DiscoveryStateWatcher> watch_discovery_state_nothrow(Transport transport) noexcept {
+        return detail::attempt([&]() -> Result<DiscoveryStateWatcher> {
+            allblue_discovery_state_watcher_t* watch = nullptr;
+            auto status = allblue_watch_discovery_state(static_cast<int32_t>(transport), &watch);
+            if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+            return DiscoveryStateWatcher(watch);
+        });
+    }
     static Result<Channel> open_nothrow(const Endpoint& ep) noexcept {
         return detail::attempt([&]() -> Result<Channel> {
             auto h = std::make_shared<detail::ChannelHandle>();
@@ -116,6 +133,10 @@ public:
     }
 
 #ifdef ALLBLUE_HAS_EXCEPTIONS
+    static bool is_discovering(Transport transport) { return is_discovering_nothrow(transport).unwrap(); }
+    static DiscoveryStateWatcher watch_discovery_state(Transport transport) {
+        return watch_discovery_state_nothrow(transport).unwrap();
+    }
     static Channel open_tcp(const TcpEndpoint& ep) { return open_tcp_nothrow(ep).unwrap(); }
     static Channel open_udp(const UdpEndpoint& ep) { return open_udp_nothrow(ep).unwrap(); }
     static DiscoverSubscription discover_net(const NetDiscoveryConfig& config,

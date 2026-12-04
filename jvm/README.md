@@ -342,3 +342,13 @@ try (WatchSubscription events = channel.watchState(state -> {
 channel.watchState().first { it == ConnectionState.DISCONNECTED }
 showCause(channel.disconnectReason!!.kind())
 ```
+
+### BLE advertisements
+
+For BLE discovery results, use `device.id()` or `device.toEndpoint()` to reopen a device.
+`device.name()` is its display name. `BleDetail.localName()` is the advertised name,
+and `address()` is present only when the OS reports an address.
+`manufacturerRecords()` preserves every raw frame in order, including repeated company IDs.
+`manufacturerData()` and `manufacturerCompanyId()` retain the legacy first-frame view.
+`serviceData()` maps service UUIDs to payloads and `txPowerDbm()` returns the signed
+advertised power or null. Kotlin callers can use the same detail methods on devices from the discovery flow.

@@ -94,3 +94,13 @@ try-with-resources. The Android app needs `ACCESS_NETWORK_STATE` and
 `CHANGE_NETWORK_STATE` in its manifest.
 
 [Per-platform primitives and binding coverage](../../../docs/PROCESS_NETWORK_BINDING.md)
+
+### Android multicast reception
+
+Declare `<uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />`
+in the application manifest when using multicast. The Android bridge acquires
+one Wi-Fi multicast lock before joining a UDP group or starting multicast
+discovery. Each active listener and scan owns a reference. A failed join
+releases its reference, and closing one listener preserves the lock for other
+users. Unicast TCP and UDP do not acquire a multicast lock. Applications
+open and close regular UDP channels and have no lock calls to make.

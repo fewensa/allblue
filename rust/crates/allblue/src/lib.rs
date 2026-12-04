@@ -10,6 +10,8 @@ pub mod ble;
 pub mod classic;
 mod client;
 mod discovery;
+mod discovery_state;
+pub use discovery_state::DiscoveryStateWatcher;
 mod endpoint;
 mod io_adapter;
 mod native;
@@ -28,6 +30,9 @@ pub use allblue_core::{
     InboundSink, NetDetail, NetProtocol, OverflowPolicy, Packet, PacketKind, PacketSource,
     PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher,
     WatcherOptions, WriteMode,
+};
+pub use allblue_core::{
+    WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
 };
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};

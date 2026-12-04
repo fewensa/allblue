@@ -8,6 +8,18 @@ enum class WriteMode : int32_t {
     Chunked = ALLBLUE_WRITE_CHUNKED, IvtFf03 = ALLBLUE_WRITE_IVT_FF03,
     CustomFlow = ALLBLUE_WRITE_CUSTOM_FLOW
 };
+enum class WriteOutcome { Success, Failure, Cancelled };
+enum class WriteConfirmation { DriverAccepted, OsAccepted, PeerAcknowledged };
+struct WriteReport {
+    WriteOutcome outcome;
+    WriteConfirmation confirmation;
+    size_t confirmed_bytes;
+    std::optional<size_t> submitted_unknown_bytes;
+    size_t unsubmitted_bytes;
+    bool observes_submission;
+    std::optional<Error> error;
+};
+using SubmittedCallback = std::function<void()>;
 struct FlowDecision {
     int32_t credit_delta = 0;
     std::optional<uint32_t> new_mtu;

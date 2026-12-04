@@ -80,6 +80,7 @@ final class ClassicEndpoint extends ALLBlueEndpoint {
   const ClassicEndpoint({
     required this.deviceId,
     this.sppUuid,
+    this.rfcommChannel,
     this.mfiProtocol,
     this.secure = true,
     this.overflowPolicy = OverflowPolicy.defaultPolicy,
@@ -95,6 +96,9 @@ final class ClassicEndpoint extends ALLBlueEndpoint {
 
   /// Optional RFCOMM SPP service UUID (defaults to standard SPP `0x1101`).
   final String? sppUuid;
+
+  /// Direct RFCOMM server channel (1–30). Omit to use service discovery.
+  final int? rfcommChannel;
 
   /// Optional Apple ExternalAccessory MFi protocol string.
   final String? mfiProtocol;

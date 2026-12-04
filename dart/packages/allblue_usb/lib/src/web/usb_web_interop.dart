@@ -444,7 +444,8 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
   }
 }
 
-final class _BrowserUsbDeviceAdapter implements UsbWebDeviceAdapter {
+final class _BrowserUsbDeviceAdapter
+    implements UsbWebDeviceAdapter, DisconnectReasonSource {
   _BrowserUsbDeviceAdapter({
     required _JsUsbDevice device,
     required int interfaceNumber,
@@ -469,8 +470,24 @@ final class _BrowserUsbDeviceAdapter implements UsbWebDeviceAdapter {
   final StreamController<void> _disconnects =
       StreamController<void>.broadcast();
   bool _closed = false;
+  late final JSFunction _onRemoval;
+  DisconnectReason? _reason;
+  @override
+  DisconnectReason? get disconnectReason => _reason;
+
+  void _disconnect(DisconnectReason reason) {
+    if (_closed || _reason != null) return;
+    _reason = reason;
+    _disconnects.add(null);
+  }
 
   void startReadLoop() {
+    _onRemoval = ((_JsUsbConnectionEvent event) {
+      if (event.device == _device) {
+        _disconnect(const DisconnectReason(DisconnectKind.deviceRemoved));
+      }
+    }).toJS;
+    _navigator?.usb?.addEventListener('disconnect', _onRemoval);
     if (_inEndpoint <= 0) {
       return;
     }
@@ -480,7 +497,9 @@ final class _BrowserUsbDeviceAdapter implements UsbWebDeviceAdapter {
   Future<void> _pumpBulkIn() async {
     while (!_closed) {
       try {
-        final res = await _device.transferIn(_inEndpoint, maxPacketSize).toALLBlueFuture;
+        final res = await _device
+            .transferIn(_inEndpoint, maxPacketSize)
+            .toALLBlueFuture;
         if (_closed) {
           return;
         }
@@ -493,10 +512,9 @@ final class _BrowserUsbDeviceAdapter implements UsbWebDeviceAdapter {
             ),
           );
         }
-      } on Object {
-        if (!_closed && !_disconnects.isClosed) {
-          _disconnects.add(null);
-        }
+      } on Object catch (error) {
+        _disconnect(DisconnectReason(DisconnectKind.transportError,
+            message: error.toString()));
         return;
       }
     }
@@ -522,6 +540,7 @@ final class _BrowserUsbDeviceAdapter implements UsbWebDeviceAdapter {
       return;
     }
     _closed = true;
+    _navigator?.usb?.removeEventListener('disconnect', _onRemoval);
     try {
       await _device.releaseInterface(_interfaceNumber).toALLBlueFuture;
     } on Object {

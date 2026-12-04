@@ -38,7 +38,12 @@ static void exchange(int type) {
         sender.set_value(packet.remote_port);
     });
     assert(subscription.ok());
-    assert(channel.value().write_nothrow({'Q'}).ok());
+    size_t submitted = 0;
+    auto sent = channel.value().write_report_nothrow({'Q'}, [&] { ++submitted; });
+    assert(sent.ok() && sent.value().outcome == WriteOutcome::Success && submitted == 1);
+    assert(sent.value().observes_submission && sent.value().confirmation == WriteConfirmation::OsAccepted);
+    assert(sent.value().confirmed_bytes == 1 && sent.value().submitted_unknown_bytes == 0 && sent.value().unsubmitted_bytes == 0);
+    assert(channel.value().cancel_writes_nothrow().ok());
     peer_reply(peer, type);
     auto reply = channel.value().read_exact_nothrow(1, std::chrono::seconds(3));
     assert(reply.ok() && reply.value() == std::vector<uint8_t>{'R'});
@@ -59,6 +64,9 @@ static void discover_candidate() {
     NetDiscoveryConfig config;
     config.bind.emplace().local_ip = "127.0.0.1";
     config.tcp_candidates.emplace_back("127.0.0.1", port);
+    auto activity = ALLBlue::watch_discovery_state_nothrow(Transport::Net);
+    assert(activity.ok());
+    assert(activity.value().next_nothrow().value() == false);
     std::promise<NetDetail> found;
     auto result = found.get_future();
     auto subscription = ALLBlue::discover_net_nothrow(config, [&](const NetDetail& detail) {
@@ -66,6 +74,11 @@ static void discover_candidate() {
     });
     assert(subscription.ok());
     assert(result.wait_for(std::chrono::seconds(3)) == std::future_status::ready);
+    assert(activity.value().next_nothrow().value() == true);
+    assert(activity.value().next_nothrow().value() == false);
+    assert(!ALLBlue::is_discovering_nothrow(Transport::Net).value());
+    activity.value().stop();
+    assert(!activity.value().next_nothrow().value().has_value());
     subscription.value().cancel();
     auto detail = result.get();
     assert(detail.protocol == NetProtocol::Tcp && detail.host == "127.0.0.1" && detail.port == port);

@@ -27,10 +27,6 @@ impl SocketIo {
         datagram: bool,
         destination: Option<SocketAddr>,
     ) -> Result<Self> {
-        #[cfg(target_os = "android")]
-        let locks = crate::hotspot::android::locks(
-            destination.is_some_and(|addr| addr.ip().is_multicast()),
-        )?;
         let socket = Arc::new(s);
         let reader = socket.clone();
         let udp = if datagram {
@@ -48,8 +44,6 @@ impl SocketIo {
         allblue_core::spawn_worker(
             None,
             Box::new(move || {
-                #[cfg(target_os = "android")]
-                let _locks = locks;
                 // Receive even datagrams above the preferred transmit MTU intact.
                 let mut buf = vec![0; if datagram { 65535 } else { 16384 }];
                 let failure = loop {
@@ -131,8 +125,19 @@ impl SocketIo {
         poll(&s, false, true, Duration::ZERO).is_ok_and(|e| e.write)
     }
     pub(super) fn write(&self, data: &[u8]) -> Result<usize> {
+        self.write_tracked(data, None, &|| {})
+    }
+    pub(super) fn write_tracked(
+        &self,
+        data: &[u8],
+        cancellation: Option<&allblue_core::WriteCancellation>,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
         let s = self.socket()?;
         loop {
+            if let Some(cancellation) = cancellation {
+                cancellation.check()?;
+            }
             if self.state.closed.load(Ordering::Acquire) {
                 return Err(Error::disconnected());
             }
@@ -145,7 +150,13 @@ impl SocketIo {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     poll(&s, false, true, Duration::from_millis(25)).map_err(error)?;
                 }
-                r => return r.map_err(error),
+                Ok(n) => {
+                    if n == data.len() {
+                        submitted();
+                    }
+                    return Ok(n);
+                }
+                Err(e) => return Err(error(e)),
             }
         }
     }

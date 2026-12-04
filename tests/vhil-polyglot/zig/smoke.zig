@@ -63,7 +63,7 @@ fn bus(kind: []const u8) !void {
     const ep: sdk.Endpoint = if (ble)
         .{ .ble = .{ .device_id = env("VHIL_BLE_ADDR") } }
     else if (eq(u8, kind, "spp"))
-        .{ .classic = .{ .device_id = env("VHIL_SPP_ADDR"), .secure = false } }
+        .{ .classic = .{ .device_id = env("VHIL_SPP_ADDR"), .secure = false, .rfcomm_channel = if (std.posix.getenv("VHIL_RFCOMM_CHANNEL")) |n| try std.fmt.parseInt(u8, n, 10) else null } }
     else
         .{ .usb = .{ .vid = id("VHIL_USB_VID"), .pid = id("VHIL_USB_PID") } };
     var ch = try sdk.open(ep);

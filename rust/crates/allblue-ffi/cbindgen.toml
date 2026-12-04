@@ -78,6 +78,13 @@ typedef enum allblue_write_mode_t {
     ALLBLUE_WRITE_CUSTOM_FLOW   = 1000, /* User-defined flow-control protocol via allblue_custom_flow_t */
 } allblue_write_mode_t;
 
+typedef enum allblue_write_outcome_t {
+    ALLBLUE_WRITE_SUCCESS = 0, ALLBLUE_WRITE_FAILURE = 1, ALLBLUE_WRITE_CANCELLED = 2,
+} allblue_write_outcome_t;
+typedef enum allblue_write_confirmation_t {
+    ALLBLUE_WRITE_DRIVER_ACCEPTED = 0, ALLBLUE_WRITE_OS_ACCEPTED = 1, ALLBLUE_WRITE_PEER_ACKNOWLEDGED = 2,
+} allblue_write_confirmation_t;
+
 /* BLE GATT Preset Profiles (3..999 reserved for future built-in GATT profiles) */
 typedef enum allblue_ble_profile_t {
     ALLBLUE_BLE_PROFILE_AUTO     = 0,
@@ -115,6 +122,8 @@ args = "horizontal"
 
 [export.rename]
 "ProcessLease" = "allblue_process_network_lease_t"
+
+"ActivityWatcher" = "allblue_discovery_state_watcher"
 "WifiCancellation" = "allblue_wifi_cancellation_t"
 "WifiSession" = "allblue_wifi_session_t"
 "ChannelHandle" = "allblue_channel"
