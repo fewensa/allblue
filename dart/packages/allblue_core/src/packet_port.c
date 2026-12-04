@@ -53,3 +53,21 @@ void allblue_dart_post_packet(const packet_detail *p, void *context) {
     message.value.as_array.values = fields;
     target->post(target->port, &message);
 }
+
+typedef struct {
+    packet_port target;
+    uint8_t fired;
+} submission_port;
+
+// The caller keeps this context alive until the synchronous native write returns.
+#ifdef _WIN32
+__declspec(dllexport)
+#else
+__attribute__((visibility("default"), used))
+#endif
+void allblue_dart_post_submitted(void *context) {
+    submission_port *submission = context;
+    submission->fired = 1;
+    Dart_CObject event = integer(1);
+    submission->target.post(submission->target.port, &event);
+}

@@ -10,6 +10,7 @@ import '../connection_state.dart';
 import '../exception.dart';
 import '../net_info.dart';
 import '../write_mode.dart';
+import '../write_report.dart';
 import 'bindings.dart';
 import 'ble_observer.dart';
 import 'ble_operations.dart';
@@ -19,6 +20,7 @@ import 'net_info.dart';
 import 'packet_watcher.dart';
 import 'watcher_doorbell.dart';
 import 'worker_isolate.dart';
+import 'write_report.dart';
 
 part 'ffi_ble_channel.dart';
 
@@ -28,12 +30,14 @@ final class CustomChannelHooks {
   const CustomChannelHooks({
     required this.maxPacketSize,
     required this.write,
+    required this.report,
     required this.onBeforeClose,
     required this.onReleaseChannel,
   });
 
   final int Function() maxPacketSize;
   final Future<void> Function(Uint8List data, int writeMode) write;
+  final Future<Object?> Function(List<Object>) report;
   final Future<void> Function() onBeforeClose;
   final Future<void> Function() onReleaseChannel;
 }
@@ -44,6 +48,7 @@ final class FfiALLBlueChannel
         ALLBluePacketChannel,
         BleCharacteristicChannel,
         NetInfoChannel,
+        WriteReportingChannel,
         DisconnectReasonChannel,
         Finalizable {
   FfiALLBlueChannel._({
@@ -190,10 +195,41 @@ final class FfiALLBlueChannel
   }
 
   @override
+  Future<WriteReport> writeReport(Uint8List data,
+      {WriteMode mode = WriteMode.defaultMode,
+      void Function()? onSubmitted}) async {
+    if (_closed || _closing) {
+      return WriteReport(
+          outcome: WriteOutcome.failure,
+          confirmation: WriteConfirmation.driverAccepted,
+          confirmedBytes: 0,
+          submittedUnknownBytes: 0,
+          unsubmittedBytes: data.length,
+          observesSubmission: false,
+          error: const ALLBlueDisconnectedException('Channel is closed'));
+    }
+    return _trackOp((ch) => reportNativeWrite(
+        ch,
+        data,
+        mode.code,
+        onSubmitted,
+        _customHooks?.report ??
+            (_writeWorker ??= ChannelIoWorker()).writeReport));
+  }
+
+  @override
+  Future<void> cancelWrites() async => cancelNativeWrites(_requireOpen());
+
+  @override
   Future<void> write(
     Uint8List data, {
     WriteMode mode = WriteMode.defaultMode,
   }) {
+    if (AllblueNativeLibrary.instance.library
+        .providesSymbol('allblue_channel_prepare_write')) {
+      return writeReport(data, mode: mode)
+          .then((report) => report.throwIfFailed());
+    }
     return _trackOp((ch) async {
       final hooks = _customHooks;
       if (hooks != null) {
