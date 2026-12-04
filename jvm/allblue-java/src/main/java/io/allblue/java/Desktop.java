@@ -87,13 +87,8 @@ final class Desktop {
         if (endpoint instanceof UdpEndpoint) return Net.open((UdpEndpoint)endpoint);
         String[] text = new String[5];
         int[] options = new int[9];
-        CustomFlowConfig config = null;
         if (endpoint instanceof BleEndpoint) {
-            BleEndpoint e = (BleEndpoint)endpoint;
-            text = new String[]{e.deviceId(), e.serviceUuid(), e.writeUuid(), e.notifyUuid(), e.flowUuid()};
-            options = new int[]{e.profile().code(), e.writeWithResponse(), e.writeMode().code(),
-                    e.overrideChunkSize(), e.serviceSelectionOrder().ordinal(), 0, 0, (int)millis(e.connectTimeout()), e.ringCapacity()};
-            config = e.customFlow();
+            return NativeBleChannel.open((BleEndpoint)endpoint);
         } else if (endpoint instanceof ClassicEndpoint) {
             ClassicEndpoint e = (ClassicEndpoint)endpoint;
             text[0] = e.deviceId(); text[1] = e.sppUuid(); text[2] = e.mfiProtocol();
@@ -121,7 +116,6 @@ final class Desktop {
         for (int i = 0; i < text.length; i++) {
             if (text[i] != null) utf8[i] = text[i].getBytes(StandardCharsets.UTF_8);
         }
-        return CoreNative.open(endpoint.transport().code(), utf8, options, parser(config),
-                config == null ? 0 : config.initialCredits(), config == null ? 0 : config.initialMtu());
+        return CoreNative.open(endpoint.transport().code(), utf8, options, null, 0, 0);
     }
 }

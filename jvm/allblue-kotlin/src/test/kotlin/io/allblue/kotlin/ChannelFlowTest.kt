@@ -348,7 +348,7 @@ class ChannelFlowTest {
         assertEquals("PRT-Alpha", discovered[0].name())
         assertEquals(1, stopCount.get())
 
-        val ep = bleEndpoint("AA:BB:CC:DD:EE:01") {
+        val ep: Endpoint = bleEndpoint("AA:BB:CC:DD:EE:01") {
             profile = BleProfile.IVT_FF00
             writeMode = WriteMode.IVT_FF03
             connectTimeout = 5.seconds

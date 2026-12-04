@@ -42,6 +42,16 @@ typedef struct {
     void (*discovery_state_stop)(const allblue_discovery_state_watcher_t *);
     void (*discovery_state_free)(allblue_discovery_state_watcher_t *);
     void (*discover_stop)(allblue_discoverer_t *p);
+    allblue_status_t (*ble_adapter_state)(int32_t *);
+    allblue_status_t (*ble_mtu)(const allblue_channel_t *, allblue_ble_mtu_t *);
+    allblue_status_t (*ble_profile_info)(const allblue_channel_t *, allblue_ble_profile_info_t *);
+    allblue_status_t (*ble_read_characteristic)(allblue_channel_t *, const char *, const char *, uint8_t *, size_t, uint32_t, size_t *);
+    allblue_status_t (*ble_watch_adapter_state)(allblue_ble_observer_t **);
+    allblue_status_t (*ble_watch_mtu)(const allblue_channel_t *, allblue_ble_observer_t **);
+    allblue_status_t (*ble_adapter_state_next)(const allblue_ble_observer_t *, uint32_t, int32_t *);
+    allblue_status_t (*ble_mtu_next)(const allblue_ble_observer_t *, uint32_t, allblue_ble_mtu_t *);
+    void (*ble_observer_cancel)(const allblue_ble_observer_t *);
+    void (*ble_observer_free)(allblue_ble_observer_t *);
     allblue_status_t (*open_ble)(const struct allblue_ble_open_opts_t *opts, allblue_channel_t **out_ch);
     allblue_status_t (*open_classic)(const struct allblue_classic_open_opts_t *opts, allblue_channel_t **out_ch);
     allblue_status_t (*open_usb)(const struct allblue_usb_open_opts_t *opts, allblue_channel_t **out_ch);

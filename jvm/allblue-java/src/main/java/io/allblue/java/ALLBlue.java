@@ -2,6 +2,7 @@ package io.allblue.java;
 
 import io.allblue.core.*;
 import io.allblue.core.endpoint.Endpoint;
+import io.allblue.core.endpoint.BleEndpoint;
 import io.allblue.jni.*;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -10,7 +11,11 @@ import java.util.function.*;
 public final class ALLBlue {
     private ALLBlue() {}
 
+    public static BleChannel open(BleEndpoint endpoint) {
+        return Desktop.call(() -> new NativeBleChannel(Desktop.open(endpoint)));
+    }
     public static ALLBlueChannel open(Endpoint endpoint) {
+        if (endpoint instanceof BleEndpoint) return open((BleEndpoint)endpoint);
         return Desktop.call(() -> new NativeChannel(Desktop.open(endpoint)));
     }
     public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint) {

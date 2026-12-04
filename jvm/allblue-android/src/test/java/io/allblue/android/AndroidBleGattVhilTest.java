@@ -6,7 +6,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.Application;
+import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothGatt;
+import android.content.pm.PackageManager;
+import static org.robolectric.Shadows.shadowOf;
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothGattDescriptor;
@@ -53,6 +57,21 @@ public class AndroidBleGattVhilTest {
     @After
     public void tearDown() {
         ALLBlueAndroid.resetForTesting();
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    public void passiveStateTracksAdapterWithoutStartingScan() {
+        Application app = ApplicationProvider.getApplicationContext();
+        shadowOf(app.getPackageManager()).setSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE, true);
+        shadowOf(app).denyPermissions(ALLBlueAndroidHost.PERMISSION_BLUETOOTH_CONNECT);
+        assertEquals(3, ALLBlueBleBridge.adapterState());
+        shadowOf(app).grantPermissions(ALLBlueAndroidHost.PERMISSION_BLUETOOTH_CONNECT);
+        BluetoothAdapter adapter = ALLBlueAndroidHost.getBluetoothAdapter();
+        shadowOf(adapter).setState(BluetoothAdapter.STATE_OFF);
+        assertEquals(2, ALLBlueBleBridge.adapterState());
+        shadowOf(adapter).setState(BluetoothAdapter.STATE_ON);
+        assertEquals(1, ALLBlueBleBridge.adapterState());
     }
 
     @Test
