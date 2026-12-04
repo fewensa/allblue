@@ -210,8 +210,8 @@ try {
 
 
 On Web, USB and serial discovery share one browser connection listener per
-transport. Silent Web Bluetooth enumeration reads the granted-device list and
-leaves discovery idle. An explicit selector with no browser backend reports
+transport. Web Bluetooth becomes active when a granted device acknowledges its
+advertisement watch. Reading the granted-device list alone leaves discovery idle. An explicit selector with no browser backend reports
 `ALLBlueUnsupportedException`. The aggregate selector observes installed backends.
 
 Dart Web can bound a user-initiated open, including device selection and retry waits.
