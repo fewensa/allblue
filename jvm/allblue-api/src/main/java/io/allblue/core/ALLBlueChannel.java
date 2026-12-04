@@ -19,6 +19,15 @@ public interface ALLBlueChannel extends AutoCloseable {
         throw new UnsupportedOperationException("This channel does not support GATT writes");
     }
     default void checkTerminalError() {}
+    default WriteReport writeReport(byte[] data, Runnable onSubmitted) {
+        return writeReport(data, WriteMode.DEFAULT, onSubmitted);
+    }
+    default WriteReport writeReport(byte[] data, WriteMode mode, Runnable onSubmitted) {
+        throw new UnsupportedOperationException("This driver does not implement write reports");
+    }
+    default void cancelWrites() {
+        throw new UnsupportedOperationException("This driver does not implement write cancellation");
+    }
     void write(byte[] data);
     void write(byte[] data, WriteMode mode);
     void write(byte[] data, int offset, int length, WriteMode mode);
