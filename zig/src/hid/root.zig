@@ -6,3 +6,7 @@ pub const InputReport = @import("device.zig").InputReport;
 pub const Error = @import("device.zig").Error;
 pub const lastErrorMessage = @import("device.zig").lastErrorMessage;
 pub const c = @import("c.zig").abi;
+pub const WriteOutcome = @import("write_report.zig").WriteOutcome;
+pub const WriteConfirmation = @import("write_report.zig").WriteConfirmation;
+pub const WriteReport = @import("write_report.zig").WriteReport;
+pub const WriteReportOptions = @import("write_report.zig").WriteReportOptions;
