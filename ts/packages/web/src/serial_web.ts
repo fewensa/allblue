@@ -1,6 +1,5 @@
 import {
   DisconnectedError,
-  UnsupportedError,
   type ALLBlueDevice,
   type SerialEndpoint,
   type WriteMode,
@@ -20,21 +19,13 @@ import {
 
 const DEFAULT_SERIAL_MAX_PACKET = 16384;
 const portIds = new WeakMap<WebSerialPort, string>();
-let nextPortSeq = 1;
 
-function serialPortId(port: WebSerialPort): string {
+export function serialPortId(port: WebSerialPort): string {
   const existing = portIds.get(port);
   if (existing) {
     return existing;
   }
-  const info = port.getInfo();
-  const suffix =
-    info.usbVendorId !== undefined && info.usbProductId !== undefined
-      ? `${info.usbVendorId.toString(16).padStart(4, "0")}:${info.usbProductId
-          .toString(16)
-          .padStart(4, "0")}`
-      : `port-${nextPortSeq++}`;
-  const id = `webserial:${suffix}`;
+  const id = `webserial:port-${crypto.randomUUID()}`;
   portIds.set(port, id);
   return id;
 }
@@ -61,6 +52,7 @@ export function serialPortToALLBlueDevice(port: WebSerialPort): ALLBlueDevice {
     toEndpoint: () => ({
       transport: "serial",
       path: id,
+      port,
       ...(info.usbVendorId !== undefined ? { vid: info.usbVendorId } : {}),
       ...(info.usbProductId !== undefined ? { pid: info.usbProductId } : {}),
     }),
@@ -164,53 +156,11 @@ class WebSerialAdapter implements WebTransportAdapter {
   }
 }
 
-async function acquireSerialPort(
-  endpoint: SerialEndpoint,
-  signal?: AbortSignal,
-): Promise<WebSerialPort> {
-  const serial = getWebNavigator().serial;
-  if (!serial) {
-    throw new UnsupportedError("Web Serial API (navigator.serial) is unavailable");
-  }
-  const granted = await raceAbort(signal, serial.getPorts());
-  const existing = granted.find(port => {
-    const info = port.getInfo();
-    if (endpoint.path && serialPortId(port) === endpoint.path) {
-      return true;
-    }
-    if (endpoint.vid !== undefined || endpoint.pid !== undefined) {
-      const vidOk = endpoint.vid === undefined || info.usbVendorId === endpoint.vid;
-      const pidOk = endpoint.pid === undefined || info.usbProductId === endpoint.pid;
-      return vidOk && pidOk;
-    }
-    return false;
-  });
-  if (existing) {
-    return existing;
-  }
-
-  const filters: Array<{ usbVendorId?: number; usbProductId?: number }> = [];
-  if (endpoint.vid !== undefined || endpoint.pid !== undefined) {
-    const f: { usbVendorId?: number; usbProductId?: number } = {};
-    if (endpoint.vid !== undefined) f.usbVendorId = endpoint.vid;
-    if (endpoint.pid !== undefined) f.usbProductId = endpoint.pid;
-    filters.push(f);
-  }
-  try {
-    return await raceAbort(
-      signal,
-      serial.requestPort(filters.length > 0 ? { filters } : undefined),
-    );
-  } catch (error) {
-    throw mapWebError(error, "Web Serial port selection failed");
-  }
-}
-
 export async function openWebSerial(
   endpoint: SerialEndpoint,
+  port: WebSerialPort,
   signal?: AbortSignal,
 ): Promise<WebALLBlueChannel> {
-  const port = await acquireSerialPort(endpoint, signal);
   const openOpts: WebSerialOpenOptions = {
     baudRate: endpoint.baudRate ?? 115200,
     dataBits: endpoint.dataBits === 7 ? 7 : 8,

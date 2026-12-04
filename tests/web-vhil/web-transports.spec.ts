@@ -31,7 +31,7 @@ test.describe("ALLBlue Layer 3 Browser Web vHIL (Chromium CDP + W3C + Real WASM)
     try {
       const result = await page.evaluate(async () => {
         const { ALLBlue } = (window as unknown as { __ALLBLUE_VHIL__: any }).__ALLBLUE_VHIL__;
-        const ch = await ALLBlue.open({ transport: "ble", profile: "ivt-ff00" });
+        const ch = await ALLBlue.open({ transport: "ble", profile: "ivt-ff00" }, { interactive: true });
 
         const watched: number[] = [];
         const ac = new AbortController();
@@ -104,7 +104,7 @@ test.describe("ALLBlue Layer 3 Browser Web vHIL (Chromium CDP + W3C + Real WASM)
     try {
       const result = await page.evaluate(async () => {
         const { ALLBlue } = (window as unknown as { __ALLBLUE_VHIL__: any }).__ALLBLUE_VHIL__;
-        const ch = await ALLBlue.open({ transport: "ble", profile: "ivt-ff00" });
+        const ch = await ALLBlue.open({ transport: "ble", profile: "ivt-ff00" }, { interactive: true });
         const payload = new Uint8Array(55);
         for (let i = 0; i < payload.length; i++) payload[i] = (i * 3) & 0xff;
         await ch.write(payload);
@@ -131,7 +131,7 @@ test.describe("ALLBlue Layer 3 Browser Web vHIL (Chromium CDP + W3C + Real WASM)
     try {
       const result = await page.evaluate(async () => {
         const { ALLBlue } = (window as unknown as { __ALLBLUE_VHIL__: any }).__ALLBLUE_VHIL__;
-        const ch = await ALLBlue.open({ transport: "ble", profile: "fsc-uart" });
+        const ch = await ALLBlue.open({ transport: "ble", profile: "fsc-uart" }, { interactive: true });
         const msg = new TextEncoder().encode("ALLBLUE-FSC-UART-ECHO-PAYLOAD-0123456789");
         await ch.write(msg);
         const echoed = await ch.readExact(msg.length, { timeoutMs: 3000 });
@@ -176,7 +176,7 @@ test.describe("ALLBlue Layer 3 Browser Web vHIL (Chromium CDP + W3C + Real WASM)
                 return {};
               },
             },
-          });
+          }, { interactive: true });
 
           const payload = new Uint8Array(210);
           for (let i = 0; i < payload.length; i++) payload[i] = (i ^ 0x5a) & 0xff;
