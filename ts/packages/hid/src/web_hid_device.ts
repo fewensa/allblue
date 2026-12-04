@@ -1,8 +1,9 @@
+import { discoverWebHid, webHidDiscovery } from "./web-discovery.js";
+import { openWebHid } from "./web-open.js";
 import { throwIfAborted, abortError, abortable } from "@allbluex/core";
 import {
   HidDisconnectedError,
   HidInvalidArgumentError,
-  HidNotFoundError,
   HidPacketTooBigError,
   HidTimeoutError,
   normalizeDiscoverOptions,
@@ -19,14 +20,11 @@ import {
 } from "./hid_types.js";
 import {
   copyView,
-  deviceIdFor,
   getOptionalWebHid,
   getWebHid,
-  lookupRegisteredWebHidDevice,
   mapWebHidError,
   toArrayBuffer,
   toHidInfo,
-  type WebHidHostLike,
   type WebHidConnectionEvent,
   type WebHidDeviceLike,
   type WebHidInputReportEvent,
@@ -88,149 +86,18 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     return filter ? list.filter(filter) : list;
   }
 
-  static discover(
-    filterOrOptions?: HidDeviceFilter | HidDiscoverOptions,
-  ): ReadableStream<ALLBlueHidInfo> {
-    const { filter, signal } = normalizeDiscoverOptions(filterOrOptions);
-    let stopped = false;
-    let onConnect: ((event: WebHidConnectionEvent) => void) | undefined;
-    let onAbort: (() => void) | undefined;
-
-    const cleanup = () => {
-      if (stopped) return;
-      stopped = true;
-      if (onConnect) {
-        getOptionalWebHid()?.removeEventListener?.("connect", onConnect);
-      }
-      if (onAbort) {
-        signal?.removeEventListener("abort", onAbort);
-      }
-    };
-
-    return new ReadableStream<ALLBlueHidInfo>({
-      start(controller) {
-        if (signal?.aborted) {
-          cleanup();
-          controller.close();
-          return;
-        }
-        let hid: WebHidHostLike;
-        try {
-          hid = getWebHid();
-        } catch (error) {
-          cleanup();
-          controller.error(error);
-          return;
-        }
-        const emit = (device: WebHidDeviceLike) => {
-          if (stopped) return;
-          const info = toHidInfo(device);
-          if (filter && !filter(info)) return;
-          try {
-            controller.enqueue(info);
-          } catch {
-            cleanup();
-          }
-        };
-        onAbort = () => {
-          cleanup();
-          try {
-            controller.close();
-          } catch {
-            // Stream already closed.
-          }
-        };
-        signal?.addEventListener("abort", onAbort, { once: true });
-
-        onConnect = event => emit(event.device);
-        hid.addEventListener?.("connect", onConnect);
-
-        void hid.getDevices().then(
-          devices => {
-            for (const dev of devices) emit(dev);
-          },
-          error => {
-            if (!stopped) {
-              cleanup();
-              try {
-                controller.error(mapWebHidError(error, "WebHID discovery failed"));
-              } catch {
-                // Stream already closed.
-              }
-            }
-          },
-        );
-      },
-      cancel() {
-        cleanup();
-      },
-    });
+  static discover(options?: HidDeviceFilter | HidDiscoverOptions) {
+    return discoverWebHid(normalizeDiscoverOptions(options));
   }
 
-  static async open(
-    target: ALLBlueHidInfo | string,
-    options?: HidOpenOptions,
-  ): Promise<ALLBlueHidDevice> {
-    throwIfAborted(options?.signal);
-    const hid = getWebHid();
-    const key = typeof target === "string" ? target : target.id || target.path;
+  static isDiscovering() { return webHidDiscovery().active; }
 
-    let device: WebHidDeviceLike | undefined = key
-      ? lookupRegisteredWebHidDevice(key)
-      : undefined;
-    if (!device) {
-      const granted = await abortable(options?.signal, () => hid.getDevices());
-      if (typeof target === "string") {
-        device = granted.find(d => deviceIdFor(d) === target);
-      } else {
-        device = granted.find(
-          d =>
-            deviceIdFor(d) === target.id ||
-            (d.vendorId === target.vid &&
-              d.productId === target.pid &&
-              (target.usagePage === 0 ||
-                (d.collections ?? []).some(
-                  c =>
-                    c.usagePage === target.usagePage &&
-                    (target.usage === 0 || c.usage === target.usage),
-                ))),
-        );
-      }
-    }
+  static watchDiscoveryState(options: HidSignalOptions = {}) {
+    return webHidDiscovery().watch(options);
+  }
 
-    if (!device) {
-      const filters =
-        options?.filters ??
-        (typeof target === "string"
-          ? []
-          : [
-              {
-                vendorId: target.vid,
-                productId: target.pid,
-                ...(target.usagePage ? { usagePage: target.usagePage } : {}),
-                ...(target.usage ? { usage: target.usage } : {}),
-              },
-            ]);
-      try {
-        const picked = await abortable(options?.signal, () => hid.requestDevice({ filters }));
-        device = picked[0];
-      } catch (error) {
-        throw mapWebHidError(error, "WebHID requestDevice failed");
-      }
-    }
-
-    if (!device) {
-      throw new HidNotFoundError("No matching WebHID device found");
-    }
-    try {
-      if (!device.opened) {
-        const selected = device;
-        await abortable(options?.signal, () => selected.open(), undefined, () => selected.close());
-      }
-    } catch (error) {
-      throw mapWebHidError(error, "Failed to open WebHID device");
-    }
-    return new ALLBlueHidDevice(device);
+  static open(target: ALLBlueHidInfo | string, options: HidOpenOptions = {}) {
+    return openWebHid(target, options, device => new ALLBlueHidDevice(device));
   }
 
   private notifyReadWaiters(): void {
