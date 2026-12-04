@@ -16,7 +16,10 @@ def bus(kind):
     if kind == "ble":
         ep = allblue.BleEndpoint(env["VHIL_BLE_ADDR"])
     elif kind == "spp":
-        ep = allblue.ClassicEndpoint(env["VHIL_SPP_ADDR"], secure=False)
+        ep = allblue.ClassicEndpoint(
+            env["VHIL_SPP_ADDR"], secure=False,
+            rfcomm_channel=int(env["VHIL_RFCOMM_CHANNEL"]) if "VHIL_RFCOMM_CHANNEL" in env else None,
+        )
     else:
         ep = allblue.UsbEndpoint(int(env["VHIL_USB_VID"]), int(env["VHIL_USB_PID"]))
     with allblue.open(ep) as ch:

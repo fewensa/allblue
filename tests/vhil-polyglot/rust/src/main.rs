@@ -39,6 +39,10 @@ fn bus(kind: &str) -> Result<(), Box<dyn std::error::Error>> {
         "spp" => {
             let mut ep = ClassicEndpoint::new(env::var("VHIL_SPP_ADDR")?);
             ep.secure = false;
+            ep.rfcomm_channel = env::var("VHIL_RFCOMM_CHANNEL")
+                .ok()
+                .map(|n| n.parse())
+                .transpose()?;
             ep.into()
         }
         "usb" => UsbEndpoint::default_for(

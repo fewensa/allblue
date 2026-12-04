@@ -288,3 +288,15 @@ pub fn runHidDemo(allocator: std.mem.Allocator) !void {
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+Use the same channel in the state callback to inspect its first terminal cause.
+The channel retains this reason after close.
+
+```zig
+fn onState(channel: *allblue.Channel, state: allblue.ConnectionState) void {
+    if (state == .disconnected) {
+        const reason = channel.disconnectReason() catch return;
+        if (reason) |detail| std.log.info("Disconnected: {s}", .{@tagName(detail.kind)});
+    }
+}
+```

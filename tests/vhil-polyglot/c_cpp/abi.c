@@ -51,3 +51,20 @@ void c11_serial(void) {
     assert(allblue_channel_close(ch) == ALLBLUE_OK);
     allblue_channel_free(ch);
 }
+
+void c11_classic(void) {
+    const char *selected = getenv("VHIL_RFCOMM_CHANNEL");
+    allblue_classic_open_opts_t endpoint = {
+        .struct_size = sizeof(endpoint), .device_id = getenv("VHIL_SPP_ADDR"),
+        .rfcomm_channel = selected ? (uint8_t)strtoul(selected, NULL, 10) : 0
+    };
+    allblue_channel_t *ch = NULL;
+    assert(allblue_open_classic(&endpoint, &ch) == ALLBLUE_OK);
+    const uint8_t bytes[] = {0, 83, 255};
+    uint8_t reply[sizeof(bytes)];
+    assert(allblue_channel_write(ch, bytes, sizeof(bytes), ALLBLUE_WRITE_DEFAULT) == ALLBLUE_OK);
+    assert(allblue_channel_read_exact(ch, reply, sizeof(reply), 5000) == ALLBLUE_OK);
+    assert(memcmp(bytes, reply, sizeof(bytes)) == 0);
+    assert(allblue_channel_close(ch) == ALLBLUE_OK);
+    allblue_channel_free(ch);
+}

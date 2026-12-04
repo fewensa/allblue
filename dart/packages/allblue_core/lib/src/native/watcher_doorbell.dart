@@ -176,6 +176,7 @@ final class ChannelStateWatcher {
   NativeCallable<AllblueWatchStateNative>? _callable;
   int? _watchId;
   bool _closed = false;
+  bool _terminal = false;
 
   Stream<ConnectionState> get stream => _controller.stream;
 
@@ -213,8 +214,14 @@ final class ChannelStateWatcher {
     if (_closed || _controller.isClosed) {
       return;
     }
-    _controller.add(ConnectionState.fromCode(rawState));
+    final state = ConnectionState.fromCode(rawState);
+    if (_terminal) return;
+    if (state == ConnectionState.disconnected) _terminal = true;
+    _controller.add(state);
   }
+
+  void publishDisconnected() =>
+      _onState(ConnectionState.disconnected.code, nullptr);
 
   /// Unwatches native callback first (draining in-flight calls), then closes.
   Future<void> close() async {
@@ -235,7 +242,7 @@ final class ChannelStateWatcher {
     callable?.close();
 
     if (!_controller.isClosed) {
-      await _controller.close();
+      unawaited(_controller.close());
     }
   }
 }
