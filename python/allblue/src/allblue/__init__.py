@@ -1,3 +1,4 @@
+from .custom import (CustomDriver, CustomEndpoint, CustomGatt, DriverFraming, DriverOwnership, DriverSink, DriverWriteControl, DriverWriteResult)
 from . import ble
 from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
 from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
@@ -111,6 +112,15 @@ from .watcher import (
 )
 
 __all__ = [
+    "CustomDriver",
+    "CustomEndpoint",
+    "CustomGatt",
+    "DriverFraming",
+    "DriverOwnership",
+    "DriverSink",
+    "DriverWriteControl",
+    "DriverWriteResult",
+
     "DisconnectKind", "DisconnectReason", "WriteConfirmation", "WriteOutcome", "WriteReport",
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",

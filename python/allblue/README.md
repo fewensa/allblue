@@ -89,6 +89,20 @@ and `info.bind` to open a socket on the associated network.
 
 ---
 
+## Use an existing connection
+
+Implement `CustomDriver.attach(sink)` and `detach(sink)` for each attachment. Forward incoming packets to `sink.push_data(data)` and a terminal cause to `sink.disconnect(kind)`. Supply `max_packet_size` and `write_packet(data, control)`. The driver returns a confirmed byte count, or a `DriverWriteResult` with the confirmed prefix, error status and delivery uncertainty. Drivers that observe host submission set `observes_submission` and call `control.submitted()` at that boundary. A blocking packet writer can check `control.cancelled` while it waits.
+
+```python
+from allblue import ALLBlue, CustomEndpoint
+
+with ALLBlue.open(CustomEndpoint(driver=existing_driver)) as channel:
+    report = channel.write_report(command)
+    print(report.confirmed_bytes, report.confirmation)
+```
+
+The default ownership is borrowed. Closing the channel detaches that sink. Set `ownership=DriverOwnership.TRANSFERRED` to close the external driver once, including after a partially failed attachment. Ownership starts when `attach` begins. Each open attaches the existing driver once, including when a retry policy allows more attempts. Set `framing=DriverFraming.DATAGRAM` on a message-oriented driver to preserve whole datagrams. Supply a `CustomGatt` provider through the driver's `gatt` attribute to open a `BleChannel` with profile, read and MTU operations. The async entry point returns the corresponding async channel.
+
 ## Installation
 
 ```sh
