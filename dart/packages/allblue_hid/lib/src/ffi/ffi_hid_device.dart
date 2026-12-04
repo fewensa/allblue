@@ -7,6 +7,7 @@ import '../hid_exception.dart';
 import '../hid_info.dart';
 import '../hid_runtime.dart';
 import 'hid_bindings.dart';
+import 'hid_discovery_state.dart';
 import 'hid_doorbell.dart';
 import 'hid_library_loader.dart';
 import 'hid_worker.dart';
@@ -35,8 +36,14 @@ final class CustomHidHooks {
 }
 
 /// Native `dart:ffi` implementation of [ALLBlueHidRuntime].
-final class NativeHidRuntime implements ALLBlueHidRuntime {
+final class NativeHidRuntime implements ALLBlueHidRuntime, HidDiscoveryStateRuntime {
   const NativeHidRuntime();
+
+  @override
+  Future<bool> isDiscovering() async => nativeHidIsDiscovering();
+
+  @override
+  Stream<bool> watchDiscoveryState() => nativeHidDiscoveryState();
 
   @override
   Future<List<ALLBlueHidInfo>> devices({HidDeviceFilter? filter}) async {
