@@ -192,6 +192,14 @@ await reader.cancel();
 
 ### 4. Hardware-Free Deterministic Testing (`openCustomLoopback`)
 
+Node channels expose the first terminal cause through `disconnectReason` when
+`watchState()` yields `"disconnected"`. Byte and packet watchers default to 256
+queued entries per subscriber and drop new entries if a consumer falls behind.
+`writeReport(payload, { onSubmitted })` preserves confirmed progress and an
+operational error in the same result. `cancelWrites()` cuts off writes already
+admitted, including queued jobs. Targeted BLE reports accept `characteristicUuid`
+and `withResponse` in the same options.
+
 `@allbluex/node` exports `openCustomLoopback()`, backed by `allblue_open_custom` in `liballblue`, so integration suites can exercise `NodeALLBlueChannel` framing, `watch()`, and `readExact()` in headless CI without physical hardware:
 
 ```ts

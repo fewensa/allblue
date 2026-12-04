@@ -425,26 +425,6 @@ Future<List<ALLBlueHidInfo>> runHidListDevices() async {
   return result.unwrap();
 }
 
-/// Runs `allblue_hid_open` on a background Isolate.
-Future<int> runHidOpen(String deviceIdOrPath) async {
-  final result = await Isolate.run<HidWorkerResult<int>>(() {
-    final lib = AllblueHidNativeLibrary.instance;
-    final keyPtr = deviceIdOrPath.toNativeUtf8();
-    final outDev = calloc<Pointer<AllblueHidDevice>>();
-    try {
-      final status = lib.bindings.open(keyPtr, outDev);
-      if (status != 0) {
-        return HidWorkerResult<int>.err(status, lib.lastErrorMessage());
-      }
-      return HidWorkerResult<int>.ok(outDev.value.address);
-    } finally {
-      calloc.free(keyPtr);
-      calloc.free(outDev);
-    }
-  });
-  return result.unwrap();
-}
-
 /// Runs `allblue_hid_close` on a background Isolate.
 Future<void> runHidClose(int devAddress) async {
   final result = await Isolate.run<HidWorkerResult<void>>(() {

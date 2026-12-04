@@ -526,3 +526,12 @@ if (access.status() == AccessStatus.READY && access.endpoint() != null) {
     }
 }
 ```
+
+
+### Standalone HID open retry
+
+Java accepts a `HidOpenRetry` on `ALLBlueHidDevice.open(info, retry)` or
+`openAsync(info, retry, executor)`. Kotlin uses `ALLBlueHid.open(info, retry)`
+and propagates coroutine cancellation to native open. Android clients can pass
+an already granted USB descriptor through the corresponding `openAndroidFd`
+methods while retaining ownership of the original descriptor.
