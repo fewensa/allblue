@@ -41,7 +41,7 @@ build-xcframework:
 check-sizes $dist_dir="dist":
     python3 scripts/check-size-budgets.py "$dist_dir"
 
-gen-manifest $version="0.2.4" $dist_dir="dist":
+gen-manifest $version="0.2.5" $dist_dir="dist":
     python3 scripts/gen-manifest.py --version "$version" --commit "$(git rev-parse HEAD)" --dist-dir "$dist_dir"
 
 sync-hashes $manifest="dist/manifest.json":

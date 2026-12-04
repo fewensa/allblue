@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.5
+
+- Synchronize package versions for ALLBlue 0.2.5.
+- The native Rust SDK adds opt-in controlled CoreBluetooth reads and an
+  incremental Windows Classic WinRT watcher. Strict live-only Classic inquiry
+  and physical Bluetooth acceptance remain open. (#185)
+
 ## 0.2.4
 
 - Synchronize package versions for ALLBlue 0.2.4.

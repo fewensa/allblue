@@ -1,3 +1,7 @@
+## 0.2.5
+
+- Synchronize package versions for ALLBlue 0.2.5.
+
 ## 0.2.4
 
 - Synchronize package versions for ALLBlue 0.2.4.
