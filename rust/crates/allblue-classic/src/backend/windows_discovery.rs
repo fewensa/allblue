@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, SyncSender, TrySendError},
+        mpsc::{self, Receiver, RecvTimeoutError, SyncSender, TrySendError},
         Arc, Mutex, PoisonError,
     },
     thread::{self, ThreadId},
@@ -97,7 +97,7 @@ impl WindowsClassicScan {
         options: WindowsClassicDiscoveryOptions,
         callback: impl FnMut(Result<WindowsClassicEvent>) + Send + 'static,
         start: impl FnOnce(Ingress) -> Result<P> + Send + 'static,
-        now: impl Fn() -> Instant + Send + 'static,
+        now: impl Fn() -> Instant + Send + Sync + 'static,
     ) -> Result<Self> {
         if now() >= options.deadline {
             return Err(Error::new(
@@ -113,12 +113,14 @@ impl WindowsClassicScan {
             gate: gate.clone(),
             deadline: options.deadline,
         };
+        let now = Arc::new(now);
+        let provider_now = now.clone();
         let state = ingress.state.clone();
         let (provider_lifetime, provider_stop) = mpsc::channel::<()>();
         thread::Builder::new()
             .name("classic-winrt-watcher".into())
             .spawn(move || {
-                if ingress.active(Instant::now()) {
+                if ingress.active(provider_now()) {
                     match start(ingress.clone()) {
                         Ok(_provider) => {
                             let _ = provider_stop.recv();
@@ -133,7 +135,7 @@ impl WindowsClassicScan {
             .name("classic-winrt-delivery".into())
             .spawn(move || {
                 let _provider_lifetime = provider_lifetime;
-                deliver(options, &delivery, &state, receiver, now, callback);
+                deliver(options, &delivery, &state, receiver, || now(), callback);
             })
             .map_err(|error| {
                 gate.stopped.store(true, Ordering::Release);
@@ -294,8 +296,10 @@ fn deliver(
         if at >= options.deadline {
             break;
         }
-        let Ok(input) = receiver.recv_timeout(options.deadline.duration_since(at)) else {
-            break;
+        let input = match receiver.recv_timeout(options.deadline.duration_since(at)) {
+            Ok(input) => input,
+            Err(RecvTimeoutError::Timeout) => continue,
+            Err(RecvTimeoutError::Disconnected) => break,
         };
         if state.overflow.load(Ordering::Acquire) {
             gate.dispatch(options.deadline, &now, || {
