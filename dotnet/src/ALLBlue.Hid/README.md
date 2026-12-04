@@ -183,6 +183,16 @@ await foreach (ALLBlueHidInfo attached in ALLBlueHidDevice.DiscoverAsync(
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
 
+### Bounded HID open
+
+```csharp
+using var device = await ALLBlueHidDevice.OpenAsync(info, ct,
+    retry: new HidOpenRetry(2, TimeSpan.FromMilliseconds(100), TimeSpan.FromSeconds(2)));
+```
+
+The timeout covers device lookup, attempts, and delays. Cancelling `ct` wakes
+a pending controlled open. Omit `retry` for one attempt.
+
 ### HID discovery activity
 
 Use a cancellation token to end a state subscription, including while it awaits another change.
