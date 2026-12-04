@@ -7,7 +7,9 @@ use allblue_core::{Result, Transport};
 use std::ffi::{c_char, CString};
 use std::ptr;
 
+#[derive(Default)]
 pub(super) struct Metadata {
+    interfaces: Vec<allblue_usb_interface_t>,
     name: Option<CString>,
     address: Option<CString>,
     records: Vec<(u16, Vec<u8>)>,
@@ -16,6 +18,25 @@ pub(super) struct Metadata {
 }
 
 impl Metadata {
+    pub(super) fn usb(interfaces: Vec<allblue_core::UsbInterfaceDescriptor>) -> Option<Box<Self>> {
+        (!interfaces.is_empty()).then(|| {
+            Box::new(Self {
+                interfaces: interfaces
+                    .into_iter()
+                    .map(|d| allblue_usb_interface_t {
+                        number: d.number,
+                        alternate_setting: d.alternate_setting,
+                        class_code: d.class_code,
+                        subclass_code: d.subclass_code,
+                        protocol_code: d.protocol_code,
+                        endpoint_count: d.endpoint_count,
+                    })
+                    .collect(),
+                ..Default::default()
+            })
+        })
+    }
+
     pub(super) fn new(
         name: Option<String>,
         address: Option<String>,
@@ -37,16 +58,20 @@ impl Metadata {
             name: name.map(string).transpose()?,
             power,
             services,
+            ..Default::default()
         })))
     }
 }
 
-unsafe fn metadata<'a>(device: *const allblue_device_t) -> Result<Option<&'a Metadata>> {
+unsafe fn metadata<'a>(
+    device: *const allblue_device_t,
+    transport: Transport,
+) -> Result<Option<&'a Metadata>> {
     // SAFETY: caller borrows an unmodified library-owned discovery record.
     unsafe {
         let d = handle(device)?;
-        if d.transport != Transport::Ble as i32 {
-            return Err(invalid("Expected BLE device"));
+        if d.transport != transport as i32 {
+            return Err(invalid("Unexpected device transport"));
         }
         if d.service_uuids.is_null() {
             return Ok(None);
@@ -64,7 +89,7 @@ pub unsafe extern "C" fn allblue_device_ble_metadata(
     status(|| {
         // SAFETY: device remains live and the output is distinct writable storage.
         unsafe {
-            let m = metadata(device)?;
+            let m = metadata(device, Transport::Ble)?;
             output(out, fields(m))
         }
     })
@@ -80,7 +105,7 @@ pub unsafe extern "C" fn allblue_device_ble_service_data(
     status(|| {
         // SAFETY: device remains live and the output is distinct writable storage.
         unsafe {
-            let (id, bytes) = metadata(device)?
+            let (id, bytes) = metadata(device, Transport::Ble)?
                 .and_then(|m| m.services.get(index))
                 .ok_or_else(|| invalid("Service data index"))?;
             output(
@@ -117,7 +142,7 @@ pub unsafe extern "C" fn allblue_device_ble_advertisement(
     status(|| {
         // SAFETY: caller provides a live library record and distinct writable output.
         unsafe {
-            let m = metadata(device)?;
+            let m = metadata(device, Transport::Ble)?;
             output(
                 out,
                 allblue_ble_advertisement_t {
@@ -142,7 +167,7 @@ pub unsafe extern "C" fn allblue_device_ble_manufacturer_record(
     status(|| {
         // SAFETY: caller provides a live library record and distinct writable output.
         unsafe {
-            let (company_id, data) = metadata(device)?
+            let (company_id, data) = metadata(device, Transport::Ble)?
                 .and_then(|m| m.records.get(index))
                 .ok_or_else(|| invalid("Manufacturer record index"))?;
             output(
@@ -153,6 +178,33 @@ pub unsafe extern "C" fn allblue_device_ble_manufacturer_record(
                     data_len: data.len(),
                 },
             )
+        }
+    })
+}
+
+/// Borrow USB interface descriptors for the lifetime of an unmodified discovery record.
+/// The record's path field carries the optional Android device name.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_device_usb_interfaces(
+    device: *const allblue_device_t,
+    descriptors: *mut *const allblue_usb_interface_t,
+    count: *mut usize,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller provides a borrowed discovery record and distinct writable outputs.
+        unsafe {
+            let items = metadata(device, Transport::Usb)?
+                .map(|m| m.interfaces.as_slice())
+                .unwrap_or_default();
+            output(
+                descriptors,
+                if items.is_empty() {
+                    ptr::null()
+                } else {
+                    items.as_ptr()
+                },
+            )?;
+            output(count, items.len())
         }
     })
 }

@@ -82,6 +82,7 @@ mod enabled {
                 pid: desc.product_id(),
                 serial_number: serial,
                 interface_number: None,
+                ..Default::default()
             },
         )
     }
@@ -156,6 +157,13 @@ mod enabled {
                             }
                             Err(rusb::Error::Timeout | rusb::Error::Interrupted) => {}
                             Ok(n) => sink.push_data(&data[..n]),
+                            Err(rusb::Error::NoDevice) => {
+                                crate::driver::device_removed(
+                                    sink.as_ref(),
+                                    error(rusb::Error::NoDevice),
+                                );
+                                break;
+                            }
                             Err(e) => {
                                 sink.report_error(error(e));
                                 break;
@@ -171,7 +179,10 @@ mod enabled {
                             });
                             match attached {
                                 Ok(true) => continue,
-                                Ok(false) => sink.report_error(Error::disconnected()),
+                                Ok(false) => crate::driver::device_removed(
+                                    sink.as_ref(),
+                                    Error::disconnected(),
+                                ),
                                 Err(e) => sink.report_error(error(e)),
                             }
                             break;

@@ -23,6 +23,7 @@ fn device(kind: Transport, id: &str) -> ALLBlueDevice {
             pid: 2,
             serial_number: Some(id.into()),
             interface_number: Some(3),
+            ..Default::default()
         }),
         _ => DeviceDetail::Serial(SerialDetail {
             path: id.into(),

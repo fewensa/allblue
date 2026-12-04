@@ -87,7 +87,7 @@ impl MockUsbBackend {
         {
             let sink = lock(&connection.sink).take();
             if let Some(sink) = sink {
-                sink.report_error(Error::disconnected());
+                crate::driver::device_removed(sink.as_ref(), Error::disconnected());
             }
         }
         Ok(())

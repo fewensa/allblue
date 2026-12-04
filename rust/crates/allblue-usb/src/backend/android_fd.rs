@@ -1,7 +1,7 @@
 //! USB Host descriptors share their usbfs completion queue with every duplicate.
 //! The supplying host must reserve that queue for this connection until close.
 use crate::{UsbConnection, UsbEndpoint};
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result};
+use allblue_core::{Error, ErrorCode, InboundSink, Result};
 use allblue_pal::unix::{poll_fd_interruptible, PollOutcome, WakePipe};
 use std::fs::File;
 use std::io;
@@ -271,8 +271,11 @@ impl Device {
                     }
                 });
                 if let Err(e) = result {
-                    sink.report_error(e);
-                    sink.notify_state_changed(ConnectionState::Disconnected);
+                    if matches!(e.os_error(), Some(libc::ENODEV | libc::ESHUTDOWN)) {
+                        crate::driver::device_removed(sink.as_ref(), e);
+                    } else {
+                        sink.report_terminal_error(e);
+                    }
                 }
             })
             .map_err(io_error)?;
@@ -305,7 +308,11 @@ impl Device {
                             PollOutcome::Ready(flags)
                                 if flags & (libc::POLLERR | libc::POLLHUP) != 0 =>
                             {
-                                return Err(Error::disconnected())
+                                return Err(if flags & libc::POLLHUP != 0 {
+                                    io_error(io::Error::from_raw_os_error(libc::ENODEV))
+                                } else {
+                                    Error::disconnected()
+                                });
                             }
                             PollOutcome::Ready(_) => {
                                 if let Some(item) = queue.reap(false).map_err(io_error)? {

@@ -2,8 +2,10 @@
 pub mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
+mod lease;
 #[cfg(target_os = "linux")]
 mod linux;
+pub use lease::{acquire, acquire_with_control, HotspotLease};
 mod types;
 #[cfg(windows)]
 mod windows;

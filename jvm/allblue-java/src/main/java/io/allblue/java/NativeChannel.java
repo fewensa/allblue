@@ -38,10 +38,15 @@ class NativeChannel implements ALLBlueChannel {
         }
     }
 
-    NativeChannel(long token) {
+    private final NetInfo netInfo;
+    @Override public NetInfo netInfo() { return netInfo; }
+
+    NativeChannel(long token) { this(token, false); }
+    NativeChannel(long token, boolean tcp) {
         terminal = new Terminal();
         handle = new NativeResource(token, terminal::close, CoreNative::free,
                 e -> ALLBlueException.fromStatus(e.code, e.getMessage()));
+        netInfo = tcp ? handle.use(Net::snapshot) : null;
     }
 
     static NativeChannel loopback() { return new NativeChannel(CoreNative.loopback()); }

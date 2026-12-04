@@ -198,3 +198,8 @@ const echoed = await loopback.readExact(4, { timeoutMs: 1_000 });
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+After opening a TCP endpoint, call `await channel.netInfo()` for the observed
+local and remote addresses and ports. The snapshot remains readable after
+close. Missing observations are omitted. Other channel types and native
+libraries predating the metadata query report `UnsupportedError`.

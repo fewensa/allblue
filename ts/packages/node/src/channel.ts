@@ -14,6 +14,7 @@ export class NodeALLBlueChannel implements ALLBlueChannel {
       write: data => this.write(data), close: () => this.close(), abort: () => this.close(),
     });
   }
+  netInfo() { return nativeCall(async () => addon().netInfo(this.handle)); }
   get state() { return states[addon().inspect(this.handle, 0)]; }
   get maxPacketSize() { return addon().inspect(this.handle, 1); }
   write(data: Uint8Array, { mode = "default", signal, withResponse, characteristicUuid }: WriteOptions = {}) {

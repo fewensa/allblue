@@ -116,6 +116,8 @@ typedef enum allblue_usb_zlp_t { ALLBLUE_USB_ZLP_IGNORE, ALLBLUE_USB_ZLP_EMIT_EM
 typedef allblue_conn_state_t allblue_state_t;
 
 
+typedef struct allblue_accessory_watcher allblue_accessory_watcher;
+
 typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher;
 
 typedef struct allblue_channel allblue_channel;
@@ -131,6 +133,8 @@ typedef struct allblue_prepared_write allblue_prepared_write;
 // Opaque owned process-network lease.
 typedef struct allblue_process_network_lease_t allblue_process_network_lease_t;
 
+typedef struct allblue_usb_hotplug allblue_usb_hotplug;
+
 typedef struct allblue_watcher allblue_watcher;
 
 typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
@@ -139,6 +143,26 @@ typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
 typedef struct allblue_wifi_session_t allblue_wifi_session_t;
 
 typedef struct allblue_open_control_t allblue_open_control_t;
+
+typedef struct allblue_device_t {
+  uint32_t struct_size;
+  const char *id;
+  const char *name;
+  int32_t transport;
+  int16_t rssi;
+  uint8_t connectable;
+  uint8_t paired;
+  uint16_t vid;
+  uint16_t pid;
+  int32_t interface_number;
+  const char *serial_number;
+  const char *path;
+  const uint8_t *manufacturer_data;
+  size_t manufacturer_data_len;
+  uint16_t manufacturer_company_id;
+  const char *const *service_uuids;
+  size_t service_uuids_len;
+} allblue_device_t;
 
 typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher_t;
 
@@ -243,26 +267,6 @@ typedef struct allblue_custom_driver_v2_t {
   const struct allblue_custom_gatt_t *gatt;
 } allblue_custom_driver_v2_t;
 
-typedef struct allblue_device_t {
-  uint32_t struct_size;
-  const char *id;
-  const char *name;
-  int32_t transport;
-  int16_t rssi;
-  uint8_t connectable;
-  uint8_t paired;
-  uint16_t vid;
-  uint16_t pid;
-  int32_t interface_number;
-  const char *serial_number;
-  const char *path;
-  const uint8_t *manufacturer_data;
-  size_t manufacturer_data_len;
-  uint16_t manufacturer_company_id;
-  const char *const *service_uuids;
-  size_t service_uuids_len;
-} allblue_device_t;
-
 typedef struct allblue_ble_metadata_t {
   const char *local_name;
   uint8_t has_tx_power_level;
@@ -288,6 +292,15 @@ typedef struct allblue_ble_manufacturer_record_t {
   const uint8_t *data;
   size_t data_len;
 } allblue_ble_manufacturer_record_t;
+
+typedef struct allblue_usb_interface_t {
+  uint8_t number;
+  uint8_t alternate_setting;
+  uint8_t class_code;
+  uint8_t subclass_code;
+  uint8_t protocol_code;
+  uint8_t endpoint_count;
+} allblue_usb_interface_t;
 
 typedef uint8_t (*allblue_device_filter_fn)(const struct allblue_device_t*, void*);
 
@@ -493,6 +506,8 @@ typedef struct allblue_open_retry_t {
 typedef void (*allblue_corebluetooth_discover_fn)(const struct allblue_device_t*, void*, void*, void*);
 #endif
 
+typedef struct allblue_usb_hotplug allblue_usb_hotplug_t;
+
 typedef void (*allblue_watch_data_fn)(const uint8_t*, size_t, void*);
 
 typedef void (*allblue_packet_watcher_t)(const uint8_t*, size_t, const char*, const char*, void*);
@@ -556,6 +571,22 @@ typedef struct allblue_wifi_config_t {
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+// Call off the main thread. A successful picker requires refreshing connected devices.
+allblue_status_t allblue_classic_show_accessory_picker(uint32_t timeout_ms);
+
+// Register for subsequent ExternalAccessory attachment and removal events.
+allblue_status_t allblue_classic_watch_accessories(struct allblue_accessory_watcher **out);
+
+// Poll (wait=0) or block. Empty or stopped returns a null device. Free a returned
+// device using allblue_devices_free(device, 1). Attached=0 identifies a removal.
+allblue_status_t allblue_classic_accessory_next(const struct allblue_accessory_watcher *observer, uint8_t wait, uint8_t *attached, struct allblue_device_t **device);
+
+// Unregister and wake a reader; the handle remains owned by the caller.
+void allblue_classic_accessory_stop(const struct allblue_accessory_watcher *observer);
+
+// Free once all concurrent calls have returned.
+void allblue_classic_accessory_free(struct allblue_accessory_watcher *observer);
 
 allblue_status_t allblue_is_discovering(int32_t transport, uint8_t *out);
 
@@ -692,6 +723,10 @@ allblue_status_t allblue_device_ble_advertisement(const struct allblue_device_t 
 // Borrow one manufacturer frame in advertisement order, including repeated company IDs.
 allblue_status_t allblue_device_ble_manufacturer_record(const struct allblue_device_t *device, size_t index, struct allblue_ble_manufacturer_record_t *out);
 
+// Borrow USB interface descriptors for the lifetime of an unmodified discovery record.
+// The record's path field carries the optional Android device name.
+allblue_status_t allblue_device_usb_interfaces(const struct allblue_device_t *device, const struct allblue_usb_interface_t **descriptors, size_t *count);
+
 allblue_status_t allblue_devices(int32_t transport, allblue_device_filter_fn filter, void *user_data, struct allblue_device_t **out_devices, size_t *out_count);
 
 allblue_status_t allblue_discover(int32_t transport, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
@@ -787,6 +822,15 @@ allblue_status_t allblue_corebluetooth_open(void *queue, void *manager, void *pe
 // Leave delegate and connection management to the channel.
 allblue_status_t allblue_corebluetooth_handles(const allblue_channel_t *channel, void **manager, void **peripheral);
 #endif
+
+allblue_status_t allblue_usb_watch_hotplug(allblue_usb_hotplug_t **out);
+
+// A timeout returns success and a NULL device; release a returned device with allblue_devices_free(device, 1).
+// Kind is 1 for attached, 2 for permission granted, 3 for detached.
+allblue_status_t allblue_usb_hotplug_next(const allblue_usb_hotplug_t *watcher, uint32_t timeout_ms, int32_t *kind, struct allblue_device_t **device);
+
+// Release the watcher after all next calls have returned.
+void allblue_usb_hotplug_close(allblue_usb_hotplug_t *watcher);
 
 allblue_status_t allblue_channel_watch(allblue_channel_t *ch, allblue_watch_data_fn cb, void *user_data, uint64_t *out_watch_id);
 

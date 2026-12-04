@@ -65,6 +65,12 @@ pub const Channel = struct {
         return if (self.raw) |raw| readReason(raw) else self.terminal;
     }
 
+    pub fn netInfo(self: *Channel) Error!@import("net_info.zig").NetInfo {
+        const raw = try self.borrow();
+        defer self.lock.unlockShared();
+        return @import("net_info.zig").NetInfo.read(raw);
+    }
+
     pub fn maxPacketSize(self: *Channel) usize {
         const raw = self.borrow() catch return 0;
         defer self.lock.unlockShared();
