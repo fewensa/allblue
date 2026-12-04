@@ -24,6 +24,8 @@ public final class CoreNative {
     public static native int transfer(long channel, int operation, byte[] array, ByteBuffer direct,
                                       int offset, int length, long timeout, int mode);
     public static native void writeCharacteristic(long channel, byte[] data, byte[] uuid, int response, int mode);
+    public static native byte[] writeReport(long channel, byte[] payload, int mode, Events submitted, long[] result);
+    public static native void cancelWrites(long channel);
     public static native void checkTerminalError(long channel);
     public static native long discoverClassic(boolean includeCached, Events events);
     public static native int disconnectKind(long channel);

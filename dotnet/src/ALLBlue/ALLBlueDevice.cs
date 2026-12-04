@@ -12,7 +12,14 @@ public sealed record CustomFlowConfig(uint InitialCredits, uint InitialMtu, Cust
 public abstract record DeviceDetail
 {
     public sealed record BleDetail(short Rssi, bool Connectable, IReadOnlyList<string> ServiceUuids,
-        IReadOnlyList<(ushort CompanyId, byte[] Data)> ManufacturerData) : DeviceDetail;
+        IReadOnlyList<(ushort CompanyId, byte[] Data)> ManufacturerData) : DeviceDetail
+    {
+        public string? LocalName { get; init; }
+        public string? Address { get; init; }
+        public short? TxPowerDbm { get; init; }
+        public IReadOnlyDictionary<string, ReadOnlyMemory<byte>> ServiceData { get; init; }
+            = System.Collections.Immutable.ImmutableDictionary<string, ReadOnlyMemory<byte>>.Empty;
+    }
     public sealed record ClassicDetail(bool Paired, short? Rssi, IReadOnlyList<string> SppUuids,
         IReadOnlyList<string> MfiProtocols) : DeviceDetail;
     public sealed record UsbDetail(ushort Vid, ushort Pid, string? SerialNumber, int InterfaceNumber) : DeviceDetail;
