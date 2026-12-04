@@ -173,6 +173,49 @@ Use `watch().getReader()` for BLE byte monitoring. Network channels also expose 
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
 
+### Interface information and UDP fallback
+
+`await ALLBlue.net.interfaces()` uses the host's `getLocalIPAddress`. It returns
+the current LAN address and, when reported, its IPv4 prefix. The WeChat API
+reports neither a stable interface index nor a complete list of interfaces.
+Hosts without this API return `UnsupportedError`. A UDP discovery request
+with a selected interface also returns `UnsupportedError` because
+`UDPSocket.bind(port)` selects only a local port.
+
+```ts
+const [link] = await ALLBlue.net.interfaces();
+const reader = ALLBlue.discover({
+  transport: "net",
+  filter: device => isPrinterReply(device.detail.rawProbeResponse),
+  net: {
+    stopUdpOnFirstMatch: true,
+    udpProbes: [
+      { target: { kind: "directedBroadcast", cidr: localCidr }, port, payload },
+      { target: { kind: "hostSweep", cidr: fallbackCidr, maxHosts: 14 },
+        port, payload, startAfterMs: 700 },
+    ],
+  },
+}).getReader();
+try {
+  console.log(link.localIp, (await reader.read()).value);
+} finally {
+  await reader.cancel();
+}
+```
+
+Provide explicit IPv4 CIDRs. A sweep sends once to each selected host in ascending
+order, up to 254 hosts, spaced 50 ms apart by default (minimum 25 ms), within
+30 seconds of its scheduled start. A matching UDP reply closes this discovery's
+UDP sockets and cancels its pending sends. TCP candidate checks run independently.
+
+`await tcp.netInfo()` returns the last observed TCP addresses and ports.
+Fields appear as the host reports `localInfo` or `remoteInfo` in socket message
+events. The snapshot stays readable after close.
+
+[WeChat local address](https://developers.weixin.qq.com/miniprogram/dev/api/device/network/wx.getLocalIPAddress.html) ·
+[UDP port binding](https://developers.weixin.qq.com/miniprogram/dev/api/network/udp/UDPSocket.bind.html) ·
+[TCP message metadata](https://developers.weixin.qq.com/miniprogram/dev/api/network/tcp/TCPSocket.onMessage.html)
+
 Use the discovery watcher to drive a search indicator. It delivers the current
 Boolean immediately. Namespaces using the same host object share the BLE scan.
 A device snapshot does not start a search.

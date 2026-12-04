@@ -259,3 +259,76 @@ fn late_subscriber_reads_entire_burst_after_fin() -> Result<(), Box<dyn std::err
     assert_eq!(ch.dropped_inbound_bytes(), 0);
     Ok(())
 }
+
+#[test]
+fn udp_report_keeps_oversize_datagrams_unsent_and_emits_one_submission(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use allblue_core::{WriteConfirmation, WriteOutcome};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let peer = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    peer.set_read_timeout(Some(LIMIT))?;
+    let mut ep = UdpEndpoint::new("127.0.0.1", peer.local_addr()?.port());
+    ep.max_datagram_size = 16;
+    let channel = UdpChannelDriver::open(ep, Default::default())?;
+    let count = AtomicUsize::new(0);
+    let observe = || {
+        count.fetch_add(1, Ordering::Relaxed);
+    };
+    let failed = channel.write_report_with(&[1; 17], WriteMode::Default, Some(&observe));
+    assert_eq!(failed.outcome, WriteOutcome::Failure);
+    assert_eq!(failed.confirmed_bytes, 0);
+    assert_eq!(failed.unsubmitted_bytes, 17);
+    assert_eq!(count.load(Ordering::Acquire), 0);
+    let report = channel.write_report_with(b"OK", WriteMode::Default, Some(&observe));
+    assert_eq!(report.outcome, WriteOutcome::Success);
+    assert_eq!(report.confirmation, WriteConfirmation::OsAccepted);
+    assert!(report.observes_submission);
+    assert_eq!(count.load(Ordering::Acquire), 1);
+    let mut buf = [0; 32];
+    let (n, _) = peer.recv_from(&mut buf)?;
+    assert_eq!(&buf[..n], b"OK");
+    channel.close()?;
+    Ok(())
+}
+
+#[test]
+fn cancel_blocked_tcp_write_preserves_the_kernel_accepted_prefix(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use allblue_core::WriteOutcome;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let mut ep = TcpEndpoint::new("127.0.0.1", listener.local_addr()?.port());
+    ep.send_buffer_size = Some(4096);
+    let channel = TcpChannelDriver::open(ep, ChannelConfig::default())?;
+    let (mut peer, _) = listener.accept()?;
+    peer.set_read_timeout(Some(LIMIT))?;
+    let driver = channel
+        .driver_as::<TcpChannelDriver>()
+        .ok_or("missing TCP driver")?;
+    let (finished, result) = mpsc::channel();
+    let writer = channel.clone();
+    const LEN: usize = 4 * 1024 * 1024;
+    let task = std::thread::spawn(move || {
+        let report = writer.write_report_with(
+            &vec![42; LEN],
+            WriteMode::Default,
+            Some(&|| panic!("whole write was not submitted")),
+        );
+        let _ = finished.send(report);
+    });
+    wait(|| !driver.is_write_ready());
+    channel.cancel_writes();
+    let report = result.recv_timeout(LIMIT)?;
+    task.join().map_err(|_| "write thread panicked")?;
+    assert_eq!(report.outcome, WriteOutcome::Cancelled);
+    assert!((1..LEN).contains(&report.confirmed_bytes));
+    assert_eq!(report.submitted_unknown_bytes, Some(0));
+    assert_eq!(report.unsubmitted_bytes, LEN - report.confirmed_bytes);
+    let mut prefix = vec![0; report.confirmed_bytes];
+    peer.read_exact(&mut prefix)?;
+    assert!(prefix.iter().all(|&b| b == 42));
+    channel.write(b"X", WriteMode::Default)?;
+    let mut marker = [0];
+    peer.read_exact(&mut marker)?;
+    assert_eq!(&marker, b"X");
+    Ok(())
+}

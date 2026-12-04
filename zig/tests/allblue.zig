@@ -225,3 +225,30 @@ test "native serial snapshot owns its results" {
 test {
     _ = @import("net.zig");
 }
+
+test "disconnect observer reads the first driver cause through close" {
+    const Observer = struct {
+        channel: *sdk.Channel,
+        terminal_events: usize = 0,
+        reason: ?sdk.DisconnectReason = null,
+
+        fn changed(self: *@This(), state: sdk.ConnectionState) void {
+            if (state == .disconnected) {
+                self.terminal_events += 1;
+                self.reason = self.channel.disconnectReason() catch unreachable;
+            }
+        }
+    };
+    var driver = Driver{};
+    var channel = try driver.open();
+    defer channel.close();
+    try t.expect((try channel.disconnectReason()) == null);
+    var observer = Observer{ .channel = &channel };
+    var watcher = try channel.watchState(&observer, Observer.changed);
+    defer watcher.cancel();
+    try t.expectEqual(c.ALLBLUE_OK, c.allblue_custom_sink_disconnect(driver.sink, c.ALLBLUE_DISCONNECT_DEVICE_REMOVED));
+    channel.close();
+    try t.expectEqual(@as(usize, 1), observer.terminal_events);
+    try t.expectEqual(sdk.DisconnectKind.device_removed, observer.reason.?.kind);
+    try t.expectEqual(observer.reason, try channel.disconnectReason());
+}

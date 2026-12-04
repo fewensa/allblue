@@ -8,7 +8,15 @@ public sealed partial class ALLBlueChannel : Stream, IAsyncDisposable
     private readonly SafeChannelHandle handle;
     internal ALLBlueChannel(SafeChannelHandle handle) => this.handle = handle;
 
-    public ConnectionState State => Native.State(handle);
+    public ConnectionState State
+    {
+        get
+        {
+            if (handle.IsClosed) return ConnectionState.Disconnected;
+            try { return Native.State(handle); }
+            catch (ObjectDisposedException) { return ConnectionState.Disconnected; }
+        }
+    }
     public int MaxPacketSize => checked((int)Native.MaxPacketSize(handle));
     public override bool CanRead => handle.Open;
     public override bool CanWrite => handle.Open;

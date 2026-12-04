@@ -16,6 +16,7 @@ mod ring_buffer;
 mod state;
 mod watcher;
 mod write_control;
+mod write_report;
 
 pub use activity::{is_discovering, DiscoveryLease, DiscoveryStateWatcher};
 #[cfg(feature = "async")]
@@ -39,3 +40,6 @@ pub use watcher::{
     PacketMetadata, PacketSource, PacketWatcher, StateWatcher, WatchHub, Watcher, WatcherOptions,
 };
 pub use write_control::WriteControl;
+pub use write_report::{
+    WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
+};
