@@ -7,11 +7,13 @@ import '../endpoint.dart';
 import '../exception.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
+import 'open_control.dart';
 import 'worker_isolate.dart';
 
 /// Opens a native BLE channel on a background Isolate.
 Future<int> runOpenBle(
   BleEndpoint endpoint, {
+  NativeOpenRequest? request,
   int? customFlowParseAddress,
 }) async {
   endpoint.validateBleOptions();
@@ -114,7 +116,8 @@ Future<int> runOpenBle(
         ..connectTimeoutMs = connectTimeoutMs
         ..ringCapacity = ringCapacity;
 
-      final status = lib.bindings.openBle(opts, outCh);
+      final status = openNativeEndpoint(lib, 1, opts.cast(), request, outCh,
+          () => lib.bindings.openBle(opts, outCh));
       if (status != 0) {
         return WorkerCallResult<int>.err(status, lib.lastErrorMessage());
       }
@@ -129,7 +132,7 @@ Future<int> runOpenBle(
 }
 
 /// Opens a native Bluetooth Classic channel on a background Isolate.
-Future<int> runOpenClassic(ClassicEndpoint endpoint) async {
+Future<int> runOpenClassic(ClassicEndpoint endpoint, {NativeOpenRequest? request}) async {
   final deviceId = endpoint.deviceId;
   final sppUuid = endpoint.sppUuid;
   final channel = endpoint.rfcommChannel;
@@ -168,7 +171,8 @@ Future<int> runOpenClassic(ClassicEndpoint endpoint) async {
         ..connectTimeoutMs = connectTimeoutMs
         ..ringCapacity = ringCapacity;
 
-      final status = lib.bindings.openClassic(opts, outCh);
+      final status = openNativeEndpoint(lib, 2, opts.cast(), request, outCh,
+          () => lib.bindings.openClassic(opts, outCh));
       if (status != 0) {
         return WorkerCallResult<int>.err(status, lib.lastErrorMessage());
       }
@@ -183,7 +187,7 @@ Future<int> runOpenClassic(ClassicEndpoint endpoint) async {
 }
 
 /// Opens a native USB channel on a background Isolate.
-Future<int> runOpenUsb(UsbEndpoint endpoint) async {
+Future<int> runOpenUsb(UsbEndpoint endpoint, {NativeOpenRequest? request}) async {
   final vid = endpoint.vid;
   final pid = endpoint.pid;
   final serialNumber = endpoint.serialNumber;
@@ -238,7 +242,8 @@ Future<int> runOpenUsb(UsbEndpoint endpoint) async {
         ..openTimeoutMs = openTimeoutMs
         ..ringCapacity = ringCapacity;
 
-      final status = lib.bindings.openUsb(opts, outCh);
+      final status = openNativeEndpoint(lib, 3, opts.cast(), request, outCh,
+          () => lib.bindings.openUsb(opts, outCh));
       if (status != 0) {
         return WorkerCallResult<int>.err(status, lib.lastErrorMessage());
       }
@@ -253,7 +258,7 @@ Future<int> runOpenUsb(UsbEndpoint endpoint) async {
 }
 
 /// Opens a native Serial / UART channel on a background Isolate.
-Future<int> runOpenSerial(SerialEndpoint endpoint) async {
+Future<int> runOpenSerial(SerialEndpoint endpoint, {NativeOpenRequest? request}) async {
   final path = endpoint.path;
   final baudRate = endpoint.baudRate;
   final dataBits = endpoint.dataBits;
@@ -284,7 +289,8 @@ Future<int> runOpenSerial(SerialEndpoint endpoint) async {
         ..pid = pid
         ..ringCapacity = ringCapacity;
 
-      final status = lib.bindings.openSerial(opts, outCh);
+      final status = openNativeEndpoint(lib, 4, opts.cast(), request, outCh,
+          () => lib.bindings.openSerial(opts, outCh));
       if (status != 0) {
         return WorkerCallResult<int>.err(status, lib.lastErrorMessage());
       }
