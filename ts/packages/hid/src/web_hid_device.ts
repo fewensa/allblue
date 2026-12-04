@@ -1,6 +1,6 @@
 import { discoverWebHid, webHidDiscovery } from "./web-discovery.js";
 import { openWebHid } from "./web-open.js";
-import { throwIfAborted, abortError, abortable } from "@allbluex/core";
+import { throwIfAborted, abortError, abortable, SerialWrites, WriteProgress } from "@allbluex/core";
 import {
   HidDisconnectedError,
   HidInvalidArgumentError,
@@ -17,6 +17,8 @@ import {
   type HidReadOptions,
   type HidSignalOptions,
   type HidWatchOptions,
+  type HidWriteReport,
+  type HidWriteReportOptions,
 } from "./hid_types.js";
 import {
   copyView,
@@ -41,6 +43,8 @@ export class ALLBlueHidDevice implements AsyncDisposable {
   private readonly trackBQueue: HidInputReport[] = [];
   private readonly readWaiters = new Set<() => void>();
   private readonly watchers = new Set<WatcherEntry>();
+  private readonly outputWrites = new SerialWrites();
+  private readonly outputLifetime = new AbortController();
   private readonly onInputReport: (event: WebHidInputReportEvent) => void;
   private readonly onDisconnect: (event: WebHidConnectionEvent) => void;
   private closed = false;
@@ -109,6 +113,9 @@ export class ALLBlueHidDevice implements AsyncDisposable {
   private markDisconnected(): void {
     if (this.closed) return;
     this.closed = true;
+    const error = new HidDisconnectedError("HID device closed");
+    this.outputWrites.cancel(error);
+    this.outputLifetime.abort(error);
     this.device.removeEventListener("inputreport", this.onInputReport);
     getOptionalWebHid()?.removeEventListener?.("disconnect", this.onDisconnect);
     for (const watcher of this.watchers) {
@@ -128,15 +135,36 @@ export class ALLBlueHidDevice implements AsyncDisposable {
     if (!(payload instanceof Uint8Array)) {
       throw new HidInvalidArgumentError("payload must be a Uint8Array");
     }
-    if (this.closed) {
-      throw new HidDisconnectedError("HID device closed");
-    }
-    try {
-      await abortable(options?.signal, () => this.device.sendReport(reportId, toArrayBuffer(payload)));
-      return payload.byteLength;
-    } catch (error) {
-      throw mapWebHidError(error, "WebHID sendReport failed");
-    }
+    return abortable(options?.signal, () => this.sendOutput(reportId, payload, options?.signal));
+  }
+
+  async writeReport(reportId: number, payload: Uint8Array, options: HidWriteReportOptions = {}): Promise<HidWriteReport> {
+    validateReportId(reportId);
+    if (!(payload instanceof Uint8Array)) throw new HidInvalidArgumentError("payload must be a Uint8Array");
+    const progress = new WriteProgress(payload.byteLength, "driverAccepted", false, options.onSubmitted);
+    return this.sendOutput(reportId, payload, undefined, progress).then(
+      () => ({ reportId, ...progress.result() }),
+      error => ({ reportId, ...progress.failure(error) }),
+    );
+  }
+
+  cancelWrites(): void { this.outputWrites.cancel(); }
+
+  private sendOutput(reportId: number, data: Uint8Array, signal?: AbortSignal, progress?: WriteProgress): Promise<number> {
+    const buffer = toArrayBuffer(data);
+    return this.outputWrites.run(signal, async scope => {
+      if (this.closed) throw new HidDisconnectedError("HID device closed");
+      progress?.startPacket(buffer.byteLength);
+      try {
+        await abortable(this.outputLifetime.signal, () => this.device.sendReport(reportId, buffer));
+      } catch (error) {
+        if (this.closed) throw new HidDisconnectedError("HID device closed");
+        throw mapWebHidError(error, "WebHID sendReport failed");
+      }
+      progress?.completePacket();
+      throwIfAborted(scope);
+      return buffer.byteLength;
+    });
   }
 
   async readInputReport(maxBytes = 64, options?: HidReadOptions): Promise<HidInputReport> {
