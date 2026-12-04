@@ -81,3 +81,41 @@ func TestHIDDiscoverCancel(t *testing.T) {
 	for range updates {
 	}
 }
+
+func TestHIDOutputReportCutoffRetainsIndependentInputAndFeatures(t *testing.T) {
+	raw, err := native.Loopback()
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := newDevice(raw)
+	defer device.Close()
+	ticket, err := raw.PrepareOutput()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := device.CancelWrites(); err != nil {
+		t.Fatal(err)
+	}
+	old, err := ticket.Execute(7, []byte{1, 2}, nil)
+	if !errors.Is(err, context.Canceled) || old.Outcome != WriteCancelled || old.ConfirmedBytes != 0 || old.UnsubmittedBytes != 2 {
+		t.Fatalf("cancelled report %+v: %v", old, err)
+	}
+	payload := []byte{5, 6, 7}
+	written, err := device.WriteReport(6, payload, func() { t.Error("opaque driver reported submission") })
+	if err != nil || written.ReportID != 6 || written.Outcome != WriteSuccess || written.ConfirmedBytes != 3 ||
+		written.Confirmation != WriteDriverAccepted || written.ObservesSubmission {
+		t.Fatalf("fresh report %+v: %v", written, err)
+	}
+	if err := device.SendFeatureReport(1, payload); err != nil {
+		t.Fatal(err)
+	}
+	var data [8]byte
+	id, n, err := device.ReadInputReport(data[:], time.Second)
+	if err != nil || id != 6 || !bytes.Equal(data[:n], payload) {
+		t.Fatal(id, n, err)
+	}
+	n, err = device.GetFeatureReport(1, data[:])
+	if err != nil || !bytes.Equal(data[:n], payload) {
+		t.Fatal(n, err)
+	}
+}

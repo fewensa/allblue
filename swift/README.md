@@ -306,6 +306,7 @@ transferred driver after it settles. A custom attachment is attempted once.
 - `ALLBlueHidDevice.discover(filter:) -> AsyncThrowingStream<ALLBlueHidInfo, Error>`
 - `ALLBlueHidDevice.open(_ info: ALLBlueHidInfo) async throws -> ALLBlueHidDevice`
 - `writeOutputReport(reportId: UInt8, data: Data) async throws` · `readInputReport(maxBytes: Int = 4096, timeout: TimeInterval = 2) async throws -> HidInputReport`
+- `writeReport(reportId: UInt8, data: Data, onSubmitted: (@Sendable () -> Void)? = nil) async throws -> HidWriteReport` · `cancelWrites() throws`
 - `sendFeatureReport(reportId: UInt8, data: Data) async throws` · `getFeatureReport(reportId: UInt8, maxBytes: Int = 4096) async throws -> Data`
 - `watchInputReports(queueCapacity: Int = 256) -> AsyncThrowingStream<HidInputReport, Error>` · `clearReadBuffer() throws` · `close()`
 

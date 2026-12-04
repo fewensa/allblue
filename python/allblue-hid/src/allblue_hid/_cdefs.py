@@ -49,6 +49,23 @@ typedef struct allblue_hid_custom_vtable_t {
 } allblue_hid_custom_vtable_t;
 
 typedef struct allblue_hid_device allblue_hid_device_t;
+typedef struct allblue_hid_prepared_write allblue_hid_prepared_write_t;
+typedef void (*allblue_hid_submitted_fn)(void*);
+typedef struct allblue_hid_write_report_t {
+  uint32_t struct_size;
+  int32_t outcome;
+  int32_t confirmation;
+  allblue_hid_status_t status;
+  size_t confirmed_bytes;
+  size_t submitted_unknown_bytes;
+  size_t unsubmitted_bytes;
+  uint8_t observes_submission;
+} allblue_hid_write_report_t;
+allblue_hid_status_t allblue_hid_prepare_output_write(const allblue_hid_device_t *, allblue_hid_prepared_write_t **);
+allblue_hid_status_t allblue_hid_prepared_output_write_report(const allblue_hid_prepared_write_t *,
+  uint8_t, const uint8_t *, size_t, allblue_hid_submitted_fn, void *, allblue_hid_write_report_t *);
+void allblue_hid_prepared_write_free(allblue_hid_prepared_write_t *);
+allblue_hid_status_t allblue_hid_cancel_writes(const allblue_hid_device_t *);
 
 typedef struct allblue_hid_info_t {
   uint32_t struct_size;
