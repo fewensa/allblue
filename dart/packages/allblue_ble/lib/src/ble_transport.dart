@@ -1,4 +1,6 @@
 import 'package:allblue_core/allblue_core.dart';
+import 'package:allblue_core/allblue_core.dart'
+    if (dart.library.js_interop) 'web/ble_state_web.dart' as adapter;
 
 /// Canonical GATT service and characteristic UUIDs matching `allblue-ble`.
 abstract final class BleGattProfileUuids {
@@ -35,6 +37,11 @@ abstract final class BleGattProfileUuids {
 
 /// Transport-scoped BLE entrypoint delegating to the active [ALLBlue] runtime.
 abstract final class ALLBlueBle {
+  static Future<BleAdapterState> adapterState() =>
+      adapter.nativeBleAdapterState();
+  static Stream<BleAdapterState> watchAdapterState() =>
+      adapter.nativeBleAdapterChanges();
+
   /// Opens a BLE GATT channel to [endpoint].
   static Future<ALLBlueChannel> open(BleEndpoint endpoint) {
     return ALLBlue.open(endpoint);

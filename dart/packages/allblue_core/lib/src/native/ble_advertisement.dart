@@ -47,7 +47,8 @@ Uint8List _copy(Pointer<Uint8> data, int length) =>
     (length == 0 ? Uint8List(0) : Uint8List.fromList(data.asTypedList(length)))
         .asUnmodifiableView();
 
-BleDetail readBleAdvertisement(_Device device, List<String> uuids) {
+BleDetail readBleAdvertisement(
+    Pointer<AllblueDeviceNative> device, List<String> uuids) {
   final lib = AllblueNativeLibrary.instance;
   final symbols = lib.library;
   return using((arena) {

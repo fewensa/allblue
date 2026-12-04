@@ -38,6 +38,7 @@ final class NativeALLBlueRuntime implements ALLBlueRuntime {
           );
           return FfiALLBlueChannel.fromAddress(
             chAddress,
+            ble: true,
             initialCustomFlow: flowBridge,
           );
         } on Object {

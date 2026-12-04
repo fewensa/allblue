@@ -25,6 +25,8 @@ Future<_JsBluetoothDevice> _chooseDevice(
     BleGattProfileUuids.fscService,
     BleGattProfileUuids.nusService,
     if (custom != null) custom,
+    for (final c in endpoint.profileCandidates)
+      if (c.service.kind == BleUuidMatchKind.exact) _canonical(c.service.value),
   };
   final options = {
     if (custom == null)

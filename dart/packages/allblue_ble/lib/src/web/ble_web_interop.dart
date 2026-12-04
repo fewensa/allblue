@@ -8,9 +8,12 @@ import 'package:allblue_core/allblue_web.dart';
 
 import '../ble_transport.dart';
 import '../wasm/ble_wasm_abi.dart';
+import '../wasm/ble_wasm_channel.dart';
 import 'ble_web_driver.dart';
 
+part 'ble_web_advertisement.dart';
 part 'ble_web_chooser.dart';
+part 'ble_web_gatt.dart';
 
 @JS('WebAssembly')
 external _JsWebAssembly get _webAssembly;
@@ -282,6 +285,7 @@ extension type _JsBluetooth._(JSObject _) implements JSObject {
 }
 
 extension type _JsBluetoothDevice._(JSObject _) implements JSObject {
+  external JSPromise<JSAny?> watchAdvertisements(JSObject options);
   external String get id;
   external String? get name;
   external _JsBluetoothRemoteGattServer? get gatt;
@@ -293,12 +297,17 @@ extension type _JsBluetoothRemoteGattServer._(JSObject _) implements JSObject {
   external bool get connected;
   external JSPromise<_JsBluetoothRemoteGattServer> connect();
   external void disconnect();
+  external JSPromise<JSArray<_JsBluetoothRemoteGattService>> getPrimaryServices(
+      [String service]);
   external JSPromise<_JsBluetoothRemoteGattService> getPrimaryService(
     String serviceUuid,
   );
 }
 
 extension type _JsBluetoothRemoteGattService._(JSObject _) implements JSObject {
+  external String get uuid;
+  external JSPromise<JSArray<_JsBluetoothRemoteGattCharacteristic>>
+      getCharacteristics([String characteristic]);
   external JSPromise<_JsBluetoothRemoteGattCharacteristic> getCharacteristic(
     String characteristicUuid,
   );
@@ -306,6 +315,9 @@ extension type _JsBluetoothRemoteGattService._(JSObject _) implements JSObject {
 
 extension type _JsBluetoothRemoteGattCharacteristic._(JSObject _)
     implements JSObject {
+  external String get uuid;
+  external _Properties get properties;
+  external JSPromise<JSDataView> readValue();
   external JSDataView? get value;
   external JSPromise<JSAny?> writeValueWithResponse(JSUint8Array value);
   external JSPromise<JSAny?> writeValueWithoutResponse(JSUint8Array value);
@@ -326,7 +338,12 @@ Uint8List _viewBytes(JSDataView view) {
   );
 }
 
-final class _BrowserBleHostAdapter implements BleWebHostAdapter {
+final class _BrowserBleHostAdapter
+    implements BleWebHostAdapter, BleWebAdvertisementSource {
+  final Map<String, ALLBlueDevice> _advertisements = {};
+  @override
+  Stream<ALLBlueDevice> watchAdvertisements() =>
+      _advertisementStream(_requireBluetooth(), _advertisements);
 
   _JsBluetooth _requireBluetooth() {
     final bt = _navigator?.bluetooth;
@@ -352,12 +369,13 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
     final out = <ALLBlueDevice>[];
     for (final dev in jsDevices) {
       out.add(
-        ALLBlueDevice(
-          id: dev.id,
-          name: dev.name,
-          transport: Transport.ble,
-          detail: const BleDetail(rssi: 0, connectable: true),
-        ),
+        _advertisements[dev.id] ??
+            ALLBlueDevice(
+              id: dev.id,
+              name: dev.name,
+              transport: Transport.ble,
+              detail: const BleDetail(rssi: 0, connectable: true),
+            ),
       );
     }
     return out;
@@ -373,10 +391,55 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
       );
     }
     final server = await gatt.connect().toALLBlueFuture;
+    _BrowserBleGattAdapter? adapter;
+    try {
+      final picked = endpoint.profileCandidates.isEmpty
+          ? await _legacyProfile(server, endpoint)
+          : await _pickCandidate(server, endpoint);
+      final (service, write, notify, flow) = picked;
+      final response = _writeProperty(write, endpoint.writeWithResponse);
+      if (response == null)
+        throw const ALLBlueUnsupportedException(
+            'Selected characteristic lacks the requested write property');
+      final defaultMode = service.uuid == BleGattProfileUuids.ivtService &&
+              flow?.uuid == BleGattProfileUuids.ivtFlow
+          ? WriteMode.ivtFf03
+          : WriteMode.chunked;
+      adapter = _BrowserBleGattAdapter(
+          device: device,
+          server: server,
+          writeChar: write,
+          notifyChar: notify,
+          flowChar: flow,
+          writeWithResponse: response,
+          profile: BleProfileInfo(
+              serviceUuid: service.uuid,
+              writeUuid: write.uuid,
+              notifyUuid: notify?.uuid,
+              flowUuid: flow?.uuid,
+              writeWithResponse: response,
+              writeMode: endpoint.writeMode == WriteMode.defaultMode
+                  ? defaultMode
+                  : endpoint.writeMode));
+      await adapter.start();
+      return adapter;
+    } catch (_) {
+      if (adapter != null) {
+        await adapter.close();
+      } else if (server.connected) {
+        server.disconnect();
+      }
+      rethrow;
+    }
+  }
+
+  Future<_Selection> _legacyProfile(
+      _JsBluetoothRemoteGattServer server, BleEndpoint endpoint) async {
     final (serviceUuid, writeUuid, notifyUuid, flowUuid) =
         _resolveProfileUuids(endpoint);
     final service = await server.getPrimaryService(serviceUuid).toALLBlueFuture;
-    final writeChar = await service.getCharacteristic(writeUuid).toALLBlueFuture;
+    final writeChar =
+        await service.getCharacteristic(writeUuid).toALLBlueFuture;
     _JsBluetoothRemoteGattCharacteristic? notifyChar;
     if (notifyUuid != null) {
       notifyChar = await service.getCharacteristic(notifyUuid).toALLBlueFuture;
@@ -389,16 +452,7 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
         flowChar = null;
       }
     }
-    final adapter = _BrowserBleGattAdapter(
-      device: device,
-      server: server,
-      writeChar: writeChar,
-      notifyChar: notifyChar,
-      flowChar: flowChar,
-      writeWithResponse: endpoint.writeWithResponse ?? true,
-    );
-    await adapter.start();
-    return adapter;
+    return (service, writeChar, notifyChar, flowChar);
   }
 
   (String, String, String?, String?) _resolveProfileUuids(BleEndpoint ep) {
@@ -431,7 +485,8 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
   }
 }
 
-final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
+final class _BrowserBleGattAdapter
+    implements BleWebGattFlowSupport, BleWebGattOperations {
   _BrowserBleGattAdapter({
     required _JsBluetoothDevice device,
     required _JsBluetoothRemoteGattServer server,
@@ -439,6 +494,7 @@ final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
     required _JsBluetoothRemoteGattCharacteristic? notifyChar,
     required _JsBluetoothRemoteGattCharacteristic? flowChar,
     required bool writeWithResponse,
+    required this.profile,
   })  : _device = device,
         _server = server,
         _writeChar = writeChar,
@@ -455,6 +511,12 @@ final class _BrowserBleGattAdapter implements BleWebGattFlowSupport {
   @override
   bool get hasFlowCharacteristic => _flowChar != null;
   final bool _writeWithResponse;
+  @override
+  final BleProfileInfo profile;
+
+  @override
+  Future<Uint8List> readValue(String uuid, String? service) =>
+      _readGatt(_server, uuid, service);
 
   final StreamController<Uint8List> _notifications =
       StreamController<Uint8List>.broadcast();

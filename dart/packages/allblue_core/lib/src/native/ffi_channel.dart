@@ -4,18 +4,23 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../ble_channel.dart';
 import '../channel.dart';
 import '../connection_state.dart';
 import '../exception.dart';
 import '../net_info.dart';
 import '../write_mode.dart';
 import 'bindings.dart';
+import 'ble_observer.dart';
+import 'ble_operations.dart';
 import 'custom_flow_bridge.dart';
 import 'library_loader.dart';
 import 'net_info.dart';
 import 'packet_watcher.dart';
 import 'watcher_doorbell.dart';
 import 'worker_isolate.dart';
+
+part 'ffi_ble_channel.dart';
 
 /// Optional lifecycle hooks used by [CustomLoopbackChannel] so custom vtable
 /// callbacks always execute on their owning driver Isolate.
@@ -59,6 +64,7 @@ final class FfiALLBlueChannel
   factory FfiALLBlueChannel.fromAddress(
     int address, {
     bool tcp = false,
+    bool ble = false,
     CustomFlowBridge? initialCustomFlow,
     CustomChannelHooks? customHooks,
   }) {
@@ -66,6 +72,9 @@ final class FfiALLBlueChannel
     if (ptr == nullptr) {
       throw const ALLBlueInternalException('Native channel handle is null');
     }
+    if (ble)
+      return _FfiBleChannel(
+          channel: ptr, tcp: false, initialCustomFlow: initialCustomFlow);
     return FfiALLBlueChannel._(
       channel: ptr,
       tcp: tcp,
