@@ -318,13 +318,21 @@ impl ChannelShared {
                 Some(send) => send(driver.as_ref(), chunk),
                 None => driver.write_packet_tracked(chunk, cancellation, &notify),
             };
+            let was_submitted = packet_submitted.load(Ordering::Acquire);
+            let result = result.map_err(|e| {
+                if was_submitted {
+                    e.with_delivery_unknown()
+                } else {
+                    e
+                }
+            });
             let n = permit.finish(result).map_err(|e| {
                 let prefix = e.bytes_written().min(chunk.len());
                 report.confirmed_bytes = written + prefix;
-                if packet_submitted.load(Ordering::Acquire) || e.delivery_unknown() {
-                    report.submitted_unknown_bytes = packet_submitted
-                        .load(Ordering::Acquire)
-                        .then_some(chunk.len() - prefix);
+                if was_submitted || e.delivery_unknown() || !report.observes_submission {
+                    // Without a witnessed submission the failed packet may have
+                    // reached the host. Only later packets are certainly unsent.
+                    report.submitted_unknown_bytes = was_submitted.then_some(chunk.len() - prefix);
                     report.unsubmitted_bytes = data.len() - chunk.len();
                 } else {
                     report.unsubmitted_bytes = data.len() - prefix;

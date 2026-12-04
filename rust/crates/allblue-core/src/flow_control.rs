@@ -272,7 +272,10 @@ impl WritePermit<'_> {
         self.finish(driver.write_packet(packet))
     }
     pub(crate) fn finish(mut self, result: Result<usize>) -> Result<usize> {
-        self.committed = result.as_ref().err().is_none_or(|e| e.delivery_unknown());
+        self.committed = result
+            .as_ref()
+            .err()
+            .is_none_or(|e| e.delivery_unknown() || e.bytes_written() != 0);
         result
     }
 }

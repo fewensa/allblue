@@ -117,6 +117,8 @@ When `Transport::All` is passed to `devices` or `discover`, `allblue` queries ev
 | `watch(&self) -> Watcher` | Track A (Push) | Independent push subscription (`Iterator<Item = Vec<u8>>` + `Stream`); auto-unregisters on `Drop` |
 | `watch_state(&self) -> StateWatcher` | Track A (Push) | Streams `ConnectionState` transitions including terminal `Disconnected` |
 | `set_custom_flow(&self, flow: impl Into<Option<CustomFlowConfig>>) -> Result<()>` | Flow Control | Installs, replaces, or clears (`None`) the `WriteMode::CustomFlow` controller |
+| `write_report(bytes, mode, on_submitted)` | Write | Reports the confirmed prefix, bytes with uncertain delivery, and known unsent suffix. TCP and UDP confirm OS acceptance. A driver that observes full submission calls the optional callback once before returning the final report. |
+| `cancel_writes()` | Write | Cancels writes active or queued on this channel at the cutoff. Subsequent writes use a new cancellation token. |
 | `disconnect_reason(&self) -> Option<DisconnectReason>` | Lifecycle | Available by the first disconnected event. Its stable `kind` and optional driver diagnostic survive later close calls. |
 | `close(&self) -> Result<()>` | Lifecycle | Idempotently closes the underlying driver and wakes all blocked readers/watchers |
 | `stdio(&self)` / `stdio_builder(&self)` | Rust I/O | Wraps Track B + `write` in `StdIoChannel` (`std::io::Read` + `std::io::Write`) |
