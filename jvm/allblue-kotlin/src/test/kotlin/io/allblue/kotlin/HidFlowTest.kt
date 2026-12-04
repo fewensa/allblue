@@ -7,6 +7,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -22,6 +23,16 @@ import org.junit.jupiter.api.Timeout
 
 @Timeout(15)
 class HidFlowTest {
+
+    @Test
+    fun activityFlowReturnsCurrentStateAndReleasesACancelledCollector() = kotlinx.coroutines.runBlocking {
+        assertEquals(false, ALLBlueHid.watchDiscoveryState().first())
+        io.allblue.hid.ALLBlueHidDevice.discover { }.use {
+            assertEquals(true, ALLBlueHid.watchDiscoveryState().first())
+            assertTrue(ALLBlueHid.isDiscovering())
+        }
+        assertEquals(false, ALLBlueHid.isDiscovering())
+    }
 
     @Test
     fun hidWatchInputReportsFlowDeliversReportsAndCancelsCleanly() = runTest {

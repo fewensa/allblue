@@ -203,7 +203,7 @@ Stream<ALLBlueHidInfo> openHidDiscoveryStream({
       outInfo = nullptr;
     }
     if (!controller.isClosed) {
-      await controller.close();
+      unawaited(controller.close());
     }
   }
 

@@ -4,6 +4,12 @@
 #include <allblue/allblue_hid.h>
 
 typedef struct {
+    allblue_hid_status_t (*is_discovering)(uint8_t *);
+    allblue_hid_status_t (*watch_discovery_state)(allblue_hid_discovery_state_watcher_t **);
+    allblue_hid_status_t (*discovery_state_next)(const allblue_hid_discovery_state_watcher_t *, uint8_t, int32_t *);
+    void (*discovery_state_stop)(const allblue_hid_discovery_state_watcher_t *);
+    void (*discovery_state_free)(allblue_hid_discovery_state_watcher_t *);
+    allblue_hid_status_t (*discover_status)(const allblue_hid_discoverer_t *);
     const char * (*last_error_message)(void);
     allblue_hid_status_t (*open_custom)(const struct allblue_hid_custom_vtable_t *vtable, allblue_hid_device_t **out_dev);
     allblue_hid_status_t (*input_sink_push)(allblue_hid_input_sink_t *sink, uint8_t report_id, const uint8_t *payload, size_t len);

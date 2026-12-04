@@ -157,6 +157,10 @@ int main(void) {
     assert(allblue_process_network_acquire(&network, &lease) == ALLBLUE_ERR_UNSUPPORTED);
     assert(lease == NULL);
     assert(allblue_process_network_release(lease) == ALLBLUE_OK);
+    cfg.security = 0;
+    assert(allblue_process_network_acquire_wifi(&cfg, 1, &lease) == ALLBLUE_ERR_UNSUPPORTED);
+    assert(!lease);
+    allblue_process_network_free(lease);
 #endif
 
     allblue_discovery_state_watcher_t *state = NULL;

@@ -41,3 +41,27 @@ Android owner tests exercise overlapping acquisition, conflicting targets,
 restoration, external changes, loss and stale callbacks using an injected
 connectivity service. Those fixtures do not establish the actual egress or
 DNS used by a third-party socket on a connected Android device.
+
+## Acquiring by Wi-Fi configuration
+
+Rust callers can borrow an existing association or request one through the
+same hotspot owner as TCP and UDP. The interactive flag allows joining;
+a noninteractive acquisition can reuse a matching association. Hold the
+returned lease while the third-party networking code runs.
+
+```rust
+let wifi = allblue_net::WifiHotspotConfig::new(
+    allblue_net::SsidMatch::Exact("Station".into()),
+);
+let mut route = allblue_net::ProcessNetworkBinding::acquire_wifi(wifi, true)?;
+let result = run_existing_discovery();
+route.close()?;
+result
+```
+
+C11 callers pass an `allblue_wifi_config_t` and the interactive flag to
+`allblue_process_network_acquire_wifi`. In C++17 use
+`ProcessNetworkBinding::acquire(wifi, true)` or its `acquire_nothrow` overload.
+Closing restores the route before releasing this owner's hotspot reference.
+If restoration fails, the handle remains valid for a retry. C finalizers can
+use `allblue_process_network_free` for best-effort cleanup.
