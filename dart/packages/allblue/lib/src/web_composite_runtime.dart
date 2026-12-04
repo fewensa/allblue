@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:allblue_core/allblue_core.dart';
 
+import 'web_discovery_state.dart';
+
 /// Routes browser operations to their transport and merges discovery streams.
-final class CompositeWebRuntime implements ALLBlueRuntime {
+final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime {
   CompositeWebRuntime({
     required FutureOr<ALLBlueRuntime> Function() ble,
     required FutureOr<ALLBlueRuntime> Function() usb,
@@ -15,6 +17,7 @@ final class CompositeWebRuntime implements ALLBlueRuntime {
         };
 
   final Map<Transport, FutureOr<ALLBlueRuntime> Function()> _loaders;
+  final _activity = WebDiscoveryState();
   final _drivers = <Transport, Future<ALLBlueRuntime>>{};
 
   Future<ALLBlueRuntime> _driver(Transport transport) async {
@@ -35,6 +38,34 @@ final class CompositeWebRuntime implements ALLBlueRuntime {
 
   Iterable<Transport> _selected(Transport t) =>
       t == Transport.all ? _loaders.keys : [t];
+
+  Future<void> _requireDiscovery(Transport transport) async {
+    if (transport != Transport.all) {
+      await _driver(transport);
+      return;
+    }
+    for (final t in _selected(transport)) {
+      try {
+        await _driver(t);
+        return;
+      } on ALLBlueUnsupportedException {
+        continue;
+      }
+    }
+    throw const ALLBlueUnsupportedException('No browser discovery transport is available');
+  }
+
+  @override
+  Future<bool> isDiscovering(Transport transport) async {
+    await _requireDiscovery(transport);
+    return _activity.isActive(transport);
+  }
+
+  @override
+  Stream<bool> watchDiscoveryState(Transport transport) async* {
+    await _requireDiscovery(transport);
+    yield* _activity.watch(transport);
+  }
 
   @override
   Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint) async =>
@@ -84,8 +115,13 @@ final class CompositeWebRuntime implements ALLBlueRuntime {
       try {
         final driver = await _driver(t);
         if (cancelled) return;
-        final stream = driver.discover(
-            transport: t, filter: filter, queueCapacity: queueCapacity);
+        Stream<ALLBlueDevice> startMonitor() =>
+            driver.discover(transport: t, queueCapacity: queueCapacity);
+        // Silent Web Bluetooth discovery only enumerates already granted devices.
+        final devices = t == Transport.ble
+            ? startMonitor()
+            : _activity.monitor(t, startMonitor);
+        final stream = filter == null ? devices : devices.where(filter);
         final sub = stream.listen(controller.add, onError: error, onDone: done);
         subscriptions.add(sub);
         if (controller.isPaused) sub.pause();

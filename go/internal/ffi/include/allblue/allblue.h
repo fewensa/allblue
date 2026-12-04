@@ -72,6 +72,12 @@ typedef enum allblue_write_mode_t {
     ALLBLUE_WRITE_CUSTOM_FLOW   = 1000, /* User-defined flow-control protocol via allblue_custom_flow_t */
 } allblue_write_mode_t;
 
+typedef enum allblue_driver_ownership_t {
+    ALLBLUE_DRIVER_BORROWED = 0, ALLBLUE_DRIVER_TRANSFERRED = 1,
+} allblue_driver_ownership_t;
+typedef enum allblue_driver_framing_t {
+    ALLBLUE_DRIVER_STREAM = 0, ALLBLUE_DRIVER_DATAGRAM = 1,
+} allblue_driver_framing_t;
 typedef enum allblue_write_outcome_t {
     ALLBLUE_WRITE_SUCCESS = 0, ALLBLUE_WRITE_FAILURE = 1, ALLBLUE_WRITE_CANCELLED = 2,
 } allblue_write_outcome_t;
@@ -119,6 +125,8 @@ typedef struct allblue_discover_watcher allblue_discover_watcher;
 typedef struct allblue_discoverer allblue_discoverer;
 
 typedef struct allblue_ble_observer allblue_ble_observer;
+
+typedef struct allblue_prepared_write allblue_prepared_write;
 
 typedef struct allblue_watcher allblue_watcher;
 
@@ -174,6 +182,8 @@ typedef struct allblue_write_report_t {
   uint8_t observes_submission;
 } allblue_write_report_t;
 
+typedef struct allblue_prepared_write allblue_prepared_write_t;
+
 // Owned by the custom driver after on_bind_sink. Release once with allblue_custom_sink_free.
 typedef struct allblue_custom_sink {
   uint32_t struct_size;
@@ -191,6 +201,29 @@ typedef struct allblue_custom_driver_vtable_t {
   allblue_status_t (*close)(void*);
   void (*destroy)(void*);
 } allblue_custom_driver_vtable_t;
+
+// The context and its two callbacks are borrowed during one write_packet call.
+typedef struct allblue_custom_write_t {
+  uint32_t struct_size;
+  void *context;
+  uint8_t (*is_cancelled)(void*);
+  void (*submitted)(void*);
+} allblue_custom_write_t;
+
+typedef struct allblue_custom_driver_v2_t {
+  uint32_t struct_size;
+  void *driver_ctx;
+  int32_t framing;
+  int32_t confirmation;
+  uint8_t observes_submission;
+  allblue_status_t (*attach)(void*, allblue_custom_sink_t*);
+  void (*detach)(void*, allblue_custom_sink_t*);
+  size_t (*max_packet_size)(void*);
+  uint8_t (*is_write_ready)(void*);
+  allblue_status_t (*write_packet)(void*, const uint8_t*, size_t, const struct allblue_custom_write_t*, size_t*, uint8_t*);
+  allblue_status_t (*close)(void*);
+  void (*destroy)(void*);
+} allblue_custom_driver_v2_t;
 
 typedef struct allblue_device_t {
   uint32_t struct_size;
@@ -553,6 +586,16 @@ allblue_status_t allblue_channel_write_report(allblue_channel_t *ch, const uint8
 // A submitted callback runs at most once during this call, after full payload submission.
 allblue_status_t allblue_channel_write_report_v2(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
 
+// Admit a write synchronously before scheduling it on a worker. The caller owns
+// the ticket until allblue_prepared_write_free and may discard it without execution.
+allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *ch, allblue_prepared_write_t **out);
+
+// Execute the admitted write once. The result layout and callback contract match
+// allblue_channel_write_report_v2. Free the ticket after execution.
+allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *prepared, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
+void allblue_prepared_write_free(allblue_prepared_write_t *ticket);
+
 allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *ch);
 
 // Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
@@ -602,6 +645,12 @@ allblue_status_t allblue_custom_sink_disconnect(const allblue_custom_sink_t *p, 
 void allblue_custom_sink_notify_state(const allblue_custom_sink_t *p, int32_t state);
 
 void allblue_custom_sink_free(allblue_custom_sink_t *p);
+
+// Open an externally managed driver. All validation precedes ownership acceptance.
+// From attach onward, detach runs exactly once (including partial failure). The
+// driver owns the sink until callback drain and frees it with allblue_custom_sink_free.
+// Transferred ownership also calls close once. Destroy releases the bridge context.
+allblue_status_t allblue_open_custom_v2(const struct allblue_custom_driver_v2_t *vtable, int32_t ownership, size_t ring_capacity, int32_t write_mode, allblue_channel_t **out_ch);
 
 // Release the unmodified array with its original count. NULL is accepted.
 void allblue_devices_free(struct allblue_device_t *p, size_t count);

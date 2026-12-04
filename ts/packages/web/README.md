@@ -188,3 +188,24 @@ Web retries an explicit busy or timeout error from native acquisition. Ambiguous
 network errors can indicate a detached device and end the operation. Without a
 retry policy the SDK makes one attempt. A cancelled acquisition keeps the target
 reserved until the browser finishes and the SDK releases any late handle.
+
+Open a BLE endpoint with ordered `profileCandidates` to resolve writable and notifying characteristics by exact UUID, canonical prefix, or glob. Exact candidate services are added to the chooser request. A prefix or glob can only search services already granted to the site. Supply concrete UUIDs in `optionalServices` when requesting the device, including any status service you intend to read.
+
+```ts
+import { ALLBlue, BleUuidMatch } from "@allbluex/web";
+
+await using channel = await ALLBlue.open({
+  transport: "ble",
+  optionalServices: ["fff0", "180f"],
+  profileCandidates: [{
+    service: BleUuidMatch.prefix("0000fff0"),
+    write: BleUuidMatch.exact("fff1"),
+    notify: BleUuidMatch.exact("fff2"),
+  }],
+  interChunkDelayMs: 8,
+}, { interactive: true });
+const resolved = await channel.profileInfo();
+const status = await channel.readCharacteristic("2a19", { serviceUuid: "180f", timeoutMs: 2000 });
+```
+
+The browser's GATT API returns a value for each active read. Omitting the service requires a unique characteristic across granted services. Web Bluetooth exposes neither ATT MTU negotiation nor a write-payload-limit event. The platform controls MTU, `mtu()` reports the effective chunk limit and any IVT peer announcement, and `watchMtu()` raises `UnsupportedError`. A `writeStallTimeoutMs` bounds credit waits. Setting `ivtFallbackOnCreditTimeout` resumes the unsent suffix in chunked mode. [Web Bluetooth GATT server interface](https://webbluetoothcg.github.io/web-bluetooth/#bluetoothremotegattserver)

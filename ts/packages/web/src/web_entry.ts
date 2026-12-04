@@ -4,6 +4,8 @@ import {
   UnsupportedError,
   type ALLBlueDevice,
   type AccessResult,
+  type BleChannel,
+  type BleEndpoint,
   type DeviceOptions,
   type Endpoint,
   type SignalOptions,
@@ -145,6 +147,8 @@ function discoverDevices({ transport = "all", filter, signal }: DeviceOptions = 
   });
 }
 
+function openEndpoint(target: BleEndpoint, options?: OpenOptions): Promise<WebALLBlueChannel & BleChannel>;
+function openEndpoint(target: Endpoint, options?: OpenOptions): Promise<WebALLBlueChannel>;
 function openEndpoint(target: Endpoint, options: OpenOptions = {}): Promise<WebALLBlueChannel> {
   return openWithRetry(options, async signal =>
     requireReady(await prepareWebAccess(AccessRequest.open(target),

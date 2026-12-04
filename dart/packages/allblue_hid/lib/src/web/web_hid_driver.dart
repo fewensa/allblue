@@ -6,6 +6,7 @@ import '../hid_device.dart';
 import '../hid_exception.dart';
 import '../hid_info.dart';
 import '../hid_runtime.dart';
+import 'web_hid_discovery.dart';
 
 /// Low-level per-device adapter backing [WebALLBlueHidDevice].
 ///
@@ -37,8 +38,24 @@ abstract interface class WebHidHostAdapter {
 }
 
 /// WebHID implementation of [ALLBlueHidRuntime].
-final class WebALLBlueHidRuntime implements ALLBlueHidRuntime {
-  const WebALLBlueHidRuntime(this.host);
+final class WebALLBlueHidRuntime implements ALLBlueHidRuntime, HidDiscoveryStateRuntime {
+  const WebALLBlueHidRuntime(this.host, {this.checkDiscovery});
+
+  final void Function()? checkDiscovery;
+  static final _monitors = Expando<WebHidDiscovery>();
+  WebHidDiscovery get _monitor => _monitors[host] ??= WebHidDiscovery();
+
+  @override
+  Future<bool> isDiscovering() async {
+    checkDiscovery?.call();
+    return _monitor.active;
+  }
+
+  @override
+  Stream<bool> watchDiscoveryState() async* {
+    checkDiscovery?.call();
+    yield* _monitor.watch();
+  }
 
   final WebHidHostAdapter host;
 
@@ -61,37 +78,8 @@ final class WebALLBlueHidRuntime implements ALLBlueHidRuntime {
         const ALLBlueHidInvalidArgException('queueCapacity must be positive'),
       );
     }
-    final controller = StreamController<ALLBlueHidInfo>();
-    StreamSubscription<ALLBlueHidInfo>? sub;
-    controller.onListen = () {
-      sub = host.watchConnections().listen(
-        (ALLBlueHidInfo info) {
-          if (filter == null || filter(info)) {
-            if (!controller.isClosed) {
-              controller.add(info);
-            }
-          }
-        },
-        onError: (Object err, StackTrace st) {
-          if (!controller.isClosed) {
-            controller.addError(err, st);
-          }
-        },
-        onDone: () {
-          if (!controller.isClosed) {
-            unawaited(controller.close());
-          }
-        },
-      );
-    };
-    controller.onCancel = () async {
-      await sub?.cancel();
-      sub = null;
-      if (!controller.isClosed) {
-        await controller.close();
-      }
-    };
-    return controller.stream;
+    final devices = _monitor.discover(host.watchConnections);
+    return filter == null ? devices : devices.where(filter);
   }
 
   @override

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'hid_info.dart';
+import 'hid_exception.dart';
 import 'hid_runtime.dart';
 import 'platform/hid_runtime_stub.dart'
     if (dart.library.ffi) 'ffi/ffi_hid_device.dart'
@@ -24,6 +25,24 @@ abstract interface class ALLBlueHidDevice {
   /// 1. Returns an immediate snapshot of attached HID devices.
   static Future<List<ALLBlueHidInfo>> devices({HidDeviceFilter? filter}) {
     return _runtime.devices(filter: filter);
+  }
+
+  /// Reads the standalone HID discovery state without starting discovery.
+  static Future<bool> isDiscovering() async {
+    final runtime = _runtime;
+    if (runtime is HidDiscoveryStateRuntime) {
+      return (runtime as HidDiscoveryStateRuntime).isDiscovering();
+    }
+    throw const ALLBlueHidUnsupportedException('Runtime has no HID discovery state');
+  }
+
+  /// Emits the current state and each subsequent activity transition.
+  static Stream<bool> watchDiscoveryState() {
+    final runtime = _runtime;
+    if (runtime is HidDiscoveryStateRuntime) {
+      return (runtime as HidDiscoveryStateRuntime).watchDiscoveryState();
+    }
+    return Stream.error(const ALLBlueHidUnsupportedException('Runtime has no HID discovery state'));
   }
 
   /// 2. Streams live HID device arrivals until the subscription is canceled.
