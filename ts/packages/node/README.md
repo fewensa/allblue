@@ -260,3 +260,21 @@ try {
 ```
 
 Use `await ALLBlue.isDiscovering("all")` for one state read. State observers start no native monitors. The native open control handles access preparation and classified retries under one budget.
+
+## Device access
+
+Use `ALLBlue.accessStatus(request)` to check a prerequisite without prompting.
+To authorize a selected endpoint from a user action, use the same request with
+`ALLBlue.requestAccess` and open the prepared target.
+
+```ts
+const request = AccessRequest.open(device.toEndpoint());
+const access = await ALLBlue.requestAccess(request);
+if (access.status === "ready" && access.endpoint) {
+  const channel = await ALLBlue.open(access.endpoint, { interactive: false });
+  await channel.close();
+}
+```
+
+Connect and discovery prerequisites come from Node's native host. A browser
+chooser or a MiniApp host grant is handled by its own runtime.
