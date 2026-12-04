@@ -87,6 +87,19 @@ static void discover_candidate() {
 }
 
 int main() {
+    WifiHotspotConfig wifi{};
+    wifi.ssid = "printer";
+    wifi.security = WifiSecurity::Unsupported;
+    TcpEndpoint tcp_wifi("127.0.0.1", 9100);
+    tcp_wifi.wifi = wifi;
+    const auto unsupported = ALLBlue::open_nothrow(tcp_wifi);
+    assert(!unsupported.ok() && unsupported.error().status == Status::Unsupported);
+    UdpEndpoint udp_wifi("127.0.0.1", 9101);
+    udp_wifi.wifi = wifi;
+    udp_wifi.bind.local_ip = "127.0.0.1";
+    const auto conflict = ALLBlue::open_nothrow(udp_wifi);
+    assert(!conflict.ok() && conflict.error().status == Status::InvalidArg);
+
 #ifndef __ANDROID__
     auto process = ProcessNetworkBinding::acquire_nothrow(NetworkBinding{});
     assert(!process.ok() && process.error().status == Status::Unsupported);

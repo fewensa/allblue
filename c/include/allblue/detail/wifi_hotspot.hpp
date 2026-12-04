@@ -3,7 +3,6 @@
 #include "net_endpoint.hpp"
 
 namespace allblue {
-enum class WifiSecurity { Open, Wpa2Personal, Wpa3Personal, Unsupported = ALLBLUE_WIFI_SECURITY_UNSUPPORTED };
 enum class WifiBand { Unknown, Band2Ghz, Band5Ghz, Band6Ghz };
 struct WifiRadioInfo {
     std::optional<std::string> bssid;
@@ -25,14 +24,7 @@ struct WifiHotspotInfo {
     NetworkBinding bind;
     WifiRadioInfo radio;
 };
-struct WifiHotspotConfig {
-    std::string ssid;
-    bool match_prefix = false, join_once = true;
-    WifiSecurity security = WifiSecurity::Open;
-    std::optional<std::string> passphrase;
-    const allblue_wifi_cancellation_t* cancellation = nullptr;
-    detail::Milliseconds timeout{30000};
-};
+
 
 class WifiHotspotSession {
     friend class WifiHotspot;
@@ -91,9 +83,7 @@ public:
     }
     static Result<WifiHotspotSession> connect_nothrow(const WifiHotspotConfig& config) noexcept {
         if (!detail::valid_timeout(config.timeout)) return detail::failure(ALLBLUE_ERR_INVALID_ARG, "Invalid hotspot timeout");
-        allblue_wifi_config_t opts{sizeof(opts), config.ssid.c_str(), config.match_prefix,
-            static_cast<uint8_t>(!config.join_once), static_cast<int32_t>(config.security),
-            config.passphrase ? config.passphrase->c_str() : nullptr, static_cast<uint32_t>(config.timeout.count()), config.cancellation};
+        auto opts = config.native();
         Info out;
         allblue_wifi_session_t* handle = nullptr;
         auto status = allblue_wifi_connect(&opts, Info::receive, &out, &handle);
