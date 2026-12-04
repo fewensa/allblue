@@ -291,6 +291,12 @@ mod platform {
             if endpoint.device_id.is_empty() || endpoint.connect_timeout.is_zero() {
                 return Err(Error::new(ErrorCode::InvalidArg, "Invalid ID or timeout"));
             }
+            if endpoint.direct_channel()?.is_some() && !cfg!(target_os = "macos") {
+                return Err(Error::new(
+                    ErrorCode::Unsupported,
+                    "ExternalAccessory sessions select an MFi protocol",
+                ));
+            }
             let deadline = endpoint.deadline()?;
             Channel::open_stream_with(endpoint.channel.clone(), |sink| {
                 let ready = AtomicBool::new(false);

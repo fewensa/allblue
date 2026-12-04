@@ -81,6 +81,7 @@ final class Desktop {
         } else if (endpoint instanceof ClassicEndpoint) {
             ClassicEndpoint e = (ClassicEndpoint)endpoint;
             text[0] = e.deviceId(); text[1] = e.sppUuid(); text[2] = e.mfiProtocol();
+            options[2] = e.rfcommChannel() == null ? 0 : e.rfcommChannel();
             options[1] = e.overflowPolicy().ordinal();
             options[0] = e.secure() ? 1 : 0;
             options[7] = (int)millis(e.connectTimeout());

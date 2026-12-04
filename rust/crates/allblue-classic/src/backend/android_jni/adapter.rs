@@ -92,6 +92,12 @@ impl ClassicBackend for AndroidClassic {
                 "Connection timeout must be positive",
             ));
         }
+        if endpoint.direct_channel()?.is_some() {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "Android RFCOMM sockets select a service by UUID",
+            ));
+        }
         let address = canonical_android_address(&endpoint.device_id)?;
         let timeout_ms =
             i64::try_from(endpoint.connect_timeout.as_millis().max(1)).unwrap_or(i64::MAX);

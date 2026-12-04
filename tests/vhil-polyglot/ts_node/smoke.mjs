@@ -17,7 +17,8 @@ async function bus(kind) {
     return;
   }
   const ep = kind === "ble" ? { transport: "ble", deviceId: env.VHIL_BLE_ADDR } :
-    kind === "spp" ? { transport: "classic", deviceId: env.VHIL_SPP_ADDR, secure: false } :
+    kind === "spp" ? { transport: "classic", deviceId: env.VHIL_SPP_ADDR, secure: false,
+      ...(env.VHIL_RFCOMM_CHANNEL && { rfcommChannel: Number(env.VHIL_RFCOMM_CHANNEL) }) } :
     { transport: "usb", vid: Number(env.VHIL_USB_VID), pid: Number(env.VHIL_USB_PID) };
   await using ch = await ALLBlue.open(ep);
   const data = Uint8Array.of(0, 83, 255);
