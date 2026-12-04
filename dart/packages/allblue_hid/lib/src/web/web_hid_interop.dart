@@ -193,7 +193,7 @@ final class _BrowserWebHidHost implements WebHidHostAdapter {
   }
 }
 
-final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter {
+final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter, WebHidTrackedOutput {
   _BrowserWebHidDeviceAdapter(this._device);
 
   final _JsHidDevice _device;
@@ -223,7 +223,13 @@ final class _BrowserWebHidDeviceAdapter implements WebHidDeviceAdapter {
 
   @override
   Future<void> sendReport(int reportId, Uint8List payload) async {
-    await webHidFeatureResult(_device.sendReport(reportId, payload.toJS));
+    await sendTrackedReport(reportId,payload,(){});
+  }
+  @override
+  Future<void> sendTrackedReport(int reportId, Uint8List payload, void Function() submitted) async {
+    final pending = _device.sendReport(reportId, payload.toJS);
+    submitted();
+    await webHidFeatureResult(pending);
   }
 
   @override

@@ -195,3 +195,22 @@ Resolves `liballblue_hid` (`allblue_hid_bindings`) in 4 steps via environment va
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Output write progress
+
+Use `device.writeReport(reportId, payload, onSubmitted: callback)` to track one
+output report and `await device.cancelWrites()` to cancel admitted outputs.
+The report ID and any OS padding are excluded from all byte counts. The
+operation preserves a discrete report and returns its terminal outcome,
+confirmation level and confirmed, unknown and unsent payload counts. A null
+unknown count means the host cannot observe whether the attempted report was
+submitted. Only a host that observes submission emits the callback. A new
+output after cancellation gets a new ticket. Input and feature reports have
+independent lifetimes.
+
+```dart
+final pending = device.writeReport(2, payload, onSubmitted: showSubmitted);
+// The Cancel handler can call await device.cancelWrites().
+final result = await pending;
+showProgress(result.outcome, result.confirmedBytes, result.unsubmittedBytes);
+```
