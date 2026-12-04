@@ -361,7 +361,40 @@ impl BleChannelDriver {
     }
 }
 
+impl allblue_core::RawBleCapability for BleChannelDriver {
+    fn profile_info(&self) -> Result<ResolvedProfile> {
+        Ok(self.profile().clone())
+    }
+    fn read_value(
+        &self,
+        characteristic: Uuid,
+        service: Option<Uuid>,
+        timeout: Duration,
+    ) -> Result<Vec<u8>> {
+        self.read_value(characteristic, service, timeout)
+    }
+    fn mtu(&self, peer_limit: Option<usize>) -> Result<crate::BleMtu> {
+        let (att_mtu, max_write_payload) = self.observed_limits();
+        let mut effective_payload = self.max_packet_size();
+        if self.profile().write_mode == allblue_core::WriteMode::IvtFf03 {
+            effective_payload = effective_payload.min(peer_limit.unwrap_or(usize::MAX));
+        }
+        Ok(crate::BleMtu {
+            att_mtu,
+            max_write_payload,
+            peer_limit,
+            effective_payload,
+        })
+    }
+    fn supports_mtu_updates(&self) -> bool {
+        self.supports_mtu_updates()
+    }
+}
+
 impl RawDriver for BleChannelDriver {
+    fn ble_capability(&self) -> Option<&dyn allblue_core::RawBleCapability> {
+        Some(self)
+    }
     fn transport(&self) -> Option<Transport> {
         Some(Transport::Ble)
     }

@@ -10,6 +10,10 @@ typedef struct {
     allblue_status_t (*channel_write)(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode);
     allblue_status_t (*channel_write_report_v2)(allblue_channel_t *, const uint8_t *, size_t, int32_t,
                                                 allblue_write_submitted_fn, void *, allblue_write_report_t *);
+    allblue_status_t (*channel_prepare_write)(const allblue_channel_t *, allblue_prepared_write_t **);
+    allblue_status_t (*prepared_write_report)(const allblue_prepared_write_t *, const uint8_t *, size_t, int32_t,
+                                               allblue_write_submitted_fn, void *, allblue_write_report_t *);
+    void (*prepared_write_free)(allblue_prepared_write_t *);
     allblue_status_t (*channel_cancel_writes)(allblue_channel_t *);
     allblue_status_t (*channel_read)(allblue_channel_t *ch, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);
     allblue_status_t (*channel_read_exact)(allblue_channel_t *ch, uint8_t *buf, size_t len, uint32_t timeout_ms);
@@ -18,6 +22,7 @@ typedef struct {
     int32_t (*channel_state)(const allblue_channel_t *ch);
     allblue_status_t (*channel_disconnect_reason)(const allblue_channel_t *, int32_t *);
     allblue_status_t (*channel_disconnect_diagnostic)(const allblue_channel_t *);
+    allblue_status_t (*channel_net_info)(const allblue_channel_t *, allblue_net_info_t *);
     size_t (*channel_max_packet_size)(const allblue_channel_t *ch);
     allblue_status_t (*channel_close)(allblue_channel_t *ch);
     void (*channel_free)(allblue_channel_t *ch);
@@ -77,6 +82,10 @@ typedef struct {
     void (*wifi_cancellation_free)(struct allblue_wifi_cancellation_t *token);
     const struct allblue_wifi_radio_t *(*wifi_access_point_radio)(const struct allblue_wifi_access_point_t *ap);
     const struct allblue_wifi_radio_t *(*wifi_info_radio)(const struct allblue_wifi_info_t *info);
+    allblue_status_t (*device_usb_interfaces)(const allblue_device_t *, const allblue_usb_interface_t **, size_t *);
+    allblue_status_t (*usb_watch_hotplug)(allblue_usb_hotplug_t **);
+    allblue_status_t (*usb_hotplug_next)(const allblue_usb_hotplug_t *, uint32_t, int32_t *, allblue_device_t **);
+    void (*usb_hotplug_close)(allblue_usb_hotplug_t *);
 } core_api;
 extern core_api core;
 

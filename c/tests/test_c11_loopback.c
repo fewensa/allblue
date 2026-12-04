@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdatomic.h>
 #include <time.h>
+#include "custom_gatt.h"
 
 static void watch(const uint8_t *bytes, size_t n, void *ctx) {
     assert(bytes != NULL);
@@ -61,6 +62,7 @@ static void external_driver(int32_t ownership, int fail_attach) {
 }
 
 int main(void) {
+    custom_gatt();
     struct loopback_driver d = {0};
     allblue_custom_driver_vtable_t table = loopback_table(&d);
     allblue_channel_t *ch = NULL;

@@ -14,14 +14,15 @@ crate-type = ["cdylib", "staticlib"]
 
 [features]
 default = ["ble", "classic", "usb", "serial", "net"]
-net = ["dep:allblue-net"]
-ble = ["dep:allblue-ble"]
-classic = ["dep:allblue-classic"]
-usb = ["dep:allblue-usb"]
+net = ["dep:allblue-net", "allblue-sdk/net"]
+ble = ["dep:allblue-ble", "allblue-sdk/ble"]
+classic = ["dep:allblue-classic", "allblue-sdk/classic"]
+usb = ["dep:allblue-usb", "allblue-sdk/usb"]
 libusb = ["usb", "allblue-usb/libusb"]
-serial = ["dep:allblue-serial"]
+serial = ["dep:allblue-serial", "allblue-sdk/serial"]
 
 [dependencies]
+allblue-sdk = { package = "allblue", version = "0.2.5", path = "../allblue", default-features = false }
 allblue-net = { version = "0.2.5", path = "../allblue-net", optional = true }
 allblue-core = { version = "0.2.5", path = "../allblue-core" }
 allblue-ble = { version = "0.2.5", path = "../allblue-ble", optional = true }

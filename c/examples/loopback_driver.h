@@ -68,7 +68,7 @@ static inline allblue_custom_driver_v2_t external_table(struct loopback_driver *
     allblue_custom_driver_v2_t table = {
         sizeof(allblue_custom_driver_v2_t), d, framing, ALLBLUE_WRITE_DRIVER_ACCEPTED, 1,
         external_attach, external_detach, loopback_mtu, loopback_ready, external_write,
-        external_close, external_destroy
+        external_close, external_destroy, NULL
     };
     return table;
 }

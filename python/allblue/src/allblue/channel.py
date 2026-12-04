@@ -188,6 +188,9 @@ class Channel:
             self._pins.clear()
             self._ptr = None
 
+    def _as_async(self) -> AsyncChannel:
+        return AsyncChannel(self)
+
     def __enter__(self) -> Channel:
         return self
 
@@ -198,7 +201,7 @@ class Channel:
 async def open_cancellable(operation: Callable[[], Channel]) -> AsyncChannel:
     task = asyncio.create_task(asyncio.to_thread(operation))
     try:
-        return AsyncChannel(await cancellable(asyncio.shield(task)))
+        return (await cancellable(asyncio.shield(task)))._as_async()
     except asyncio.CancelledError:
         def discard(done: asyncio.Task[Channel]) -> None:
             if not done.cancelled() and done.exception() is None:

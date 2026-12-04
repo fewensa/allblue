@@ -18,6 +18,7 @@ export interface Binding {
   run(op: Op.WifiClose, handle: null, arg: Handle, aux: number): Promise<void>;
   wifiToken(): Handle | undefined;
   wifiCancel(token: Handle): void;
+  netInfo(handle: Handle): import("@allbluex/core").NetInfo;
   inspect(handle: Handle, field: number): number;
   observe<T>(kind: StreamKind, handle: Handle | null, option: number | object, notify: (value: T) => void): Handle;
   stop(subscription: Handle): Promise<void> | undefined;

@@ -1,14 +1,13 @@
 use crate::{abi::*, boundary::*};
 #[cfg(feature = "ble")]
-use allblue_ble::{BleAdapterState, BleChannel, BleMtu, BleObserver};
+use allblue_ble::BleAdapterState;
+use allblue_core::{BleChannel, BleMtu, BleObserver};
 use allblue_core::{Error, ErrorCode, Result};
-#[cfg(feature = "ble")]
 use std::time::Duration;
 
 pub enum Observer {
     #[cfg(feature = "ble")]
     State(BleObserver<BleAdapterState>),
-    #[cfg(feature = "ble")]
     Mtu(BleObserver<BleMtu>),
     #[cfg(not(feature = "ble"))]
     UnsupportedState(std::sync::atomic::AtomicBool),
@@ -18,12 +17,10 @@ fn unsupported() -> Error {
     Error::new(ErrorCode::Unsupported, "Expected BLE capability")
 }
 
-#[cfg(feature = "ble")]
-fn channel(ch: *const allblue_channel_t) -> Result<BleChannel> {
+pub(crate) fn channel(ch: *const allblue_channel_t) -> Result<BleChannel> {
     // SAFETY: all callers borrow a live handle during this call.
     BleChannel::from_channel(&unsafe { handle(ch)? }.core).ok_or_else(unsupported)
 }
-#[cfg(feature = "ble")]
 impl From<BleMtu> for allblue_ble_mtu_t {
     fn from(m: BleMtu) -> Self {
         Self {
@@ -55,16 +52,8 @@ pub unsafe extern "C" fn allblue_ble_mtu(
     out: *mut allblue_ble_mtu_t,
 ) -> allblue_status_t {
     status(|| {
-        #[cfg(feature = "ble")]
         // SAFETY: out denotes writable storage and ch is borrowed through this operation.
-        unsafe {
-            output(out, channel(ch)?.mtu()?.into())
-        }
-        #[cfg(not(feature = "ble"))]
-        {
-            let _ = (ch, out);
-            Err(unsupported())
-        }
+        unsafe { output(out, channel(ch)?.mtu()?.into()) }
     })
 }
 
@@ -74,39 +63,31 @@ pub unsafe extern "C" fn allblue_ble_profile_info(
     out: *mut allblue_ble_profile_info_t,
 ) -> allblue_status_t {
     status(|| {
-        #[cfg(feature = "ble")]
-        {
-            let p = channel(ch)?.profile_info()?;
-            let uuid = |v: Option<allblue_ble::Uuid>| {
-                let mut bytes = [0; 37];
-                if let Some(value) = v {
-                    for (target, b) in bytes.iter_mut().zip(value.to_string().bytes()) {
-                        *target = b as _;
-                    }
+        let p = channel(ch)?.profile_info()?;
+        let uuid = |v: Option<allblue_core::Uuid>| {
+            let mut bytes = [0; 37];
+            if let Some(value) = v {
+                for (target, b) in bytes.iter_mut().zip(value.to_string().bytes()) {
+                    *target = b as _;
                 }
-                bytes
-            };
-            // SAFETY: out denotes a distinct writable output structure.
-            unsafe {
-                output(
-                    out,
-                    allblue_ble_profile_info_t {
-                        service_uuid: uuid(Some(p.service_uuid)),
-                        write_uuid: uuid(Some(p.write_uuid)),
-                        notify_uuid: uuid(p.notify_uuid),
-                        flow_uuid: uuid(p.flow_uuid),
-                        write_with_response: i32::from(
-                            p.write_property == allblue_ble::WritePropertyMode::WithResponse,
-                        ),
-                        write_mode: p.write_mode as i32,
-                    },
-                )
             }
-        }
-        #[cfg(not(feature = "ble"))]
-        {
-            let _ = (ch, out);
-            Err(unsupported())
+            bytes
+        };
+        // SAFETY: out denotes a distinct writable output structure.
+        unsafe {
+            output(
+                out,
+                allblue_ble_profile_info_t {
+                    service_uuid: uuid(Some(p.service_uuid)),
+                    write_uuid: uuid(Some(p.write_uuid)),
+                    notify_uuid: uuid(p.notify_uuid),
+                    flow_uuid: uuid(p.flow_uuid),
+                    write_with_response: i32::from(
+                        p.write_property == allblue_core::WritePropertyMode::WithResponse,
+                    ),
+                    write_mode: p.write_mode as i32,
+                },
+            )
         }
     })
 }
@@ -143,17 +124,7 @@ pub unsafe extern "C" fn allblue_ble_watch_mtu(
     ch: *const allblue_channel_t,
     out: *mut *mut allblue_ble_observer_t,
 ) -> allblue_status_t {
-    observer(out, || {
-        #[cfg(feature = "ble")]
-        {
-            channel(ch)?.watch_mtu().map(Observer::Mtu)
-        }
-        #[cfg(not(feature = "ble"))]
-        {
-            let _ = ch;
-            Err(unsupported())
-        }
-    })
+    observer(out, || channel(ch)?.watch_mtu().map(Observer::Mtu))
 }
 
 #[no_mangle]
@@ -168,8 +139,7 @@ pub unsafe extern "C" fn allblue_ble_adapter_state_next(
             let value = match handle(w)? {
                 #[cfg(feature = "ble")]
                 Observer::State(s) => s.next(Duration::from_millis(timeout_ms.into()))? as i32,
-                #[cfg(feature = "ble")]
-                _ => return Err(invalid("Expected adapter state observer")),
+                Observer::Mtu(_) => return Err(invalid("Expected adapter state observer")),
                 #[cfg(not(feature = "ble"))]
                 Observer::UnsupportedState(done) => {
                     let _ = timeout_ms;
@@ -191,7 +161,6 @@ pub unsafe extern "C" fn allblue_ble_mtu_next(
     out: *mut allblue_ble_mtu_t,
 ) -> allblue_status_t {
     status(|| {
-        #[cfg(feature = "ble")]
         // SAFETY: owner retains observer until this call returns; out is distinct.
         unsafe {
             let Observer::Mtu(s) = handle(w)? else {
@@ -201,11 +170,6 @@ pub unsafe extern "C" fn allblue_ble_mtu_next(
                 out,
                 s.next(Duration::from_millis(timeout_ms.into()))?.into(),
             )
-        }
-        #[cfg(not(feature = "ble"))]
-        {
-            let _ = (w, timeout_ms, out);
-            Err(unsupported())
         }
     })
 }
@@ -218,7 +182,6 @@ pub unsafe extern "C" fn allblue_ble_observer_cancel(w: *const allblue_ble_obser
         match w {
             #[cfg(feature = "ble")]
             Observer::State(s) => s.cancel(),
-            #[cfg(feature = "ble")]
             Observer::Mtu(s) => s.cancel(),
             #[cfg(not(feature = "ble"))]
             Observer::UnsupportedState(done) => {
