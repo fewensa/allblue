@@ -90,7 +90,7 @@ final class NetTests: XCTestCase, @unchecked Sendable {
         options.bind = link.binding
         options.stopUdpOnFirstMatch = true
         options.udpProbes = zip([first.port, second.port, late.port], [0.0, 0.1, 0.8]).map { port, delay in
-            .init(port: port, payload: query, target: .hostSweep("(local)/32", maxHosts: 1),
+            .init(port: port, payload: query, target: .hostSweep("\(local)/32", maxHosts: 1),
                   interval: 0.1, startAfter: delay)
         }
         var stream = ALLBlue.discover(options, interactive: true) { device in
