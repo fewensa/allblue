@@ -1,3 +1,4 @@
+import type { OpenOptions } from "./open-retry.js";
 import type { AccessOptions } from "./access.js";
 import type { ALLBlueDevice, Transport } from "./device.js";
 import type { Endpoint } from "./endpoints.js";
@@ -50,7 +51,7 @@ export interface ALLBlueChannel extends AsyncDisposable {
   [Symbol.asyncDispose](): Promise<void>;
 }
 export interface ALLBlueNamespace<Channel extends ALLBlueChannel = ALLBlueChannel, Target = Endpoint> {
-  open(endpoint: Target, options?: AccessOptions): Promise<Channel>;
+  open(endpoint: Target, options?: OpenOptions): Promise<Channel>;
   devices(options?: DeviceOptions): Promise<ALLBlueDevice[]>;
   discover(options?: DeviceOptions): ReadableStream<ALLBlueDevice>;
 }

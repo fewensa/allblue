@@ -5,6 +5,9 @@
 )]
 
 pub mod backend;
+#[cfg(any(windows, target_vendor = "apple"))]
+#[path = "backend/write_interrupt.rs"]
+mod write_interrupt;
 pub use allblue_core::{BleChannel, BleMtu, BleObserver};
 mod capability;
 pub use capability::{adapter_state, watch_adapter_state, BleAdapterState};

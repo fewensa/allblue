@@ -187,6 +187,11 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(usb_watch_hotplug);
         OPTIONAL(usb_hotplug_next);
         OPTIONAL(usb_hotplug_close);
+        OPTIONAL(open_with_options);
+        OPTIONAL(open_control_new);
+        OPTIONAL(open_control_remaining);
+        OPTIONAL(open_control_cancel);
+        OPTIONAL(open_control_free);
         OPTIONAL(open_tcp);
         OPTIONAL(open_udp);
         OPTIONAL(discover_net);
@@ -200,6 +205,7 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(channel_disconnect_reason);
         OPTIONAL(channel_disconnect_diagnostic);
         OPTIONAL(ble_write_characteristic);
+        OPTIONAL(ble_prepared_write_report);
         OPTIONAL(is_discovering);
         OPTIONAL(watch_discovery_state);
         OPTIONAL(discovery_state_next);

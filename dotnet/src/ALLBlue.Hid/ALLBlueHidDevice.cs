@@ -17,13 +17,13 @@ public sealed partial class ALLBlueHidDevice : IDisposable, IAsyncDisposable
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        using var bell = new DiscoveryEvents();
+        using var bell = new Doorbell();
         using var watcher = Discovery.Start(bell);
         using var cancellation = watcher.DrainOnCancellation(ct);
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            if (bell.Take(out var info))
+            if (Discovery.Next(watcher, ct) is { } info)
             {
                 if (filter?.Invoke(info) != false) yield return info;
             }

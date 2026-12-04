@@ -74,6 +74,7 @@ static void discard(napi_env env, Job *j) {
     if (j->devices) j->api.allblue_devices_free(j->devices, j->count);
     for (size_t i = 0; i < sizeof(j->strings)/sizeof(*j->strings); ++i) free(j->strings[i]);
     arena_free(&j->arena);
+    if (j->open_token) napi_delete_reference(env, j->open_token);
     if (j->radio.token) napi_delete_reference(env, j->radio.token);
     if (j->radio.session) j->api.allblue_wifi_session_close(j->radio.session);
     if (j->ble_observer) j->api.allblue_ble_observer_free(j->ble_observer);
@@ -135,7 +136,7 @@ static int prepare(napi_env env, Job *j, napi_value *args) {
         if (!j->channel) { fail(env, "Out of memory"); return 0; }
         j->channel->api = j->api;
         if (!track_channel(env, j->channel)) return 0;
-        return j->op == LOOPBACK || parse_endpoint(env, j, args[2]);
+        return j->op == LOOPBACK || (parse_endpoint(env, j, args[2]) && prepare_open_control(env, j, args[2]));
     }
     Channel *c = channel_arg(env, args[1]);
     if (!c) return 0;

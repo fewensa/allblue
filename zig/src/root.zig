@@ -95,3 +95,6 @@ pub const BleMtu = @import("ble.zig").Mtu;
 pub const BleProfileInfo = @import("ble.zig").ProfileInfo;
 pub const BleUuidMatch = @import("ble.zig").UuidMatch;
 pub const BleProfileCandidate = @import("ble.zig").ProfileCandidate;
+pub const ALLBlueClassic = @import("classic_accessory.zig").ALLBlueClassic;
+pub const AccessoryWatcher = @import("classic_accessory.zig").AccessoryWatcher;
+pub const AccessoryEvent = @import("classic_accessory.zig").AccessoryEvent;

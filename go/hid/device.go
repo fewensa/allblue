@@ -37,7 +37,8 @@ func Devices(filter func(Info) bool) ([]Info, error) {
 }
 
 func Discover(ctx context.Context, filter func(Info) bool) (<-chan Info, error) {
-	return lifetime.Discover(ctx, filter, native.Discover)
+	events, _, err := DiscoverWithErrors(ctx, filter)
+	return events, err
 }
 
 func Open(d Info) (*Device, error) {
