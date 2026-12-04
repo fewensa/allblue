@@ -27,7 +27,7 @@ pub use flow_control::{
     CustomFlowConfig, FlowController, FlowDecision, FlowGate, WriteMode, WritePermit,
 };
 pub use ring_buffer::{OverflowPolicy, RingBuffer, DEFAULT_RING_CAPACITY};
-pub use state::{AtomicStateCell, ConnectionState};
+pub use state::{AtomicStateCell, ConnectionState, DisconnectKind, DisconnectReason};
 pub use watcher::{
     CallbackBatch, DeviceWatcher, Packet, PacketCallback, PacketDetailCallback, PacketKind,
     PacketMetadata, PacketSource, PacketWatcher, StateWatcher, WatchHub, Watcher, WatcherOptions,

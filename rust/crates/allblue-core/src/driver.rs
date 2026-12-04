@@ -17,6 +17,15 @@ pub trait InboundSink: Send + Sync + 'static {
     }
     fn notify_write_ready(&self);
     fn notify_state_changed(&self, state: ConnectionState);
+    /// Report a witnessed terminal event. Legacy sinks receive their normal
+    /// terminal error or state notification.
+    fn disconnect(&self, reason: crate::DisconnectReason) {
+        if let Some(error) = reason.error {
+            self.report_terminal_error(error);
+        } else {
+            self.notify_state_changed(ConnectionState::Disconnected);
+        }
+    }
     fn report_error(&self, err: Error);
     fn report_terminal_error(&self, err: Error) {
         self.report_error(err);
