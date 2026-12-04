@@ -191,6 +191,35 @@ void main() {
     expect(await channel.read(timeout: wait), isEmpty);
   });
 
+  test('watch-only TCP drains successive bursts and retains a bounded tail',
+      () async {
+    final (server, supplied, peer) = await pair();
+    addTearDown(server.close);
+    addTearDown(peer.destroy);
+    const capacity = 1024;
+    final channel =
+        DartTcpChannel.adopt(supplied, readBufferCapacity: capacity);
+    addTearDown(channel.close);
+    final watched =
+        StreamIterator(channel.watch(queueCapacity: 65536).expand((c) => c));
+    addTearDown(watched.cancel);
+    for (var burst = 0; burst < 8; burst++) {
+      final expected = Uint8List(capacity)..fillRange(0, capacity, burst);
+      final first = watched.moveNext();
+      peer.add(expected);
+      await peer.flush().timeout(wait);
+      expect(await first.timeout(wait), isTrue);
+      expect(watched.current, burst);
+      for (var i = 1; i < capacity; i++) {
+        expect(await watched.moveNext().timeout(wait), isTrue);
+        expect(watched.current, burst);
+      }
+    }
+    await watched.cancel();
+    expect(await channel.tryRead(maxBytes: 8192),
+        Uint8List(capacity)..fillRange(0, capacity, 7));
+  });
+
   test('small channel buffer resumes asynchronously for a larger burst',
       () async {
     final (server, supplied, peer) = await pair();
