@@ -113,18 +113,22 @@ class _PairingDialog:
         pending: tuple[int, PairingKind, Future[PairingReply]] | None = None
         try:
             while not worker.done():
-                try:
-                    if pending is None:
+                if pending is None:
+                    try:
                         ticket, prompt = self._take()
-                        if prompt is not None:
-                            reply = _background(lambda prompt=prompt: _handle(handler, prompt, finished, loop))
-                            pending = ticket, prompt.kind, reply
-                    elif pending[2].done():
-                        ticket, kind, reply = pending
-                        self._reply(ticket, reply.result(), kind)
-                        pending = None
-                except _ENDED:
-                    break
+                    except _ENDED:
+                        break
+                    if prompt is not None:
+                        reply = _background(lambda prompt=prompt: _handle(handler, prompt, finished, loop))
+                        pending = ticket, prompt.kind, reply
+                elif pending[2].done():
+                    ticket, kind, reply = pending
+                    response = reply.result()
+                    try:
+                        self._reply(ticket, response, kind)
+                    except _ENDED:
+                        break
+                    pending = None
                 try:
                     return worker.result(_POLL)
                 except Pending:

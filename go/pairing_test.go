@@ -56,6 +56,23 @@ func TestClassicPairingFixture(t *testing.T) {
 				if !ok || target.DeviceID != tc.target {
 					t.Fatalf("lost exact paired target: %+v", result.Endpoint)
 				}
+				if tc.name == "confirm" && os.Getenv("ALLBLUE_PAIRING_PEER_CASES") == "1" {
+					channel, err := allblue.OpenWithOptions(ctx, target, allblue.OpenOptions{})
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer channel.Close()
+					if err := channel.SetDeadline(time.Now().Add(time.Second)); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := channel.Write([]byte("C")); err != nil {
+						t.Fatal(err)
+					}
+					var echo [1]byte
+					if err := channel.ReadExact(echo[:]); err != nil || echo[0] != 'C' {
+						t.Fatalf("paired device echo: %q, %v", echo, err)
+					}
+				}
 			} else if result.Endpoint != nil {
 				t.Fatalf("unsuccessful request produced an endpoint: %+v", result)
 			}

@@ -381,3 +381,39 @@ if prepared.status == .ready, let target = prepared.endpoint {
 ```
 
 Use `.discover(transport)` for scan access and `.select(template)` for first-time selection. If the result is `.requiresOperation`, call `open(_:interactive:)` or `discover(transport:interactive:)` with interaction enabled on the user's next action.
+
+### Scoped Classic pairing
+
+`AccessRequest.pair(endpoint)` uses the host-default flow. An optional async
+handler is supported by IOBluetooth on macOS and BlueZ on Linux. iOS MFi uses
+the [ExternalAccessory picker](#classic-accessory-preparation) and returns
+`.unsupported` for app-supplied pairing handlers.
+
+```swift
+let endpoint = ALLBlueEndpoint.classic(deviceId: selectedId)
+let request = AccessRequest.pair(endpoint, handler: { prompt in
+    switch prompt.kind {
+    case .requestPin:
+        guard let pin = await ui.requestPin(for: prompt.deviceId) else { return .cancel }
+        return .pin(pin)
+    case .confirm:
+        return await ui.confirm(prompt.passkey, for: prompt.deviceId) ? .accept : .reject
+    case .displayPin:
+        await ui.showPin(prompt.displayPin, for: prompt.deviceId)
+        return .accept
+    }
+})
+let status = try await ALLBlue.accessStatus(request)
+await ui.showPairingStatus(status.status)
+
+// In the user's Pair action.
+let paired = try await ALLBlue.requestAccess(request, timeout: 30)
+if paired.status == .ready, let target = paired.endpoint {
+    let channel = try await ALLBlue.open(target, interactive: false)
+    defer { channel.close() }
+    try await channel.write(payload)
+}
+```
+
+Use actor isolation for UI work. A handler task is cancelled when a prompt
+ends. Replies after the operation's deadline are discarded.

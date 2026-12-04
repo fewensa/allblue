@@ -49,7 +49,17 @@ test "pairing challenge preserves exact identity, replies, and host capability" 
         defer result.deinit();
         try t.expectEqual(item[1], result.status);
         try t.expectEqual(challenge.kind != null, challenge.seen);
-        if (item[1] == .ready) try t.expectEqualStrings(challenge.device, result.endpoint.?.classic.device_id) else try t.expect(result.endpoint == null);
+        if (item[1] == .ready) {
+            try t.expectEqualStrings(challenge.device, result.endpoint.?.classic.device_id);
+            if (challenge.kind == .confirm and std.process.hasEnvVarConstant("ALLBLUE_PAIRING_PEER_CASES")) {
+                var channel = try sdk.ALLBlue.openWithOptions(result.endpoint.?, .{ .interactive = false });
+                defer channel.close();
+                try channel.write("C", .default);
+                var echo: [1]u8 = undefined;
+                try channel.readExact(&echo, 2000);
+                try t.expectEqualStrings("C", &echo);
+            }
+        } else try t.expect(result.endpoint == null);
     }
 }
 

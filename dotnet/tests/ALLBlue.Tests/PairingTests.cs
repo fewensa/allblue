@@ -36,7 +36,20 @@ public class PairingTests
         Assert.Equal(AccessStatus.PairingNeeded, passive.Status);
         using var outcome = await ALLBlue.RequestAccessAsync(request, timeout: TimeSpan.FromSeconds(2));
         Assert.Equal(expected, outcome.Status);
-        if (expected == AccessStatus.Ready) Assert.Equal(id, Assert.IsType<ClassicEndpoint>(outcome.Endpoint).DeviceId);
+        if (expected == AccessStatus.Ready)
+        {
+            var endpoint = Assert.IsType<ClassicEndpoint>(outcome.Endpoint);
+            Assert.Equal(id, endpoint.DeviceId);
+            if (id == Confirm && Environment.GetEnvironmentVariable("ALLBLUE_PAIRING_PEER_CASES") == "1")
+            {
+                using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await using var channel = await ALLBlue.OpenAsync(endpoint, new OpenOptions(Interactive: false), limit.Token);
+                await channel.WriteAsync(new byte[] { 0x43 }, limit.Token);
+                var echo = new byte[1];
+                await channel.ReadExactlyAsync(echo, limit.Token);
+                Assert.Equal((byte)0x43, echo[0]);
+            }
+        }
         else Assert.Null(outcome.Endpoint);
     }
 

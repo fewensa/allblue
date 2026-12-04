@@ -38,6 +38,14 @@ final class PairingTests: XCTestCase {
                     return XCTFail("Missing paired Classic target")
                 }
                 XCTAssertEqual(target, id)
+                if id == "00:11:22:33:44:55", ProcessInfo.processInfo.environment["ALLBLUE_PAIRING_PEER_CASES"] == "1",
+                   let endpoint = result.endpoint {
+                    let channel = try await ALLBlue.open(endpoint, interactive: false)
+                    defer { channel.close() }
+                    try await channel.write(Data([0x43]))
+                    let echo = try await channel.readExact(length: 1)
+                    XCTAssertEqual(echo, Data([0x43]))
+                }
             } else {
                 XCTAssertNil(result.endpoint)
             }

@@ -469,3 +469,40 @@ finally:
 ```
 
 The same request type supports `AccessRequest.discover(transport)` and `AccessRequest.select(template)`. The async discovery starter is `await discover_async(transport, interactive=True)`. Close the watcher or use an `async with` block.
+
+### Scoped Classic pairing
+
+Use `AccessRequest.pair(endpoint)` for the host-default flow. The optional
+`handler=` is available on Linux BlueZ, Windows WinRT and macOS IOBluetooth.
+Android bonding uses system UI. Apple MFi uses ExternalAccessory selection.
+Supplying a handler to those host-owned paths produces `AccessStatus.UNSUPPORTED`.
+
+```python
+async def answer(prompt: allblue.PairingPrompt) -> allblue.PairingReply:
+    if prompt.kind == allblue.PairingKind.REQUEST_PIN:
+        pin = await ui.request_pin(prompt.device_id)
+        return allblue.PairingReply.pin(pin) if pin else allblue.PairingReply.cancel()
+    if prompt.kind == allblue.PairingKind.DISPLAY_PIN:
+        ui.show_pin(prompt.device_id, prompt.display_pin)
+        return allblue.PairingReply.accept()
+    confirmed = await ui.confirm(prompt.device_id, prompt.passkey)
+    return allblue.PairingReply.accept() if confirmed else allblue.PairingReply.reject()
+
+request = allblue.AccessRequest.pair(allblue.ClassicEndpoint(device_id=selected_id), handler=answer)
+status = await allblue.access_status_async(request)
+ui.show_pairing_status(status.status)
+
+# In the user's Pair action.
+paired = await allblue.request_access_async(request, timeout=30)
+try:
+    if paired.status == allblue.AccessStatus.READY and paired.endpoint is not None:
+        async with await allblue.open_async(paired.endpoint, interactive=False) as channel:
+            await channel.write(payload)
+finally:
+    paired.close()
+```
+
+For `request_access()`, supply a regular synchronous function. Synchronous
+handlers run on a worker thread. Coroutine handlers run on the calling asyncio
+loop and are cancelled when their prompt ends. A late response cannot resume
+pairing. Host UI uses the system event loop.

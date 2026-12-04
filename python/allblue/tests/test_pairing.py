@@ -46,6 +46,10 @@ def test_pairing_challenge(target, kind, reply, state):
     result = allblue.request_access(request, timeout=1)
     assert result.status == state
     assert (result.endpoint.device_id if result.endpoint else None) == (target if state == allblue.AccessStatus.READY else None)
+    if target == CONFIRM and state == allblue.AccessStatus.READY and os.getenv("ALLBLUE_PAIRING_PEER_CASES") == "1":
+        with allblue.open(result.endpoint, interactive=False) as channel:
+            channel.write(b"C")
+            assert channel.read_exact(1) == b"C"
 
 
 def test_pairing_sync_timeout_ignores_late_reply():
@@ -79,6 +83,10 @@ def test_pairing_async_operates_on_caller_loop():
         result = await allblue.request_access_async(request, timeout=2)
         assert result.status == allblue.AccessStatus.READY
         assert result.endpoint.device_id == PIN
+        if os.getenv("ALLBLUE_PAIRING_PEER_CASES") == "1":
+            async with await allblue.open_async(result.endpoint, interactive=False) as channel:
+                await channel.write(b"C")
+                assert await channel.read_exact(1) == b"C"
 
         seen, stopped = asyncio.Event(), asyncio.Event()
 
