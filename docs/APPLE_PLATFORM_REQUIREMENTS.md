@@ -24,3 +24,27 @@ An empty current-network result can mean there is no association or the system w
 identity. A timeout alone cannot establish that the user denied Local Network access.
 A hotspot approval prompt declined by the user returns `Permission`. Cancelling a pending
 join with its cancellation handle returns `Cancelled`.
+
+## Bonjour and Local Network access
+
+On iOS, pass the declared service types (for example `_pdl-datastream._tcp`) in
+the existing net discovery options when the user chooses Scan. ALLBlue uses
+`DNSServiceBrowse` and `DNSServiceResolve` through the system responder. Each
+result carries the SRV host and port, service instance, binary TXT values, and
+the interface index supplied by Bonjour. Open the selected device’s endpoint
+to retain that binding. Cancel the discovery subscription when leaving Scan.
+The system selects the DNS destination. A custom raw mDNS destination returns
+`Unsupported` on iOS.
+
+Browsing a declared Bonjour service type on iOS requires the two plist entries
+above. Apple requires the multicast entitlement for operations such as raw
+multicast or broadcast. Joining a hotspot leaves Local Network authorization
+to the subsequent LAN operation. An observed DNS-SD policy denial surfaces as
+`Permission`. A silent network or an expired service resolve provides no
+evidence of the user's authorization state. After changing access in Settings,
+start a fresh discovery.
+
+macOS 15 and later apply Local Network privacy to LAN operations. The macOS
+backend continues to perform DNS-SD using sockets. It propagates an observed
+socket permission error, and an unanswered packet leaves permission unknown.
+[Apple TN3179, Understanding local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy)
