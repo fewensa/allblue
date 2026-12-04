@@ -1,6 +1,7 @@
 import { ALLBlueError, CancelledError, DisconnectedError, IoError, NotFoundError, PermissionError, TimeoutError,
   UnsupportedError } from "@allbluex/core";
 
+import { connectFailure } from "./connect-errors.js";
 import { invoke } from "./host-call.js";
 import type { MiniAppHostApi, MiniAppNetApi, MiniAppWifiApi } from "./net-host.js";
 
@@ -61,6 +62,7 @@ type Options<K extends Method> = Params[K] & {
 };
 type Calls = { [K in Method]?: (options: Options<K>) => unknown };
 export interface MiniAppBleApi extends Calls, MiniAppHostApi {
+  getPerformance?(): { now(): number };
   getAppAuthorizeSetting?(): { bluetoothAuthorized?: string };
   getSystemSetting?(): { bluetoothEnabled?: boolean };
   onBluetoothAdapterStateChange?(listener: (event: AdapterAvailability) => void): void;
@@ -104,8 +106,8 @@ function hostError(error: unknown, api: MiniAppBleApi, method: Method) {
     case 10001:
       adapters.delete(api);
       return method === "getBluetoothAdapterState" ? new AdapterUnavailableError(message) : new PermissionError(message);
-    case 10003: return new IoError(message);
-    case 10012: return new TimeoutError(message);
+    case 10003: return method === "createBLEConnection" ? connectFailure(new IoError(message)) : new IoError(message);
+    case 10012: return method === "createBLEConnection" ? connectFailure(new TimeoutError(message)) : new TimeoutError(message);
     case 10004: case 10005: return new NotFoundError(message);
     case 10006: return new DisconnectedError(message);
     default: return new IoError(message);

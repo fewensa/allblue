@@ -175,6 +175,10 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
 #define OPTIONAL(n) find_symbol(lib, "allblue_" #n, &api.n, sizeof(api.n))
         OPTIONAL(open_custom_v2);
         OPTIONAL(custom_sink_disconnect);
+        OPTIONAL(device_usb_interfaces);
+        OPTIONAL(usb_watch_hotplug);
+        OPTIONAL(usb_hotplug_next);
+        OPTIONAL(usb_hotplug_close);
         OPTIONAL(open_tcp);
         OPTIONAL(open_udp);
         OPTIONAL(discover_net);
@@ -209,6 +213,7 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(device_ble_service_data);
         OPTIONAL(device_ble_manufacturer_record);
         OPTIONAL(net_service_instance_name);
+        OPTIONAL(channel_net_info);
         OPTIONAL(wifi_cancellation_new);
         OPTIONAL(wifi_cancel);
         OPTIONAL(wifi_cancellation_free);

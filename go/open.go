@@ -45,11 +45,12 @@ func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
 	// Own all option values before a canceled caller can reuse them.
 	switch e := ep.(type) {
 	case ble.Endpoint:
+		e.ProfileCandidates = append([]ble.ProfileCandidate(nil), e.ProfileCandidates...)
 		if e.CustomFlow != nil {
 			flow := *e.CustomFlow
 			e.CustomFlow = &flow
-			ep = e
 		}
+		ep = e
 	case usb.Endpoint:
 		if e.AndroidFD != nil {
 			fd := *e.AndroidFD
@@ -100,6 +101,8 @@ func Open(ctx context.Context, ep Endpoint) (*Channel, error) {
 		if r.err != nil {
 			return nil, r.err
 		}
-		return newChannel(r.raw), nil
+		channel := newChannel(r.raw)
+		channel.ble = ep.EndpointKind() == model.Ble
+		return channel, nil
 	}
 }

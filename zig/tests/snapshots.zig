@@ -10,7 +10,7 @@ const manufacturer = [_]u8{ 0, 0x8a };
 var devices = [_]c.allblue_device_t{
     .{ .transport = c.ALLBLUE_TRANSPORT_BLE, .id = "ble", .name = "radio", .manufacturer_data = &manufacturer, .manufacturer_data_len = manufacturer.len, .service_uuids = &uuids, .service_uuids_len = uuids.len },
     .{ .transport = c.ALLBLUE_TRANSPORT_CLASSIC, .id = "classic", .paired = 1, .service_uuids = &uuids, .service_uuids_len = uuids.len },
-    .{ .transport = c.ALLBLUE_TRANSPORT_USB, .id = "usb", .vid = 2, .pid = 3, .serial_number = "unit-a", .interface_number = 4 },
+    .{ .transport = c.ALLBLUE_TRANSPORT_USB, .id = "usb", .path = "/dev/bus/usb/001/004", .vid = 2, .pid = 3, .serial_number = "unit-a", .interface_number = 4 },
     .{ .transport = c.ALLBLUE_TRANSPORT_SERIAL, .id = "serial", .path = "/dev/example", .serial_number = "unit-b" },
 };
 var hid_devices = [_]h.allblue_hid_info_t{
@@ -224,5 +224,12 @@ export fn allblue_device_ble_manufacturer_record(_: *const c.allblue_device_t, i
 export fn allblue_device_ble_service_data(_: *const c.allblue_device_t, i: usize, out: *c.allblue_ble_service_data_t) c.allblue_status_t {
     if (i != 0) return c.ALLBLUE_ERR_INVALID_ARG;
     out.* = .{ .uuid = "180f", .uuid_len = 4, .data = &[_]u8{ 0, 100 }, .data_len = 2 };
+    return c.ALLBLUE_OK;
+}
+
+const usb_ifaces = [_]c.allblue_usb_interface_t{.{ .number = 4, .class_code = 7 }};
+export fn allblue_device_usb_interfaces(_: *const c.allblue_device_t, out: [*c][*c]const c.allblue_usb_interface_t, count: [*c]usize) c.allblue_status_t {
+    out.* = &usb_ifaces;
+    count.* = usb_ifaces.len;
     return c.ALLBLUE_OK;
 }

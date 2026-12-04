@@ -32,6 +32,20 @@ class NetTest {
         peer.send(new DatagramPacket(response, response.length, packet.getSocketAddress()));
     }
 
+    @Test void observedTcpAddresses() throws Exception {
+        try (ServerSocket server = tcp();
+             ALLBlueChannel channel = ALLBlue.open(TcpEndpoint.builder(LOCAL, server.getLocalPort()).bind(BIND).build());
+             Socket peer = server.accept()) {
+            NetInfo info = channel.netInfo();
+            assertEquals(peer.getInetAddress().getHostAddress(), info.localIp());
+            assertEquals(peer.getPort(), info.localPort().intValue());
+            assertEquals(peer.getLocalAddress().getHostAddress(), info.remoteIp());
+            assertEquals(peer.getLocalPort(), info.remotePort().intValue());
+            channel.close();
+            assertSame(info, channel.netInfo());
+        }
+    }
+
     @Test void delayedBurstWithOpenPeer() throws Exception { burst(false); }
     @Test void delayedBurstWithHalfClosedPeer() throws Exception { burst(true); }
 

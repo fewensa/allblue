@@ -17,6 +17,20 @@ static void probe(allblue_usb_open_opts_t *target, uint8_t receipt) {
     allblue_channel_free(ch);
 }
 int main(void) {
+    allblue_usb_hotplug_t *watch = NULL;
+    assert(allblue_usb_watch_hotplug(&watch) == ALLBLUE_OK);
+    for (int expected = 1; expected <= 3; expected++) {
+        int32_t kind;
+        allblue_device_t *event;
+        assert(allblue_usb_hotplug_next(watch, 0, &kind, &event) == ALLBLUE_OK && kind == expected);
+        assert(strcmp(event->id, "attachment-a") == 0 && strcmp(event->path, "/dev/bus/usb/001/004") == 0);
+        const allblue_usb_interface_t *fields;
+        size_t n;
+        assert(allblue_device_usb_interfaces(event, &fields, &n) == ALLBLUE_OK && n == 1);
+        assert(fields[0].number == 4 && fields[0].protocol_code == 2);
+        allblue_devices_free(event, 1);
+    }
+    allblue_usb_hotplug_close(watch);
     allblue_device_t *rows;
     size_t count;
     assert(allblue_devices(ALLBLUE_TRANSPORT_USB, NULL, NULL, &rows, &count) == ALLBLUE_OK && count == 2);

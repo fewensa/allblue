@@ -296,3 +296,7 @@ foreach (var device in await ALLBlue.DevicesAsync(Transport.Ble, ct: ct))
 
 Look up service payloads by UUID in `ad.ServiceData`. Manufacturer frames stay
 in advertisement order, including repeated company IDs.
+
+For TCP, `channel.NetInfo` retains the socket’s observed local and remote IP,
+port, and IPv6 scope after disposal. Missing fields are null. Other channels
+have a null snapshot.

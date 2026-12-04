@@ -30,8 +30,8 @@ pub use allblue_core::{
     ALLBlueDevice, BleDetail, ChannelConfig, ClassicDetail, ConnectionState, CustomFlowConfig,
     DeviceDetail, DisconnectKind, DisconnectReason, Error, ErrorCode, FlowController, FlowDecision,
     InboundSink, NetDetail, NetProtocol, OverflowPolicy, Packet, PacketKind, PacketSource,
-    PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher,
-    WatcherOptions, WriteMode,
+    PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail,
+    UsbInterfaceDescriptor, Watcher, WatcherOptions, WriteMode,
 };
 pub use allblue_core::{
     BleChannel, BleMtu, BleObserver, CustomDriver, CustomEndpoint, DriverOwnership,

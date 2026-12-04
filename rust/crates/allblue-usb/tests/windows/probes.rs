@@ -81,6 +81,7 @@ fn discovery_merges_physical_ids_but_preserves_interfaces_and_identical_units() 
                 pid: 2,
                 serial_number: None,
                 interface_number,
+                ..Default::default()
             },
         )
     };
@@ -117,6 +118,7 @@ fn fallback_keeps_the_selected_interface_when_an_identical_peer_remains() -> Res
                     pid: 1,
                     serial_number: serial.map(str::to_owned),
                     interface_number: Some(1),
+                    ..Default::default()
                 },
             );
             let endpoint = device.to_endpoint()?;
