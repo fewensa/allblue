@@ -38,6 +38,11 @@ stale-target failure. The separate native C probe links the unmodified shared
 library and uses a harmless Linux file descriptor to verify owned prepared
 results and descriptor cleanup on cancellation and invalid-device open.
 
+Run `tests/usb-identity/run.sh dart access` to check the Dart VM facade
+against the same hosted grant fixture. It checks passive status, explicit
+preparation, a noninteractive open of the returned attachment, typed denial
+and timeout, and stale-target rejection after attach A is removed.
+
 Run `tests/usb-identity/run.sh go access` and `tests/usb-identity/run.sh zig access`
 to check option-bearing open on the same pair of attachments. Each client
 checks passive refusal, interactive success and distinct receipt bytes, denied

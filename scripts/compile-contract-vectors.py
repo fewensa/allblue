@@ -12,6 +12,7 @@ SUITES = ("01_broadcast_tee", "02_flow_control", "03_timeouts_cancel_lifecycle",
 MODES = {"default": 0, "single_packet": 1, "chunked": 2, "ivt_ff03": 3, "custom_flow": 1000}
 
 NETWORK_CASES = {
+    "open_access_tcp": {"assert_access_unsupported", "assert_write", "assert_read_exact"},
     "open_tcp": {"assert_write", "assert_read_exact", "assert_read_status", "delay_read", "assert_burst"},
     "open_udp": {"assert_write", "assert_datagram", "write_counting_datagram", "assert_counting_datagram"},
     "open_probe": {"assert_probe_response"},
@@ -92,8 +93,10 @@ def compile_vectors(vectors, output):
             capability = case.get("requires_capability")
             if first not in (*NETWORK_CASES, "open_radio", "open_hid", "open_channel", "open_channel_without_ff03"):
                 raise ValueError(f"{ident}: first step must open the device")
-            if (first in NETWORK_CASES) != (capability == "native_net"):
-                raise ValueError(f"{ident}: network cases must declare native_net")
+            network_capability = "peer_access" if first == "open_access_tcp" else "native_net"
+            if ((first in NETWORK_CASES) != (capability in ("native_net", "peer_access"))
+                    or (first in NETWORK_CASES and capability != network_capability)):
+                raise ValueError(f"{ident}: network case must declare {network_capability}")
             if (first == "open_radio") != (capability in RADIO_CASES):
                 raise ValueError(f"{ident}: radio cases must declare a radio capability")
             if (first == "open_hid") != (case.get("requires_capability") == "hid"):

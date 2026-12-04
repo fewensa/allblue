@@ -10,7 +10,7 @@ from ._cdefs import ffi
 from ._loader import native
 from .channel_lifecycle import DisconnectKind, DisconnectReason, WriteReport, execute, prepare, terminal_reason
 from .net_types import NetInfo
-from .errors import DisconnectedError, TimeoutError, cancellable, check
+from .errors import DisconnectedError, TimeoutError, cancellable, check, _start_cancellable
 from .types import Buffer, ConnectionState, CustomFlowConfig, Packet, PacketKind, WriteMode
 from .watcher import PacketWatcher, StateWatcher, Watcher, _Inbox, _Subscription
 
@@ -228,15 +228,8 @@ class Channel:
 
 
 async def open_cancellable(operation: Callable[[], Channel]) -> AsyncChannel:
-    task = asyncio.create_task(asyncio.to_thread(operation))
-    try:
-        return (await cancellable(asyncio.shield(task)))._as_async()
-    except asyncio.CancelledError:
-        def discard(done: asyncio.Task[Channel]) -> None:
-            if not done.cancelled() and done.exception() is None:
-                done.result().close()
-        task.add_done_callback(discard)
-        raise
+    channel = await _start_cancellable(operation, Channel.close)
+    return channel._as_async()
 
 
 class AsyncChannel:

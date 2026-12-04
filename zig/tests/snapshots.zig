@@ -148,6 +148,8 @@ test "empty filtered core and HID snapshots return zero-length slices cleanly" {
 }
 
 var discover_token: usize = 0;
+var option_calls: usize = 0;
+var last_interactive: u8 = 0;
 
 export fn allblue_discover(_: i32, filter: c.allblue_device_filter_fn, found: c.allblue_discover_fn, ctx: ?*anyopaque, out: *?*c.allblue_discoverer_t) c.allblue_status_t {
     for (&devices) |*d| if (filter == null or filter.?(d, ctx) != 0) {
@@ -155,6 +157,11 @@ export fn allblue_discover(_: i32, filter: c.allblue_device_filter_fn, found: c.
     };
     out.* = @ptrCast(&discover_token);
     return c.ALLBLUE_OK;
+}
+export fn allblue_discover_with_options(transport: i32, interactive: u8, filter: c.allblue_device_filter_fn, found: c.allblue_discover_fn, ctx: ?*anyopaque, out: *?*c.allblue_discoverer_t) c.allblue_status_t {
+    option_calls += 1;
+    last_interactive = interactive;
+    return allblue_discover(transport, filter, found, ctx, out);
 }
 export fn allblue_discover_stop(_: ?*c.allblue_discoverer_t) void {
     core_stops += 1;
@@ -202,6 +209,18 @@ test "discovery filters receive borrowed devices and each stop is idempotent" {
     reports.cancel();
     try t.expectEqual(@as(usize, 6), counter.n);
     try t.expectEqual(@as(usize, 1), hid_stops);
+}
+
+test "explicit discovery options forward interaction and preserve callbacks" {
+    var counter = Counter{};
+    const before = option_calls;
+    for ([_]bool{ false, true }) |interactive| {
+        var discovery = try sdk.discoverWithOptions(.all, .{ .interactive = interactive }, &counter, Counter.usb, Counter.found);
+        defer discovery.cancel();
+        try t.expectEqual(@as(u8, @intFromBool(interactive)), last_interactive);
+    }
+    try t.expectEqual(before + 2, option_calls);
+    try t.expectEqual(@as(usize, 2), counter.n);
 }
 
 test {

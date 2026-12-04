@@ -146,6 +146,23 @@ internal sealed class Fixture
             case "OPEN_TCP":
                 channel = AllBlue.ALLBlue.Open(new AllBlue.Endpoints.TcpEndpoint("127.0.0.1", ushort.Parse(a[0]),
                     new NetworkBinding(LocalIp: "127.0.0.1"))); break;
+            case "OPEN_ACCESS_TCP":
+                var accessEndpoint = new AllBlue.Endpoints.TcpEndpoint("127.0.0.1", ushort.Parse(a[0]),
+                    new NetworkBinding(LocalIp: "127.0.0.1"));
+                var request = AccessRequest.Open(accessEndpoint);
+                using (var passive = await AllBlue.ALLBlue.AccessStatusAsync(request))
+                using (var prepared = await AllBlue.ALLBlue.RequestAccessAsync(request, timeout: TimeSpan.FromSeconds(3)))
+                {
+                    Equal(passive, new AccessResult(AccessStatus.Ready, accessEndpoint));
+                    Equal(prepared, new AccessResult(AccessStatus.Ready, accessEndpoint));
+                    channel = await AllBlue.ALLBlue.OpenAsync(prepared.Endpoint!, new OpenOptions(Interactive: false));
+                }
+                break;
+            case "ASSERT_ACCESS_UNSUPPORTED":
+                using (var selected = await AllBlue.ALLBlue.RequestAccessAsync(
+                    AccessRequest.Select(new AllBlue.Endpoints.TcpEndpoint("127.0.0.1", 9))))
+                    Equal(selected, new AccessResult(AccessStatus.Unsupported));
+                break;
             case "OPEN_UDP":
                 port = ushort.Parse(a[0]);
                 channel = AllBlue.ALLBlue.Open(new AllBlue.Endpoints.UdpEndpoint("127.0.0.1", port));
