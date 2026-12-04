@@ -372,33 +372,46 @@ final class _BrowserBleHostAdapter implements BleWebHostAdapter {
         'Selected Web Bluetooth device does not expose a GATT server.',
       );
     }
-    final server = await gatt.connect().toALLBlueFuture;
-    final (serviceUuid, writeUuid, notifyUuid, flowUuid) =
-        _resolveProfileUuids(endpoint);
-    final service = await server.getPrimaryService(serviceUuid).toALLBlueFuture;
-    final writeChar = await service.getCharacteristic(writeUuid).toALLBlueFuture;
-    _JsBluetoothRemoteGattCharacteristic? notifyChar;
-    if (notifyUuid != null) {
-      notifyChar = await service.getCharacteristic(notifyUuid).toALLBlueFuture;
-    }
-    _JsBluetoothRemoteGattCharacteristic? flowChar;
-    if (flowUuid != null) {
+    return withSelectedWebDevice(device, () async {
+      final server = await acquireWebDevice(() => gatt.connect(), timeout: endpoint.connectTimeout);
+      _BrowserBleGattAdapter? adapter;
       try {
-        flowChar = await service.getCharacteristic(flowUuid).toALLBlueFuture;
-      } on Object {
-        flowChar = null;
+        HostOpenScope.current?.check();
+        final (serviceUuid, writeUuid, notifyUuid, flowUuid) =
+            _resolveProfileUuids(endpoint);
+        final service = await server.getPrimaryService(serviceUuid).toALLBlueFuture;
+        final writeChar = await service.getCharacteristic(writeUuid).toALLBlueFuture;
+        _JsBluetoothRemoteGattCharacteristic? notifyChar;
+        if (notifyUuid != null) {
+          notifyChar = await service.getCharacteristic(notifyUuid).toALLBlueFuture;
+        }
+        _JsBluetoothRemoteGattCharacteristic? flowChar;
+        if (flowUuid != null) {
+          try {
+            flowChar = await service.getCharacteristic(flowUuid).toALLBlueFuture;
+          } on Object {
+            flowChar = null;
+          }
+        }
+        adapter = _BrowserBleGattAdapter(
+          device: device,
+          server: server,
+          writeChar: writeChar,
+          notifyChar: notifyChar,
+          flowChar: flowChar,
+          writeWithResponse: endpoint.writeWithResponse ?? true,
+        );
+        await adapter.start();
+        return adapter;
+      } catch (_) {
+        if (adapter == null) {
+          server.disconnect();
+        } else {
+          await adapter.close();
+        }
+        rethrow;
       }
-    }
-    final adapter = _BrowserBleGattAdapter(
-      device: device,
-      server: server,
-      writeChar: writeChar,
-      notifyChar: notifyChar,
-      flowChar: flowChar,
-      writeWithResponse: endpoint.writeWithResponse ?? true,
-    );
-    await adapter.start();
-    return adapter;
+    });
   }
 
   (String, String, String?, String?) _resolveProfileUuids(BleEndpoint ep) {

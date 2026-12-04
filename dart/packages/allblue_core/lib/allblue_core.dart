@@ -10,6 +10,7 @@ export 'src/exception.dart';
 export 'src/net.dart';
 export 'src/net_info.dart';
 export 'src/options.dart';
+export 'src/open_retry.dart' show OpenRetry, OpenCancelToken, HostOpenScope;
 export 'src/platform/custom_loopback_stub.dart'
     if (dart.library.ffi) 'src/native/custom_loopback.dart'
     show CustomLoopbackChannel;
