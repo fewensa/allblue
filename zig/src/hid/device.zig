@@ -126,6 +126,9 @@ fn filterInfo(raw: [*c]const c.allblue_hid_info_t, user: ?*anyopaque) callconv(.
 pub const InputReport = struct { report_id: u8, len: usize };
 
 pub const ALLBlueHidDevice = struct {
+    pub const isDiscovering = @import("discovery_state.zig").isDiscovering;
+    pub const watchDiscoveryState = @import("discovery_state.zig").watchDiscoveryState;
+
     raw: ?*c.allblue_hid_device_t,
     lock: std.Thread.RwLock = .{},
 

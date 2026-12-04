@@ -413,3 +413,14 @@ observed `local` and `remote` endpoints as optional owned `std.net.Address`
 values. Keep that value to read it after closing the channel. Calling the
 method on UDP returns `error.Unsupported`, and after close it returns
 `error.Disconnected`.
+
+### HID discovery activity
+
+The standalone HID watcher supports blocking and polling reads. Stop it to wake a reader and release it after the reader returns.
+
+```zig
+const hid = @import("allblue_hid");
+const watcher = try hid.ALLBlueHidDevice.watchDiscoveryState();
+defer watcher.deinit();
+const initial = (try watcher.next(true)).?;
+```

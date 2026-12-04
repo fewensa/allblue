@@ -243,12 +243,62 @@ impl Android {
     }
 }
 impl Transport for Android {
+    fn output_capabilities(&self) -> crate::HidOutputCapabilities {
+        crate::HidOutputCapabilities {
+            confirmation: crate::HidWriteConfirmation::OsAccepted,
+            observes_submission: false,
+        }
+    }
+
     fn cancel(&self) {
         self.shutdown.close();
     }
     fn output(&self, id: u8, data: &[u8]) -> HidResult<usize> {
         self.send(2, id, data)?;
         Ok(data.len())
+    }
+    fn output_tracked(
+        &self,
+        id: u8,
+        data: &[u8],
+        op: &mut crate::HidOutputControl<'_>,
+    ) -> HidResult<usize> {
+        let len = self.checked_len(id, data.len())?;
+        let Some(ep) = self.out_ep else {
+            // The blocking control transfer has its own bounded timeout and no per-call cancel handle.
+            op.attempting()?;
+            return self.output(id, data);
+        };
+        let mut queue = self.iface.interrupt_out_queue(ep);
+        op.attempting()?;
+        queue.submit(super::framing::numbered(id, data));
+        let result = block_on(or(async { Some(queue.next_complete().await) }, async {
+            or(
+                async {
+                    let _ = self.stopped.recv().await;
+                },
+                op.wait_cancelled(),
+            )
+            .await;
+            None
+        }));
+        let completion = match result {
+            Some(done) => done,
+            None => {
+                queue.cancel_all();
+                block_on(queue.next_complete())
+            }
+        };
+        let sent = completion.data.actual_length();
+        let confirmed = sent
+            .saturating_sub(usize::from(self.numbered))
+            .min(data.len());
+        op.confirm_prefix(confirmed);
+        completion.status.map_err(transfer_error)?;
+        if sent != len {
+            return Err(HidError::new(HidErrorCode::Io, "Short USB output report"));
+        }
+        Ok(confirmed)
     }
     fn send_feature(&self, id: u8, data: &[u8]) -> HidResult<()> {
         self.send(3, id, data)
