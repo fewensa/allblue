@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { errorFromStatus } from "@allbluex/core";
 import type { RawDevice } from "./device.js";
 
-export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Clear, SetFlow, Close, WifiScan, WifiCurrent, WifiConnect, WifiClose }
+export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Clear, SetFlow, Close, WifiScan, WifiCurrent, WifiConnect, WifiClose, BleAdapter, BleRead, BleMtu, BleProfile, BleWatchAdapter, BleWatchMtu }
 export const enum StreamKind { Data, State, Discover, Packet, Net, Classic }
 export type Handle = object;
 export interface Binding {
@@ -16,6 +16,13 @@ export interface Binding {
   run(op: Op.WifiCurrent, handle: null, arg: null, aux: number): Promise<import("@allbluex/core").WifiHotspotInfo | null>;
   run(op: Op.WifiConnect, handle: null, arg: object, aux: number): Promise<{info: import("@allbluex/core").WifiHotspotInfo; handle: Handle}>;
   run(op: Op.WifiClose, handle: null, arg: Handle, aux: number): Promise<void>;
+  run(op: Op.BleAdapter, handle: null, arg: null, aux: number): Promise<number>;
+  run(op: Op.BleWatchAdapter | Op.BleWatchMtu, handle: Handle | null, arg: null, aux: number): Promise<Handle>;
+  run(op: Op.BleRead, handle: Handle, arg: object, aux: number): Promise<Uint8Array>;
+  run(op: Op.BleMtu, handle: Handle, arg: null, aux: number): Promise<import("@allbluex/core").BleMtu>;
+  run(op: Op.BleProfile, handle: Handle, arg: null, aux: number): Promise<Omit<import("@allbluex/core").BleProfileInfo, "writeMode"> & {mode: number}>;
+  bleNext<T>(token: Handle): T | null | undefined;
+  bleStop(token: Handle): void;
   wifiToken(): Handle | undefined;
   wifiCancel(token: Handle): void;
   netInfo(handle: Handle): import("@allbluex/core").NetInfo;

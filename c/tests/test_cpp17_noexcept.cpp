@@ -8,7 +8,10 @@
 using namespace allblue;
 using namespace std::chrono_literals;
 
+#include "ble_fixture.hpp"
+
 int main() {
+    test_ble_fixture();
     auto control = allblue::OpenControl::create_nothrow(allblue::OpenRetry{2, 20ms, 1s});
     assert(control.ok());
     assert(control.value().remaining_ms_nothrow().ok());
@@ -59,10 +62,17 @@ int main() {
 
 #ifdef ALLBLUE_ENABLE_HID
     using namespace allblue::hid;
+    auto activity = ALLBlueHidDevice::watch_discovery_state_nothrow();
+    assert(activity.ok());
+    assert(activity.value().next_nothrow(false).value() == false);
     assert(ALLBlueHidDevice::devices_nothrow().ok());
     auto discovery = ALLBlueHidDevice::discover_nothrow([](const auto&) {});
     assert(discovery.ok());
+    assert(ALLBlueHidDevice::is_discovering_nothrow().value());
+    assert(activity.value().next_nothrow(false).value() == true);
     discovery.value().cancel();
+    assert(activity.value().next_nothrow().value() == false);
+    activity.value().stop();
     ALLBlueHidInfo missing{};
     assert(!ALLBlueHidDevice::open_nothrow(missing).ok());
     assert(!ALLBlueHidDevice::open_custom_nothrow({}).ok());

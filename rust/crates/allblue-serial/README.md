@@ -64,7 +64,7 @@ flowchart LR
 | **Windows** | `WindowsComBackend` | Normalizes `COM1..COM256` to `\\.\COMx`, opens exclusively (`dwShareMode = 0`) with `FILE_FLAG_OVERLAPPED`, configures `DCB` (5/6/7/8 data bits, parity, stop bits, RTS/CTS or XON/XOFF, standard & arbitrary baud rates), and resolves USB `vid`/`pid`/serial metadata |
 | **Linux** | `UnixTermiosBackend` | Opens `O_RDWR \| O_NOCTTY \| O_NONBLOCK \| O_CLOEXEC` with `TIOCEXCL` lock, `cfmakeraw` 8-bit clean transparency, `termios2` `BOTHER` custom baud rates (e.g. `250000`, `921600`, `1500000`), `poll` + `WakePipe`, and `/sys/class/tty` + `inotify` discovery |
 | **macOS** | `UnixTermiosBackend` | Enumerates `/dev/cu.*` callout nodes (avoiding `/dev/tty.*` carrier-detect stalls), applies `IOSSIOSPEED` custom baud rates, and monitors hotplug arrivals |
-| **Android / Linux FD** | `AndroidUsbSerialBackend` | Drives `usb_chips::{CdcAcm, Ftdi, Cp210x, Ch340}` in userspace over a granted `android_fd` — including automatic stripping of FTDI's 2-byte per-packet modem status header |
+| **Android / Linux FD** | `AndroidUsbSerialBackend` | Drives `usb_chips::{CdcAcm, Ftdi, Cp210x, Ch340}` in userspace over a selected Android attachment or a granted `android_fd` — including automatic stripping of FTDI's 2-byte per-packet modem status header |
 | **All Targets** | `MockSerialBackend` | Deterministic in-memory full-duplex UART pair and modem-line simulator |
 
 ---
@@ -129,6 +129,40 @@ fn talk_to_uart() -> allblue_core::Result<()> {
 
 ### Rootless Android OTG USB-Serial (`CDC-ACM` / `FTDI` / `CP210x` / `CH340`)
 
+Register the shared Android USB host before serial discovery. In an activity,
+initialize `ALLBlueAndroidHost` with the application context and load the native
+library through the application class loader. An app embedding its own JNI
+library can call `android_usb_serial::register_host(&env)` during JNI_OnLoad.
+
+The serial picker lists candidate CDC ACM data interfaces and recognized
+FTDI, CP210x and CH340 interfaces before permission. Each returned serial path
+belongs to one attachment, interface and alternate setting. Keep the whole
+path from `device.to_endpoint()`. Re-enumerate after unplug or process restart.
+Opening validates the bulk input/output endpoints on the selected interface.
+Plain tty and PTY paths continue to use termios.
+
+A Rust Android transport consumer preparing a selected port from its Connect
+action can call the shared USB grant adapter on a worker thread:
+
+```rust
+#[cfg(target_os = "android")]
+fn connect_selected(path: &str) -> allblue_core::Result<allblue_core::Channel> {
+    use allblue_core::{Error, ErrorCode};
+    use allblue_serial::{backend::{android_usb_serial, AndroidUsbSerialBackend},
+        devices, SerialChannelDriver, SerialDeviceExt};
+    use std::time::Duration;
+
+    let selected = devices(None)?.into_iter().find(|row| row.id == path)
+        .ok_or_else(|| Error::new(ErrorCode::NotFound, "Selected adapter is absent"))?;
+    let endpoint = selected.to_endpoint()?;
+    android_usb_serial::access(&endpoint, true, Duration::from_secs(30))?;
+    SerialChannelDriver::open(&AndroidUsbSerialBackend, endpoint)
+}
+```
+
+With a prepared attachment, a passive check uses `interactive = false` and an
+ordinary open rechecks the grant. For an existing caller-supplied USB Host FD:
+
 ```rust
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn open_android_usb_serial(
@@ -153,3 +187,14 @@ fn open_android_usb_serial(
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+On a Unix termios port, write reports count the bytes accepted by the operating
+system. A full-payload submission callback runs once after the final write
+system call accepts its bytes. Cancellation interrupts a pending readiness wait
+and preserves the accepted prefix. A new write on the same live port can
+proceed. A serial port supplies no acknowledgement from a remote application.
+
+The default inbound ring retains the latest bytes. An explicit blocking ring
+keeps bounded recent history while the watcher is the only consumer. Once a
+pull reader starts, it participates in backpressure. Clearing the read buffer
+leaves watcher queues intact.

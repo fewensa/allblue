@@ -149,6 +149,27 @@ func printOverBle(payload: Data) async throws {
 }
 ```
 
+### BLE adapter, profile and GATT reads
+
+```swift
+let state = try await ALLBlueBle.adapterState()
+for try await state in ALLBlueBle.watchAdapterState() {
+    showAdapter(state)
+    break
+}
+
+let channel = try await ALLBlue.open(.ble(deviceId: deviceId, preferredMtu: 247))
+defer { channel.close() }
+if let ble = channel as? ALLBlueBleChannel {
+    let selected = try await ble.profileInfo()
+    let limits = try await ble.mtu()
+    let status = try await ble.readCharacteristic("ff04", serviceUuid: "ff00")
+    print(selected.writeUuid, limits.effectivePayload, status)
+}
+```
+
+Discovery exposes the advertised local name, observed address, signed TX power, ordered manufacturer records and service data on `BleDetail`. Observe payload limit changes with `ble.watchMtu()`. BLE endpoints accept ordered `profileCandidates`, `interChunkDelay` and `writeStallTimeout` in seconds, and opt-in `ivtFallbackOnCreditTimeout`.
+
 ### Custom BLE Flow Control, Apple MFi, macOS USB, and Serial
 
 ```swift

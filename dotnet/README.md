@@ -241,6 +241,32 @@ var result = await pending;
 ShowWriteResult(result);
 ```
 
+Open a caller-managed connection by supplying an `ICustomDriver`.
+`Attach` receives a fresh sink for this attachment. A stream driver pushes
+ordered chunks. A datagram driver sets `Framing` to `DriverFraming.Datagram`
+and pushes one complete packet per call. Feed `PushFlowControl` for credit
+frames and `Disconnect` for a witnessed terminal event.
+
+```csharp
+await using var channel = await ALLBlue.OpenAsync(new CustomEndpoint(driver), ct);
+var result = channel.WriteReport(command, onSubmitted: ShowSubmitted);
+```
+
+Borrowed ownership detaches and leaves the external connection open. Pass
+`DriverOwnership.Transferred` to close it once. Ownership starts immediately
+before `Attach`, and partial attachment runs the same cleanup. The driver
+should stop its callbacks in `Detach`. Saved sinks ignore late events.
+
+Implement `ICustomGattDriver` when the external session can read GATT values,
+supply its selected profile, and report MTU limits. The ordinary open result
+then exposes `channel.Ble`. Set `ObservesMtu` only if the driver can observe
+changes. [Vendor driver example](tests/ALLBlue.Tests/CustomEndpointTests.cs)
+
+A PSDK adapter can wait for its per-write last-packet `sendDone` before
+returning that packet's result. Signal `CustomWriteContext.Submitted()` at
+observed submission. Confirmation describes the level the transport can
+establish. Device application completion requires a protocol response.
+
 A reported write preserves progress on cancellation and operational failure. Call
 `CancelWrites()` from another thread to cancel writes underway on the channel.
 The callback runs inside the write when the backend observes full submission.

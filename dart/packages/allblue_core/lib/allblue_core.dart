@@ -1,6 +1,7 @@
 /// Core Dart and Flutter runtime, models, and channel interfaces for ALLBlue.
 library;
 
+export 'src/access.dart';
 export 'src/allblue_api.dart';
 export 'src/ble_channel.dart';
 export 'src/channel.dart';
@@ -24,5 +25,6 @@ export 'src/platform/net_stub.dart'
 export 'src/runtime.dart';
 export 'src/transport.dart';
 export 'src/write_mode.dart';
+export 'src/web_discovery_state.dart';
 export 'src/platform/usb_hotplug_stub.dart'
     if (dart.library.ffi) 'src/native/usb_hotplug.dart' show watchUsbHotplug;

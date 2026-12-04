@@ -318,3 +318,7 @@ test "MFi capability comes from the native host" {
         try t.expectError(error.Unsupported, sdk.ALLBlueClassic.watchAccessories());
     }
 }
+
+test {
+    _ = @import("custom.zig");
+}
