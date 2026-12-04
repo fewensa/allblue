@@ -5,6 +5,19 @@
 
 namespace allblue {
 enum class ConnectionState { Connecting, Connected, Disconnecting, Disconnected };
+enum class DisconnectKind {
+    LocalClose = ALLBLUE_DISCONNECT_LOCAL_CLOSE,
+    DeviceRemoved = ALLBLUE_DISCONNECT_DEVICE_REMOVED,
+    BluetoothLinkLost = ALLBLUE_DISCONNECT_BLUETOOTH_LINK_LOST,
+    NetworkLost = ALLBLUE_DISCONNECT_NETWORK_LOST,
+    PeerClosed = ALLBLUE_DISCONNECT_PEER_CLOSED,
+    TransportError = ALLBLUE_DISCONNECT_TRANSPORT_ERROR,
+    Unknown = ALLBLUE_DISCONNECT_UNKNOWN,
+};
+struct DisconnectReason {
+    DisconnectKind kind;
+    std::optional<Error> diagnostic;
+};
 using WatchSubscription = detail::Subscription<struct ChannelWatchTag>;
 using DataCallback = std::function<void(const uint8_t*, size_t)>;
 using PacketDetailCallback = std::function<void(const allblue_packet_detail_t&)>;

@@ -69,7 +69,16 @@ fn usb() -> Result<&'static dyn allblue_usb::UsbTransportBackend> {
     {
         Ok(&allblue_usb::backend::NativeUsbBackend)
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    #[cfg(target_os = "android")]
+    {
+        Ok(&allblue_usb::backend::android_host::AndroidUsbBackend)
+    }
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android"
+    )))]
     {
         Err(unsupported())
     }

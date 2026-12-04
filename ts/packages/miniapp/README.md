@@ -172,3 +172,41 @@ Use `watch().getReader()` for BLE byte monitoring. Network channels also expose 
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+Use the discovery watcher to drive a search indicator. It delivers the current
+Boolean immediately. Namespaces using the same host object share the BLE scan.
+A device snapshot does not start a search.
+
+```ts
+const sdk = createMiniAppALLBlue({ api });
+const page = new AbortController();
+const state = sdk.watchDiscoveryState("ble", { signal: page.signal });
+const results = sdk.discover({ transport: "ble", signal: page.signal });
+onPageClosed(() => page.abort());
+await Promise.all([
+  (async () => { for await (const active of state) showSearching(active); })(),
+  (async () => { for await (const device of results) addDevice(device); })(),
+]);
+```
+
+### BLE characteristic reads and packet limits
+
+```ts
+const channel = await ALLBlue.open({
+  transport: "ble", deviceId, profile: "ivt-ff00", writeMode: "ivt-ff03",
+  preferredMtu: 247, writeStallTimeoutMs: 3000,
+});
+try {
+  const value = await channel.readCharacteristic("2a19", { serviceUuid: "180f", timeoutMs: 2000 });
+  console.log(value, await channel.mtu());
+  await channel.write(payload);
+} finally {
+  await channel.close();
+}
+```
+
+A read matches the host device, service and characteristic. A service can be omitted for a unique characteristic. A subscribed characteristic cannot distinguish a read response from a notification. After a read times out, that target stays busy until its outstanding reply arrives or the connection closes.
+
+On Android, the host MTU response or change event supplies the ATT MTU. The snapshot reports ATT MTU, its write payload limit, the IVT peer announcement, and the sender's effective chunk size separately. A host without observable MTU changes raises `UnsupportedError` on `watchMtu()`. Cancel the reader when finished.
+
+A positive stall timeout bounds each wait for a new credit. With `ivtFallbackOnCreditTimeout: true`, credit starvation switches the remaining bytes of that write to chunked mode. A host submission failure ends the write. Host submission success does not measure peripheral delivery.

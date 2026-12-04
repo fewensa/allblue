@@ -8,6 +8,8 @@ import '../channel.dart';
 import '../connection_state.dart';
 import '../exception.dart';
 import '../write_mode.dart';
+import '../net_info.dart';
+import 'net_info.dart';
 import 'bindings.dart';
 import 'custom_flow_bridge.dart';
 import 'library_loader.dart';
@@ -33,7 +35,7 @@ final class CustomChannelHooks {
 
 /// Native `dart:ffi` implementation of the 11-member [ALLBlueChannel] contract.
 final class FfiALLBlueChannel
-    implements ALLBluePacketChannel, BleCharacteristicChannel, Finalizable {
+    implements ALLBluePacketChannel, BleCharacteristicChannel, NetInfoChannel, Finalizable {
   FfiALLBlueChannel._({
     required Pointer<AllblueChannel> channel,
     required this.tcp,
@@ -45,6 +47,7 @@ final class FfiALLBlueChannel
     if (customHooks == null) {
       _finalizer.attach(this, channel.cast<Void>(), detach: this);
     }
+    netInfo = tcp ? readNetInfo(channel) : null;
   }
 
   /// Wraps a newly opened native `allblue_channel_t*` handle.
@@ -65,6 +68,9 @@ final class FfiALLBlueChannel
       customHooks: customHooks,
     );
   }
+
+  @override
+  late final NetInfo? netInfo;
 
   static final NativeFinalizer _finalizer = NativeFinalizer(
     AllblueNativeLibrary.instance.bindings.channelFreeNative,

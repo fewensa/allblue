@@ -1,5 +1,6 @@
 import { UnsupportedError, type ALLBlueDevice, type DeviceDetail, type DeviceOptions } from "@allbluex/core";
 import { adapter, call, type MiniAppBleApi, type MiniAppConfig, type RawDevice } from "./host.js";
+import { activity, requireDiscovery } from "./discovery-state.js";
 import { readable } from "./streams.js";
 import { bounded } from "./wait.js";
 
@@ -55,12 +56,10 @@ type Subscriber = { found(rows: RawDevice[]): void; end(error?: unknown): void }
 class Scan {
   readonly subscribers = new Set<Subscriber>();
   private queue = Promise.resolve();
-  private active = false;
-  private listening = false;
+  private finish: (() => void) | undefined;
+  private stopPending = false;
+  private detach = () => {};
   constructor(private api: MiniAppBleApi) {}
-  private receive = (event: { devices: RawDevice[] }) => {
-    for (const sub of this.subscribers) sub.found(event.devices);
-  };
   private schedule(op: () => Promise<void>) {
     const next = this.queue.then(op);
     this.queue = next.catch(() => {});
@@ -69,18 +68,38 @@ class Scan {
   add(sub: Subscriber) {
     this.subscribers.add(sub);
     return this.schedule(async () => {
-      if (!this.subscribers.has(sub) || this.active) return;
-      await adapter(this.api);
-      if (!this.subscribers.has(sub)) return;
-      if (!this.api.onBluetoothDeviceFound) throw new UnsupportedError("Discovery events unavailable");
-      if (!this.listening) {
-        this.api.onBluetoothDeviceFound(this.receive);
-        this.listening = true;
+      if (!this.subscribers.has(sub) || this.finish) return;
+      try {
+        requireDiscovery(this.api, "ble");
+        if (this.stopPending) await this.stop();
+        await adapter(this.api);
+        if (!this.subscribers.has(sub)) return;
+        // A host can retain callbacks after stop. Each generation owns its listener.
+        let live = true;
+        const receive = (event: { devices: RawDevice[] }) => {
+          if (live) for (const subscriber of this.subscribers) subscriber.found(event.devices);
+        };
+        const stopped = (event: { discovering?: boolean }) => {
+          if (!live || event.discovering !== false) return;
+          this.detach();
+          this.finish?.();
+          this.finish = undefined;
+          for (const subscriber of this.subscribers) subscriber.end();
+        };
+        this.detach = () => {
+          if (!live) return;
+          live = false;
+          this.api.offBluetoothDeviceFound?.(receive);
+          this.api.offBluetoothAdapterStateChange?.(stopped);
+        };
+        this.api.onBluetoothDeviceFound!(receive);
+        this.api.onBluetoothAdapterStateChange?.(stopped);
+        await call(this.api, "startBluetoothDevicesDiscovery", { allowDuplicatesKey: false, interval: 0, services: [] });
+        if (live) this.finish = activity(this.api).begin("ble");
+      } catch (error) {
+        this.detach();
+        for (const subscriber of this.subscribers) subscriber.end(error);
       }
-      this.active = true;
-      await call(this.api, "startBluetoothDevicesDiscovery", { allowDuplicatesKey: false, interval: 0, services: [] });
-    }).catch(error => {
-      for (const subscriber of this.subscribers) subscriber.end(error);
     });
   }
   remove(sub: Subscriber) {
@@ -88,18 +107,21 @@ class Scan {
     return this.schedule(async () => { if (!this.subscribers.size) await this.stop(); });
   }
   beforeConnect() {
-    const stopping = this.schedule(() => this.stop(true));
+    const stopping = this.schedule(() => this.stop());
     for (const sub of this.subscribers) sub.end();
     return stopping;
   }
-  private async stop(force = false) {
-    if (this.listening && this.api.offBluetoothDeviceFound) {
-      this.api.offBluetoothDeviceFound(this.receive);
-      this.listening = false;
+  private async stop() {
+    this.detach();
+    if (!this.finish && !this.stopPending) return;
+    this.stopPending = true;
+    try {
+      await call(this.api, "stopBluetoothDevicesDiscovery", {});
+      this.stopPending = false;
+    } finally {
+      this.finish?.();
+      this.finish = undefined;
     }
-    if (!this.active && !force) return;
-    this.active = false;
-    await call(this.api, "stopBluetoothDevicesDiscovery", {}).catch(() => {});
   }
 }
 const scans = new WeakMap<MiniAppBleApi, Scan>();
@@ -113,7 +135,9 @@ export function discover(api: MiniAppBleApi, config: MiniAppConfig, options?: De
   let cancel: () => void | Promise<void> = () => {};
   return readable<ALLBlueDevice>(sink => {
     const signal = options?.signal;
-    if (signal?.aborted || !ble(options)) return sink.close();
+    if (signal?.aborted) return sink.close();
+    try { requireDiscovery(api, options?.transport === "all" ? "ble" : options?.transport ?? "ble"); }
+    catch (error) { sink.error(error); return; }
     const sub: Subscriber = {
       found(rows) {
         try {
@@ -125,7 +149,7 @@ export function discover(api: MiniAppBleApi, config: MiniAppConfig, options?: De
         } catch (error) { sub.end(error); }
       },
       end(error) {
-        void cancel();
+        void Promise.resolve(cancel()).catch(() => {});
         if (error !== undefined) sink.error(error);
         else sink.close();
       },

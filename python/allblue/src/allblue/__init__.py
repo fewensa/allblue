@@ -1,5 +1,6 @@
 from .net_types import (
     NetProtocol,
+    NetInfo,
     NetworkBinding,
     TcpKeepalive,
     TcpEndpoint,
@@ -105,6 +106,7 @@ from .watcher import (
 
 __all__ = [
     "NetProtocol",
+    "NetInfo",
     "NetworkBinding",
     "TcpKeepalive",
     "TcpEndpoint",

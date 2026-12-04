@@ -77,36 +77,22 @@ configureWasm(new URL("@allbluex/web/allblue_wasm.wasm", import.meta.url));
 
 Browsers enforce **transient user activation** when opening a permission chooser (`bluetooth.requestDevice`, `usb.requestDevice`, `serial.requestPort`):
 
-1. **First-time authorization (`ALLBlue.open` inside a user gesture)**: `ALLBlue.open(endpoint)` checks previously granted devices first (`getDevices()` / `getPorts()`). If no granted device matches, it automatically invokes the browser chooser — so initial `ALLBlue.open()` calls **must run inside a `click` / `pointerup` / `keydown` handler**.
-2. **Silent reconnect & inspection (`ALLBlue.devices` & `ALLBlue.discover`)**: `ALLBlue.devices()` queries already-granted browser devices without opening any UI prompt. `ALLBlue.discover()` yields granted devices immediately and streams live WebUSB / Web Serial `"connect"` hotplug events.
+Call `requestAccess(AccessRequest.select(template))` directly from the click handler so the chooser starts while the browser still grants user activation. A successful result carries the selected USB device, Bluetooth device, or serial port. Preserve the resolved endpoint for a silent reconnect. Anonymous USB device IDs and Web Serial paths belong to the current page lifetime.
 
 ```ts
-import { ALLBlue, NotFoundError, PermissionError } from "@allbluex/web";
+import { ALLBlue, AccessRequest } from "@allbluex/web";
 
-// Safe on page load (no user gesture required): inspect previously authorized devices
-const grantedUsb = await ALLBlue.devices({ transport: "usb" });
-
-// Initial chooser flow: wire directly to a DOM user gesture
 document.querySelector("#pair-usb")?.addEventListener("click", async () => {
-  try {
-    await using ch = await ALLBlue.open({
-      transport: "usb",
-      vid: 0x0fe6,
-      pid: 0x811e,
-    });
-    await ch.clearReadBuffer();
-    await ch.write(Uint8Array.of(0x10, 0x04, 0x01));
-    const reply = await ch.readExact(1, { timeoutMs: 2_000 });
-    console.log("USB status:", reply[0]);
-  } catch (err) {
-    if (err instanceof NotFoundError) {
-      console.info("User dismissed the WebUSB device chooser");
-    } else if (err instanceof PermissionError) {
-      console.error("Browser blocked WebUSB access:", err.message);
-    }
-  }
+  const access = await ALLBlue.requestAccess(AccessRequest.select({
+    transport: "usb", vid: 0x0fe6, pid: 0x811e,
+  }));
+  if (access.status !== "ready") return;
+  await using channel = await ALLBlue.open(access.endpoint, { interactive: false });
+  await channel.write(Uint8Array.of(0x10, 0x04, 0x01));
 });
 ```
+
+`devices()`, `accessStatus(request)`, and default opens are passive. An ambiguous model needs selection. An exact endpoint that disappears cannot reconnect to a different unit. First-time selection needs HTTPS (or localhost), a browser implementing the transport, and an embedding permissions policy that allows it. A chooser dismissal returns `cancelled`; a policy or activation refusal returns `denied` when the browser reports a security error.
 
 ---
 
@@ -126,7 +112,7 @@ document.querySelector("#print-ble")?.addEventListener("click", async () => {
     transport: "ble",
     profile: "ivt-ff00",
     writeMode: "ivt-ff03",
-  });
+  }, { interactive: true });
 
   // Track A wire-tap runs concurrently without stealing bytes from readExact()
   const reader = ch.watch().getReader();
@@ -153,7 +139,7 @@ document.querySelector("#open-serial")?.addEventListener("click", async () => {
     parity: "none",
     stopBits: 1,
     flowControl: "rts-cts", // Maps to Web Serial { flowControl: "hardware" }
-  });
+  }, { interactive: true });
 
   await port.write(new TextEncoder().encode("AT+VER?\r\n"));
   const line = await port.read(128, { timeoutMs: 1_500 });
@@ -182,3 +168,23 @@ Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LI
 Use `await ALLBlue.ble.adapterState()` and `ALLBlue.ble.watchAdapterState()` to observe explicit permission denial. Cancel the reader when finished. Web Bluetooth exposes adapter availability independently of power, so power is `unknown` when the API is present. A missing Bluetooth API reports `unsupported`. [Web Bluetooth specification](https://webbluetoothcg.github.io/web-bluetooth/#privacy)
 
 `ALLBlue.devices({ transport: "ble" })` lists granted devices by opaque ID and display name. During discovery, browsers that support advertisement watching can also supply `detail.localName`, `serviceData`, `manufacturerData` and `txPowerDbm`. The browser's manufacturer map contains at most one entry per company ID. Physical addresses are unavailable. Open the selected device with `ALLBlue.open(device.toEndpoint())`.
+
+### Bounded open retry
+
+```ts
+const channel = await ALLBlue.open(endpoint, {
+  interactive: true,
+  retry: { maxAttempts: 2, delayMs: 300, timeoutMs: 8000 },
+});
+try {
+  await channel.write(bytes);
+} finally {
+  await channel.close();
+}
+```
+
+The timeout includes device selection. All attempts reuse the selected object.
+Web retries an explicit busy or timeout error from native acquisition. Ambiguous
+network errors can indicate a detached device and end the operation. Without a
+retry policy the SDK makes one attempt. A cancelled acquisition keeps the target
+reserved until the browser finishes and the SDK releases any late handle.

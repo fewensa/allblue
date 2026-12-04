@@ -25,7 +25,7 @@ export interface Characteristic {
 type Device = { deviceId: string };
 export type Address = Device & { serviceId: string; characteristicId: string };
 export type ValueEvent = Address & { value: ArrayBuffer };
-export type AdapterAvailability = { available?: boolean };
+export type AdapterAvailability = { available?: boolean; discovering?: boolean };
 type Results = {
   getBluetoothAdapterState: AdapterAvailability;
   getConnectedBluetoothDevices: { devices: RawDevice[] };

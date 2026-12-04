@@ -9,6 +9,8 @@ use std::ptr;
 
 pub(super) struct Metadata {
     name: Option<CString>,
+    address: Option<CString>,
+    records: Vec<(u16, Vec<u8>)>,
     power: Option<i16>,
     services: Vec<(String, Vec<u8>)>,
 }
@@ -16,13 +18,22 @@ pub(super) struct Metadata {
 impl Metadata {
     pub(super) fn new(
         name: Option<String>,
+        address: Option<String>,
+        records: Vec<(u16, Vec<u8>)>,
         power: Option<i16>,
         services: Vec<(String, Vec<u8>)>,
     ) -> Result<Option<Box<Self>>> {
-        if name.is_none() && power.is_none() && services.is_empty() {
+        if name.is_none()
+            && power.is_none()
+            && services.is_empty()
+            && address.is_none()
+            && records.is_empty()
+        {
             return Ok(None);
         }
         Ok(Some(Box::new(Self {
+            address: address.map(string).transpose()?,
+            records,
             name: name.map(string).transpose()?,
             power,
             services,
@@ -54,18 +65,7 @@ pub unsafe extern "C" fn allblue_device_ble_metadata(
         // SAFETY: device remains live and the output is distinct writable storage.
         unsafe {
             let m = metadata(device)?;
-            let power = m.and_then(|m| m.power);
-            output(
-                out,
-                allblue_ble_metadata_t {
-                    local_name: m
-                        .and_then(|m| m.name.as_ref())
-                        .map_or(ptr::null(), |s| s.as_ptr()),
-                    has_tx_power_level: power.is_some().into(),
-                    tx_power_level: power.unwrap_or_default(),
-                    service_data_count: m.map_or(0, |m| m.services.len()),
-                },
-            )
+            output(out, fields(m))
         }
     })
 }
@@ -90,6 +90,67 @@ pub unsafe extern "C" fn allblue_device_ble_service_data(
                     uuid_len: id.len(),
                     data: bytes.as_ptr(),
                     data_len: bytes.len(),
+                },
+            )
+        }
+    })
+}
+
+fn fields(m: Option<&Metadata>) -> allblue_ble_metadata_t {
+    let power = m.and_then(|m| m.power);
+    allblue_ble_metadata_t {
+        local_name: m
+            .and_then(|m| m.name.as_ref())
+            .map_or(ptr::null(), |s| s.as_ptr()),
+        has_tx_power_level: power.is_some().into(),
+        tx_power_level: power.unwrap_or_default(),
+        service_data_count: m.map_or(0, |m| m.services.len()),
+    }
+}
+
+/// Query a library-owned BLE device. Returned fields borrow its discovery record.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_device_ble_advertisement(
+    device: *const allblue_device_t,
+    out: *mut allblue_ble_advertisement_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller provides a live library record and distinct writable output.
+        unsafe {
+            let m = metadata(device)?;
+            output(
+                out,
+                allblue_ble_advertisement_t {
+                    metadata: fields(m),
+                    address: m
+                        .and_then(|m| m.address.as_ref())
+                        .map_or(ptr::null(), |s| s.as_ptr()),
+                    manufacturer_record_count: m.map_or(0, |m| m.records.len()),
+                },
+            )
+        }
+    })
+}
+
+/// Borrow one manufacturer frame in advertisement order, including repeated company IDs.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_device_ble_manufacturer_record(
+    device: *const allblue_device_t,
+    index: usize,
+    out: *mut allblue_ble_manufacturer_record_t,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: caller provides a live library record and distinct writable output.
+        unsafe {
+            let (company_id, data) = metadata(device)?
+                .and_then(|m| m.records.get(index))
+                .ok_or_else(|| invalid("Manufacturer record index"))?;
+            output(
+                out,
+                allblue_ble_manufacturer_record_t {
+                    company_id: *company_id,
+                    data: data.as_ptr(),
+                    data_len: data.len(),
                 },
             )
         }

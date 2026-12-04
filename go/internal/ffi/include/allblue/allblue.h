@@ -51,6 +51,18 @@ typedef enum allblue_conn_state_t {
     ALLBLUE_STATE_DISCONNECTED  = 3,
 } allblue_conn_state_t;
 
+/* Zero until disconnected. The first terminal cause is retained through close. */
+typedef enum allblue_disconnect_kind_t {
+    ALLBLUE_DISCONNECT_NONE = 0,
+    ALLBLUE_DISCONNECT_LOCAL_CLOSE = 1,
+    ALLBLUE_DISCONNECT_DEVICE_REMOVED = 2,
+    ALLBLUE_DISCONNECT_BLUETOOTH_LINK_LOST = 3,
+    ALLBLUE_DISCONNECT_NETWORK_LOST = 4,
+    ALLBLUE_DISCONNECT_PEER_CLOSED = 5,
+    ALLBLUE_DISCONNECT_TRANSPORT_ERROR = 6,
+    ALLBLUE_DISCONNECT_UNKNOWN = 7,
+} allblue_disconnect_kind_t;
+
 /* Unified Pluggable Write & Flow-Control Modes (1-to-1 with WriteMode; 4..999 reserved for future built-ins) */
 typedef enum allblue_write_mode_t {
     ALLBLUE_WRITE_DEFAULT       = 0,    /* Uses channel's configured write_mode */
@@ -167,6 +179,18 @@ typedef struct allblue_ble_service_data_t {
   const uint8_t *data;
   size_t data_len;
 } allblue_ble_service_data_t;
+
+typedef struct allblue_ble_advertisement_t {
+  struct allblue_ble_metadata_t metadata;
+  const char *address;
+  size_t manufacturer_record_count;
+} allblue_ble_advertisement_t;
+
+typedef struct allblue_ble_manufacturer_record_t {
+  uint16_t company_id;
+  const uint8_t *data;
+  size_t data_len;
+} allblue_ble_manufacturer_record_t;
 
 typedef uint8_t (*allblue_device_filter_fn)(const struct allblue_device_t*, void*);
 
@@ -439,6 +463,12 @@ allblue_status_t allblue_channel_clear_read_buffer(allblue_channel_t *ch);
 
 int32_t allblue_channel_state(const allblue_channel_t *ch);
 
+// Read the stable kind; use allblue_channel_disconnect_diagnostic for optional diagnostics.
+allblue_status_t allblue_channel_disconnect_reason(const allblue_channel_t *ch, int32_t *out_kind);
+
+// Returns the optional backend diagnostic, recording its message for this thread.
+allblue_status_t allblue_channel_disconnect_diagnostic(const allblue_channel_t *ch);
+
 size_t allblue_channel_max_packet_size(const allblue_channel_t *ch);
 
 allblue_status_t allblue_channel_close(allblue_channel_t *ch);
@@ -463,6 +493,9 @@ void allblue_custom_sink_push_flow_control(const allblue_custom_sink_t *p, const
 
 void allblue_custom_sink_notify_write_ready(const allblue_custom_sink_t *p);
 
+// Report the observed terminal event. Further reports and local close preserve the first cause.
+allblue_status_t allblue_custom_sink_disconnect(const allblue_custom_sink_t *p, int32_t kind);
+
 void allblue_custom_sink_notify_state(const allblue_custom_sink_t *p, int32_t state);
 
 void allblue_custom_sink_free(allblue_custom_sink_t *p);
@@ -475,6 +508,12 @@ allblue_status_t allblue_device_ble_metadata(const struct allblue_device_t *devi
 
 // Read one service-data record. UUID is UTF-8 of uuid_len bytes. All pointers borrow device.
 allblue_status_t allblue_device_ble_service_data(const struct allblue_device_t *device, size_t index, struct allblue_ble_service_data_t *out);
+
+// Query a library-owned BLE device. Returned fields borrow its discovery record.
+allblue_status_t allblue_device_ble_advertisement(const struct allblue_device_t *device, struct allblue_ble_advertisement_t *out);
+
+// Borrow one manufacturer frame in advertisement order, including repeated company IDs.
+allblue_status_t allblue_device_ble_manufacturer_record(const struct allblue_device_t *device, size_t index, struct allblue_ble_manufacturer_record_t *out);
 
 allblue_status_t allblue_devices(int32_t transport, allblue_device_filter_fn filter, void *user_data, struct allblue_device_t **out_devices, size_t *out_count);
 

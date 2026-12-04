@@ -94,7 +94,7 @@ When `interface_number`, `in_endpoint` (`0x81..=0x8F`), or `out_endpoint` (`0x01
 | **Windows** | `UsbPrint` -> `WinUsb` -> `Libusb` | Inbox `usbprint.sys` | Native `WinUSB` (`nusb`) | `rusb` *(feature `libusb`)* | — |
 | **Linux** | Direct `usbfs` (`nusb`) | — | Direct `usbfs` (`nusb`) | `rusb` *(feature `libusb`)* | `usbfs` raw FD |
 | **macOS** | `IOKit` (`nusb`) | — | `IOKit` (`nusb`) | `rusb` *(feature `libusb`)* | — |
-| **Android** | — | — | — | — | `UsbDeviceConnection.getFileDescriptor()` |
+| **Android** | Registered Android USB Host | — | — | — | `UsbDeviceConnection.getFileDescriptor()` |
 
 ---
 
@@ -138,7 +138,22 @@ fn open_explicit_interface() -> Result<allblue_core::Channel> {
 }
 ```
 
-### Android USB Host (`UsbManager`) File-Descriptor Handoff
+### Android USB Host (`UsbManager`)
+
+Initialize `ALLBlueAndroidHost.initialize(context)` with the application or activity
+and load `liballblue.so` from the application class loader (`System.loadLibrary("allblue")`).
+The JVM and Flutter platform adapters do this during initialization. A native Android
+app can package the Java host classes from `platforms/android` directly. A Rust
+app embedding the USB crate in its own JNI library calls
+`allblue_usb::backend::android_host::register(&env)` from its library's JNI_OnLoad.
+
+Discovery lists attached devices before the Android grant. Keep the opaque ID returned
+by discovery for the selected attachment. Re-enumerate after detach. The grant belongs
+to that attachment, and the per-process ID can change after a restart. The Android host
+rechecks the grant, opens the selected device and releases its source connection after
+Rust duplicates its descriptor. An already authorized native consumer uses the ordinary
+`ALLBlue::open(selected.to_endpoint()?)` path. Applications that already supply a
+descriptor can continue to do so:
 
 ```rust
 use allblue_core::Result;
