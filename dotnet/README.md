@@ -32,6 +32,15 @@ HID report I/O uses the standalone companion.
 
 ---
 
+## Discovery activity
+
+```csharp
+await foreach (bool active in ALLBlue.WatchDiscoveryStateAsync(Transport.Net, cancellationToken))
+    ShowDiscovering(active);
+```
+
+The first value is the current state. Cancelling the token ends a pending read. Use `ALLBlue.IsDiscovering()` for an aggregate snapshot.
+
 ## Marine Codenames
 
 `ALLBlue` connects five transports behind typed `Endpoint` records in `AllBlue.Endpoints` and one `ALLBlueChannel`:

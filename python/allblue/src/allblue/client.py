@@ -7,6 +7,7 @@ from typing import Any, Callable
 from ._cdefs import ffi
 from ._loader import native
 from .channel import AsyncChannel, Channel, open_cancellable, _flow, _milliseconds
+from .discovery_state import is_discovering, watch_discovery_state
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
                         DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
 from .errors import check
@@ -42,6 +43,9 @@ def _discovered(item: Any, ctx: Any) -> None:
 
 
 class ALLBlue:
+    is_discovering = staticmethod(is_discovering)
+    watch_discovery_state = staticmethod(watch_discovery_state)
+
     @staticmethod
     def open(endpoint: Endpoint) -> Channel:
         if isinstance(endpoint, TcpEndpoint):
