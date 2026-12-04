@@ -10,6 +10,7 @@ import io.allblue.core.ALLBlueDevice;
 import io.allblue.core.ALLBlueException;
 import io.allblue.core.Transport;
 import io.allblue.core.WatchSubscription;
+import io.allblue.core.endpoint.CustomEndpoint;
 import io.allblue.core.endpoint.Endpoint;
 import java.util.List;
 import java.util.Objects;
@@ -103,6 +104,7 @@ public final class ALLBlueAndroid {
     /** Opens a unified {@link ALLBlueChannel} after validating Android host and permissions. */
     public static ALLBlueChannel open(Endpoint endpoint) {
         Objects.requireNonNull(endpoint, "endpoint must not be null");
+        if (endpoint instanceof CustomEndpoint) return io.allblue.java.ALLBlue.open(endpoint);
         requireInitialized();
         preflightOpen(endpoint.transport());
         return io.allblue.java.ALLBlue.open(endpoint);

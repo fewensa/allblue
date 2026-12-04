@@ -1,8 +1,8 @@
 import '../channel.dart';
 import '../device.dart';
 import '../endpoint.dart';
-import '../runtime.dart';
 import '../open_retry.dart';
+import '../runtime.dart';
 import '../transport.dart';
 import 'custom_flow_bridge.dart';
 import 'discovery_state.dart';

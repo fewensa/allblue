@@ -50,18 +50,24 @@ class _Subscription(Generic[T]):
                  predicate: Callable[[T], bool] | None = None) -> None:
         self._inbox = inbox
         self._predicate = predicate
-        self._release = finalize(self, self._stop, inbox, stop, pins)
+        self._release = finalize(self, self._stop, stop, pins)
 
     @staticmethod
-    def _stop(inbox: _Inbox[T], stop: Callable[[], None], pins: tuple[Any, ...]) -> None:
+    def _stop(stop: Callable[[], None], pins: tuple[Any, ...]) -> None:
         # The finalizer retains pins through the native callback drain.
+        stop()
+
+    def _complete(self) -> None:
         try:
-            stop()
+            self._release()
         finally:
-            inbox.finish()
+            self._inbox.complete()
 
     def close(self) -> None:
-        self._release()
+        try:
+            self._release()
+        finally:
+            self._inbox.finish()
 
     def __enter__(self: W) -> W:
         return self

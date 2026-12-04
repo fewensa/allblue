@@ -7,8 +7,8 @@ import '../endpoint.dart';
 import '../net.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
-import 'open_control.dart';
 import 'net_structs.dart';
+import 'open_control.dart';
 
 int u16(int value) => RangeError.checkValueInInterval(value, 0, 65535);
 int u32(int value) => RangeError.checkValueInInterval(value, 0, 0xffffffff);

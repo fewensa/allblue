@@ -38,8 +38,9 @@ Future<ALLBlueChannel> withNativeOpenControl(
   if (token?.isCancelled ?? false) {
     throw const ALLBlueCancelledException('Open cancelled');
   }
-  if (retry == null && token == null)
+  if (retry == null && token == null) {
     return open(NativeOpenRequest(0, interactive));
+  }
   final lib = AllblueNativeLibrary.instance;
   final dll = lib.library;
   if (!dll.providesSymbol('allblue_open_control_new')) {

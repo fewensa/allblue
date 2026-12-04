@@ -1,8 +1,8 @@
 import 'channel.dart';
 import 'device.dart';
 import 'endpoint.dart';
-import 'transport.dart';
 import 'open_retry.dart';
+import 'transport.dart';
 
 /// Predicate used to filter discovered [ALLBlueDevice] entries.
 typedef DeviceFilter = bool Function(ALLBlueDevice device);

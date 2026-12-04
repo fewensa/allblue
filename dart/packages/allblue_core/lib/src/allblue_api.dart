@@ -1,3 +1,4 @@
+import 'access.dart';
 import 'channel.dart';
 import 'device.dart';
 import 'endpoint.dart';
@@ -26,6 +27,14 @@ abstract final class ALLBlue {
     _runtimeOverride = runtime;
   }
 
+  /// Requests host access for a user-initiated operation.
+  static Future<AccessResult> requestAccess(AccessRequest request) =>
+      runtimeAccess(_runtime, request, interactive: true);
+
+  /// Reads host prerequisites without prompting.
+  static Future<AccessResult> accessStatus(AccessRequest request) =>
+      runtimeAccess(_runtime, request, interactive: false);
+
   /// Opens a bidirectional [ALLBlueChannel] to [endpoint].
   static Future<ALLBlueChannel> open(ALLBlueEndpoint endpoint, {
     bool interactive = false,
@@ -34,11 +43,17 @@ abstract final class ALLBlue {
   }) {
     final runtime = _runtime;
     if (runtime is OpenOptionsRuntime) {
-      return (runtime as OpenOptionsRuntime).openWithOptions(endpoint, interactive: interactive,
-          retry: retry, cancelToken: cancelToken);
+      return (runtime as OpenOptionsRuntime).openWithOptions(endpoint,
+          interactive: interactive, retry: retry, cancelToken: cancelToken);
     }
-    if (retry == null && cancelToken == null) return runtime.open(endpoint);
-    return HostOpenScope.run(retry, cancelToken, () => runtime.open(endpoint));
+    Future<ALLBlueChannel> open() async {
+      if (runtime is! ALLBlueAccessRuntime) return runtime.open(endpoint);
+      final prepared = await prepareOpenAccess(runtime, endpoint, interactive: interactive);
+      HostOpenScope.current?.check();
+      return runtime.open(prepared);
+    }
+    if (retry == null && cancelToken == null) return open();
+    return HostOpenScope.run(retry, cancelToken, open);
   }
 
   /// Returns an immediate snapshot of discovered devices across [transport].
@@ -77,6 +92,7 @@ abstract final class ALLBlue {
     int queueCapacity = 256,
     NetDiscoveryOptions? net,
     ClassicDiscoveryOptions? classic,
+    bool interactive = false,
   }) {
     if (classic != null) {
       final devices = network.discoverClassic(classic);
@@ -86,7 +102,12 @@ abstract final class ALLBlue {
       final devices = network.discoverNet(net);
       return filter == null ? devices : devices.where(filter);
     }
-    return _runtime.discover(
+    final runtime = _runtime;
+    if (runtime is InteractiveDiscoveryRuntime) {
+      return (runtime as InteractiveDiscoveryRuntime).discoverWithAccess(
+        transport: transport, interactive: interactive, filter: filter, queueCapacity: queueCapacity);
+    }
+    return runtime.discover(
       transport: transport,
       filter: filter,
       queueCapacity: queueCapacity,

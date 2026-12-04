@@ -10,7 +10,30 @@ impl ALLBlue {
         control: &OpenControl,
     ) -> Result<Channel> {
         control.remaining()?;
-        let (repeatable, attempt) = prepare(endpoint.into())?;
+        let endpoint = endpoint.into();
+        #[cfg(feature = "net")]
+        match endpoint {
+            Endpoint::Tcp(ep) if ep.wifi.is_some() => {
+                return crate::net::TcpChannelDriver::open_with_control(
+                    ep,
+                    Default::default(),
+                    false,
+                    control,
+                )
+                .map(Channel)
+            }
+            Endpoint::Udp(ep) if ep.wifi.is_some() => {
+                return crate::net::UdpChannelDriver::open_with_control(
+                    ep,
+                    Default::default(),
+                    false,
+                    control,
+                )
+                .map(Channel)
+            }
+            _ => {}
+        }
+        let (repeatable, attempt) = prepare(endpoint)?;
         control.run(repeatable, attempt)
     }
 
@@ -20,7 +43,22 @@ impl ALLBlue {
         control: OpenControl,
     ) -> crate::OpenFuture {
         // Retain descriptors while the caller still owns them, before scheduling.
-        let prepared = control.remaining().and_then(|_| prepare(endpoint.into()));
+        let endpoint = endpoint.into();
+        #[cfg(feature = "net")]
+        if matches!(&endpoint, Endpoint::Tcp(ep) if ep.wifi.is_some())
+            || matches!(&endpoint, Endpoint::Udp(ep) if ep.wifi.is_some())
+        {
+            let mut cancel = CancelOnDrop(Some(control.clone()));
+            return Box::pin(async move {
+                let result = crate::async_channel::open_task(move || {
+                    Self::open_prepared_with_control(endpoint, &control)
+                })
+                .await;
+                cancel.0.take();
+                result
+            });
+        }
+        let prepared = control.remaining().and_then(|_| prepare(endpoint));
         let mut cancel = CancelOnDrop(Some(control.clone()));
         Box::pin(async move {
             let result = crate::async_channel::open_task(move || {
@@ -84,13 +122,13 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
         Endpoint::Ble(ep) => Box::new(move |budget| {
             let mut ep = ep.clone();
             ep.connect_timeout = limit(ep.connect_timeout, budget);
-            ALLBlue::open(ep)
+            ALLBlue::open_endpoint(ep.into(), None)
         }),
         #[cfg(feature = "classic")]
         Endpoint::Classic(ep) => Box::new(move |budget| {
             let mut ep = ep.clone();
             ep.connect_timeout = limit(ep.connect_timeout, budget);
-            ALLBlue::open(ep)
+            ALLBlue::open_endpoint(ep.into(), None)
         }),
         #[cfg(feature = "usb")]
         Endpoint::Usb(mut ep) => {
@@ -99,7 +137,7 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
                 let _keep_alive = &owner;
                 let mut ep = ep.clone();
                 ep.open_timeout = limit(ep.open_timeout, budget);
-                ALLBlue::open(ep)
+                ALLBlue::open_endpoint(ep.into(), None)
             })
         }
         #[cfg(feature = "serial")]
@@ -107,17 +145,17 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
             let owner = retain_fd(&mut ep.android_fd)?;
             Box::new(move |_| {
                 let _keep_alive = &owner;
-                ALLBlue::open(ep.clone())
+                ALLBlue::open_endpoint(ep.clone().into(), None)
             })
         }
         #[cfg(feature = "net")]
         Endpoint::Tcp(ep) => Box::new(move |budget| {
             let mut ep = ep.clone();
             ep.connect_timeout = limit(ep.connect_timeout, budget);
-            ALLBlue::open(ep)
+            ALLBlue::open_endpoint(ep.into(), None)
         }),
         #[cfg(feature = "net")]
-        Endpoint::Udp(ep) => Box::new(move |_| ALLBlue::open(ep.clone())),
+        Endpoint::Udp(ep) => Box::new(move |_| ALLBlue::open_endpoint(ep.clone().into(), None)),
         Endpoint::Custom(factory) => {
             let mut factory = Some(factory);
             Box::new(move |_| {
@@ -127,7 +165,7 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
                         "Custom endpoint already consumed",
                     )
                 })?;
-                ALLBlue::open(Endpoint::Custom(factory))
+                ALLBlue::open_endpoint(Endpoint::Custom(factory), None)
             })
         }
     };

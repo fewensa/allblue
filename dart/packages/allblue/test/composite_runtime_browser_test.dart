@@ -103,6 +103,51 @@ void main() {
         emitsError(unsupported));
   });
 
+  test('BLE activity starts on advertisement acknowledgement and stops on last cancellation', () async {
+    final old = _descriptor(_navigator, 'bluetooth');
+    final bt = JSObject();
+    final device = JSObject();
+    final accepted = Completer<JSObject>();
+    int starts = 0, stops = 0;
+    device['id'] = 'authorized'.toJS;
+    device['addEventListener'] = ((JSString kind, JSFunction cb) {}).toJS;
+    device['removeEventListener'] = ((JSString kind, JSFunction cb) { stops++; }).toJS;
+    device['watchAdvertisements'] = ((JSObject options) { starts++; return accepted.future.toJS; }).toJS;
+    bt['getDevices'] = (() => Future.value([device].toJS).toJS).toJS;
+    _define(_navigator, 'bluetooth', {'configurable': true, 'value': bt}.jsify() as JSObject);
+    addTearDown(() {
+      if (old == null) {
+        _navigator.delete('bluetooth'.toJS);
+      } else {
+        _define(_navigator, 'bluetooth', old);
+      }
+      ALLBlueWeb.configure();
+    });
+    ALLBlueWeb.configure();
+    final state = StreamIterator(ALLBlue.watchDiscoveryState());
+    addTearDown(state.cancel);
+    expect(await state.moveNext(), isTrue);
+    expect(state.current, isFalse);
+    final found = Completer<void>();
+    final first = ALLBlue.discover(transport: Transport.ble).listen((_) => found.complete());
+    addTearDown(first.cancel);
+    await found.future;
+    expect(await ALLBlue.isDiscovering(Transport.ble), isFalse);
+    final second = ALLBlue.discover(transport: Transport.ble).listen((_) {});
+    addTearDown(second.cancel);
+    accepted.complete(JSObject());
+    expect(await state.moveNext(), isTrue);
+    expect(state.current, isTrue);
+    await first.cancel();
+    expect(starts, 1);
+    expect(stops, 0);
+    expect(await ALLBlue.isDiscovering(Transport.ble), isTrue);
+    await second.cancel();
+    expect(await state.moveNext(), isTrue);
+    expect(state.current, isFalse);
+    expect(stops, 1);
+  });
+
   test('WebUSB installs a single browser listener and removes it after last cancellation', () async {
     final previous = _descriptor(_navigator, 'usb');
     final usb = JSObject();

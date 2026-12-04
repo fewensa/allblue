@@ -26,6 +26,7 @@ using StateCallback = std::function<void(ConnectionState)>;
 
 namespace detail {
 struct ChannelHandle {
+    bool is_ble = false;
     allblue_channel_t* raw = nullptr;
     std::atomic_flag updating = ATOMIC_FLAG_INIT;
     std::unique_ptr<FlowBox> flow;

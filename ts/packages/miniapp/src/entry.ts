@@ -6,6 +6,7 @@ import { bleState } from "./ble-state.js";
 import { type MiniAppBleChannel, type MiniAppBleEndpoint } from "./channel.js";
 import { devices, discover } from "./discovery.js";
 import { host, type MiniAppConfig } from "./host.js";
+import { HotspotOpen } from "./hotspot-lease.js";
 import { openBle } from "./ble-open.js";
 import { retryableConnect } from "./connect-errors.js";
 import { MiniAppTcpDriver, MiniAppUdpDriver } from "./net-sockets.js";
@@ -23,10 +24,11 @@ function namespace(config: () => MiniAppConfig) {
     const settings = config();
     if (ep.transport !== "net") return openBle(settings, ep, options);
     const api = host(settings);
+    const hotspotOpen = ep.wifi && options?.retry ? new HotspotOpen() : undefined;
     function connect(target: TcpEndpoint | UdpEndpoint, signal?: AbortSignal, budget?: number) {
-      const scope = signal ? { signal } : {};
+      const scope = { ...(signal && { signal }), ...(options?.interactive && { interactive: true }), ...(hotspotOpen && { hotspotOpen }) };
       if (target.protocol === "tcp") {
-        return MiniAppTcpDriver.open(api, { ...target, connectTimeoutMs: Math.min(target.connectTimeoutMs ?? 5000, budget ?? Infinity) },
+        return MiniAppTcpDriver.open(api, { ...target, connectTimeoutMs: Math.min(target.connectTimeoutMs ?? (target.wifi ? 30000 : 5000), budget ?? Infinity) },
           { ...scope, ...(settings.platform && { platform: settings.platform }) });
       }
       if (target.protocol === "udp") return MiniAppUdpDriver.open(api, target, scope);
@@ -40,7 +42,7 @@ function namespace(config: () => MiniAppConfig) {
     return openWithRetry<TcpEndpoint | UdpEndpoint, MiniAppTcpDriver | MiniAppUdpDriver>(options, async () => {
       requireSocketAccess(api, ep);
       return ep;
-    }, connect, retryableConnect, clock?.now.bind(clock));
+    }, connect, retryableConnect, clock?.now.bind(clock)).finally(() => hotspotOpen?.close());
   }
   function find(options: NetDeviceOptions): ReadableStream<NetDevice>;
   function find(options?: CoreOptions): ReadableStream<CoreDevice>;

@@ -27,7 +27,7 @@ const executablePath = detectCachedChromium();
 
 export default defineConfig({
   testDir: ".",
-  testMatch: "*.spec.ts",
+  testMatch: process.env.ALLBLUE_DART_ACCESS ? "dart-access.playwright.ts" : "*.spec.ts",
   outputDir: "build/test-results",
   timeout: 30000,
   fullyParallel: false,
@@ -48,7 +48,7 @@ export default defineConfig({
   },
   webServer: {
     command: `VHIL_PORT=${port} node server.mjs`,
-    url: `http://127.0.0.1:${port}/`,
+    url: `http://127.0.0.1:${port}/${process.env.ALLBLUE_DART_ACCESS ? "dart-access.js" : ""}`,
     reuseExistingServer: process.env.ALLBLUE_PUBLISHED_TEST !== "1",
     timeout: 15000,
   },

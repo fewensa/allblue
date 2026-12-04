@@ -2,12 +2,14 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 //! Native byte-stream channels for Bluetooth, USB, and serial devices.
 
+mod access;
 #[cfg(feature = "async")]
 mod async_channel;
 #[cfg(feature = "ble")]
 pub mod ble;
 #[cfg(feature = "classic")]
 pub mod classic;
+pub use access::{AccessOperation, AccessRequest, AccessResult, AccessStatus, OpenOptions};
 mod client;
 mod discovery;
 mod discovery_state;

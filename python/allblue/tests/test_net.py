@@ -190,3 +190,92 @@ def test_async_discovery_state_and_cancellation():
                     await asyncio.wait_for(states.__anext__(), 4)
 
     asyncio.run(run())
+
+
+def test_terminal_reason_matches_state_and_survives_release():
+    for peer_closed in (True, False):
+        with peer(False) as (server, port):
+            with ab.open(endpoint(False, port)) as ch:
+                connection, _ = server.accept()
+                with connection, ch.watch_state() as states:
+                    assert ch.state == ab.ConnectionState.CONNECTED
+                    assert ch.disconnect_reason is None
+                    if peer_closed:
+                        connection.shutdown(socket.SHUT_WR)
+                    else:
+                        ch.close()
+                    events = list(states)
+                    assert events[-1] == ab.ConnectionState.DISCONNECTED
+                    assert events.count(ab.ConnectionState.DISCONNECTED) == 1
+                    kind = ab.DisconnectKind.PEER_CLOSED if peer_closed else ab.DisconnectKind.LOCAL_CLOSE
+                    assert ch.disconnect_reason.kind == kind
+            assert ch.disconnect_reason.kind == kind
+
+
+@pytest.mark.parametrize("udp", [False, True])
+def test_report_and_scheduled_write_cutoff(udp):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    async def run():
+        with peer(udp) as (server, port):
+            async with await ab.open_async(endpoint(udp, port)) as ch:
+                calls = []
+                delayed = ch.write_report(b"old", on_submitted=lambda: calls.append("stale"))
+                legacy = ch.write(b"old-write")
+                await ch.cancel_writes()
+                report = await delayed
+                assert (report.status, report.outcome, report.confirmed_bytes, report.unsubmitted_bytes) == (
+                    ab.StatusCode.CANCELLED, ab.WriteOutcome.CANCELLED, 0, 3)
+                with pytest.raises(ab.ALLBlueCancelledError):
+                    await legacy
+
+                # Hold the only executor thread after the application has scheduled the write.
+                loop = asyncio.get_running_loop()
+                pool = ThreadPoolExecutor(max_workers=1)
+                loop.set_default_executor(pool)
+                release = Event()
+                stalled = loop.run_in_executor(None, release.wait, 3)
+                try:
+                    pending = asyncio.create_task(ch.write_report(b"held"))
+                    await asyncio.sleep(0)
+                    await ch.cancel_writes()
+                finally:
+                    release.set()
+                await stalled
+                assert (await pending).confirmed_bytes == 0
+                fresh = await ch.write_report(QUERY, on_submitted=lambda: calls.append("sent"))
+                assert fresh.outcome == ab.WriteOutcome.SUCCESS
+                assert fresh.confirmation == ab.WriteConfirmation.OS_ACCEPTED
+                assert fresh.observes_submission and fresh.confirmed_bytes == len(QUERY)
+                assert fresh.submitted_unknown_bytes == fresh.unsubmitted_bytes == 0
+                assert calls == ["sent"]
+                await asyncio.to_thread(reply, server, udp)
+                assert await ch.read_exact(len(REPLY)) == REPLY
+    asyncio.run(asyncio.wait_for(run(), 8))
+
+
+def test_cancel_active_write_reports_the_prefix_received_by_tcp_peer():
+    from concurrent.futures import ThreadPoolExecutor
+
+    with peer(False) as (server, port), ab.open(endpoint(False, port)) as ch:
+        sock, _ = server.accept()
+        with sock, ThreadPoolExecutor(max_workers=1) as pool:
+            sock.settimeout(3)
+            ch.set_custom_flow(ab.CustomFlowConfig(lambda _: ab.FlowDecision(), initial_credits=1, initial_mtu=2))
+            calls = []
+            write = pool.submit(ch.write_report, b"abcd", ab.WriteMode.CUSTOM_FLOW,
+                                on_submitted=lambda: calls.append("stale"))
+            try:
+                assert sock.recv(1) == b"a"
+                assert sock.recv(1) == b"b"
+                ch.cancel_writes()
+                report = write.result(3)
+                assert report.outcome == ab.WriteOutcome.CANCELLED
+                assert report.confirmed_bytes == report.unsubmitted_bytes == 2
+                assert report.submitted_unknown_bytes == 0
+                assert not calls
+                assert ch.write_report(b"X", ab.WriteMode.CHUNKED).confirmed_bytes == 1
+                assert sock.recv(1) == b"X"
+            finally:
+                ch.cancel_writes()
