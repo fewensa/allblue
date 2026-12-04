@@ -11,8 +11,9 @@ from ._cdefs import ffi
 from ._loader import native
 from .custom import CustomEndpoint
 from .endpoints import BleEndpoint, ClassicEndpoint, Endpoint, SerialEndpoint, UsbEndpoint
-from .errors import InternalError, InvalidArgError, _start_cancellable, check
+from .errors import InternalError, InvalidArgError, UnsupportedError, _start_cancellable, check
 from .open_retry import OpenRetry, _OpenControl
+from .pairing import PairingHandler, _PairingDialog
 from .types import Transport
 
 
@@ -44,6 +45,7 @@ class AccessRequest:
     operation: AccessOperation
     transport: Transport = Transport.ALL
     endpoint: Endpoint | None = None
+    handler: PairingHandler | None = None
 
     @classmethod
     def discover(cls, transport: Transport = Transport.ALL) -> AccessRequest:
@@ -58,8 +60,8 @@ class AccessRequest:
         return cls(AccessOperation.SELECT, endpoint=template)
 
     @classmethod
-    def pair(cls, endpoint: ClassicEndpoint) -> AccessRequest:
-        return cls(AccessOperation.PAIR, endpoint=endpoint)
+    def pair(cls, endpoint: ClassicEndpoint, *, handler: PairingHandler | None = None) -> AccessRequest:
+        return cls(AccessOperation.PAIR, endpoint=endpoint, handler=handler)
 
 
 @dataclass(frozen=True)
@@ -110,7 +112,8 @@ def _resolve(original: Endpoint, options: Any) -> tuple[Endpoint, BinaryIO | Non
     return replace(original, **identity, android_fd=descriptor.fileno() if descriptor else -1), descriptor
 
 
-def _evaluate(request: AccessRequest, interactive: bool, control: _OpenControl) -> AccessResult:
+def _evaluate(request: AccessRequest, interactive: bool, control: _OpenControl | None,
+              dialog: _PairingDialog | None = None) -> AccessResult:
     from .client import _native_endpoint
 
     if (request.operation == AccessOperation.DISCOVER) != (request.endpoint is None):
@@ -124,12 +127,18 @@ def _evaluate(request: AccessRequest, interactive: bool, control: _OpenControl) 
         kind, typed, _pins, _flow_pins = _native_endpoint(request.endpoint)
         descriptor = ffi.new("allblue_endpoint_t *", [ffi.sizeof("allblue_endpoint_t"), kind, typed])
     raw = ffi.new("allblue_access_request_t *", [
-        ffi.sizeof("allblue_access_request_t"), request.operation, request.transport, descriptor, control.handle
+        ffi.sizeof("allblue_access_request_t"), request.operation, request.transport, descriptor, control.handle if control else ffi.NULL
     ])
     out = ffi.new("allblue_access_result_t **")
     lib = native()
-    evaluate = lib.allblue_request_access if interactive else lib.allblue_access_status
-    check(evaluate(raw, out))
+    if dialog is not None:
+        try:
+            check(lib.allblue_request_access_with_pairing_dialog(raw, dialog.handle, out))
+        except UnsupportedError:
+            return AccessResult(AccessStatus.UNSUPPORTED)
+    else:
+        evaluate = lib.allblue_request_access if interactive else lib.allblue_access_status
+        check(evaluate(raw, out))
     if not out[0]:
         raise InternalError("Missing native access result")
     try:
@@ -159,7 +168,10 @@ def access_status(request: AccessRequest, *, timeout: float | None = None) -> Ac
 
 def request_access(request: AccessRequest, *, timeout: float | None = None) -> AccessResult:
     """Allow platform interaction for this specific request."""
-    return _evaluate(request, True, _control(timeout))
+    if request.handler is None:
+        return _evaluate(request, True, _control(timeout))
+    dialog = _pairing_dialog(request, timeout)
+    return dialog.run(lambda: _evaluate(request, True, None, dialog), request.handler)
 
 
 async def _evaluate_async(request: AccessRequest, interactive: bool, timeout: float | None) -> AccessResult:
@@ -178,4 +190,24 @@ async def access_status_async(request: AccessRequest, *, timeout: float | None =
 
 
 async def request_access_async(request: AccessRequest, *, timeout: float | None = None) -> AccessResult:
-    return await _evaluate_async(request, True, timeout)
+    if request.handler is None:
+        return await _evaluate_async(request, True, timeout)
+    dialog = _pairing_dialog(request, timeout)
+    loop = asyncio.get_running_loop()
+    handler = request.handler
+    try:
+        return await _start_cancellable(
+            lambda: dialog.run(lambda: _evaluate(request, True, None, dialog), handler, loop),
+            AccessResult.close,
+        )
+    except asyncio.CancelledError:
+        dialog.cancel()
+        raise
+
+
+def _pairing_dialog(request: AccessRequest, timeout: float | None) -> _PairingDialog:
+    if request.operation != AccessOperation.PAIR or not isinstance(request.endpoint, ClassicEndpoint):
+        raise InvalidArgError("A pairing handler requires a Classic Pair access request")
+    limit = OpenRetry(1, 0, 30 if timeout is None else timeout)
+    from .channel import _milliseconds
+    return _PairingDialog(_milliseconds(limit.timeout))

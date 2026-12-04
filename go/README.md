@@ -530,3 +530,56 @@ if prepared.Status == allblue.AccessReady && prepared.Endpoint != nil {
 ```
 
 Use `DiscoverAccessRequest(transport)` before `DiscoverWithOptions` when authorizing a scan separately. Use `SelectAccessRequest(template)` when the host can choose a first-time device. The native backend determines supported operations and readiness.
+
+### Scoped Classic pairing
+
+Use `PairAccessRequest` with no handler for system-owned pairing. BlueZ, WinRT
+and macOS IOBluetooth can use a handler for a single pairing request. Android
+bonding and Apple ExternalAccessory use host UI. Supplying a handler there
+returns `AccessUnsupported`. The app can use the host-default flow or, on iOS,
+the [ExternalAccessory picker](#classic-accessory-preparation).
+
+```go
+request := allblue.PairAccessRequest(classic.Endpoint{DeviceID: selectedID}).
+    WithPairing(allblue.PairingOptions{Handler: func(ctx context.Context, prompt allblue.PairingPrompt) (allblue.PairingReply, error) {
+        switch prompt.Kind {
+        case allblue.PairingRequestPIN:
+            pin, err := ui.RequestPIN(ctx, prompt.DeviceID)
+            return allblue.SupplyPairingPIN(pin), err
+        case allblue.PairingConfirm:
+            if ui.Confirm(ctx, prompt.DeviceID, prompt.Passkey) {
+                return allblue.AcceptPairing(), nil
+            }
+            return allblue.RejectPairing(), nil
+        case allblue.PairingDisplayPIN:
+            ui.ShowPIN(prompt.DeviceID, prompt.DisplayPIN)
+            return allblue.AcceptPairing(), nil
+        default:
+            return allblue.RejectPairing(), nil
+        }
+    }})
+status, err := allblue.AccessStatus(ctx, request)
+if err != nil {
+    return err
+}
+defer status.Close()
+ui.ShowPairingStatus(status.Status)
+
+// In the user's Pair action.
+paired, err := allblue.RequestAccess(ctx, request)
+if err != nil {
+    return err
+}
+defer paired.Close()
+if paired.Status == allblue.AccessReady && paired.Endpoint != nil {
+    channel, err := allblue.OpenWithOptions(ctx, paired.Endpoint, allblue.OpenOptions{})
+    if err != nil {
+        return err
+    }
+    defer channel.Close()
+}
+```
+
+The handler receives a context that ends with the pairing operation. Marshal UI
+work to the application's UI thread. A response after cancellation or timeout
+cannot resume the operation.

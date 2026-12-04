@@ -42,6 +42,7 @@ type AccessRequest struct {
 	Operation AccessOperation
 	Transport Transport
 	Endpoint  Endpoint
+	pairing   *PairingOptions
 }
 
 func DiscoverAccessRequest(transport Transport) AccessRequest {
@@ -118,20 +119,7 @@ func evaluateAccess(ctx context.Context, request AccessRequest, interactive bool
 		}
 		request.Endpoint = ep
 	}
-	var retry *ffi.Retry
-	if deadline, ok := ctx.Deadline(); ok {
-		ms := milliseconds(time.Until(deadline))
-		if ms == 0 {
-			return AccessResult{Status: AccessTimeout}, nil
-		}
-		retry = &ffi.Retry{MaxAttempts: 1, TimeoutMS: ms}
-	}
-	control, err := ffi.NewOpenControl(ctx, retry)
-	if err != nil {
-		return AccessResult{}, err
-	}
-	defer control.Free()
-	outcome, err := ffi.EvaluateAccess(int32(request.Operation), request.Transport, request.Endpoint, control, interactive)
+	outcome, err := accessOutcome(ctx, request, interactive)
 	if target, ok := outcome.Endpoint.(model.ClassicOptions); ok {
 		outcome.Endpoint = classic.Endpoint(target)
 	}
@@ -145,4 +133,24 @@ func evaluateAccess(ctx context.Context, request AccessRequest, interactive bool
 		return AccessResult{}, err
 	}
 	return result, nil
+}
+
+func accessOutcome(ctx context.Context, request AccessRequest, interactive bool) (ffi.AccessOutcome, error) {
+	if interactive && request.pairing != nil && request.pairing.Handler != nil {
+		return evaluatePairing(ctx, request)
+	}
+	var retry *ffi.Retry
+	if deadline, ok := ctx.Deadline(); ok {
+		ms := milliseconds(time.Until(deadline))
+		if ms == 0 {
+			return ffi.AccessOutcome{State: int32(AccessTimeout)}, nil
+		}
+		retry = &ffi.Retry{MaxAttempts: 1, TimeoutMS: ms}
+	}
+	control, err := ffi.NewOpenControl(ctx, retry)
+	if err != nil {
+		return ffi.AccessOutcome{}, err
+	}
+	defer control.Free()
+	return ffi.EvaluateAccess(int32(request.Operation), request.Transport, request.Endpoint, control, nil, interactive)
 }

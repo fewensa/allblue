@@ -20,6 +20,7 @@ public sealed class AccessRequest
     public AccessOperation Operation { get; }
     public Transport Transport { get; }
     public Endpoint? Endpoint { get; }
+    internal PairingHandler? Handler { get; private init; }
 
     public static AccessRequest Discover(Transport transport = Transport.All)
         => new(AccessOperation.Discover, transport, null);
@@ -27,6 +28,14 @@ public sealed class AccessRequest
     public static AccessRequest Open(Endpoint endpoint) => Target(AccessOperation.Open, endpoint);
     public static AccessRequest Select(Endpoint template) => Target(AccessOperation.Select, template);
     public static AccessRequest Pair(ClassicEndpoint endpoint) => Target(AccessOperation.Pair, endpoint);
+
+    /// <summary>Handle scoped prompts for this interactive pairing request.</summary>
+    public static AccessRequest Pair(ClassicEndpoint endpoint, PairingHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        ArgumentNullException.ThrowIfNull(handler);
+        return new(AccessOperation.Pair, Transport.All, endpoint) { Handler = handler };
+    }
 
     private static AccessRequest Target(AccessOperation operation, Endpoint endpoint)
     {
@@ -51,7 +60,9 @@ public static partial class ALLBlue
 
     /// <summary>Permit platform interaction for this specific request.</summary>
     public static AccessResult RequestAccess(AccessRequest request, TimeSpan? timeout = null, CancellationToken ct = default)
-        => AccessInterop.Evaluate(request, true, timeout, ct);
+        => request?.Handler is { } handler
+            ? PairingInterop.RunAsync(request, handler, timeout, ct).GetAwaiter().GetResult()
+            : AccessInterop.Evaluate(request!, true, timeout, ct);
 
     public static ValueTask<AccessResult> AccessStatusAsync(AccessRequest request, TimeSpan? timeout = null,
         CancellationToken ct = default)
@@ -59,5 +70,7 @@ public static partial class ALLBlue
 
     public static ValueTask<AccessResult> RequestAccessAsync(AccessRequest request, TimeSpan? timeout = null,
         CancellationToken ct = default)
-        => new(Task.Run(() => RequestAccess(request, timeout, ct)));
+        => request?.Handler is { } handler
+            ? new(PairingInterop.RunAsync(request, handler, timeout, ct))
+            : new(Task.Run(() => RequestAccess(request!, timeout, ct)));
 }

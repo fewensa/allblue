@@ -433,3 +433,7 @@ test "MFi fixture selects and opens the exact accessory" {
     defer reopened.deinit();
     reopened.stop();
 }
+
+test {
+    _ = @import("pairing.zig");
+}

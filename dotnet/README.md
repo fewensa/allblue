@@ -388,3 +388,43 @@ if (prepared is { Status: AccessStatus.Ready, Endpoint: { } target })
 ```
 
 Use `AccessRequest.Discover(transport)` to authorize scanning separately or `AccessRequest.Select(template)` to let a capable host select a device. For `AccessStatus.RequiresOperation`, call the intended open or `DiscoverAsync(transport, interactive: true)` from the user's action.
+
+### Scoped Classic pairing
+
+Use the optional handler on `AccessRequest.Pair(endpoint, handler)` with
+Windows WinRT, Linux BlueZ and macOS IOBluetooth. Android bonding and Apple
+MFi use platform-owned interactions. The managed-handler request returns
+`AccessStatus.Unsupported` on those paths.
+
+```csharp
+var endpoint = new ClassicEndpoint(selectedId);
+var request = AccessRequest.Pair(endpoint, async (prompt, token) =>
+{
+    if (prompt.Kind == PairingKind.RequestPin)
+    {
+        var pin = await ui.RequestPinAsync(prompt.DeviceId, token);
+        return pin is null ? PairingReply.Cancel : PairingReply.Pin(pin);
+    }
+    if (prompt.Kind == PairingKind.DisplayPin)
+    {
+        await ui.ShowPinAsync(prompt.DeviceId, prompt.DisplayPin, token);
+        return PairingReply.Accept;
+    }
+    return await ui.ConfirmAsync(prompt.DeviceId, prompt.Passkey, token)
+        ? PairingReply.Accept : PairingReply.Reject;
+});
+using var status = await ALLBlue.AccessStatusAsync(request, ct: ct);
+ui.ShowPairingStatus(status.Status);
+
+// In the user's Pair action.
+using var paired = await ALLBlue.RequestAccessAsync(request, TimeSpan.FromSeconds(30), ct);
+if (paired is { Status: AccessStatus.Ready, Endpoint: { } target })
+{
+    await using var channel = await ALLBlue.OpenAsync(target, new OpenOptions(Interactive: false), ct);
+    await channel.WriteAsync(payload, ct);
+}
+```
+
+The delegate runs off the caller's thread and receives a cancellation token for
+its lifetime. Marshal UI operations to the app's dispatcher. The native
+operation stops at its deadline even if a delegate returns later.

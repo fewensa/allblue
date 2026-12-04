@@ -515,3 +515,46 @@ if (prepared.status == .ready) {
 ```
 
 Use `.{ .discover = transport }` or `.{ .select = template }` for scan access and first-device selection. For `.requires_operation`, enable interaction on the intended operation with `openWithOptions` or `discoverWithOptions`. Keep the access result alive while using its resolved endpoint.
+
+### Scoped Classic pairing
+
+On BlueZ, WinRT and macOS IOBluetooth, attach a handler to the interactive
+Classic `.pair` request. Android bonding and Apple MFi use system prompts or
+the accessory picker. A managed handler yields `.unsupported` on those hosts.
+
+```zig
+fn answer(context: ?*anyopaque, prompt: sdk.PairingPrompt) sdk.Error!sdk.PairingReply {
+    const ui: *PairingUi = @ptrCast(@alignCast(context orelse return error.InvalidArg));
+    return switch (prompt.kind) {
+        .request_pin => if (ui.requestPin(prompt.device_id)) |pin| .{ .pin = pin } else .cancel,
+        .confirm => if (ui.confirm(prompt.device_id, prompt.passkey)) .accept else .reject,
+        .display_pin => blk: {
+            ui.showPin(prompt.device_id, prompt.display_pin);
+            break :blk .accept;
+        },
+    };
+}
+
+const request: sdk.AccessRequest = .{ .pair = .{ .device_id = selected_id } };
+const status = try sdk.ALLBlue.accessStatus(request);
+defer status.deinit();
+ui.showStatus(status.status);
+
+// In the user's Pair action.
+const paired = try sdk.ALLBlue.requestAccessWithOptions(request, .{
+    .pairing = .{ .handler = answer, .context = &ui, .timeout_ms = 30_000 },
+});
+defer paired.deinit();
+if (paired.status == .ready) {
+    var channel = try sdk.ALLBlue.openWithOptions(paired.endpoint.?, .{ .interactive = false });
+    defer channel.close();
+    try channel.write(payload, .default);
+}
+```
+
+The synchronous handler runs on the caller's thread, and the native operation
+runs on a worker. Prompt strings are borrowed until the handler returns. Keep
+any returned PIN buffer alive through its submission. A native timeout or
+`PairingControl.cancel()` terminates the operation even while a handler is
+running. The synchronous API returns after the handler has finished, and
+discards its late response.
