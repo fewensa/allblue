@@ -34,6 +34,13 @@ export interface UdpSocket extends HostSocket, WifiSocketBinding {
   setBroadcast?(enabled: boolean): void;
   send(options: { address: string; port: number; message: ArrayBuffer }): void;
 }
+export interface LocalService {
+  ip: string;
+  port: number;
+  serviceName: string;
+  serviceType: string;
+}
+type HostCompletion = { success: (value: { errMsg?: string }) => void; fail: (error: unknown) => void };
 export interface MiniAppNetApi extends MiniAppHostApi {
   getLocalIPAddress?(options: {
     success: (value: { localip: string; netmask?: string; errMsg?: string }) => void;
@@ -41,6 +48,12 @@ export interface MiniAppNetApi extends MiniAppHostApi {
   }): unknown;
   createTCPSocket?(): TcpSocket;
   createUDPSocket?(): UdpSocket;
+  startLocalServiceDiscovery?(options: HostCompletion & { serviceType: string }): unknown;
+  stopLocalServiceDiscovery?(options: HostCompletion): unknown;
+  onLocalServiceFound?(listener: (service: LocalService) => void): void;
+  offLocalServiceFound?(listener: (service: LocalService) => void): void;
+  onLocalServiceDiscoveryStop?(listener: () => void): void;
+  offLocalServiceDiscoveryStop?(listener: () => void): void;
 }
 export interface HostAccessPoint {
   SSID: string;
