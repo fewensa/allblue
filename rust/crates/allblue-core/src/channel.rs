@@ -3,6 +3,7 @@ use crate::{
     DisconnectReason, Error, ErrorCode, FlowGate, InboundSink, OverflowPolicy, RawDriver, Result,
     RingBuffer, StateWatcher, WatchHub, Watcher, WriteControl, WriteMode,
 };
+use crate::{WriteCancellation, WriteReport};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
 use std::thread::{self, ThreadId};
@@ -70,6 +71,7 @@ impl WriteGate {
         &self,
         state: &AtomicStateCell,
         control: Option<&WriteControl>,
+        cancellation: &WriteCancellation,
     ) -> Result<WriteTurn<'_>> {
         let id = thread::current().id();
         let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
@@ -80,6 +82,7 @@ impl WriteGate {
             ) {
                 return Err(Error::disconnected());
             }
+            cancellation.check()?;
             if let Some(control) = control {
                 control.check()?;
             }
@@ -126,6 +129,7 @@ pub(crate) struct ChannelShared {
     terminal: OnceLock<Terminal>,
     driver_closed: AtomicBool,
     write_gate: WriteGate,
+    write_cancellation: Mutex<WriteCancellation>,
     flow: FlowGate,
     ring: RingBuffer,
     hub: WatchHub,
@@ -190,24 +194,84 @@ impl ChannelShared {
         self.readers.wake();
     }
 
-    pub(crate) fn write(&self, data: &[u8], mode: WriteMode) -> Result<()> {
-        self.write_using(data, mode, None, &|driver, chunk| {
-            driver.write_packet(chunk)
-        })
+    pub(crate) fn write_ticket(&self) -> WriteCancellation {
+        self.write_cancellation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
-    fn write_using(
+
+    fn cancel_writes(&self) {
+        let mut current = self
+            .write_cancellation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        current.cancel();
+        *current = WriteCancellation::default();
+        drop(current);
+        self.write_gate.wake();
+        self.flow.wake_writes();
+    }
+
+    pub(crate) fn tracked_write(
+        &self,
+        data: &[u8],
+        mode: WriteMode,
+        cancellation: WriteCancellation,
+        submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> WriteReport {
+        self.perform_write(data, mode, cancellation, None, None, submitted)
+    }
+
+    fn perform_write(
+        &self,
+        data: &[u8],
+        mode: WriteMode,
+        cancellation: WriteCancellation,
+        bounded: Option<(&WriteControl, usize)>,
+        send: Option<&PacketWriter<'_>>,
+        submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> WriteReport {
+        let capabilities = self
+            .driver
+            .get()
+            .map(|d| d.write_capabilities())
+            .unwrap_or_default();
+        let mut report = WriteReport::new(data.len(), capabilities);
+        let result = self.write_packets(
+            data,
+            mode,
+            &cancellation,
+            bounded,
+            send,
+            submitted,
+            &mut report,
+        );
+        report.finish(result)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn write_packets(
         &self,
         mut data: &[u8],
         mode: WriteMode,
+        cancellation: &WriteCancellation,
         bounded: Option<(&WriteControl, usize)>,
-        send: &PacketWriter<'_>,
+        send: Option<&PacketWriter<'_>>,
+        on_submitted: Option<&(dyn Fn() + Sync)>,
+        report: &mut WriteReport,
     ) -> Result<()> {
         let control = bounded.map(|(control, _)| control);
-        let _turn = self.write_gate.enter(&self.state, control)?;
+        let _turn = self.write_gate.enter(&self.state, control, cancellation)?;
         let driver = self.driver.get().ok_or_else(Error::disconnected)?;
         let packet_size = || bounded.map_or_else(|| driver.max_packet_size(), |(_, max)| max);
+        let total = data.len();
+        let whole_submitted = AtomicBool::new(false);
         let mut written = 0;
         let mut mode = mode.resolve(self.config.write_mode);
+        if driver.write_capabilities().datagram {
+            mode = WriteMode::SinglePacket;
+        }
         if mode == WriteMode::SinglePacket {
             next_chunk(data, mode, packet_size(), None, None)?;
         } else if data.is_empty() {
@@ -228,6 +292,7 @@ impl ChannelShared {
                     self.config.write_stall_timeout,
                     self.config.ivt_fallback_on_credit_timeout,
                     control,
+                    Some(cancellation),
                 )
                 .map_err(|e| e.with_bytes_written(written))?;
             mode = permit.mode();
@@ -239,13 +304,51 @@ impl ChannelShared {
                 permit.peer_mtu(),
             )
             .map_err(|e| e.with_bytes_written(written))?;
-            let n = permit.finish(send(driver.as_ref(), chunk)).map_err(|e| {
-                let progress = written + e.bytes_written().min(chunk.len());
-                e.with_bytes_written(progress)
+            cancellation
+                .check()
+                .map_err(|e| e.with_bytes_written(written))?;
+            let packet_submitted = AtomicBool::new(false);
+            let notify = || {
+                packet_submitted.store(true, Ordering::Release);
+                if chunk.len() == data.len() && !whole_submitted.swap(true, Ordering::AcqRel) {
+                    if let Some(callback) = on_submitted {
+                        callback();
+                    }
+                }
+            };
+            let result = match send {
+                Some(send) => send(driver.as_ref(), chunk),
+                None => driver.write_packet_tracked(chunk, cancellation, &notify),
+            };
+            let was_submitted = packet_submitted.load(Ordering::Acquire);
+            let result = result.map_err(|e| {
+                if was_submitted {
+                    e.with_delivery_unknown()
+                } else {
+                    e
+                }
+            });
+            let n = permit.finish(result).map_err(|e| {
+                let prefix = e.bytes_written().min(chunk.len());
+                report.confirmed_bytes = written + prefix;
+                if was_submitted || e.delivery_unknown() || !report.observes_submission {
+                    // Without a witnessed submission the failed packet may have
+                    // reached the host. Only later packets are certainly unsent.
+                    report.submitted_unknown_bytes = was_submitted.then_some(chunk.len() - prefix);
+                    report.unsubmitted_bytes = data.len() - chunk.len();
+                } else {
+                    report.unsubmitted_bytes = data.len() - prefix;
+                }
+                e.with_bytes_written(report.confirmed_bytes)
             })?;
             if n <= chunk.len() {
                 written += n;
+                report.confirmed_bytes = written;
+                report.unsubmitted_bytes = total - written;
             }
+            cancellation
+                .check()
+                .map_err(|e| e.with_bytes_written(written))?;
             if n == data.len() && n == chunk.len() {
                 return Ok(());
             }
@@ -256,7 +359,7 @@ impl ChannelShared {
             data = &data[n..];
             if !self.config.inter_chunk_delay.is_zero() {
                 self.flow
-                    .wait_between_chunks(self.config.inter_chunk_delay, control)
+                    .wait_between_chunks(self.config.inter_chunk_delay, control, cancellation)
                     .map_err(|e| e.with_bytes_written(written))?;
             }
         }
@@ -404,6 +507,7 @@ impl Channel {
             terminal: OnceLock::new(),
             driver_closed: AtomicBool::new(false),
             write_gate: WriteGate::default(),
+            write_cancellation: Mutex::default(),
             flow,
             ring: RingBuffer::new(config.ring_capacity, config.overflow_policy),
             hub: WatchHub::default(),
@@ -454,12 +558,24 @@ impl Channel {
     }
 
     pub fn write(&self, data: &[u8], mode: WriteMode) -> Result<()> {
-        self.shared().write(data, mode)
+        self.write_report_with(data, mode, None)
+            .error
+            .map_or(Ok(()), Err)
     }
 
     /// Serialize and pace a message using a transport-specific packet operation.
     pub fn write_using(&self, data: &[u8], mode: WriteMode, send: &PacketWriter<'_>) -> Result<()> {
-        self.shared().write_using(data, mode, None, send)
+        self.shared()
+            .perform_write(
+                data,
+                mode,
+                self.shared().write_ticket(),
+                None,
+                Some(send),
+                None,
+            )
+            .error
+            .map_or(Ok(()), Err)
     }
 
     /// Serialize and pace a message with an operation deadline and cancellation.
@@ -474,7 +590,30 @@ impl Channel {
         send: &PacketWriter<'_>,
     ) -> Result<()> {
         self.shared()
-            .write_using(data, mode, Some((control, packet_size)), send)
+            .perform_write(
+                data,
+                mode,
+                self.shared().write_ticket(),
+                Some((control, packet_size)),
+                Some(send),
+                None,
+            )
+            .error
+            .map_or(Ok(()), Err)
+    }
+
+    pub fn write_report_with(
+        &self,
+        data: &[u8],
+        mode: WriteMode,
+        on_submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> WriteReport {
+        self.shared()
+            .tracked_write(data, mode, self.shared().write_ticket(), on_submitted)
+    }
+
+    pub fn cancel_writes(&self) {
+        self.shared().cancel_writes();
     }
 
     pub fn write_report(&self, data: &[u8], mode: WriteMode) -> Result<usize> {

@@ -16,7 +16,7 @@ abstract interface class BleWebFrameDriver {
 
 /// Unified 11-member [ALLBlueChannel] backed by `allblue_wasm.wasm`
 /// (`WasmChannelEngine` linear-memory ABI) and a Web transport frame driver.
-final class BleWasmChannel implements ALLBlueChannel {
+final class BleWasmChannel implements DisconnectReasonChannel {
   BleWasmChannel({
     required BleWasmAbi wasm,
     required BleWebFrameDriver driver,
@@ -59,6 +59,10 @@ final class BleWasmChannel implements ALLBlueChannel {
   int _engine = 0;
   int _maxPacketSize = 20;
   CustomFlowConfig? _customFlow;
+  DisconnectReason? _reason;
+  @override
+  DisconnectReason? get disconnectReason => _reason;
+
   bool _closed = false;
   Future<void>? _closeFuture;
   Future<void> _writeTail = Future<void>.value();
@@ -141,9 +145,10 @@ final class BleWasmChannel implements ALLBlueChannel {
 
   /// Marks the WASM engine disconnected and wakes pending readers/writers.
   void notifyDisconnected() {
-    if (_closed || _engine == 0) {
+    if (_closed || _engine == 0 || _reason != null) {
       return;
     }
+    _reason = const DisconnectReason(DisconnectKind.bluetoothLinkLost);
     _wasm.allblueWasmSetDisconnected(_engine);
     if (!_stateController.isClosed) {
       _stateController.add(ConnectionState.disconnected);
@@ -384,13 +389,15 @@ final class BleWasmChannel implements ALLBlueChannel {
     if (_closed) {
       return;
     }
+    final firstClose = _reason == null;
+    _reason ??= const DisconnectReason(DisconnectKind.localClose);
     _closed = true;
     final engine = _engine;
     if (engine != 0) {
       _wasm.allblueWasmSetDisconnected(engine);
     }
     if (!_stateController.isClosed) {
-      _stateController.add(ConnectionState.disconnected);
+      if (firstClose) _stateController.add(ConnectionState.disconnected);
       await _stateController.close();
     }
     for (final entry in _watchers.entries.toList()) {

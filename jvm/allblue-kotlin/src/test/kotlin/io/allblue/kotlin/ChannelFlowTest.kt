@@ -34,6 +34,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -46,6 +47,15 @@ class ChannelFlowTest {
     @AfterEach
     fun resetEntrypoint() {
         ALLBlue.resetForTesting()
+    }
+
+    @Test
+    fun terminalReasonSurvivesClose() = runTest {
+        val ch = TestLoopback.open().asCoroutines()
+        assertEquals(null, ch.disconnectReason)
+        ch.close()
+        assertEquals(ConnectionState.DISCONNECTED, ch.state)
+        assertEquals(io.allblue.core.DisconnectReason.Kind.LOCAL_CLOSE, ch.disconnectReason?.kind())
     }
 
     @Test
@@ -376,9 +386,12 @@ class ChannelFlowTest {
 
         val classic = classicEndpoint("11:22:33:44:55:66") {
             sppUuid = "00001101-0000-1000-8000-00805f9b34fb"
+            rfcommChannel = 17
             secure = false
             connectTimeout = 8.seconds
         }
+        assertEquals(17, classic.rfcommChannel())
+        assertNull(classicEndpoint("scanner").rfcommChannel())
         assertEquals(false, classic.secure())
         assertEquals(8_000L, classic.connectTimeout().toMillis())
 

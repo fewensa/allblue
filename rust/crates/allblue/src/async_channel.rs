@@ -111,9 +111,18 @@ impl AsyncChannel {
     }
 
     pub async fn write(&self, data: &[u8], mode: WriteMode) -> Result<()> {
-        let ch = self.core.clone().into_inner();
-        let data = data.to_owned();
-        submit(move || ch.write(&data, mode))?.await
+        self.core.write(data, mode).await
+    }
+    pub async fn write_report(
+        &self,
+        data: &[u8],
+        mode: WriteMode,
+        on_submitted: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
+    ) -> Result<crate::WriteReport> {
+        self.core.write_report(data, mode, on_submitted).await
+    }
+    pub fn cancel_writes(&self) {
+        self.core.cancel_writes()
     }
     pub async fn close(&self) -> Result<()> {
         let ch = self.core.clone().into_inner();

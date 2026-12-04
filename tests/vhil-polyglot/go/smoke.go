@@ -58,7 +58,15 @@ func bus(ctx context.Context, kind string) {
 		ep = ble.Endpoint{DeviceID: os.Getenv("VHIL_BLE_ADDR")}
 		mode = blue.WriteIvtFF03
 	case "spp":
-		ep = classic.Endpoint{DeviceID: os.Getenv("VHIL_SPP_ADDR")}
+		var channel uint64
+		if n := os.Getenv("VHIL_RFCOMM_CHANNEL"); n != "" {
+			var err error
+			channel, err = strconv.ParseUint(n, 10, 8)
+			if err != nil {
+				panic(err)
+			}
+		}
+		ep = classic.Endpoint{DeviceID: os.Getenv("VHIL_SPP_ADDR"), RFCOMMChannel: uint8(channel)}
 	case "usb":
 		ep = usb.Endpoint{VID: id("VHIL_USB_VID"), PID: id("VHIL_USB_PID"), InterfaceNumber: -1}
 	}

@@ -19,8 +19,8 @@ void main() {
         WifiHotspot.connect(
             const WifiHotspotConfig(ssid: SsidMatch.exact('test')),
             cancelToken: token),
-        throwsA(isA<ALLBlueCancelledException>().having(
-            (e) => e.code, 'code', ALLBlueErrorCode.cancelled)));
+        throwsA(isA<ALLBlueCancelledException>()
+            .having((e) => e.code, 'code', ALLBlueErrorCode.cancelled)));
   });
 
   for (final halfClose in [false, true]) {
@@ -55,6 +55,12 @@ void main() {
       final channel =
           await ALLBlueNet.open(TcpEndpoint(host: host, port: server.port));
       addTearDown(channel.close);
+      expect(channel.disconnectReason, isNull);
+      final cause = channel
+          .watchState()
+          .where((s) => s == ConnectionState.disconnected)
+          .map((_) => channel.disconnectReason!)
+          .first;
       final packetErrors = <Object>[], byteErrors = <Object>[];
       final packetDone = Completer<void>(), byteDone = Completer<void>();
       channel.watchPackets().listen((_) {},
@@ -79,6 +85,10 @@ void main() {
         peer.shutdown(SocketDirection.send);
       }
       await Future.wait([packetDone.future, byteDone.future]).timeout(timeout);
+      final reason = await cause.timeout(timeout);
+      expect(reason.kind,
+          reset ? DisconnectKind.transportError : DisconnectKind.peerClosed);
+      if (reset) expect(reason.message!.toLowerCase(), contains('reset'));
       for (final errors in [packetErrors, byteErrors]) {
         if (reset) {
           expect(errors.single.toString().toLowerCase(), contains('reset'));

@@ -9,6 +9,10 @@ import java.util.function.Consumer;
 
 public interface ALLBlueChannel extends AutoCloseable {
     ConnectionState state();
+    /** Null before disconnect. Drivers without an observed cause report UNKNOWN. */
+    default DisconnectReason disconnectReason() {
+        return state() == ConnectionState.DISCONNECTED ? new DisconnectReason(DisconnectReason.Kind.UNKNOWN, null) : null;
+    }
     int maxPacketSize();
 
     default void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {

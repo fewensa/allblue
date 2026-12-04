@@ -130,6 +130,18 @@ impl Channel {
     pub fn write(&self, data: &[u8], mode: crate::WriteMode) -> Result<()> {
         self.0.write(data, mode)
     }
+    pub fn write_report(
+        &self,
+        data: &[u8],
+        mode: crate::WriteMode,
+        on_submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> crate::WriteReport {
+        self.0.write_report_with(data, mode, on_submitted)
+    }
+    pub fn cancel_writes(&self) {
+        self.0.cancel_writes()
+    }
+
     pub fn close(&self) -> Result<()> {
         self.0.close()
     }

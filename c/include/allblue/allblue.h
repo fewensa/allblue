@@ -72,6 +72,13 @@ typedef enum allblue_write_mode_t {
     ALLBLUE_WRITE_CUSTOM_FLOW   = 1000, /* User-defined flow-control protocol via allblue_custom_flow_t */
 } allblue_write_mode_t;
 
+typedef enum allblue_write_outcome_t {
+    ALLBLUE_WRITE_SUCCESS = 0, ALLBLUE_WRITE_FAILURE = 1, ALLBLUE_WRITE_CANCELLED = 2,
+} allblue_write_outcome_t;
+typedef enum allblue_write_confirmation_t {
+    ALLBLUE_WRITE_DRIVER_ACCEPTED = 0, ALLBLUE_WRITE_OS_ACCEPTED = 1, ALLBLUE_WRITE_PEER_ACKNOWLEDGED = 2,
+} allblue_write_confirmation_t;
+
 /* BLE GATT Preset Profiles (3..999 reserved for future built-in GATT profiles) */
 typedef enum allblue_ble_profile_t {
     ALLBLUE_BLE_PROFILE_AUTO     = 0,
@@ -147,6 +154,21 @@ typedef struct allblue_custom_flow_t {
   allblue_flow_parse_fn parse_fn;
   void *user_data;
 } allblue_custom_flow_t;
+
+typedef void (*allblue_write_submitted_fn)(void*);
+
+typedef struct allblue_write_report_t {
+  uint32_t struct_size;
+  int32_t outcome;
+  int32_t confirmation;
+  allblue_status_t status;
+  size_t confirmed_bytes;
+  // SIZE_MAX when unobservable.
+  size_t submitted_unknown_bytes;
+  // Suffix known never to have been submitted.
+  size_t unsubmitted_bytes;
+  uint8_t observes_submission;
+} allblue_write_report_t;
 
 // Owned by the custom driver after on_bind_sink. Release once with allblue_custom_sink_free.
 typedef struct allblue_custom_sink {
@@ -507,6 +529,13 @@ allblue_status_t allblue_channel_write(allblue_channel_t *ch, const uint8_t *dat
 
 // Writes the confirmed prefix length to out_written on success and failure.
 allblue_status_t allblue_channel_write_report(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode, size_t *out_written);
+
+// Initialize out->struct_size before calling. On OK, inspect out->status and outcome,
+// including operational failure or cancellation. Copy any diagnostic on this thread.
+// A submitted callback runs at most once during this call, after full payload submission.
+allblue_status_t allblue_channel_write_report_v2(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
+allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *ch);
 
 // Output buffers must be exclusively writable for the call. Only the returned prefix is meaningful.
 allblue_status_t allblue_channel_read(allblue_channel_t *ch, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);

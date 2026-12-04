@@ -44,8 +44,10 @@ internal sealed unsafe partial class OpenChannel : IDisposable
                     Errors.Check(Native.OpenBle(&ble, out channel));
                     break;
                 case ClassicEndpoint c:
+                    if (c.RfcommChannel is 0 or > 30)
+                        throw new ArgumentOutOfRangeException(nameof(c.RfcommChannel));
                     var classic = new ClassicOptions { Size = (uint)sizeof(ClassicOptions), DeviceId = Utf8(c.DeviceId),
-                        Spp = Utf8(c.SppUuid), Protocol = Utf8(c.MfiProtocol), Secure = (byte)(c.Secure ? 1 : 0),
+                        RfcommChannel = c.RfcommChannel ?? 0, Spp = Utf8(c.SppUuid), Protocol = Utf8(c.MfiProtocol), Secure = (byte)(c.Secure ? 1 : 0),
                         Timeout = Milliseconds(c.ConnectTimeout), OverflowPolicy = (nuint)c.OverflowPolicy, Ring = c.RingCapacity };
                     Errors.Check(Native.OpenClassic(&classic, out channel));
                     break;

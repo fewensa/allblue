@@ -1,9 +1,9 @@
-import { InvalidArgumentError, IoError, UnsupportedError, type SignalOptions } from "@allbluex/core";
+import { InvalidArgumentError, IoError, UnsupportedError, type NetInfo, type SignalOptions } from "@allbluex/core";
 import { DeviceUnavailableError, netError } from "./host-call.js";
 import { address, NetChannel } from "./net-channel.js";
 import { MiniAppWifiHotspot } from "./hotspot.js";
 import type { MiniAppConfig } from "./host.js";
-import type { MiniAppNetApi, MiniAppWifiApi, TcpSocket, UdpSocket } from "./net-host.js";
+import type { MiniAppNetApi, MiniAppWifiApi, TcpSocket, UdpSocket, SocketMessage } from "./net-host.js";
 import type { TcpEndpoint, UdpEndpoint } from "./net-types.js";
 import { size } from "./ring.js";
 import { bounded, check } from "./wait.js";
@@ -21,6 +21,17 @@ export function udpSocket(api: MiniAppNetApi) {
 }
 
 export class MiniAppTcpDriver extends NetChannel {
+  private observed: NetInfo = {};
+  async netInfo(): Promise<NetInfo> { return { ...this.observed }; }
+  protected override observeMessage({ localInfo, remoteInfo }: SocketMessage) {
+    if (localInfo || remoteInfo) {
+      this.observed = {
+        ...this.observed,
+        ...(localInfo && { localIp: localInfo.address, localPort: localInfo.port }),
+        ...(remoteInfo && { remoteIp: remoteInfo.address, remotePort: remoteInfo.port }),
+      };
+    }
+  }
   private constructor(private tcp: TcpSocket, ep: TcpEndpoint) {
     super(tcp, ep.ringCapacity, 65536, false, ep.customFlow);
   }

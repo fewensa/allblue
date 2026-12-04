@@ -196,6 +196,9 @@ test "all endpoint descriptors carry native sizes and sentinels" {
     try t.expectEqualStrings("peripheral", std.mem.span(ble.device_id));
     const classic = (sdk.ClassicEndpoint{ .device_id = "paired" }).toNative();
     try t.expectEqual(@sizeOf(c.allblue_classic_open_opts_t), classic.struct_size);
+    try t.expectEqual(@as(u8, 0), classic.rfcomm_channel);
+    const direct = (sdk.ClassicEndpoint{ .device_id = "paired", .rfcomm_channel = 17 }).toNative();
+    try t.expectEqual(@as(u8, 17), direct.rfcomm_channel);
     const usb = (sdk.UsbEndpoint{ .vid = 2, .pid = 3 }).toNative();
     try t.expectEqual(@sizeOf(c.allblue_usb_open_opts_t), usb.struct_size);
     try t.expectEqual(@as(i32, -1), usb.android_fd);
@@ -224,4 +227,31 @@ test "native serial snapshot owns its results" {
 
 test {
     _ = @import("net.zig");
+}
+
+test "disconnect observer reads the first driver cause through close" {
+    const Observer = struct {
+        channel: *sdk.Channel,
+        terminal_events: usize = 0,
+        reason: ?sdk.DisconnectReason = null,
+
+        fn changed(self: *@This(), state: sdk.ConnectionState) void {
+            if (state == .disconnected) {
+                self.terminal_events += 1;
+                self.reason = self.channel.disconnectReason() catch unreachable;
+            }
+        }
+    };
+    var driver = Driver{};
+    var channel = try driver.open();
+    defer channel.close();
+    try t.expect((try channel.disconnectReason()) == null);
+    var observer = Observer{ .channel = &channel };
+    var watcher = try channel.watchState(&observer, Observer.changed);
+    defer watcher.cancel();
+    try t.expectEqual(c.ALLBLUE_OK, c.allblue_custom_sink_disconnect(driver.sink, c.ALLBLUE_DISCONNECT_DEVICE_REMOVED));
+    channel.close();
+    try t.expectEqual(@as(usize, 1), observer.terminal_events);
+    try t.expectEqual(sdk.DisconnectKind.device_removed, observer.reason.?.kind);
+    try t.expectEqual(observer.reason, try channel.disconnectReason());
 }

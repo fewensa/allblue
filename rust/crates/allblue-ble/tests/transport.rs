@@ -496,32 +496,49 @@ fn ordered_candidates_and_optional_service_read_use_the_connection_table() -> Re
 }
 
 #[test]
-fn closing_wakes_inter_chunk_pacing_before_the_second_submission() -> Result<()> {
-    let backend = MockBleBackend::new(peripheral(false));
-    let mut ep = endpoint();
-    ep.inter_chunk_delay = Duration::from_secs(30);
-    let ch = BleChannelDriver::open(&backend, ep)?;
-    let link = link(&backend);
-    let sender = ch.clone();
-    let (tx, rx) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = tx.send(sender.write(&[7; 50], WriteMode::Chunked));
-    });
-    let start = std::time::Instant::now();
-    while link.writes().is_empty() && start.elapsed() < LIMIT {
-        thread::yield_now();
+fn close_and_cancel_wake_pacing_before_the_second_submission() -> Result<()> {
+    for cancel in [true, false] {
+        let backend = MockBleBackend::new(peripheral(false));
+        let mut ep = endpoint();
+        ep.inter_chunk_delay = Duration::from_secs(30);
+        let ch = BleChannelDriver::open(&backend, ep)?;
+        let link = link(&backend);
+        let sender = ch.clone();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(sender.write(&[7; 50], WriteMode::Chunked));
+        });
+        let start = std::time::Instant::now();
+        while link.writes().is_empty() && start.elapsed() < LIMIT {
+            thread::yield_now();
+        }
+        assert_eq!(link.writes(), [vec![7; 20]]);
+        if cancel {
+            ch.cancel_writes();
+        } else {
+            ch.close()?;
+        }
+        let error = rx
+            .recv_timeout(LIMIT)
+            .ok()
+            .and_then(Result::err)
+            .ok_or_else(allblue_core::Error::timeout)?;
+        assert_eq!(
+            (error.code(), error.bytes_written()),
+            (
+                if cancel {
+                    ErrorCode::Cancelled
+                } else {
+                    ErrorCode::Disconnected
+                },
+                20
+            )
+        );
+        assert_eq!(link.writes(), [vec![7; 20]]);
+        if cancel {
+            ch.write(&[9], WriteMode::Chunked)?;
+            ch.close()?;
+        }
     }
-    assert_eq!(link.writes(), [vec![7; 20]]);
-    ch.close()?;
-    let error = rx
-        .recv_timeout(LIMIT)
-        .ok()
-        .and_then(Result::err)
-        .ok_or_else(allblue_core::Error::timeout)?;
-    assert_eq!(
-        (error.code(), error.bytes_written()),
-        (ErrorCode::Disconnected, 20)
-    );
-    assert_eq!(link.writes(), [vec![7; 20]]);
     Ok(())
 }

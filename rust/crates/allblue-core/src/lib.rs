@@ -12,6 +12,7 @@ mod ring_buffer;
 mod state;
 mod watcher;
 mod write_control;
+mod write_report;
 
 #[cfg(feature = "async")]
 pub use async_adapter::AsyncChannel;
@@ -33,3 +34,6 @@ pub use watcher::{
     PacketMetadata, PacketSource, PacketWatcher, StateWatcher, WatchHub, Watcher, WatcherOptions,
 };
 pub use write_control::WriteControl;
+pub use write_report::{
+    WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
+};

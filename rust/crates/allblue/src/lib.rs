@@ -29,6 +29,9 @@ pub use allblue_core::{
     PacketWatcher, RawDriver, Result, SerialDetail, StateWatcher, Transport, UsbDetail, Watcher,
     WatcherOptions, WriteMode,
 };
+pub use allblue_core::{
+    WriteCancellation, WriteCapabilities, WriteConfirmation, WriteOutcome, WriteReport,
+};
 #[cfg(all(feature = "async", feature = "ble"))]
 pub use async_channel::AsyncBleChannel;
 #[cfg(feature = "async")]
