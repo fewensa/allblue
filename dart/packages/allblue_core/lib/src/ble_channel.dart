@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'channel.dart';
 import 'exception.dart';
 import 'write_mode.dart';
+import 'write_report.dart';
 
 enum BleAdapterState { unknown, on, off, unauthorized, unsupported }
 
@@ -42,5 +43,35 @@ extension BleProfileQuery on ALLBlueChannel {
     final channel = this;
     if (channel is BleChannel) return channel.profileInfo();
     throw const ALLBlueUnsupportedException('Channel has no BLE profile');
+  }
+}
+
+/// Write one characteristic using the same queue and cancellation cutoff as write().
+abstract interface class BleCharacteristicReporting
+    implements BleCharacteristicChannel {
+  Future<WriteReport> writeCharacteristicReport(Uint8List data,
+      {String? characteristicUuid,
+      bool? withResponse,
+      WriteMode mode = WriteMode.defaultMode,
+      void Function()? onSubmitted});
+}
+
+extension BleCharacteristicReports on ALLBlueChannel {
+  Future<WriteReport> writeCharacteristicReport(Uint8List data,
+      {String? characteristicUuid,
+      bool? withResponse,
+      WriteMode mode = WriteMode.defaultMode,
+      void Function()? onSubmitted}) {
+    final channel = this;
+    if (channel is! BleCharacteristicReporting) {
+      throw const ALLBlueUnsupportedException(
+          'Targeted BLE write reports unavailable');
+    }
+    return (channel as BleCharacteristicReporting).writeCharacteristicReport(
+        data,
+        characteristicUuid: characteristicUuid,
+        withResponse: withResponse,
+        mode: mode,
+        onSubmitted: onSubmitted);
   }
 }

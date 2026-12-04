@@ -75,7 +75,8 @@ final class WriteProgress {
   WriteProgress._(this.length, this.confirmation, this.observesSubmission,
       this._onSubmitted);
   final int length;
-  final WriteConfirmation confirmation;
+  /// The resolved host level when a per-write target selects the response mode.
+  WriteConfirmation confirmation;
   final bool observesSubmission;
   final void Function()? _onSubmitted;
   final _cancelled = Completer<void>();

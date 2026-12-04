@@ -255,3 +255,19 @@ additional services in the system chooser. The default inter-chunk delay is zero
 An IVT endpoint starts with zero credits. Set `writeStallTimeout` to bound a
 credit wait and `ivtFallbackOnCreditTimeout` to opt into sending the remaining
 suffix without credits. Physical FF03 measurements are tracked in issue #202.
+
+Use the selected service's characteristic override when a device has a second
+write target. The optional response mode applies to this write only. A
+targeted write shares the channel queue and its cancellation cutoff, including
+the time spent waiting for a worker or browser characteristic lookup.
+
+```dart
+final report = await channel.writeCharacteristicReport(payload,
+    characteristicUuid: 'ff02', withResponse: true, onSubmitted: showSubmitted);
+showWriteResult(report.confirmation, report.confirmedBytes);
+```
+
+BlueZ command writes can observe submission. An acknowledged BlueZ request
+reports the peer response on completion. Web Bluetooth reports submission
+when the browser accepts its write call and uses the selected property's
+confirmation level.
