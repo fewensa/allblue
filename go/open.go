@@ -50,6 +50,9 @@ func OpenWithOptions(ctx context.Context, ep Endpoint, opt OpenOptions) (*Channe
 		}
 		retry = &ffi.Retry{MaxAttempts: uint32(r.MaxAttempts), DelayMS: milliseconds(r.Delay), TimeoutMS: milliseconds(r.Timeout)}
 	}
+	if endpoint, ok := ep.(CustomEndpoint); ok {
+		return openCustom(ctx, endpoint, opt.Retry)
+	}
 	var ms uint32
 	if deadline, ok := ctx.Deadline(); ok {
 		ms = milliseconds(time.Until(deadline))
