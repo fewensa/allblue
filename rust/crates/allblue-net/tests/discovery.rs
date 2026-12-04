@@ -39,6 +39,7 @@ fn parameterized_discovery() -> Result<(), Box<dyn std::error::Error>> {
         port: peer.local_addr()?.port(),
         payload: b"app-query".to_vec(),
         target: UdpProbeTarget::Unicast("127.0.0.1".into()),
+        start_after: Duration::ZERO,
         interval: TIME,
         response_port: None,
     });
@@ -92,15 +93,32 @@ fn record(buf: &mut Vec<u8>, name: &[u8], kind: u16, body: &[u8]) {
 }
 #[cfg(not(target_os = "ios"))]
 #[test]
-fn dns_sd_resolves_compressed_ptr_srv_txt_address() -> Result<(), Box<dyn std::error::Error>> {
+fn dns_sd_resolves_compressed_ptr_srv_txt_address_after_accepted_udp() -> Result<(), Box<dyn std::error::Error>> {
     let peer = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     peer.set_read_timeout(Some(TIME))?;
     let mut cfg = config();
     cfg.mdns_service_types.push("_pdl-datastream._tcp".into());
     cfg.mdns_destination = Some(peer.local_addr()?);
+    let probe_peer = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    probe_peer.set_read_timeout(Some(TIME))?;
+    cfg.stop_udp_on_first_match = true;
+    cfg.udp_probes.push(UdpProbeSpec {
+        port: probe_peer.local_addr()?.port(),
+        payload: vec![1],
+        target: UdpProbeTarget::Unicast("127.0.0.1".into()),
+        start_after: Duration::ZERO,
+        interval: TIME,
+        response_port: None,
+    });
     let (tx, rx) = mpsc::channel();
     let session = NetDiscoveryProvider::start(cfg, Arc::new(Sink(tx)))?;
     let mut buf = [0; 512];
+    let (_, source) = probe_peer.recv_from(&mut buf)?;
+    probe_peer.send_to(b"accepted", source)?;
+    let DeviceDetail::Net(detail) = rx.recv_timeout(TIME)??.detail else {
+        panic!("missing UDP detail")
+    };
+    assert_eq!(detail.raw_probe_response, b"accepted");
     let (n, from) = peer.recv_from(&mut buf)?;
     assert_eq!(&buf[12..n - 4], name("_pdl-datastream._tcp.local"));
     let mut reply = buf[..n].to_vec();
@@ -163,6 +181,7 @@ fn shared_response_port_preserves_multi_datagram_responses(
                 port: peer.local_addr()?.port(),
                 payload: vec![payload],
                 target: UdpProbeTarget::Unicast("127.0.0.1".into()),
+                start_after: Duration::ZERO,
                 interval: TIME,
                 response_port: Some(port),
             });

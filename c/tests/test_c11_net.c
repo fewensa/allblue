@@ -39,6 +39,13 @@ static void access_open(uint16_t port, allblue_channel_t **out) {
     allblue_open_control_free(control);
 }
 
+static void observe_interface(const allblue_net_interface_t *row, void *ctx) {
+    assert(row->bind.local_ip && row->prefix_len <= 32);
+    if (strcmp(row->bind.local_ip, "127.0.0.1") == 0) {
+        assert(row->bind.interface_index && row->kind == 4);
+        *(int *)ctx = 1;
+    }
+}
 static void exchange(int type) {
     uint16_t port;
     peer_fd peer = peer_open(type, &port);
@@ -146,6 +153,8 @@ int main(void) {
     allblue_discovery_state_free(state);
     assert(allblue_watch_discovery_state(-1, &state) == ALLBLUE_ERR_INVALID_ARG && state == NULL);
     peer_init();
+    int loopback = 0;
+    assert(allblue_net_interfaces(observe_interface, &loopback) == ALLBLUE_OK && loopback);
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);
     peer_finish();

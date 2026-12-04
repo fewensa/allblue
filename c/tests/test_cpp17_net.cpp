@@ -1,5 +1,6 @@
 #include "net_peer.h"
 #include <allblue/allblue.hpp>
+#include "net_interfaces_fixture.hpp"
 #include <future>
 using namespace allblue;
 
@@ -105,6 +106,9 @@ int main() {
     assert(!process.ok() && process.error().status == Status::Unsupported);
 #endif
     peer_init();
+    virtual_network_fixture();
+    auto interfaces = ALLBlueNet::interfaces_nothrow();
+    assert(interfaces.ok() && !interfaces.value().empty());
     exchange(SOCK_STREAM);
     exchange(SOCK_DGRAM);
     discover_candidate();
