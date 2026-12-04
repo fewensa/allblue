@@ -30,10 +30,11 @@ final class NativeOpenRequest {
 }
 
 Future<ALLBlueChannel> withNativeOpenControl(
-    OpenRetry? retry,
-    OpenCancelToken? token,
-    bool interactive,
-    Future<ALLBlueChannel> Function(NativeOpenRequest request) open) async {
+  OpenRetry? retry,
+  OpenCancelToken? token,
+  bool interactive,
+  Future<ALLBlueChannel> Function(NativeOpenRequest request) open,
+) async {
   retry?.validate();
   if (token?.isCancelled ?? false) {
     throw const ALLBlueCancelledException('Open cancelled');
@@ -45,7 +46,8 @@ Future<ALLBlueChannel> withNativeOpenControl(
   final dll = lib.library;
   if (!dll.providesSymbol('allblue_open_control_new')) {
     throw const ALLBlueUnsupportedException(
-        'Native library lacks open control');
+      'Native library lacks open control',
+    );
   }
   final create = dll.lookupFunction<
       Int32 Function(Pointer<_Retry>, Pointer<Pointer<_Control>>),
@@ -84,7 +86,7 @@ Future<ALLBlueChannel> withNativeOpenControl(
   }
 }
 
-final class _Endpoint extends Struct {
+final class NativeEndpointDescriptor extends Struct {
   @Uint32()
   external int structSize;
   @Int32()
@@ -100,30 +102,61 @@ final class _Options extends Struct {
   external Pointer<_Control> control;
 }
 
+typedef NativeEndpointCall<T> = T Function(
+  AllblueNativeLibrary library,
+  int kind,
+  Pointer<Void> typedOptions,
+  int Function(Pointer<Pointer<AllblueChannel>>) legacyOpen,
+);
+
+NativeEndpointCall<int> nativeOpen(NativeOpenRequest request) =>
+    (lib, kind, typedOptions, legacy) => using((arena) {
+          final out = arena<Pointer<AllblueChannel>>();
+          lib.checkStatus(
+            _openNativeEndpoint(
+              lib,
+              kind,
+              typedOptions,
+              request,
+              out,
+              () => legacy(out),
+            ),
+          );
+          return out.value.address;
+        });
+
 /// Dispatch access and opening together while all typed option buffers are live.
-int openNativeEndpoint(
-    AllblueNativeLibrary lib,
-    int kind,
-    Pointer<Void> typedOptions,
-    NativeOpenRequest? request,
-    Pointer<Pointer<AllblueChannel>> out,
-    int Function() legacy) {
+int _openNativeEndpoint(
+  AllblueNativeLibrary lib,
+  int kind,
+  Pointer<Void> typedOptions,
+  NativeOpenRequest? request,
+  Pointer<Pointer<AllblueChannel>> out,
+  int Function() legacy,
+) {
   if (!lib.library.providesSymbol('allblue_open_with_options')) {
     if (request != null && (request.interactive || request.address != 0)) {
       throw const ALLBlueUnsupportedException(
-          'Native library lacks option-bearing open');
+        'Native library lacks option-bearing open',
+      );
     }
     return legacy();
   }
   final open = lib.library.lookupFunction<
-      Int32 Function(Pointer<_Endpoint>, Pointer<_Options>,
-          Pointer<Pointer<AllblueChannel>>),
-      int Function(Pointer<_Endpoint>, Pointer<_Options>,
-          Pointer<Pointer<AllblueChannel>>)>('allblue_open_with_options');
+      Int32 Function(
+        Pointer<NativeEndpointDescriptor>,
+        Pointer<_Options>,
+        Pointer<Pointer<AllblueChannel>>,
+      ),
+      int Function(
+        Pointer<NativeEndpointDescriptor>,
+        Pointer<_Options>,
+        Pointer<Pointer<AllblueChannel>>,
+      )>('allblue_open_with_options');
   return using((arena) {
-    final target = arena<_Endpoint>();
+    final target = arena<NativeEndpointDescriptor>();
     target.ref
-      ..structSize = sizeOf<_Endpoint>()
+      ..structSize = sizeOf<NativeEndpointDescriptor>()
       ..kind = kind
       ..options = typedOptions;
     final options = arena<_Options>();

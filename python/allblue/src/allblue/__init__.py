@@ -1,3 +1,7 @@
+from .access import (
+    AccessOperation, AccessRequest, AccessResult, AccessStatus,
+    access_status, access_status_async, request_access, request_access_async,
+)
 from . import ble, classic
 from .custom import (CustomDriver, CustomEndpoint, CustomGatt, DriverFraming, DriverOwnership, DriverSink, DriverWriteControl, DriverWriteResult)
 from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
@@ -50,6 +54,7 @@ from .client import (
     ALLBlue,
     devices,
     discover,
+    discover_async,
     open,
     open_async,
 )
@@ -115,6 +120,9 @@ from .watcher import (
 )
 
 __all__ = [
+    "AccessOperation", "AccessRequest", "AccessResult", "AccessStatus",
+    "access_status", "access_status_async", "request_access", "request_access_async",
+
     "CustomDriver",
     "CustomEndpoint",
     "CustomGatt",
@@ -215,6 +223,7 @@ __all__ = [
     "WriteWithResponse",
     "devices",
     "discover",
+    "discover_async",
     "DiscoveryStateWatcher",
     "OpenRetry",
     "is_discovering",

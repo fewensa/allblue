@@ -46,6 +46,8 @@ const Op = enum {
     ASSERT_WIFI_CURRENT,
     ASSERT_WIFI_CANCEL,
     OPEN_TCP,
+    OPEN_ACCESS_TCP,
+    ASSERT_ACCESS_UNSUPPORTED,
     DELAY_READ,
     OPEN_HID,
     WATCH_OPEN,
@@ -248,7 +250,7 @@ const Fixture = struct {
                 try check(eql(u8, ap.bssid.?, try std.fmt.bufPrint(&bssid, "02:00:00:00:00:0{d}", .{i})));
                 try check(@intFromEnum(ap.security) == try number(i32, args[2]));
                 try check(ap.frequency_mhz == try number(u32, args[1]));
-                try check(@intFromEnum(ap.band) == ([_]u8{1, 2, 3, 2})[i]);
+                try check(@intFromEnum(ap.band) == ([_]u8{ 1, 2, 3, 2 })[i]);
                 try check(ap.rssi_dbm == (if (i == 3) @as(?i16, -60) else null) and ap.seen_timestamp_ms == null);
             },
             .ASSERT_WIFI_CURRENT => {
@@ -264,8 +266,7 @@ const Fixture = struct {
                 defer token.deinit();
                 const signal = try std.Thread.spawn(.{}, cancelJoin, .{token});
                 defer signal.join();
-                if (ab.WifiHotspot.connect(std.heap.page_allocator, .{ .ssid = .{ .exact = "Office-0" },
-                    .timeout_ms = 5000, .cancellation = token })) |joined| {
+                if (ab.WifiHotspot.connect(std.heap.page_allocator, .{ .ssid = .{ .exact = "Office-0" }, .timeout_ms = 5000, .cancellation = token })) |joined| {
                     var session = joined;
                     try session.close();
                     return error.JoinNotCancelled;
@@ -274,9 +275,34 @@ const Fixture = struct {
                     try check(eql(u8, @errorName(err), expected) or eql(u8, @errorName(err), "Cancelled"));
                 }
             },
+            .OPEN_ACCESS_TCP => {
+                const endpoint: ab.Endpoint = .{ .tcp = .{
+                    .host = "127.0.0.1",
+                    .port = try number(u16, args[0]),
+                    .bind = .{ .local_ip = "127.0.0.1" },
+                } };
+                const passive = try ab.ALLBlue.accessStatus(.{ .open = endpoint });
+                defer passive.deinit();
+                const prepared = try ab.ALLBlue.requestAccess(.{ .open = endpoint });
+                defer prepared.deinit();
+                for ([_]ab.AccessResult{ passive, prepared }) |outcome| {
+                    try check(outcome.status == .ready);
+                    const target = outcome.endpoint.?.tcp;
+                    try check(target.port == endpoint.tcp.port and eql(u8, target.host, endpoint.tcp.host));
+                    try check(eql(u8, target.bind.?.local_ip.?, endpoint.tcp.bind.?.local_ip.?));
+                }
+                self.channel = try ab.ALLBlue.openWithOptions(prepared.endpoint.?, .{ .interactive = false });
+            },
+            .ASSERT_ACCESS_UNSUPPORTED => {
+                const outcome = try ab.ALLBlue.requestAccess(.{ .select = .{ .tcp = .{ .host = "127.0.0.1", .port = 9 } } });
+                defer outcome.deinit();
+                try check(outcome.status == .unsupported and outcome.endpoint == null);
+            },
             .OPEN_TCP => {
                 self.channel = try ab.open(.{ .tcp = .{
-                    .host = "127.0.0.1", .port = try number(u16, args[0]), .bind = .{ .local_ip = "127.0.0.1" },
+                    .host = "127.0.0.1",
+                    .port = try number(u16, args[0]),
+                    .bind = .{ .local_ip = "127.0.0.1" },
                 } });
             },
             .OPEN_UDP => {
@@ -292,8 +318,7 @@ const Fixture = struct {
                 var probes: [2]ab.UdpProbeSpec = undefined;
                 if (op == .OPEN_PROBE) {
                     for (&probes, [_][]const u8{ &.{7}, &.{8} }) |*probe, query| {
-                        probe.* = .{ .target = .{ .unicast = host }, .port = self.port,
-                            .payload = query, .local_port = try number(u16, args[1]), .interval_ms = 5000 };
+                        probe.* = .{ .target = .{ .unicast = host }, .port = self.port, .payload = query, .local_port = try number(u16, args[1]), .interval_ms = 5000 };
                     }
                     opts.udp_probes = &probes;
                 } else {

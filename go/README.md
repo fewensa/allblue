@@ -316,13 +316,22 @@ func runHid(ctx context.Context) error {
 | `allblue.Devices` | `(t Transport, filter func(ALLBlueDevice) bool) ([]ALLBlueDevice, error)` | Returns a filtered hardware snapshot; `d.ToEndpoint()` builds an `Endpoint`. |
 | `allblue.Discover` | `(ctx context.Context, t Transport, filter func(ALLBlueDevice) bool) (<-chan ALLBlueDevice, error)` | Streams live discoveries until `ctx` is canceled. |
 | `(*Channel).State` / `MaxPacketSize` | `State() ConnectionState` · `MaxPacketSize() int` | Current connection state (`StateConnecting`..`StateDisconnected`) and packet size. |
+| `(*Channel).DisconnectReason` | `() *DisconnectReason` | First observed terminal cause. It is available on the disconnected event and retained after close. |
 | `(*Channel).Write` / `WriteWithMode` | `Write(p []byte) (int, error)` · `WriteWithMode(p []byte, mode WriteMode) error` | Sends `p`; returns `io.ErrClosedPipe` when closed or `ErrTimeout` on write deadline. |
+| `(*Channel).WriteReport` / `CancelWrites` | `WriteReport(p []byte, onSubmitted func(), options ...WriteOptions) (WriteReport, error)` · `CancelWrites() error` | Returns observable progress even on failure. Cancels active and queued writes, and accepts subsequent writes on a live channel. |
 | `(*Channel).Read` / `ReadExact` / `TryRead` | `Read(p []byte) (int, error)` · `ReadExact(p []byte) error` · `TryRead(p []byte) (int, error)` | `Read` maps disconnect to `io.EOF`; `ReadExact` uses `io.ReadFull`; `TryRead` never blocks. |
 | `(*Channel).ClearReadBuffer` | `() error` | Flushes Track B pull buffer without affecting `Watch(ctx)`. |
 | `(*Channel).Watch` / `WatchState` | `Watch(ctx) <-chan []byte` · `WatchState(ctx) <-chan ConnectionState` | Independent Track A subscriptions closed automatically on disconnect or `ctx.Done()`. |
 | `(*Channel).SetCustomFlow` | `(config CustomFlowConfig) error` | Installs, replaces, or clears (`ParsePacket: nil`) custom flow control. |
 | `(*Channel).SetDeadline` | `SetDeadline(t)` · `SetReadDeadline(t)` · `SetWriteDeadline(t) error` | Dynamic deadlines that wake in-flight reads and writes (`ErrTimeout == os.ErrDeadlineExceeded`). |
 | `(*Channel).Close` | `() error` | Safe concurrent close; wakes blocked goroutines and releases native handles once. |
+
+`WriteReport(payload, nil)` returns the number of confirmed and unsent bytes.
+`SubmittedUnknownBytes` is nil if the backend cannot measure that count. A non-nil
+submission callback runs once before return when the backend observes submission of
+the whole payload. Confirmation describes the driver, OS, or peer acknowledgement
+that ALLBlue observed. For a targeted BLE write, pass a `WriteOptions` value with
+`CharacteristicUUID` and an optional `WithResponse` override.
 
 ### Error Sentinels (`errors.Is`)
 
@@ -469,3 +478,33 @@ defer channel.Close()
 ```
 
 Declare the MFi string in `UISupportedExternalAccessoryProtocols` for the host app. A direct RFCOMM server channel is configured separately with `classic.Endpoint.RFCOMMChannel`.
+
+### Check and request access
+
+Use `AccessStatus` for background readiness checks. Gate `RequestAccess` or `Interactive: true` on a user action. `AccessRequiresOperation` means the OS can ask for consent only while performing the actual scan or open.
+
+```go
+request := allblue.OpenAccessRequest(endpoint)
+status, err := allblue.AccessStatus(ctx, request)
+if err != nil {
+    return err
+}
+defer status.Close()
+showStatus(status.Status)
+
+// In the user's Authorize action, use the exact returned endpoint.
+prepared, err := allblue.RequestAccess(ctx, request)
+if err != nil {
+    return err
+}
+defer prepared.Close()
+if prepared.Status == allblue.AccessReady && prepared.Endpoint != nil {
+    channel, err := allblue.OpenWithOptions(ctx, prepared.Endpoint, allblue.OpenOptions{Interactive: false})
+    if err != nil {
+        return err
+    }
+    defer channel.Close()
+}
+```
+
+Use `DiscoverAccessRequest(transport)` before `DiscoverWithOptions` when authorizing a scan separately. Use `SelectAccessRequest(template)` when the host can choose a first-time device. The native backend determines supported operations and readiness.
