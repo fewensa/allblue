@@ -10,6 +10,7 @@ use allblue_pal::{
 };
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
+static PAIR_VM: JavaVmSlot = JavaVmSlot::new();
 static JAVA_VM: JavaVmSlot = JavaVmSlot::new();
 
 #[repr(usize)]
@@ -35,9 +36,64 @@ const METHODS: &[Descriptor] = &[
 ];
 
 pub fn register_java_vm(env: &Env) -> Result<()> {
+    // Older hosts can still use their discovery/RFCOMM bridge when this optional method is missing.
+    let _ = PAIR_VM.install(
+        env,
+        c"io/allblue/android/ALLBlueClassicBridge",
+        &[(c"preparePairing", c"(Ljava/lang/String;ZJ)I")],
+    );
     JAVA_VM
         .install(env, c"io/allblue/android/ALLBlueClassicBridge", METHODS)
         .map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))
+}
+
+pub(crate) fn prepare_pairing(
+    id: Option<&str>,
+    interactive: bool,
+    timeout: std::time::Duration,
+) -> Result<allblue_core::AccessStatus> {
+    use allblue_core::AccessStatus as S;
+    let address = id
+        .map(super::state::canonical_android_address)
+        .transpose()?
+        .unwrap_or_default();
+    let env = PAIR_VM
+        .attach()
+        .map_err(|e| Error::new(ErrorCode::Unsupported, e.to_string()))?;
+    let args = [
+        env.string_arg(&address).map_err(io)?,
+        jvalue { z: interactive },
+        jvalue {
+            j: i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX),
+        },
+    ];
+    // SAFETY: preparePairing is registered with (Ljava/lang/String;ZJ)I.
+    let reply = unsafe { env.invoke(0, &args, Return::Int) }.map_err(io)?;
+    Ok(match reply {
+        Reply::Int(0) => S::Ready,
+        Reply::Int(1) => S::PermissionNeeded,
+        Reply::Int(3) => S::PairingNeeded,
+        Reply::Int(4) => S::PoweredOff,
+        Reply::Int(5) => S::Denied,
+        Reply::Int(6) => S::Unsupported,
+        Reply::Int(8) => S::Unknown,
+        Reply::Int(9) => S::Cancelled,
+        Reply::Int(10) => S::Timeout,
+        Reply::Int(12) => S::Unavailable,
+        Reply::Int(-8) => {
+            return Err(Error::new(
+                ErrorCode::Busy,
+                "Run Android bonding off the main thread",
+            ))
+        }
+        Reply::Int(-1) => {
+            return Err(Error::new(
+                ErrorCode::InvalidArg,
+                "Invalid Android pairing target",
+            ))
+        }
+        _ => return Err(Error::new(ErrorCode::Io, "Invalid Android bond result")),
+    })
 }
 
 fn io(error: PalError) -> Error {
