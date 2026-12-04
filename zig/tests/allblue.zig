@@ -196,6 +196,9 @@ test "all endpoint descriptors carry native sizes and sentinels" {
     try t.expectEqualStrings("peripheral", std.mem.span(ble.device_id));
     const classic = (sdk.ClassicEndpoint{ .device_id = "paired" }).toNative();
     try t.expectEqual(@sizeOf(c.allblue_classic_open_opts_t), classic.struct_size);
+    try t.expectEqual(@as(u8, 0), classic.rfcomm_channel);
+    const direct = (sdk.ClassicEndpoint{ .device_id = "paired", .rfcomm_channel = 17 }).toNative();
+    try t.expectEqual(@as(u8, 17), direct.rfcomm_channel);
     const usb = (sdk.UsbEndpoint{ .vid = 2, .pid = 3 }).toNative();
     try t.expectEqual(@sizeOf(c.allblue_usb_open_opts_t), usb.struct_size);
     try t.expectEqual(@as(i32, -1), usb.android_fd);
