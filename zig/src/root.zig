@@ -36,6 +36,7 @@ pub const SerialDetail = @import("device.zig").SerialDetail;
 pub const ALLBlue = @import("discovery.zig").ALLBlue;
 pub const DiscoverSubscription = @import("discovery.zig").DiscoverSubscription;
 pub const open = ALLBlue.open;
+pub const openWithOptions = ALLBlue.openWithOptions;
 pub const OpenRetry = @import("open_options.zig").OpenRetry;
 pub const OpenControl = @import("open_options.zig").OpenControl;
 pub const OpenOptions = @import("open_options.zig").OpenOptions;
