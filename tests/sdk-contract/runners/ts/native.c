@@ -1,6 +1,8 @@
-/* The SDK resolves its normal public ABI from this test library. Only the two
- * discovery-dependent open calls substitute handles opened by contract_peer. */
+/* The SDK resolves its public ABI here. The fixture serial and HID targets
+ * substitute handles opened by contract_peer. */
+#define _GNU_SOURCE
 #include "contract_peer.h"
+#include <dlfcn.h>
 #include <node_api.h>
 #include <string.h>
 
@@ -15,6 +17,28 @@ allblue_status_t allblue_open_serial(const struct allblue_serial_open_opts_t *op
     *out = fixture_open(&peer, capacity, mode, mtu, fallback);
     return *out ? ALLBLUE_OK : ALLBLUE_ERR_INTERNAL;
 }
+
+allblue_status_t allblue_open_with_options(const allblue_endpoint_t *endpoint,
+        const allblue_open_options_t *options, allblue_channel_t **out) {
+    if (endpoint && endpoint->kind == ALLBLUE_TRANSPORT_SERIAL && endpoint->options) {
+        const allblue_serial_open_opts_t *serial = endpoint->options;
+        if (serial->path && strcmp(serial->path, "contract") == 0) {
+            if (endpoint->struct_size != sizeof(*endpoint) || !options ||
+                options->struct_size != sizeof(*options) || options->interactive)
+                return ALLBLUE_ERR_INVALID_ARG;
+            if (options->control) {
+                uint32_t remaining;
+                allblue_status_t status = allblue_open_control_remaining(options->control, &remaining);
+                if (status != ALLBLUE_OK) return status;
+            }
+            return allblue_open_serial(serial, out);
+        }
+    }
+    allblue_status_t (*open)(const allblue_endpoint_t *, const allblue_open_options_t *, allblue_channel_t **) =
+        dlsym(RTLD_NEXT, "allblue_open_with_options");
+    return open ? open(endpoint, options, out) : ALLBLUE_ERR_INTERNAL;
+}
+
 allblue_hid_status_t allblue_hid_open(const char *id, allblue_hid_device_t **out) {
     if (!id || strcmp(id, "contract") || peer) return ALLBLUE_HID_ERR_INVALID_ARG;
     *out = fixture_hid(&peer, features);
