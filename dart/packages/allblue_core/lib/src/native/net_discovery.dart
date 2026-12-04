@@ -309,19 +309,36 @@ int _start(
   final callback = Native.addressOf<NativeFunction<_Detail>>(_postDetail);
   if (lib.library.providesSymbol(symbol)) {
     final start = lib.library.lookupFunction<
-        Int32 Function(Pointer<NativeNetOptions>, Uint8, Pointer<Void>,
-            Pointer<NativeFunction<_Detail>>, Pointer<Void>, Pointer<Pointer<AllblueDiscoverer>>),
-        int Function(Pointer<NativeNetOptions>, int, Pointer<Void>,
-            Pointer<NativeFunction<_Detail>>, Pointer<Void>, Pointer<Pointer<AllblueDiscoverer>>)>(symbol);
+        Int32 Function(
+            Pointer<NativeNetOptions>,
+            Uint8,
+            Pointer<Void>,
+            Pointer<NativeFunction<_Detail>>,
+            Pointer<Void>,
+            Pointer<Pointer<AllblueDiscoverer>>),
+        int Function(
+            Pointer<NativeNetOptions>,
+            int,
+            Pointer<Void>,
+            Pointer<NativeFunction<_Detail>>,
+            Pointer<Void>,
+            Pointer<Pointer<AllblueDiscoverer>>)>(symbol);
     return start(options, interactive ? 1 : 0, nullptr, callback, context, out);
   }
   if (interactive) {
-    throw const ALLBlueUnsupportedException('Configured network access is unavailable');
+    throw const ALLBlueUnsupportedException(
+        'Configured network access is unavailable');
   }
   final start = lib.library.lookupFunction<
-      Int32 Function(Pointer<NativeNetOptions>, Pointer<NativeFunction<_Detail>>,
-          Pointer<Void>, Pointer<Pointer<AllblueDiscoverer>>),
-      int Function(Pointer<NativeNetOptions>, Pointer<NativeFunction<_Detail>>,
-          Pointer<Void>, Pointer<Pointer<AllblueDiscoverer>>)>('allblue_discover_net');
+      Int32 Function(
+          Pointer<NativeNetOptions>,
+          Pointer<NativeFunction<_Detail>>,
+          Pointer<Void>,
+          Pointer<Pointer<AllblueDiscoverer>>),
+      int Function(
+          Pointer<NativeNetOptions>,
+          Pointer<NativeFunction<_Detail>>,
+          Pointer<Void>,
+          Pointer<Pointer<AllblueDiscoverer>>)>('allblue_discover_net');
   return start(options, callback, context, out);
 }
