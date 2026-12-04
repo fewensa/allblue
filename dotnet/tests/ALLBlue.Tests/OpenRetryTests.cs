@@ -17,10 +17,14 @@ public class OpenRetryTests
         var port = checked((ushort)((IPEndPoint)listener.LocalEndPoint!).Port);
         var endpoint = new TcpEndpoint("127.0.0.1", port);
         var retry = new OpenRetry(30, TimeSpan.FromMilliseconds(25), TimeSpan.FromSeconds(3));
-        var opening = ALLBlue.OpenAsync(endpoint, retry: retry, ct: limit.Token);
-        await Task.Delay(100, limit.Token);
-        listener.Listen(1);
-        using var channel = await opening;
+        // The native open blocks a pool thread. Start the server independently of that pool.
+        var listening = Task.Factory.StartNew(() =>
+        {
+            Thread.Sleep(100);
+            listener.Listen(1);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        using var channel = await ALLBlue.OpenAsync(endpoint, retry: retry, ct: limit.Token);
+        await listening;
         using var peer = await listener.AcceptAsync(limit.Token);
         channel.Write(new byte[] { 42 });
         var received = new byte[1];
