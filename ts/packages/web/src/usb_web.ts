@@ -116,8 +116,9 @@ class WebUsbAdapter implements WebTransportAdapter {
 
   private closed = false;
   private reading = false;
-  private callbacks?: WebTransportCallbacks;
-  private onDisconnectEvent: ((event: WebUsbConnectionEvent) => void) | undefined;
+  private callbacks: WebTransportCallbacks | undefined;
+  private stopWatchingDisconnect: (() => void) | undefined;
+  private closing: Promise<void> | undefined;
 
   constructor(
     private readonly device: WebUsbDevice,
@@ -129,13 +130,14 @@ class WebUsbAdapter implements WebTransportAdapter {
     this.callbacks = callbacks;
     const usb = getWebNavigator().usb;
     if (usb?.addEventListener) {
-      this.onDisconnectEvent = event => {
-        if (event.device === this.device) {
-          this.closed = true;
+      const onDisconnect = (event: WebUsbConnectionEvent) => {
+        if (!this.closed && event.device === this.device) {
+          void this.close().catch(() => {});
           callbacks.onDisconnected({ kind: "deviceRemoved" });
         }
       };
-      usb.addEventListener("disconnect", this.onDisconnectEvent);
+      usb.addEventListener("disconnect", onDisconnect);
+      this.stopWatchingDisconnect = () => usb.removeEventListener?.("disconnect", onDisconnect);
     }
 
     if (!this.pullMode) this.requestRead();
@@ -200,15 +202,15 @@ class WebUsbAdapter implements WebTransportAdapter {
     }
   }
 
-  async close(): Promise<void> {
-    if (this.closed) {
-      return;
-    }
+  close(): Promise<void> {
+    return this.closing ??= this.closeDevice();
+  }
+
+  private async closeDevice(): Promise<void> {
     this.closed = true;
-    const usb = getWebNavigator().usb;
-    if (this.onDisconnectEvent && usb?.removeEventListener) {
-      usb.removeEventListener("disconnect", this.onDisconnectEvent);
-    }
+    this.callbacks = undefined;
+    this.stopWatchingDisconnect?.();
+    this.stopWatchingDisconnect = undefined;
     await this.device.releaseInterface(this.pipe.interfaceNumber).catch(() => {});
     await this.device.close().catch(() => {});
   }
