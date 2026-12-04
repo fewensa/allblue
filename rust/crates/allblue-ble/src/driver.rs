@@ -14,6 +14,9 @@ pub type NotificationHandler = Arc<dyn Fn(&[u8]) + Send + Sync>;
 
 /// Platform adapter. Each successful connection and scan owns its own OS resources.
 pub trait BleBackend: Send + Sync {
+    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+        Ok(crate::BleAdapterState::Unknown)
+    }
     fn devices(&self) -> Result<Vec<Advertisement>>;
     fn start_scan(&self, sink: Arc<dyn ScanSink>) -> Result<Box<dyn DiscoveryBackend>>;
     fn connect_with_mtu(
@@ -49,6 +52,12 @@ pub trait BleConnection: Send + Sync {
     /// Select a single ordered event source before enabling multiple CCCDs.
     fn order_notifications(&self, _flow: Uuid, _data: Uuid) {}
     fn negotiated_mtu(&self) -> usize;
+    fn observed_limits(&self) -> (Option<usize>, Option<usize>) {
+        (None, None)
+    }
+    fn supports_mtu_updates(&self) -> bool {
+        false
+    }
     fn read_characteristic(
         &self,
         _service: Uuid,
@@ -125,7 +134,7 @@ pub trait BleConnection: Send + Sync {
 pub struct BleChannelDriver {
     connection: Arc<dyn BleConnection>,
     profile: ResolvedProfile,
-    characteristics: Vec<crate::Characteristic>,
+    services: Vec<crate::DiscoveredService>,
 }
 
 impl BleChannelDriver {
@@ -148,11 +157,6 @@ impl BleChannelDriver {
         let result = (|| {
             let services = connection.services()?;
             let profile = resolve_gatt_profile(&services, &endpoint)?;
-            let characteristics = services
-                .into_iter()
-                .find(|s| s.uuid == profile.service_uuid)
-                .map(|s| s.characteristics)
-                .unwrap_or_default();
             let mut config = endpoint.channel;
             config.write_mode = profile.write_mode;
             Channel::open_with(config, |sink| {
@@ -186,7 +190,7 @@ impl BleChannelDriver {
                 Ok(Box::new(Self {
                     connection: connection.clone(),
                     profile,
-                    characteristics,
+                    services,
                 }))
             })
         })();
@@ -259,8 +263,10 @@ impl BleChannelDriver {
             None => WritePropertyMode::Auto,
         };
         let characteristic = self
-            .characteristics
+            .services
             .iter()
+            .filter(|s| s.uuid == self.profile.service_uuid)
+            .flat_map(|s| &s.characteristics)
             .find(|c| c.uuid == uuid)
             .ok_or_else(|| Error::new(ErrorCode::NotFound, "Unknown characteristic"))?;
         let property = characteristic
@@ -273,6 +279,12 @@ impl BleChannelDriver {
         &self.profile
     }
 
+    pub fn observed_limits(&self) -> (Option<usize>, Option<usize>) {
+        self.connection.observed_limits()
+    }
+    pub fn supports_mtu_updates(&self) -> bool {
+        self.connection.supports_mtu_updates()
+    }
     pub fn negotiated_mtu(&self) -> usize {
         self.connection.negotiated_mtu()
     }
@@ -285,6 +297,41 @@ impl BleChannelDriver {
     ) -> Result<Vec<u8>> {
         self.connection
             .read_characteristic(service, characteristic, timeout)
+    }
+
+    /// Read exactly once. A missing service UUID is resolved across the complete connection.
+    pub fn read_value(
+        &self,
+        characteristic: Uuid,
+        service: Option<Uuid>,
+        timeout: Duration,
+    ) -> Result<Vec<u8>> {
+        let mut matches = self
+            .services
+            .iter()
+            .filter(|s| service.is_none_or(|id| id == s.uuid))
+            .flat_map(|s| {
+                s.characteristics
+                    .iter()
+                    .filter(move |c| c.uuid == characteristic)
+                    .map(move |c| (s.uuid, c))
+            });
+        let (service, target) = matches
+            .next()
+            .ok_or_else(|| Error::new(ErrorCode::NotFound, "Unknown GATT characteristic"))?;
+        if matches.next().is_some() {
+            return Err(Error::new(
+                ErrorCode::InvalidArg,
+                "Ambiguous GATT characteristic",
+            ));
+        }
+        if !target.can_read() {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "Characteristic is not readable",
+            ));
+        }
+        self.read_characteristic(service, characteristic, timeout)
     }
 
     /// Start a read that leaves application notifications enabled.

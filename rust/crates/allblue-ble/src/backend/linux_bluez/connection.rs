@@ -163,8 +163,15 @@ impl BleConnection for GattConnection {
         Ok(())
     }
 
+    fn observed_limits(&self) -> (Option<usize>, Option<usize>) {
+        let mtu = self.link.mtu.load(Ordering::Acquire);
+        ((mtu >= 23).then_some(mtu), None)
+    }
+    fn supports_mtu_updates(&self) -> bool {
+        true
+    }
     fn negotiated_mtu(&self) -> usize {
-        self.link.mtu.load(Ordering::Acquire)
+        self.link.mtu.load(Ordering::Acquire).max(23)
     }
 
     fn read_characteristic(

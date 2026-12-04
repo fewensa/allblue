@@ -30,7 +30,7 @@ impl Link {
         Ok(Self {
             notifications: Mutex::default(),
             wake: WakePipe::new().map_err(bus::io)?,
-            mtu: AtomicUsize::new(23),
+            mtu: AtomicUsize::new(0),
             status: Mutex::default(),
             changed: Condvar::new(),
         })

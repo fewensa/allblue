@@ -31,13 +31,17 @@ fn shared_scan_current_first_completion_failure_and_last_release() -> Result<()>
     let changes = DiscoveryStateWatcher::open(Transport::All);
     let stops = Arc::new(AtomicUsize::new(0));
     let consumer = Arc::new(Consumer::default());
-    let saved = Mutex::new(None);
-    let create = |sink| {
-        *saved.lock().unwrap() = Some(sink);
-        Ok(Box::new(Stop(stops.clone())) as Box<dyn DiscoveryBackend>)
+    let saved = Arc::new(Mutex::new(None));
+    let create = || {
+        let saved = saved.clone();
+        let stops = stops.clone();
+        move |sink| {
+            *saved.lock().unwrap() = Some(sink);
+            Ok(Box::new(Stop(stops.clone())) as Box<dyn DiscoveryBackend>)
+        }
     };
     assert_eq!(changes.try_next(), Some(false));
-    let a = scans.subscribe(Transport::Ble, true, consumer.clone(), create)?;
+    let a = scans.subscribe(Transport::Ble, true, consumer.clone(), create())?;
     let b = scans.subscribe(Transport::Ble, true, consumer.clone(), |_| {
         panic!("duplicate scan")
     })?;
@@ -49,12 +53,12 @@ fn shared_scan_current_first_completion_failure_and_last_release() -> Result<()>
     assert_eq!(stops.load(Ordering::SeqCst), 0);
     b.stop();
     assert_eq!(stops.load(Ordering::SeqCst), 1);
-    let c = scans.subscribe(Transport::Ble, true, consumer.clone(), create)?;
+    let c = scans.subscribe(Transport::Ble, true, consumer.clone(), create())?;
     old.complete();
     assert!(is_discovering(Transport::Ble));
     saved.lock().unwrap().take().unwrap().complete();
     assert!(!is_discovering(Transport::Ble));
-    let d = scans.subscribe(Transport::Ble, true, consumer.clone(), create)?;
+    let d = scans.subscribe(Transport::Ble, true, consumer.clone(), create())?;
     saved
         .lock()
         .unwrap()
@@ -69,7 +73,7 @@ fn shared_scan_current_first_completion_failure_and_last_release() -> Result<()>
         assert_eq!(changes.try_next(), Some(expected));
     }
     assert_eq!(changes.try_next(), None);
-    let e = scans.subscribe(Transport::Ble, true, consumer, |s| {
+    let e = scans.subscribe(Transport::Ble, true, consumer, move |s| {
         s.complete();
         Ok(Box::new(Stop(stops)))
     })?;

@@ -155,3 +155,38 @@ def test_connected_tcp_snapshot_sync_and_async():
     asyncio.run(run())
     with peer(True) as (_, port), ab.open(endpoint(True, port)) as ch:
         assert ch.net_info() is None
+
+
+def test_discovery_state_overlapping_leases():
+    with peer(True) as (_, port), ab.watch_discovery_state(ab.Transport.NET) as states:
+        timer = Timer(4, states.close)
+        timer.start()
+        try:
+            assert next(states) is False
+            with ab.discover_net(options(True, port)):
+                assert next(states) is True
+                with ab.discover_net(options(True, port)):
+                    assert ab.ALLBlue.is_discovering(ab.Transport.NET)
+                assert ab.is_discovering()
+            assert next(states) is False
+        finally:
+            timer.cancel()
+
+
+def test_async_discovery_state_and_cancellation():
+    async def run():
+        with peer(False) as (_, port):
+            async with ab.ALLBlue.watch_discovery_state(ab.Transport.NET) as states:
+                assert await asyncio.wait_for(states.__anext__(), 4) is False
+                async with await ab.async_discover_net(options(False, port)):
+                    assert await asyncio.wait_for(states.__anext__(), 4) is True
+                    assert await asyncio.wait_for(states.__anext__(), 4) is False
+                waiter = asyncio.create_task(states.__anext__())
+                await asyncio.sleep(0)
+                waiter.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await waiter
+                with pytest.raises(StopAsyncIteration):
+                    await asyncio.wait_for(states.__anext__(), 4)
+
+    asyncio.run(run())

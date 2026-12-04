@@ -50,6 +50,17 @@ class ChannelFlowTest {
     }
 
     @Test
+    fun writeReportRetainsBackendCapabilities() = runTest {
+        TestLoopback.open().asCoroutines().use { ch ->
+            ch.cancelWrites()
+            val report = ch.writeReport(byteArrayOf(1, 2)) { error("Unobserved submission") }
+            assertEquals(io.allblue.core.WriteReport.Outcome.SUCCESS, report.outcome())
+            assertEquals(2L, report.confirmedBytes())
+            assertEquals(false, report.observesSubmission())
+        }
+    }
+
+    @Test
     fun terminalReasonSurvivesClose() = runTest {
         val ch = TestLoopback.open().asCoroutines()
         assertEquals(null, ch.disconnectReason)

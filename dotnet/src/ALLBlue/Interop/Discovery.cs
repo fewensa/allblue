@@ -9,7 +9,13 @@ internal sealed class SafeDiscovererHandle(Doorbell events) : SubscriptionHandle
     protected override void Drain(nint value) => Native.DiscoverStop(value);
 }
 
-internal sealed unsafe class DiscoveryEvents : EventQueue<DeviceInfo, ALLBlueDevice>
+internal struct DiscoveryRecord
+{
+    internal DeviceInfo Device;
+    internal Advertisement Advertisement;
+}
+
+internal sealed unsafe class DiscoveryEvents : EventQueue<DiscoveryRecord, ALLBlueDevice>
 {
     internal volatile bool Ended;
 
@@ -21,8 +27,10 @@ internal sealed unsafe class DiscoveryEvents : EventQueue<DeviceInfo, ALLBlueDev
         events.Ring();
     }
 
-    protected override void Store(ref DeviceInfo item, ref FieldWriter fields)
+    protected override void Store(ref DiscoveryRecord record, ref FieldWriter fields)
     {
+        record.Advertisement.Store(ref fields);
+        ref var item = ref record.Device;
         item.Id = fields.Text(item.Id);
         item.Name = fields.Text(item.Name);
         item.Serial = fields.Text(item.Serial);
@@ -30,11 +38,11 @@ internal sealed unsafe class DiscoveryEvents : EventQueue<DeviceInfo, ALLBlueDev
         item.Manufacturer = fields.Bytes(item.Manufacturer, item.ManufacturerLength);
         item.Services = fields.TextArray(item.Services, item.ServiceCount);
     }
-    protected override ALLBlueDevice Copy(DeviceInfo info) => info.Copy();
+    protected override ALLBlueDevice Copy(DiscoveryRecord record) => record.Device.Copy(record.Advertisement);
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     internal static void Received(DeviceInfo* info, nint context) =>
-        ((DiscoveryEvents)GCHandle.FromIntPtr(context).Target!).Publish(*info);
+        ((DiscoveryEvents)GCHandle.FromIntPtr(context).Target!).Publish(new DiscoveryRecord { Device = *info, Advertisement = Advertisement.Borrow(info) });
 }
 
 internal static unsafe class Discovery
@@ -47,7 +55,7 @@ internal static unsafe class Discovery
             var result = new List<ALLBlueDevice>(checked((int)count));
             for (int i = 0; i < (int)count; i++)
             {
-                var item = list[i].Copy();
+                var item = list[i].Copy(Advertisement.Borrow(list + i));
                 if (filter?.Invoke(item) != false) result.Add(item);
             }
             return result;

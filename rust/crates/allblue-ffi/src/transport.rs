@@ -335,7 +335,7 @@ pub(crate) fn start_classic(
     sink: Arc<dyn DiscoverySink>,
     include_cached: bool,
 ) -> Result<Box<dyn DiscoveryBackend>> {
-    SCANS.subscribe(Transport::Classic, include_cached, sink, |sink| {
+    SCANS.subscribe(Transport::Classic, include_cached, sink, move |sink| {
         classic::start(sink, include_cached)
     })
 }

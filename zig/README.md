@@ -32,6 +32,16 @@ HID report I/O uses the standalone companion.
 
 *Cross-compiled Android NDK and Apple `XCFramework` targets link via `-Dallblue-lib-dir=<dir>`.*
 
+## Discovery activity
+
+```zig
+const states = try allblue.ALLBlue.watchDiscoveryState(.net);
+defer states.deinit();
+while (try states.next(true)) |active| showDiscovering(active);
+```
+
+The first read delivers the current state. Use `next(false)` to poll, or call `stop()` to wake a blocking read on another thread. Join the reader before `deinit()`. Use `try allblue.ALLBlue.isDiscovering(.all)` for an aggregate snapshot.
+
 ## Network channels and discovery
 
 Open a TCP channel with `try allblue.open(.{ .tcp = .{ .host = host, .port = port } })`
@@ -289,6 +299,18 @@ pub fn runHidDemo(allocator: std.mem.Allocator) !void {
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
 
+Inspect `outcome` for success, failure or cancellation. A backend can report an
+unknown submitted count as `null`. An OS or peer acknowledgement does not
+confirm application processing. Call `cancelWrites()` on the same channel from
+another thread.
+
+```zig
+const report = try channel.writeReport(payload, .{ .on_submitted = submitted, .context = ctx });
+std.log.info("{s} bytes={d} confirmation={s}", .{
+    @tagName(report.outcome), report.confirmed_bytes, @tagName(report.confirmation),
+});
+```
+
 Use the same channel in the state callback to inspect its first terminal cause.
 The channel retains this reason after close.
 
@@ -300,3 +322,21 @@ fn onState(channel: *allblue.Channel, state: allblue.ConnectionState) void {
     }
 }
 ```
+
+A BLE snapshot owns its advertisement records until `freeDevices`. In live
+discovery callbacks, clone the device to retain the records after return.
+
+```zig
+const devices = try allblue.devices(allocator, .ble, null);
+defer allblue.freeDevices(allocator, devices);
+for (devices) |device| {
+    const ad = device.detail.ble;
+    for (0..ad.manufacturer_records.len) |i| {
+        const frame = ad.manufacturer_records.get(i);
+        std.debug.print("{s} company={x} bytes={any}\n", .{ device.id, frame.company_id, frame.data });
+    }
+}
+```
+
+`local_name`, `address` and `tx_power_dbm` are optional. Use
+`service_data.get(i)` to read each service UUID and its bytes.

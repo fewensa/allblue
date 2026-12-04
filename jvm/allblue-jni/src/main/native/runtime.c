@@ -178,9 +178,16 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(discover_net);
         OPTIONAL(channel_watch_packet_details);
         OPTIONAL(channel_terminal_error);
+        OPTIONAL(channel_write_report_v2);
+        OPTIONAL(channel_cancel_writes);
         OPTIONAL(channel_disconnect_reason);
         OPTIONAL(channel_disconnect_diagnostic);
         OPTIONAL(ble_write_characteristic);
+        OPTIONAL(is_discovering);
+        OPTIONAL(watch_discovery_state);
+        OPTIONAL(discovery_state_next);
+        OPTIONAL(discovery_state_stop);
+        OPTIONAL(discovery_state_free);
         OPTIONAL(discover_classic);
         OPTIONAL(device_ble_advertisement);
         OPTIONAL(device_ble_service_data);

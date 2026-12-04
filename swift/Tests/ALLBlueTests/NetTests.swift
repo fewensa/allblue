@@ -153,7 +153,24 @@ final class NetTests: XCTestCase, @unchecked Sendable {
         var options = NetDiscoveryOptions()
         options.bind = NetworkBinding(localIp: local)
         options.tcpCandidates = [(local, peer.port)]
+        XCTAssertFalse(try ALLBlue.isDiscovering(transport: .net))
+        let states = ALLBlue.watchDiscoveryState(transport: .net)
         let device = try await first(ALLBlue.discover(options))
+        let activity = Task {
+            var values: [Bool] = []
+            for try await value in states {
+                values.append(value)
+                if values.count == 3 { break }
+            }
+            return values
+        }
+        let deadline = Task {
+            try await Task.sleep(nanoseconds: 4_000_000_000)
+            activity.cancel()
+        }
+        defer { deadline.cancel() }
+        let values = try await activity.value
+        XCTAssertEqual(values, [false, true, false])
         guard case .tcp(let endpoint) = device.toEndpoint() else { return XCTFail("Expected TCP endpoint") }
         XCTAssertEqual(endpoint.host, local)
         XCTAssertEqual(endpoint.port, peer.port)

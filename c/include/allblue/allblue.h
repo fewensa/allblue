@@ -118,6 +118,10 @@ typedef struct allblue_discover_watcher allblue_discover_watcher;
 
 typedef struct allblue_discoverer allblue_discoverer;
 
+typedef struct allblue_ble_observer allblue_ble_observer;
+
+typedef struct allblue_prepared_write allblue_prepared_write;
+
 typedef struct allblue_watcher allblue_watcher;
 
 typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
@@ -130,6 +134,24 @@ typedef struct allblue_open_control_t allblue_open_control_t;
 typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher_t;
 
 typedef struct allblue_channel allblue_channel_t;
+
+typedef struct allblue_ble_mtu_t {
+  uint32_t att_mtu;
+  uint32_t max_write_payload;
+  uint32_t peer_limit;
+  uint32_t effective_payload;
+} allblue_ble_mtu_t;
+
+typedef struct allblue_ble_profile_info_t {
+  char service_uuid[37];
+  char write_uuid[37];
+  char notify_uuid[37];
+  char flow_uuid[37];
+  int32_t write_with_response;
+  int32_t write_mode;
+} allblue_ble_profile_info_t;
+
+typedef struct allblue_ble_observer allblue_ble_observer_t;
 
 typedef void (*allblue_flow_parse_fn)(const uint8_t*, size_t, int32_t*, int32_t*, void*);
 
@@ -155,6 +177,8 @@ typedef struct allblue_write_report_t {
   size_t unsubmitted_bytes;
   uint8_t observes_submission;
 } allblue_write_report_t;
+
+typedef struct allblue_prepared_write allblue_prepared_write_t;
 
 // Owned by the custom driver after on_bind_sink. Release once with allblue_custom_sink_free.
 typedef struct allblue_custom_sink {
@@ -330,6 +354,18 @@ typedef struct allblue_net_discovery_options_t {
 
 typedef void (*allblue_net_device_fn)(const struct allblue_net_detail_t*, void*);
 
+typedef struct allblue_ble_uuid_match_t {
+  int32_t kind;
+  const char *value;
+} allblue_ble_uuid_match_t;
+
+typedef struct allblue_ble_profile_candidate_t {
+  struct allblue_ble_uuid_match_t service;
+  struct allblue_ble_uuid_match_t write;
+  struct allblue_ble_uuid_match_t notify;
+  struct allblue_ble_uuid_match_t flow;
+} allblue_ble_profile_candidate_t;
+
 typedef struct allblue_ble_open_opts_t {
   uint32_t struct_size;
   const char *device_id;
@@ -348,6 +384,9 @@ typedef struct allblue_ble_open_opts_t {
   uint8_t ivt_fallback_on_credit_timeout;
   uint32_t write_stall_timeout_ms;
   size_t service_selection_order;
+  const struct allblue_ble_profile_candidate_t *profile_candidates;
+  size_t profile_candidate_count;
+  uint32_t inter_chunk_delay_ms;
 } allblue_ble_open_opts_t;
 
 typedef struct allblue_classic_open_opts_t {
@@ -487,6 +526,27 @@ void allblue_discovery_state_stop(const allblue_discovery_state_watcher_t *watch
 // Free once, after all readers and stop calls have returned.
 void allblue_discovery_state_free(allblue_discovery_state_watcher_t *watcher);
 
+// Passive snapshot: 0 unknown, 1 on, 2 off, 3 unauthorized, 4 unsupported.
+allblue_status_t allblue_ble_adapter_state(int32_t *out);
+
+// Snapshot of the live BLE connection. Zero marks an unavailable limit.
+allblue_status_t allblue_ble_mtu(const allblue_channel_t *ch, struct allblue_ble_mtu_t *out);
+
+allblue_status_t allblue_ble_profile_info(const allblue_channel_t *ch, struct allblue_ble_profile_info_t *out);
+
+allblue_status_t allblue_ble_watch_adapter_state(allblue_ble_observer_t **out);
+
+allblue_status_t allblue_ble_watch_mtu(const allblue_channel_t *ch, allblue_ble_observer_t **out);
+
+allblue_status_t allblue_ble_adapter_state_next(const allblue_ble_observer_t *w, uint32_t timeout_ms, int32_t *out);
+
+allblue_status_t allblue_ble_mtu_next(const allblue_ble_observer_t *w, uint32_t timeout_ms, struct allblue_ble_mtu_t *out);
+
+// Cancel across threads. Wait for in-flight next calls to return before freeing.
+void allblue_ble_observer_cancel(const allblue_ble_observer_t *w);
+
+void allblue_ble_observer_free(allblue_ble_observer_t *w);
+
 uint32_t allblue_abi_version(void);
 
 const char *allblue_version_string(void);
@@ -505,6 +565,16 @@ allblue_status_t allblue_channel_write_report(allblue_channel_t *ch, const uint8
 // including operational failure or cancellation. Copy any diagnostic on this thread.
 // A submitted callback runs at most once during this call, after full payload submission.
 allblue_status_t allblue_channel_write_report_v2(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
+// Admit a write synchronously before scheduling it on a worker. The caller owns
+// the ticket until allblue_prepared_write_free and may discard it without execution.
+allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *ch, allblue_prepared_write_t **out);
+
+// Execute the admitted write once. The result layout and callback contract match
+// allblue_channel_write_report_v2. Free the ticket after execution.
+allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *prepared, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
+void allblue_prepared_write_free(allblue_prepared_write_t *ticket);
 
 allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *ch);
 

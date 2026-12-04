@@ -35,6 +35,35 @@ pub(super) fn snapshot(address: u64) -> Advertisement {
 }
 
 impl BleBackend for WindowsWinrtBackend {
+    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+        use crate::BleAdapterState::*;
+        use windows::Devices::Radios::{Radio, RadioKind, RadioState};
+        let link = Arc::new(Link::default());
+        let radios = match link.wait(
+            Radio::GetRadiosAsync(),
+            Some(std::time::Instant::now() + Duration::from_secs(2)),
+        ) {
+            Ok(radios) => radios,
+            Err(e) => {
+                return Ok(if e.code() == allblue_core::ErrorCode::Permission {
+                    Unauthorized
+                } else {
+                    Unknown
+                })
+            }
+        };
+        let mut result = Unsupported;
+        for radio in radios {
+            if radio.Kind().map_err(io)? == RadioKind::Bluetooth {
+                match radio.State().map_err(io)? {
+                    RadioState::On => return Ok(On),
+                    RadioState::Off | RadioState::Disabled if result != Unknown => result = Off,
+                    _ => result = Unknown,
+                }
+            }
+        }
+        Ok(result)
+    }
     fn devices(&self) -> Result<Vec<Advertisement>> {
         let link = Arc::new(Link::default());
         let filter = BluetoothLEDevice::GetDeviceSelectorFromConnectionStatus(

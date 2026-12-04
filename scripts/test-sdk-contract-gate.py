@@ -44,6 +44,7 @@ class GateTests(unittest.TestCase):
                 self.assertEqual("credit_stall_partial" in expected, flags["write_stall_timeout"], mode)
                 self.assertEqual("hid_short_buffer_retries" in expected, flags["hid"], mode)
                 self.assertIn("driver_timeout_partial", expected)
+                self.assertEqual(expected["error_cancelled"], 2)
                 self.assertEqual(expected["net_transport_wire_code"], 1)
 
     def test_network_receipts_by_runtime(self):
@@ -111,11 +112,13 @@ class GateTests(unittest.TestCase):
                     compiler["compile_vectors"](vectors, root / "out")
 
     def test_member_and_discriminant_drift(self):
-        # Keep all other declarations real and override only these two input files.
+        # Keep all other declarations real and change only the inputs being tested.
         from unittest.mock import patch
         read = Path.read_text
         def mutated(path, *args, **kwargs):
             text = read(path, *args, **kwargs)
+            if path == ROOT / "ts/packages/core/src/errors.ts":
+                return text.replace("CANCELLED: -11", "CANCELLED: -12")
             if path == ROOT / "zig/src/types.zig":
                 return text.replace("custom_flow = 1000", "custom_flow = 999")
             if path == ROOT / "swift/Sources/ALLBlue/NetEndpoints.swift":
@@ -129,7 +132,8 @@ class GateTests(unittest.TestCase):
         schema = json.loads((CONTRACT / "surface-schema.json").read_text())
         with patch.object(Path, "read_text", mutated):
             errors = surface["audit"](ROOT, schema)
-        self.assertEqual(len(errors), 4, errors)
+        self.assertEqual(len(errors), 5, errors)
+        self.assertTrue(any("Status.Cancelled expected -11, got -12" in e for e in errors))
         self.assertTrue(any("swift net.UdpEndpoint" in e for e in errors))
         self.assertTrue(any("Transport.Net expected 5, got 6" in e for e in errors))
         self.assertTrue(any("WriteMode.CustomFlow expected 1000, got 999" in e for e in errors))
