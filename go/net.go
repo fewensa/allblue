@@ -50,6 +50,8 @@ const (
 	GlobalBroadcast         = model.GlobalBroadcast
 	Multicast               = model.Multicast
 	Unicast                 = model.Unicast
+	DirectedBroadcast       = model.DirectedBroadcast
+	HostSweep               = model.HostSweep
 	WifiOpen                = model.WifiOpen
 	Wpa2Personal            = model.Wpa2Personal
 	Wpa3Personal            = model.Wpa3Personal

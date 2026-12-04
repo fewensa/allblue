@@ -417,3 +417,15 @@ for _, row := range rows {
 The first accepted UDP reply cancels remaining UDP sends. Other configured
 sources continue until completion or context cancellation. Set `OnError` on
 the options to receive a witnessed asynchronous transport failure.
+
+On Android, acquire an explicit process route for networking code that owns
+its own sockets. Pass `ProcessNetworkTarget{Binding: &selected}` to reuse an OS
+network, or supply a Wi-Fi configuration as below. Keep the lease until all
+third-party operations finish. Inspect a close error and retry restoration.
+
+```go
+route, err := net.AcquireProcessNetwork(ctx, net.ProcessNetworkTarget{Wifi: &wifi, Interactive: true})
+if err != nil { return err }
+defer route.Close()
+return discoverWithExistingSDK(ctx)
+```

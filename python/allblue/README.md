@@ -406,3 +406,10 @@ Async consumers use `await net.async_interfaces()` and
 `async with await ab.async_discover_net(options, accepted) as devices`.
 Both iterators preserve observations queued before completion and raise
 typed exceptions for asynchronous backend errors.
+
+A process route is separate from an ALLBlue socket binding. On a capable
+native host, use `with net.ProcessNetworkBinding.acquire(wifi=wifi, interactive=True):`
+around code that opens its own sockets, or pass `binding=selected` for an
+existing OS network. Async callers use
+`async with await net.ProcessNetworkBinding.acquire_async(binding=selected):`.
+The published Windows, macOS and Linux runtimes raise `UnsupportedError`.

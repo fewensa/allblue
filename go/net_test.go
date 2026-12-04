@@ -235,3 +235,25 @@ func TestNetAsyncDiscoveryError(t *testing.T) {
 		t.Fatal("stream did not complete")
 	}
 }
+
+func TestNetProcessLease(t *testing.T) {
+	ctx := context.Background()
+	cfgWifi := cfg.WifiHotspotConfig{SSID: "Station"}
+	selected := cfg.NetworkBinding{NetworkHandle: 42}
+	_, err := cfg.AcquireProcessNetwork(ctx, cfg.ProcessNetworkTarget{Binding: &selected, Wifi: &cfgWifi})
+	if !errors.Is(err, ab.ErrInvalidArg) {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "android" {
+		for _, target := range []cfg.ProcessNetworkTarget{{Binding: &selected}, {Wifi: &cfgWifi, Interactive: true}} {
+			if lease, err := cfg.AcquireProcessNetwork(ctx, target); lease != nil || !errors.Is(err, ab.ErrUnsupported) {
+				t.Fatal(lease, err)
+			}
+		}
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := cfg.AcquireProcessNetwork(cancelled, cfg.ProcessNetworkTarget{Wifi: &cfgWifi}); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

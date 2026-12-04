@@ -86,3 +86,31 @@ def test_async_backend_error_is_delivered_to_iterator():
         with pytest.raises(ab.InvalidArgError, match="Invalid argument"):
             next(watch)
         assert next(watch, None) is None
+
+
+@pytest.mark.parametrize("target", [{"wifi": ab.WifiHotspotConfig("Station")}, {"binding": ab.NetworkBinding(network_handle=42)}])
+def test_desktop_process_route_unsupported(target):
+    with pytest.raises(ab.UnsupportedError):
+        net.ProcessNetworkBinding.acquire(**target)
+    with pytest.raises(ab.UnsupportedError):
+        asyncio.run(net.ProcessNetworkBinding.acquire_async(**target))
+
+
+def test_process_route_retries_failed_close(monkeypatch):
+    from allblue import process_network as module
+    from types import SimpleNamespace
+    import ctypes as ctypes
+
+    calls = []
+    def release(handle):
+        calls.append(handle.value)
+        return -9 if len(calls) == 1 else 0
+    monkeypatch.setattr(module.abi, "library", lambda: SimpleNamespace(
+        allblue_process_network_free=lambda _: None, allblue_process_network_release=release))
+    lease = net.ProcessNetworkBinding(ctypes.c_void_p(42))
+    with pytest.raises(ab.IoError):
+        lease.close()
+    with lease:
+        assert calls == [42]
+    lease.close()
+    assert calls == [42, 42]

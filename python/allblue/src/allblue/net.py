@@ -12,6 +12,7 @@ from .endpoints import ALLBlueDevice
 from .errors import UnsupportedError, check, status_error
 from .net_types import (InterfaceKind, NetInterface, NetDetail, NetDiscoveryOptions, NetProtocol, NetworkBinding,
                         TcpEndpoint, UdpEndpoint)
+from .process_network import ProcessNetworkBinding as ProcessNetworkBinding
 from .open_retry import _OpenControl
 from .types import Transport
 from .watcher import DeviceWatcher, _Inbox

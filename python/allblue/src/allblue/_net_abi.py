@@ -194,9 +194,16 @@ def library() -> C.CDLL:
     for name, args in (
         ("allblue_net_interfaces", [InterfaceRow, C.c_void_p]),
         ("allblue_net_accept_udp", [C.c_void_p]),
+        ("allblue_process_network_acquire", [C.POINTER(Binding), handle]),
+        ("allblue_process_network_acquire_wifi", [C.POINTER(Config), C.c_uint8, handle]),
+        ("allblue_process_network_release", [C.c_void_p]),
     ):
         fn = getattr(lib, name, None)
         if fn is not None:
             fn.restype = C.c_int32
             fn.argtypes = args
+    free = getattr(lib, "allblue_process_network_free", None)
+    if free is not None:
+        free.argtypes = [C.c_void_p]
+        free.restype = None
     return lib

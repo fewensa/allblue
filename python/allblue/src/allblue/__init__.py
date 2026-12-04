@@ -28,6 +28,7 @@ from .hotspot import (
     AsyncWifiHotspot,
 )
 from .net import (
+    ProcessNetworkBinding,
     open_tcp,
     open_udp,
     discover_net,
@@ -117,6 +118,7 @@ __all__ = [
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",
+    "ProcessNetworkBinding",
     "InterfaceKind",
     "NetInterface",
     "NetInfo",
