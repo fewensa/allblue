@@ -131,8 +131,19 @@ impl SocketIo {
         poll(&s, false, true, Duration::ZERO).is_ok_and(|e| e.write)
     }
     pub(super) fn write(&self, data: &[u8]) -> Result<usize> {
+        self.write_tracked(data, None, &|| {})
+    }
+    pub(super) fn write_tracked(
+        &self,
+        data: &[u8],
+        cancellation: Option<&allblue_core::WriteCancellation>,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
         let s = self.socket()?;
         loop {
+            if let Some(cancellation) = cancellation {
+                cancellation.check()?;
+            }
             if self.state.closed.load(Ordering::Acquire) {
                 return Err(Error::disconnected());
             }
@@ -145,7 +156,13 @@ impl SocketIo {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                     poll(&s, false, true, Duration::from_millis(25)).map_err(error)?;
                 }
-                r => return r.map_err(error),
+                Ok(n) => {
+                    if n == data.len() {
+                        submitted();
+                    }
+                    return Ok(n);
+                }
+                Err(e) => return Err(error(e)),
             }
         }
     }

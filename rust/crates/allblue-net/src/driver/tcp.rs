@@ -54,6 +54,21 @@ impl RawDriver for TcpChannelDriver {
     fn write_packet(&self, packet: &[u8]) -> Result<usize> {
         self.io.write(packet)
     }
+    fn write_capabilities(&self) -> allblue_core::WriteCapabilities {
+        allblue_core::WriteCapabilities {
+            confirmation: allblue_core::WriteConfirmation::OsAccepted,
+            observes_submission: true,
+            datagram: false,
+        }
+    }
+    fn write_packet_tracked(
+        &self,
+        data: &[u8],
+        cancellation: &allblue_core::WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        self.io.write_tracked(data, Some(cancellation), submitted)
+    }
     fn close(&self) -> Result<()> {
         self.io.close();
         Ok(())

@@ -13,6 +13,21 @@ pub type allblue_device_filter_fn =
     Option<extern "C" fn(*const allblue_device_t, *mut c_void) -> u8>;
 pub type allblue_discover_fn = Option<extern "C" fn(*const allblue_device_t, *mut c_void)>;
 
+pub type allblue_write_submitted_fn = Option<extern "C" fn(*mut c_void)>;
+#[repr(C)]
+pub struct allblue_write_report_t {
+    pub struct_size: u32,
+    pub outcome: i32,
+    pub confirmation: i32,
+    pub status: allblue_status_t,
+    pub confirmed_bytes: usize,
+    /// SIZE_MAX when unobservable.
+    pub submitted_unknown_bytes: usize,
+    /// Suffix known never to have been submitted.
+    pub unsubmitted_bytes: usize,
+    pub observes_submission: u8,
+}
+
 /// Owned by the custom driver after on_bind_sink. Release once with allblue_custom_sink_free.
 #[repr(C)]
 pub struct allblue_custom_sink {

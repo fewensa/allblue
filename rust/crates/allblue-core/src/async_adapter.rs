@@ -78,7 +78,9 @@ fn thread_error(err: std::io::Error) -> Error {
 
 // Raw drivers can block in the OS. Run those calls off the executor thread.
 // Once submitted a write finishes as one message, even if its future is dropped.
-async fn driver_call(f: impl FnOnce() -> Result<()> + Send + 'static) -> Result<()> {
+async fn driver_call<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
     let (tx, rx) = mpsc::channel();
     let waker = Arc::new(AtomicWaker::new());
     let wake = waker.clone();
@@ -132,7 +134,34 @@ impl AsyncChannel {
     pub async fn write(&self, data: &[u8], mode: WriteMode) -> Result<()> {
         let shared = self.0.shared().clone();
         let data = data.to_owned();
-        driver_call(move || shared.write(&data, mode)).await
+        let ticket = shared.write_ticket();
+        driver_call(move || {
+            shared
+                .tracked_write(&data, mode, ticket, None)
+                .error
+                .map_or(Ok(()), Err)
+        })
+        .await
+    }
+
+    pub async fn write_report(
+        &self,
+        data: &[u8],
+        mode: WriteMode,
+        on_submitted: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> Result<crate::WriteReport> {
+        let shared = self.0.shared().clone();
+        let ticket = shared.write_ticket();
+        let data = data.to_owned();
+        driver_call(move || {
+            let callback = on_submitted.as_deref().map(|f| f as &(dyn Fn() + Sync));
+            Ok(shared.tracked_write(&data, mode, ticket, callback))
+        })
+        .await
+    }
+
+    pub fn cancel_writes(&self) {
+        self.0.cancel_writes();
     }
 
     async fn read_buffer(

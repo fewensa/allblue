@@ -120,3 +120,67 @@ fn disconnect_wakes_every_pending_pull_and_both_streams() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn cancel_cuts_off_active_and_already_scheduled_writes() -> Result<()> {
+    let (active, started) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    let resume = Mutex::new(resume);
+    let ch = Channel::open_with(
+        ChannelConfig {
+            override_chunk_size: Some(1),
+            ..Default::default()
+        },
+        |sink| {
+            let mut driver = Driver::new(sink);
+            driver.on_write = Some(Box::new(move |packet| {
+                if packet == b"A" {
+                    assert!(active.send(()).is_ok());
+                    assert_eq!(
+                        resume
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .recv_timeout(LIMIT),
+                        Ok(())
+                    );
+                }
+            }));
+            Ok(Box::new(driver))
+        },
+    )?;
+    let channel = AsyncChannel::from_channel(ch.clone());
+    let (tx, _rx) = mpsc::channel();
+    let waker = Waker::from(Arc::new(Bell(tx)));
+    let mut cx = Context::from_waker(&waker);
+    let mut first = pin!(channel.write_report(b"AB", WriteMode::Default, None));
+    assert!(first.as_mut().poll(&mut cx).is_pending());
+    assert_eq!(started.recv_timeout(LIMIT), Ok(()));
+    let mut old = pin!(channel.write_report(b"old", WriteMode::Default, None));
+    assert!(old.as_mut().poll(&mut cx).is_pending());
+    channel.cancel_writes();
+    let cancelled = run(old)?;
+    assert_eq!(cancelled.outcome, WriteOutcome::Cancelled);
+    assert_eq!(
+        (cancelled.confirmed_bytes, cancelled.unsubmitted_bytes),
+        (0, 3)
+    );
+    let mut new = pin!(channel.write_report(b"x", WriteMode::Default, None));
+    assert!(new.as_mut().poll(&mut cx).is_pending());
+    assert!(release.send(()).is_ok());
+    let interrupted = run(first)?;
+    assert_eq!(interrupted.outcome, WriteOutcome::Cancelled);
+    assert_eq!(
+        (interrupted.confirmed_bytes, interrupted.unsubmitted_bytes),
+        (1, 1)
+    );
+    assert!(!interrupted.observes_submission);
+    assert_eq!(run(new)?.outcome, WriteOutcome::Success);
+    assert_eq!(
+        *driver(&ch)
+            .packets
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner),
+        [b"A", b"x"]
+    );
+    Ok(())
+}
