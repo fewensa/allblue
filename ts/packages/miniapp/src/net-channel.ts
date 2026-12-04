@@ -1,5 +1,5 @@
 import { DisconnectedError, InvalidArgumentError, PacketTooBigError, UnsupportedError,
-  type ALLBlueChannel, type ConnectionState, type CustomFlowConfig, type Packet, type ReadOptions,
+  type ALLBlueChannel, type ConnectionState, type DisconnectReason, type CustomFlowConfig, type Packet, type ReadOptions,
   type SignalOptions, type WatchOptions, type WriteOptions } from "@allbluex/core";
 import { netError } from "./host-call.js";
 import type { HostSocket, SocketMessage } from "./net-host.js";
@@ -22,6 +22,21 @@ type Flow = { config: CustomFlowConfig; credits: number; mtu: number | undefined
 
 export abstract class NetChannel implements ALLBlueChannel {
   private status: ConnectionState = "connecting";
+  private terminal: DisconnectReason | undefined;
+  private releases: (() => void)[] = [];
+  get disconnectReason() { return this.status === "disconnected" ? this.terminal : undefined; }
+  /** Release resources associated with this socket exactly once on termination. */
+  onTerminal(release: () => void) {
+    if (this.status === "disconnected") release();
+    else this.releases.push(release);
+  }
+  /** Called by the bound network lease when the host confirms its loss. */
+  networkLost() {
+    if (this.terminal) return;
+    this.terminal = Object.freeze({ kind: "networkLost" });
+    this.failure = new DisconnectedError("Associated network lost");
+    void this.close().catch(() => {});
+  }
   private failure = new DisconnectedError("Socket disconnected");
   private ring: Ring;
   private data = new Broadcast<Uint8Array>();
@@ -75,11 +90,14 @@ export abstract class NetChannel implements ALLBlueChannel {
     } catch (error) { this.onError(error); }
   };
   private onError = (error: unknown) => {
+    if (this.terminal) return;
     this.failure = netError(error);
+    this.terminal = Object.freeze({ kind: "transportError", status: this.failure.status, message: this.failure.message });
     void this.close().catch(() => {});
   };
   private onClose = () => {
     if (this.status === "disconnected") return;
+    this.terminal ??= Object.freeze({ kind: "unknown" });
     this.status = "disconnected";
     this.socket.offClose?.(this.onClose);
     this.socket.offError?.(this.onError);
@@ -92,6 +110,7 @@ export abstract class NetChannel implements ALLBlueChannel {
     this.permits.wake();
     for (const fail of this.pending) fail(this.failure);
     this.pending.clear();
+    for (const release of this.releases.splice(0)) release();
   };
   get state() { return this.status; }
   get maxPacketSize() { return Math.min(this.limit, this.flow?.mtu ?? Infinity); }
@@ -169,6 +188,7 @@ export abstract class NetChannel implements ALLBlueChannel {
   watchState({ signal }: SignalOptions = {}) { return this.states.watch(signal, 8, this.status); }
   async close() {
     if (this.status === "disconnected" || this.status === "disconnecting") return;
+    this.terminal ??= Object.freeze({ kind: "localClose" });
     this.status = "disconnecting";
     this.states.send(this.status);
     try { this.socket.close(); }

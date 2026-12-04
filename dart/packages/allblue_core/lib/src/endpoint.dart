@@ -23,6 +23,11 @@ final class BleEndpoint extends ALLBlueEndpoint {
   const BleEndpoint({
     required this.deviceId,
     this.profile = BleProfile.auto,
+    this.preferredMtu,
+    this.writeStallTimeout,
+    this.ivtFallbackOnCreditTimeout = false,
+    this.profileCandidates = const [],
+    this.interChunkDelay = Duration.zero,
     this.serviceSelectionOrder = BleServiceSelectionOrder.auto,
     this.serviceUuid,
     this.writeUuid,
@@ -41,6 +46,42 @@ final class BleEndpoint extends ALLBlueEndpoint {
 
   /// Preset or custom GATT profile.
   final BleProfile profile;
+  final int? preferredMtu;
+  final Duration? writeStallTimeout;
+  final bool ivtFallbackOnCreditTimeout;
+  final List<BleProfileCandidate> profileCandidates;
+  final Duration interChunkDelay;
+
+  void validateBleOptions() {
+    final mtu = preferredMtu;
+    if (mtu != null) {
+      RangeError.checkValueInInterval(mtu, 23, 517, 'preferredMtu');
+    }
+    final stall = writeStallTimeout;
+    if (stall != null) {
+      RangeError.checkValueInInterval(
+          stall.inMilliseconds, 1, 0xffffffff, 'writeStallTimeout');
+    }
+    if (interChunkDelay.isNegative) {
+      throw ArgumentError.value(interChunkDelay, 'interChunkDelay');
+    }
+    RangeError.checkValueInInterval(
+        interChunkDelay.inMilliseconds, 0, 0xffffffff, 'interChunkDelay');
+    for (final candidate in profileCandidates) {
+      for (final selector in [
+        candidate.service,
+        candidate.write,
+        candidate.notify,
+        candidate.flow
+      ]) {
+        if (selector != null &&
+            (selector.value.isEmpty || selector.value.contains('\u0000'))) {
+          throw ArgumentError.value(selector.value, 'UUID selector');
+        }
+      }
+    }
+  }
+
   final BleServiceSelectionOrder serviceSelectionOrder;
 
   /// Custom GATT service UUID (required when [profile] is [BleProfile.custom]).
@@ -72,6 +113,23 @@ final class BleEndpoint extends ALLBlueEndpoint {
 
   @override
   Transport get transport => Transport.ble;
+}
+
+enum BleUuidMatchKind { exact, prefix, pattern }
+
+final class BleUuidMatch {
+  const BleUuidMatch.exact(this.value) : kind = BleUuidMatchKind.exact;
+  const BleUuidMatch.prefix(this.value) : kind = BleUuidMatchKind.prefix;
+  const BleUuidMatch.pattern(this.value) : kind = BleUuidMatchKind.pattern;
+  final BleUuidMatchKind kind;
+  final String value;
+}
+
+final class BleProfileCandidate {
+  const BleProfileCandidate(
+      {required this.service, required this.write, this.notify, this.flow});
+  final BleUuidMatch service, write;
+  final BleUuidMatch? notify, flow;
 }
 
 /// Endpoint descriptor for Bluetooth Classic (RFCOMM SPP / Apple MFi).

@@ -98,6 +98,39 @@ void main() {
     expect(channel.disconnectReason!.kind, DisconnectKind.bluetoothLinkLost);
   });
 
+  for (final fallback in [false, true]) {
+    test('IVT stall preserves the submitted prefix, fallback=$fallback',
+        () async {
+      final adapter = _FakeBleGattAdapter(maxPacketSize: 2);
+      final driver = BleWebDriver(
+          wasm: BleInMemoryWasmAbi(), host: _FakeBleHost([], adapter));
+      ALLBlue.registerRuntime(driver);
+      addTearDown(() => ALLBlue.registerRuntime(null));
+      final channel = await ALLBlue.open(BleEndpoint(
+          deviceId: 'peer',
+          profile: BleProfile.ivtFf00,
+          writeMode: WriteMode.ivtFf03,
+          writeStallTimeout: const Duration(milliseconds: 35),
+          ivtFallbackOnCreditTimeout: fallback));
+      addTearDown(channel.close);
+      adapter.emitFlow(Uint8List.fromList([1, 1]));
+      final write = channel.write(Uint8List.fromList([1, 2, 3, 4, 5]),
+          mode: WriteMode.ivtFf03);
+      if (fallback) {
+        await write.timeout(const Duration(seconds: 2));
+        expect(adapter.sentFrames, [
+          [1, 2],
+          [3, 4],
+          [5]
+        ]);
+      } else {
+        await expectLater(write, throwsA(isA<ALLBlueTimeoutException>()));
+        expect(adapter.sentFrames, [
+          [1, 2]
+        ]);
+      }
+    });
+  }
   test('IVT writes fall back to chunked when GATT discovery finds no FF03',
       () async {
     final adapter =

@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+mod access;
+pub use access::{AccessOperation, AccessStatus};
 mod activity;
 mod ble_channel;
 mod ble_observer;
@@ -19,6 +21,8 @@ mod device;
 mod driver;
 mod error;
 mod flow_control;
+mod open_retry;
+pub use open_retry::{OpenControl, OpenRetry};
 mod ring_buffer;
 mod state;
 mod watcher;

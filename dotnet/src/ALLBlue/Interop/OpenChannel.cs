@@ -36,11 +36,7 @@ internal sealed unsafe partial class OpenChannel : IDisposable
                 case BleEndpoint b:
                     FlowOptions flow = default;
                     if (b.CustomFlow != null) flow = FlowParser.Create(b.CustomFlow, out context);
-                    var ble = new BleOptions { Size = (uint)sizeof(BleOptions), DeviceId = Utf8(b.DeviceId),
-                        Profile = b.Profile, Service = Utf8(b.ServiceUuid), Write = Utf8(b.WriteUuid),
-                        Notify = Utf8(b.NotifyUuid), Flow = Utf8(b.FlowUuid), WithResponse = b.WriteWithResponse switch
-                        { true => 1, false => 0, null => -1 }, Mode = b.WriteMode, Chunk = b.OverrideChunkSize,
-                        Custom = context.IsAllocated ? &flow : null, Timeout = Milliseconds(b.ConnectTimeout), ServiceSelectionOrder = (nuint)b.ServiceSelectionOrder, Ring = b.RingCapacity };
+                    var ble = BleOptions(b, context.IsAllocated ? &flow : null);
                     Errors.Check(Native.OpenBle(&ble, out channel));
                     break;
                 case ClassicEndpoint c:
@@ -73,6 +69,6 @@ internal sealed unsafe partial class OpenChannel : IDisposable
             }
         }
         catch { if (context.IsAllocated) context.Free(); throw; }
-        return new ALLBlueChannel(new SafeChannelHandle(channel, context));
+        return new ALLBlueChannel(new SafeChannelHandle(channel, context), endpoint is BleEndpoint);
     }
 }

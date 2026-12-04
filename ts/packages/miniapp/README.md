@@ -161,11 +161,13 @@ const ble = createMiniAppALLBlue({ api: Taro, preferredMtu: 247, allowUnnamedDev
 const devices = await ble.devices();
 ```
 
+`channel.disconnectReason` becomes available with the first disconnected state. Explicit close records `localClose`. The MiniApp Bluetooth connection-state event identifies `bluetoothLinkLost`. A socket error records `transportError` with its diagnostic. A bare host socket close gives `unknown` because the callback supplies no peer or network cause. A confirmed loss of the socket’s associated network records `networkLost`.
+
 ## Packet sizing and flow control
 
 Android requests an ATT MTU between 23 and 512 and tracks subsequent MTU events. Each write fits the link payload (`ATT_MTU - 3`). Auto selection probes FF00, FFF0, then any writable characteristic. For IVT, FF03 notifications supply credits and a peer packet limit before FF01 data notifications start. Without FF03 the channel uses chunked writes.
 
-Use `watch().getReader()` for BLE byte monitoring. Network channels also expose `watchPackets()` to retain incoming packet boundaries while `readExact()` consumes the ring buffer. `clearReadBuffer()` discards only buffered reads. Older hosts have a built-in reader/writer fallback. Explicit `close()` works on hosts without async disposal.
+Use `watch().getReader()` for BLE byte monitoring. Network channels also expose `watchPackets()` to retain incoming packet boundaries while `readExact()` consumes the ring buffer. `clearReadBuffer()` discards only buffered reads. BLE, TCP and UDP keep receiving while a watcher is the only consumer. The bounded pull buffer retains the latest bytes. Each watcher has its own queue: when full, it keeps its queued events and drops new events until its reader makes room. A paused watcher does not delay other subscribers. Older hosts have a built-in reader/writer fallback. Explicit `close()` works on hosts without async disposal.
 
 ---
 

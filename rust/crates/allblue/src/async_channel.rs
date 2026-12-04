@@ -30,11 +30,11 @@ fn submit<T: Send + 'static>(work: impl FnOnce() -> Result<T> + Send + 'static) 
 }
 
 pub(crate) fn open(endpoint: Endpoint) -> OpenFuture {
-    Box::pin(async move {
-        submit(move || ALLBlue::open(endpoint))?
-            .await
-            .map(Channel::into_async)
-    })
+    open_task(move || ALLBlue::open(endpoint))
+}
+
+pub(crate) fn open_task(work: impl FnOnce() -> Result<Channel> + Send + 'static) -> OpenFuture {
+    Box::pin(async move { submit(work)?.await.map(Channel::into_async) })
 }
 
 /// Runtime-independent channel with a one-write buffer for the async I/O traits.

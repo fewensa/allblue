@@ -18,7 +18,16 @@ static void exchange(int type) {
         ep.struct_size = sizeof(ep);
         ep.remote_host = "127.0.0.1";
         ep.remote_port = port;
-        assert(allblue_open_udp(&ep, &channel) == ALLBLUE_OK);
+        allblue_open_retry_t retry = {sizeof(retry), 2, 10, 2000};
+        allblue_open_control_t *control = NULL;
+        assert(allblue_open_control_new(&retry, &control) == ALLBLUE_OK);
+        uint32_t remaining = 0;
+        assert(allblue_open_control_remaining(control, &remaining) == ALLBLUE_OK);
+        assert(remaining > 0 && remaining <= retry.timeout_ms);
+        assert(allblue_open_prepared_with_control(6, &ep, control, &channel) == ALLBLUE_OK);
+        allblue_open_control_cancel(control);
+        assert(allblue_open_control_remaining(control, &remaining) == ALLBLUE_ERR_CANCELLED);
+        allblue_open_control_free(control);
     }
     allblue_net_info_t info;
     if (type == SOCK_STREAM) {
@@ -71,6 +80,14 @@ int main(void) {
     cfg.cancellation = NULL;
     cfg.security = ALLBLUE_WIFI_SECURITY_UNSUPPORTED;
     assert(allblue_wifi_connect(&cfg, NULL, NULL, &session) == ALLBLUE_ERR_UNSUPPORTED);
+#ifndef __ANDROID__
+    allblue_network_binding_t network = {0};
+    allblue_process_network_lease_t *lease = NULL;
+    assert(allblue_process_network_acquire(&network, &lease) == ALLBLUE_ERR_UNSUPPORTED);
+    assert(lease == NULL);
+    assert(allblue_process_network_release(lease) == ALLBLUE_OK);
+#endif
+
     allblue_discovery_state_watcher_t *state = NULL;
     int32_t event = -1;
     assert(allblue_watch_discovery_state(ALLBLUE_TRANSPORT_ALL, &state) == ALLBLUE_OK);
