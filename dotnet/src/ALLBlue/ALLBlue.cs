@@ -63,10 +63,33 @@ public static partial class ALLBlue
         using (registration)
         using (registration.DrainOnCancellation(ct))
         {
+            bool accepted = false;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                if (events.Take(out var device)) yield return device;
+                if (events.Take(out var device))
+                {
+                    bool probe = device.Detail is NetDetail { Protocol: NetProtocol.Udp, ServiceType: null };
+                    if ((probe && accepted) || options.Filter?.Invoke(device) == false) continue;
+                    ct.ThrowIfCancellationRequested();
+                    if (probe && options.StopUdpOnFirstMatch && options.Filter is not null)
+                    {
+                        try { Errors.Check(Native.NetAcceptUdp(registration), ct); }
+                        catch (ObjectDisposedException) when (ct.IsCancellationRequested)
+                        {
+                            ct.ThrowIfCancellationRequested();
+                            throw;
+                        }
+                        accepted = true;
+                    }
+                    yield return device;
+                }
+                else if (events.Ended)
+                {
+                    if (events.Status != 0)
+                        Errors.Throw(events.Status, events.Diagnostic ?? "Network discovery failed", ct);
+                    yield break;
+                }
                 else await events.WaitAsync(ct).ConfigureAwait(false);
             }
         }

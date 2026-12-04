@@ -144,8 +144,12 @@ object ALLBlue {
         awaitClose { sub.close() }
     }.buffer(Channel.UNLIMITED)
 
-    fun discover(options: io.allblue.core.NetDiscoveryOptions): Flow<ALLBlueDevice> = callbackFlow {
-        val sub = io.allblue.java.ALLBlue.discover(options) { device -> trySend(device) }
+    fun discover(options: io.allblue.core.NetDiscoveryOptions): Flow<ALLBlueDevice> = discover(options, null)
+
+    fun discover(options: io.allblue.core.NetDiscoveryOptions, filter: ((ALLBlueDevice) -> Boolean)?)
+            : Flow<ALLBlueDevice> = callbackFlow {
+        val predicate = filter?.let { test -> java.util.function.Predicate<ALLBlueDevice> { test(it) } }
+        val sub = io.allblue.java.ALLBlue.discover(options, predicate, { trySend(it) }, { close() }, { close(it) })
         awaitClose { sub.close() }
     }.buffer(Channel.UNLIMITED)
 

@@ -86,6 +86,8 @@ typedef struct {
     allblue_status_t (*wifi_current)(allblue_wifi_info_fn, void *);
     allblue_status_t (*wifi_connect)(const allblue_wifi_config_t *, allblue_wifi_info_fn, void *, allblue_wifi_session_t **);
     allblue_status_t (*wifi_session_close)(allblue_wifi_session_t *);
+    allblue_status_t (*net_interfaces)(allblue_net_interface_fn, void *);
+    allblue_status_t (*net_accept_udp)(const allblue_discoverer_t *);
     allblue_status_t (*process_network_acquire)(const allblue_network_binding_t *, struct allblue_process_network_lease_t **);
     allblue_status_t (*process_network_acquire_wifi)(const allblue_wifi_config_t *, uint8_t, struct allblue_process_network_lease_t **);
     allblue_status_t (*process_network_release)(struct allblue_process_network_lease_t *);
