@@ -40,6 +40,8 @@ extern jclass record_class, bytes_class;
 extern jmethodID record_ctor, packet_method, detail_method, complete_method, received_packet_method, state_method, device_method, flow_method;
 allblue_status_t open_endpoint(JNIEnv *env, int32_t kind, const void *options, jlong control,
         jboolean interactive, allblue_channel_t **out);
+jlong endpoint_operation(JNIEnv *env, int32_t kind, const void *options, jlong control,
+        jboolean interactive, jint operation, channel *ch);
 void raise_java(JNIEnv *env, const char *type, const char *message);
 void *allocate(JNIEnv *env, size_t count);
 void throw_status(JNIEnv *env, int status, const char *message);

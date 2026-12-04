@@ -13,11 +13,11 @@ static const allblue_wifi_config_t *wifi_options(net_args *args, allblue_wifi_co
     return wifi;
 }
 
-jlong NET(openTcpWifi)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
+static jlong tcp_endpoint_operation(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
         jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
         jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
-        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout, jlong control, jboolean interactive) {
-    REQUIRE_NET(env, open_tcp, 0);
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout, jlong control, jboolean interactive, jint operation) {
+    if (operation == 0) { REQUIRE_NET(env, open_tcp, 0); }
     net_args args = {env, NULL};
     allblue_network_binding_t binding;
     allblue_tcp_endpoint_t o = {0};
@@ -37,13 +37,34 @@ jlong NET(openTcpWifi)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlo
     o.bind = net_bind(&args, &binding, name, index, local_ip, handle);
     allblue_wifi_config_t wifi = {0};
     o.wifi = wifi_options(&args, &wifi, ssid, prefix, passphrase, security, persistent, wifi_timeout);
-    channel *ch = NULL;
-    if (!(*env)->ExceptionCheck(env)) ch = allocate(env, sizeof(*ch));
-    if (ch && !check(env, open_endpoint(env, 5, &o, control, interactive, &ch->handle), 0)) { free(ch); ch = NULL; }
+    jlong result = 0;
+    if (!(*env)->ExceptionCheck(env)) {
+        channel *ch = operation ? NULL : allocate(env, sizeof(*ch));
+        if (operation || ch) result = endpoint_operation(env, 5, &o, control, interactive, operation, ch);
+        if (!result) free(ch);
+    }
     net_done(&args);
-    return TOKEN(ch);
+    return result;
 }
 
+
+jlong NET(openTcpWifi)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
+        jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
+        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout, jlong control, jboolean interactive) {
+    return tcp_endpoint_operation(env, type, host, port, timeout, no_delay, keepalive, idle, interval, retries, receive, send, capacity, overflow,
+            name, index, local_ip, handle,
+            ssid, prefix, passphrase, security, persistent, wifi_timeout, control, interactive, 0);
+}
+
+jlong NET(tcpEndpointOperation)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
+        jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
+        jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout, jlong control, jboolean interactive, jint operation) {
+    return tcp_endpoint_operation(env, type, host, port, timeout, no_delay, keepalive, idle, interval, retries, receive, send, capacity, overflow,
+            name, index, local_ip, handle,
+            ssid, prefix, passphrase, security, persistent, wifi_timeout, control, interactive, operation);
+}
 jlong NET(openTcp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jlong timeout, jboolean no_delay,
         jboolean keepalive, jint idle, jint interval, jint retries, jint receive, jint send, jint capacity, jint overflow,
         jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
@@ -58,10 +79,10 @@ jlong NET(openTcpControlled)(JNIEnv *env, jclass type, jbyteArray host, jint por
             NULL, JNI_FALSE, NULL, 0, JNI_FALSE, 0, control, interactive);
 }
 
-jlong NET(openUdpWifi)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
+static jlong udp_endpoint_operation(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
         jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
-        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout, jlong control, jboolean interactive) {
-    REQUIRE_NET(env, open_udp, 0);
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout, jlong control, jboolean interactive, jint operation) {
+    if (operation == 0) { REQUIRE_NET(env, open_udp, 0); }
     net_args args = {env, NULL};
     allblue_network_binding_t binding;
     allblue_udp_endpoint_t o = {0};
@@ -75,13 +96,32 @@ jlong NET(openUdpWifi)(JNIEnv *env, jclass type, jbyteArray host, jint port, jin
     o.bind = net_bind(&args, &binding, name, index, local_ip, handle);
     allblue_wifi_config_t wifi = {0};
     o.wifi = wifi_options(&args, &wifi, ssid, prefix, passphrase, security, persistent, wifi_timeout);
-    channel *ch = NULL;
-    if (!(*env)->ExceptionCheck(env)) ch = allocate(env, sizeof(*ch));
-    if (ch && !check(env, open_endpoint(env, 6, &o, control, interactive, &ch->handle), 0)) { free(ch); ch = NULL; }
+    jlong result = 0;
+    if (!(*env)->ExceptionCheck(env)) {
+        channel *ch = operation ? NULL : allocate(env, sizeof(*ch));
+        if (operation || ch) result = endpoint_operation(env, 6, &o, control, interactive, operation, ch);
+        if (!result) free(ch);
+    }
     net_done(&args);
-    return TOKEN(ch);
+    return result;
 }
 
+
+jlong NET(openUdpWifi)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
+        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout, jlong control, jboolean interactive) {
+    return udp_endpoint_operation(env, type, host, port, local_port, broadcast, group, max_datagram,
+            name, index, local_ip, handle,
+            ssid, prefix, passphrase, security, persistent, wifi_timeout, control, interactive, 0);
+}
+
+jlong NET(udpEndpointOperation)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
+        jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle,
+        jbyteArray ssid, jboolean prefix, jbyteArray passphrase, jint security, jboolean persistent, jlong wifi_timeout, jlong control, jboolean interactive, jint operation) {
+    return udp_endpoint_operation(env, type, host, port, local_port, broadcast, group, max_datagram,
+            name, index, local_ip, handle,
+            ssid, prefix, passphrase, security, persistent, wifi_timeout, control, interactive, operation);
+}
 jlong NET(openUdp)(JNIEnv *env, jclass type, jbyteArray host, jint port, jint local_port, jboolean broadcast,
         jbyteArray group, jint max_datagram, jbyteArray name, jlong index, jbyteArray local_ip, jlong handle) {
     return Java_io_allblue_jni_NetNative_openUdpWifi(env, type, host, port, local_port, broadcast, group, max_datagram, name, index, local_ip, handle,

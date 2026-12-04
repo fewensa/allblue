@@ -43,6 +43,11 @@ against the same hosted grant fixture. It checks passive status, explicit
 preparation, a noninteractive open of the returned attachment, typed denial
 and timeout, and stale-target rejection after attach A is removed.
 
+Run `tests/usb-identity/run.sh jvm access` or `tests/usb-identity/run.sh node access`
+to check the same hosted grant through Java, Kotlin coroutines, or Node.
+The JVM lane also checks that a prepared result leaves the borrowed descriptor
+usable and keeps the caller's descriptor number after release.
+
 Run `tests/usb-identity/run.sh go access` and `tests/usb-identity/run.sh zig access`
 to check option-bearing open on the same pair of attachments. Each client
 checks passive refusal, interactive success and distinct receipt bytes, denied

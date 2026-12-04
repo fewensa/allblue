@@ -8,6 +8,8 @@ public final class BleNative {
                                    byte[][] selectors, int[] kinds);
     public static native long openControlled(byte[][] text, int[] options, Events parser, int credits, int mtu,
                                    byte[][] selectors, int[] kinds, long control, boolean interactive);
+    public static native long endpointOperation(byte[][] text, int[] options, Events parser, int credits, int mtu,
+                                   byte[][] selectors, int[] kinds, long control, boolean interactive, int operation);
     public static native byte[] readCharacteristic(long handle, byte[] service, byte[] characteristic, long timeout);
     public static native int[] mtu(long handle);
     public static native String[] profile(long handle, int[] options);
