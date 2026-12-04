@@ -4,6 +4,7 @@ import { WebPeer, bluetoothHost } from "../ts/web-peer.mjs";
 
 const [compiled, , transcript, wasm] = process.argv.slice(2);
 globalThis.self = globalThis;
+globalThis.isSecureContext = true;
 globalThis.contractText = await readFile(transcript, "utf8");
 globalThis.contractWasm = new Uint8Array(await readFile(wasm));
 let peer;
