@@ -385,3 +385,35 @@ if err != nil { return err }
 active := <-states
 fmt.Println(active)
 ```
+
+### Interface-bound UDP discovery
+
+For delayed printer discovery, select an address from `net.Interfaces(ctx)`.
+This example uses the `github.com/fewensa/allblue/go/net` package and the
+printer protocol's request bytes and reply validator.
+
+```go
+rows, err := net.Interfaces(ctx)
+if err != nil { return err }
+for _, row := range rows {
+    if row.Bind.LocalIP != selectedAddress { continue }
+    scan, cancel := context.WithCancel(ctx)
+    defer cancel()
+    devices, err := net.Discover(scan, net.NetDiscoveryOptions{
+        Bind: row.Bind, StopUDPOnFirstMatch: true,
+        Filter: func(n net.NetDetail) bool { return isPrinterReply(n.RawProbeResponse) },
+        UdpProbes: []net.UdpProbeSpec{
+            {Target: net.DirectedBroadcast, Host: "192.168.4.0/24", Port: port, Payload: query, IntervalMS: 1000},
+            {Target: net.DirectedBroadcast, Host: "192.168.5.0/24", Port: port, Payload: query, IntervalMS: 1000, StartAfterMS: 300},
+            {Target: net.HostSweep, Host: "192.168.4.0/28", MaxHosts: 14, Port: port, Payload: query, IntervalMS: 100, StartAfterMS: 700},
+        },
+    })
+    if err != nil { return err }
+    for device := range devices { usePrinter(device) }
+    break
+}
+```
+
+The first accepted UDP reply cancels remaining UDP sends. Other configured
+sources continue until completion or context cancellation. Set `OnError` on
+the options to receive a witnessed asynchronous transport failure.

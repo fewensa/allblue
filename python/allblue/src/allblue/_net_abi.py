@@ -64,6 +64,18 @@ class Candidate(C.Structure):
     ]
 
 
+class Interface(C.Structure):
+    _fields_ = [("bind", Binding), ("prefix_len", C.c_uint8), ("kind", C.c_int32)]
+
+
+class Schedule(C.Structure):
+    _fields_ = [("start_after_ms", C.c_uint32), ("max_hosts", C.c_uint16)]
+
+
+Finished = C.CFUNCTYPE(None, C.c_int32, C.c_char_p, C.c_void_p)
+InterfaceRow = C.CFUNCTYPE(None, C.POINTER(Interface), C.c_void_p)
+
+
 class Options(C.Structure):
     _fields_ = [
         ("struct_size", C.c_uint32),
@@ -76,6 +88,11 @@ class Options(C.Structure):
         ("tcp_candidate_count", C.c_size_t),
         ("mdns_destination", C.c_char_p),
         ("repeat_responses", C.c_uint8),
+        ("udp_schedules", C.POINTER(Schedule)),
+        ("filter", C.c_void_p),
+        ("on_finished", Finished),
+        ("stop_udp_on_first_match", C.c_uint8),
+        ("defer_udp_match", C.c_uint8),
     ]
 
 
@@ -174,4 +191,12 @@ def library() -> C.CDLL:
         fn = getattr(lib, name)
         fn.restype = result
         fn.argtypes = parameters
+    for name, args in (
+        ("allblue_net_interfaces", [InterfaceRow, C.c_void_p]),
+        ("allblue_net_accept_udp", [C.c_void_p]),
+    ):
+        fn = getattr(lib, name, None)
+        if fn is not None:
+            fn.restype = C.c_int32
+            fn.argtypes = args
     return lib

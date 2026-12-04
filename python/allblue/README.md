@@ -378,3 +378,31 @@ the returned coroutine to execute it. The optional callback runs on the writing
 thread when the backend observes full submission. The report names the actual
 confirmation level. `submitted_unknown_bytes` is `None` if its count is
 unknown. Synchronous channels expose the same methods without `await`.
+
+For printer discovery, select a specific IPv4 address and supply the device
+protocol's query, port and reply validator. The first accepted UDP response
+cancels the remaining UDP work. TCP candidates and DNS-SD can continue while
+the watcher stays open.
+
+```python
+import allblue as ab
+from allblue import net
+
+link = next(row for row in net.interfaces() if row.bind.local_ip == selected_address)
+options = ab.NetDiscoveryOptions(bind=link.bind, stop_udp_on_first_match=True, udp_probes=(
+    ab.UdpProbeSpec(port, query, ab.UdpProbeTarget.DIRECTED_BROADCAST, "192.168.4.0/24"),
+    ab.UdpProbeSpec(port, query, ab.UdpProbeTarget.DIRECTED_BROADCAST, "192.168.5.0/24", start_after=0.3),
+    ab.UdpProbeSpec(port, query, ab.UdpProbeTarget.HOST_SWEEP, "192.168.4.0/28",
+                    interval=0.1, start_after=0.7, max_hosts=14),
+))
+def accepted(device):
+    return is_printer_reply(device.detail.raw_probe_response)
+
+with ab.discover(ab.Transport.NET, filter=accepted, net=options) as devices:
+    printer = next(devices, None)
+```
+
+Async consumers use `await net.async_interfaces()` and
+`async with await ab.async_discover_net(options, accepted) as devices`.
+Both iterators preserve observations queued before completion and raise
+typed exceptions for asynchronous backend errors.
