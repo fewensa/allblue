@@ -445,6 +445,8 @@ typedef struct allblue_write_report_t {
 allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *, allblue_prepared_write_t **);
 allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *, const uint8_t *, size_t,
     int32_t, allblue_write_submitted_fn, void *, allblue_write_report_t *);
+allblue_status_t allblue_ble_prepared_write_report(const allblue_prepared_write_t *, const char *, int32_t,
+    int32_t, const uint8_t *, size_t, allblue_write_submitted_fn, void *, allblue_write_report_t *);
 void allblue_prepared_write_free(allblue_prepared_write_t *);
 allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *);
 allblue_status_t allblue_channel_disconnect_reason(const allblue_channel_t *, int32_t *);
@@ -468,4 +470,40 @@ void allblue_open_control_free(allblue_open_control_t *);
 typedef struct allblue_endpoint_t { uint32_t struct_size; int32_t kind; const void *options; } allblue_endpoint_t;
 typedef struct allblue_open_options_t { uint32_t struct_size; uint8_t interactive; const allblue_open_control_t *control; } allblue_open_options_t;
 allblue_status_t allblue_open_with_options(const allblue_endpoint_t *endpoint, const allblue_open_options_t *options, allblue_channel_t **out_ch);
+""")
+
+ffi.cdef("""
+typedef struct allblue_custom_write_t {
+  uint32_t struct_size;
+  void *context;
+  uint8_t (*is_cancelled)(void*);
+  void (*submitted)(void*);
+} allblue_custom_write_t;
+
+typedef struct allblue_custom_gatt_t {
+  uint32_t struct_size;
+  uint8_t observes_mtu;
+  allblue_status_t (*profile_info)(void*, struct allblue_ble_profile_info_t*);
+  allblue_status_t (*read_value)(void*, const char*, const char*, uint32_t, uint8_t*, size_t, size_t*);
+  allblue_status_t (*mtu)(void*, uint32_t, struct allblue_ble_mtu_t*);
+} allblue_custom_gatt_t;
+
+typedef struct allblue_custom_driver_v2_t {
+  uint32_t struct_size;
+  void *driver_ctx;
+  int32_t framing;
+  int32_t confirmation;
+  uint8_t observes_submission;
+  allblue_status_t (*attach)(void*, allblue_custom_sink_t*);
+  void (*detach)(void*, allblue_custom_sink_t*);
+  size_t (*max_packet_size)(void*);
+  uint8_t (*is_write_ready)(void*);
+  allblue_status_t (*write_packet)(void*, const uint8_t*, size_t, const struct allblue_custom_write_t*, size_t*, uint8_t*);
+  allblue_status_t (*close)(void*);
+  void (*destroy)(void*);
+    const struct allblue_custom_gatt_t *gatt;
+} allblue_custom_driver_v2_t;
+allblue_status_t allblue_open_custom_v2(const allblue_custom_driver_v2_t *, int32_t, size_t, int32_t, allblue_channel_t **);
+allblue_status_t allblue_custom_sink_disconnect(const allblue_custom_sink_t *, int32_t);
+allblue_status_t allblue_open_control_remaining(const allblue_open_control_t *, uint32_t *);
 """)

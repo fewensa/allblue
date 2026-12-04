@@ -89,6 +89,20 @@ and `info.bind` to open a socket on the associated network.
 
 ---
 
+## Use an existing connection
+
+Implement `CustomDriver.attach(sink)` and `detach(sink)` for each attachment. Forward incoming packets to `sink.push_data(data)` and a terminal cause to `sink.disconnect(kind)`. Supply `max_packet_size` and `write_packet(data, control)`. The driver returns a confirmed byte count, or a `DriverWriteResult` with the confirmed prefix, error status and delivery uncertainty. Drivers that observe host submission set `observes_submission` and call `control.submitted()` at that boundary. A blocking packet writer can check `control.cancelled` while it waits.
+
+```python
+from allblue import ALLBlue, CustomEndpoint
+
+with ALLBlue.open(CustomEndpoint(driver=existing_driver)) as channel:
+    report = channel.write_report(command)
+    print(report.confirmed_bytes, report.confirmation)
+```
+
+The default ownership is borrowed. Closing the channel detaches that sink. Set `ownership=DriverOwnership.TRANSFERRED` to close the external driver once, including after a partially failed attachment. Ownership starts when `attach` begins. Each open attaches the existing driver once, including when a retry policy allows more attempts. Set `framing=DriverFraming.DATAGRAM` on a message-oriented driver to preserve whole datagrams. Supply a `CustomGatt` provider through the driver's `gatt` attribute to open a `BleChannel` with profile, read and MTU operations. The async entry point returns the corresponding async channel.
+
 ## Installation
 
 ```sh
@@ -378,6 +392,43 @@ the returned coroutine to execute it. The optional callback runs on the writing
 thread when the backend observes full submission. The report names the actual
 confirmation level. `submitted_unknown_bytes` is `None` if its count is
 unknown. Synchronous channels expose the same methods without `await`.
+
+### Interface-bound UDP discovery
+
+For printer discovery, select a specific IPv4 address and supply the device
+protocol's query, port and reply validator. The first accepted UDP response
+cancels the remaining UDP work. TCP candidates and DNS-SD can continue while
+the watcher stays open.
+
+```python
+import allblue as ab
+from allblue import net
+
+link = next(row for row in net.interfaces() if row.bind.local_ip == selected_address)
+options = ab.NetDiscoveryOptions(bind=link.bind, stop_udp_on_first_match=True, udp_probes=(
+    ab.UdpProbeSpec(port, query, ab.UdpProbeTarget.DIRECTED_BROADCAST, "192.168.4.0/24"),
+    ab.UdpProbeSpec(port, query, ab.UdpProbeTarget.DIRECTED_BROADCAST, "192.168.5.0/24", start_after=0.3),
+    ab.UdpProbeSpec(port, query, ab.UdpProbeTarget.HOST_SWEEP, "192.168.4.0/28",
+                    interval=0.1, start_after=0.7, max_hosts=14),
+))
+def accepted(device):
+    return is_printer_reply(device.detail.raw_probe_response)
+
+with ab.discover(ab.Transport.NET, filter=accepted, net=options) as devices:
+    printer = next(devices, None)
+```
+
+Async consumers use `await net.async_interfaces()` and
+`async with await ab.async_discover_net(options, accepted) as devices`.
+Both iterators preserve observations queued before completion and raise
+typed exceptions for asynchronous backend errors.
+
+A process route is separate from an ALLBlue socket binding. On a capable
+native host, use `with net.ProcessNetworkBinding.acquire(wifi=wifi, interactive=True):`
+around code that opens its own sockets, or pass `binding=selected` for an
+existing OS network. Async callers use
+`async with await net.ProcessNetworkBinding.acquire_async(binding=selected):`.
+The published Windows, macOS and Linux runtimes raise `UnsupportedError`.
 
 ### Classic accessory preparation
 

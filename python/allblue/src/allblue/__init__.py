@@ -1,7 +1,10 @@
 from . import ble, classic
+from .custom import (CustomDriver, CustomEndpoint, CustomGatt, DriverFraming, DriverOwnership, DriverSink, DriverWriteControl, DriverWriteResult)
 from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
 from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
 from .net_types import (
+    InterfaceKind,
+    NetInterface,
     NetProtocol,
     NetInfo,
     NetworkBinding,
@@ -26,6 +29,7 @@ from .hotspot import (
     AsyncWifiHotspot,
 )
 from .net import (
+    ProcessNetworkBinding,
     open_tcp,
     open_udp,
     discover_net,
@@ -111,11 +115,23 @@ from .watcher import (
 )
 
 __all__ = [
+    "CustomDriver",
+    "CustomEndpoint",
+    "CustomGatt",
+    "DriverFraming",
+    "DriverOwnership",
+    "DriverSink",
+    "DriverWriteControl",
+    "DriverWriteResult",
+
     "DisconnectKind", "DisconnectReason", "WriteConfirmation", "WriteOutcome", "WriteReport",
     "classic",
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",
+    "ProcessNetworkBinding",
+    "InterfaceKind",
+    "NetInterface",
     "NetInfo",
     "NetworkBinding",
     "TcpKeepalive",

@@ -154,3 +154,31 @@ def test_snapshot_copies_duplicate_company_ids_before_native_free(monkeypatch):
     assert dev.detail.manufacturer_data == b"ab"
     assert dev.detail.manufacturer_records == (allblue.BleManufacturerRecord(42, b"ab"),
                                               allblue.BleManufacturerRecord(42, b""))
+
+
+@pytest.mark.skipif("ALLBLUE_FIXTURE_BLE_ID" not in os.environ, reason="requires private ble_sdk_fixture")
+def test_targeted_admission_precedes_async_dispatch():
+    async def consume():
+        endpoint = allblue.BleEndpoint(os.environ["ALLBLUE_FIXTURE_BLE_ID"], profile=allblue.BleProfile.IVT_FF00)
+        packets = Path(os.environ["ALLBLUE_FIXTURE_BLE_PACKETS"])
+        before = len(packets.read_text().splitlines())
+        async with await allblue.open_async(endpoint) as ch:
+            # Neither coroutine has been handed to an executor yet.
+            delayed = ch.write(b"old", characteristic_uuid="ff02", with_response=True)
+            delayed_report = ch.write_report(b"old", characteristic_uuid="ff02", with_response=False)
+            await ch.cancel_writes()
+            with pytest.raises(allblue.ALLBlueCancelledError):
+                await delayed
+            stale = await delayed_report
+            assert stale.outcome == allblue.WriteOutcome.CANCELLED and stale.unsubmitted_bytes == 3
+            submitted = []
+            for response in [True, False]:
+                result = await ch.write_report(b"ok", characteristic_uuid="ff02", with_response=response,
+                                               on_submitted=lambda: submitted.append(True))
+                assert result.outcome == allblue.WriteOutcome.SUCCESS
+                assert result.confirmation == (allblue.WriteConfirmation.PEER_ACKNOWLEDGED if response
+                                               else allblue.WriteConfirmation.OS_ACCEPTED)
+            assert submitted == [True]
+        assert packets.read_text().splitlines()[before:] == [b"ok".hex()] * 2
+
+    asyncio.run(asyncio.wait_for(consume(), 5))
