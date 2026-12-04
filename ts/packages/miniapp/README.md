@@ -129,25 +129,30 @@ Discovery reports each address and port once. Cancellation and abort release soc
 `MiniAppWifiHotspot.scan()` returns nearby access points on Android and raises `UnsupportedError` on iOS. `currentNetwork()` returns the current association, or `null` when the host reports it is disconnected. A gateway or local address is present only when supplied by the host.
 
 ```ts
-import { ALLBlue, MiniAppWifiHotspot } from "@allbluex/miniapp";
+import { ALLBlue } from "@allbluex/miniapp";
 
-const hotspot = new MiniAppWifiHotspot();
-const session = await hotspot.connect({ ssid, passphrase, partialInfo: false });
+const wifi = { ssid, passphrase };
+const tcp = await ALLBlue.open({
+  transport: "net", protocol: "tcp", host, port: 9100, wifi,
+}, { interactive: true });
 try {
-  const channel = await ALLBlue.open({
-    transport: "net", protocol: "tcp", host: session.info.gatewayIp ?? configuredHost,
-    port, bind: session.info.binding,
-  });
-  try { await channel.write(request); }
-  finally { await channel.close(); }
-} finally {
-  await session.close();
-}
+  await tcp.write(printBytes);
+  // A host adapter with a confirmed per-socket UDP binding can share the association.
+  const udp = await ALLBlue.open({
+    transport: "net", protocol: "udp", remoteHost: host, remotePort: statusPort, wifi,
+  }, { interactive: false });
+  try {
+    await tcp.close();
+    await udp.write(statusQuery);
+  } finally { await udp.close(); }
+} finally { await tcp.close(); }
 ```
 
-Native Dolphin packages also support DNS-SD service discovery. On mini-program hosts, configure explicit UDP probe addresses or TCP candidates. Use the reported gateway only if the host supplies it.
+A silent open reuses a matching, observed association. An interactive open may invoke host Wi-Fi consent. Both paths verify the connected SSID with `getConnectedWifi`. Compatible pending opens share the join and each socket owns one reference. A confirmed change of SSID or BSSID, or a disconnected Wi-Fi observation, terminates dependent sockets with `networkLost`. The last release calls `stopWifi`; the OS controls whether the association persists.
 
-The TCP driver forwards `bindWifi` to the socket's connect options. On Android hosts with a separate binding API it first binds the socket to the connected BSSID and waits for confirmation. Routing support depends on the host. Closing the last helper session calls `stopWifi` to release the host Wi-Fi service. The OS controls whether the device stays associated.
+TCP uses the host's confirmed BSSID binding on Android or an advertised `TCPSocket.connect` Wi-Fi binding option. The standard WeChat UDP `bind(port)` selects a local port. An injected UDP adapter can provide `bindWifi({BSSID})`, `onBindWifi`, and `offBindWifi` when its socket can confirm a per-network route. A UDP hotspot open reports `UnsupportedError` on hosts without this capability. Supplying `wifi` alongside an explicit binding reports `InvalidArgumentError`. [WeChat TCP connect](https://developers.weixin.qq.com/miniprogram/dev/api/network/tcp/TCPSocket.connect.html) · [WeChat UDP bind](https://developers.weixin.qq.com/miniprogram/dev/api/network/udp/UDPSocket.bind.html)
+
+For a socket on the current network, omit `wifi`. Applications using the standalone `MiniAppWifiHotspot.connect()` helper can still pass its binding explicitly.
 
 ## Imported Taro hosts
 
