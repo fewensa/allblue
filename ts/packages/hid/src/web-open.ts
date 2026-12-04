@@ -10,14 +10,17 @@ async function select(target: ALLBlueHidInfo | string, options: HidOpenOptions, 
   const key = typeof target === "string" ? target : target.id || target.path;
   const known = lookupRegisteredWebHidDevice(key);
   if (known) return known;
-  let candidates: WebHidDeviceLike[];
-  try { candidates = await host.getDevices(); }
-  catch (error) { throw mapWebHidError(error, "WebHID enumeration failed"); }
-  throwIfAborted(signal);
-  const selected = candidates.find(d => deviceIdFor(d) === key);
-  if (selected) return selected;
-  if (key.startsWith("webhid:")) throw new HidNotFoundError("Selected HID collection has disappeared");
-  if (!options.interactive) throw new HidPermissionError("WebHID device selection is required");
+  if (key.startsWith("webhid:") || !options.interactive) {
+    let candidates: WebHidDeviceLike[];
+    try { candidates = await host.getDevices(); }
+    catch (error) { throw mapWebHidError(error, "WebHID enumeration failed"); }
+    throwIfAborted(signal);
+    const selected = candidates.find(d => deviceIdFor(d) === key);
+    if (selected) return selected;
+    if (key.startsWith("webhid:")) throw new HidNotFoundError("Selected HID collection has disappeared");
+    throw new HidPermissionError("WebHID device selection is required");
+  }
+  // An unknown template needs a user gesture. Start the chooser before yielding.
   const filters = options.filters ?? (typeof target === "string" ? [] : [{
     vendorId: target.vid, productId: target.pid,
     ...(target.usagePage ? { usagePage: target.usagePage } : {}),

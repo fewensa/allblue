@@ -5,10 +5,10 @@ type Emit = (device: WebHidDeviceLike) => void;
 
 class Discovery {
   private observers = new Set<(active: boolean) => void>();
-  private arrivals?: { members: Set<Emit>; event: (e: WebHidConnectionEvent) => void };
-  private chooser?: { members: Set<Emit>; result: Promise<WebHidDeviceLike[]> };
+  private arrivals: { members: Set<Emit>; event: (e: WebHidConnectionEvent) => void } | undefined;
+  private chooser: { members: Set<Emit>; result: Promise<WebHidDeviceLike[]> } | undefined;
   constructor(private host: WebHidHostLike) {}
-  get active() { return !!(this.arrivals || this.chooser); }
+  get active() { return !!this.arrivals || (this.chooser?.members.size ?? 0) > 0; }
 
   private notify(previous: boolean) {
     if (previous !== this.active) for (const update of this.observers) update(this.active);
@@ -50,17 +50,27 @@ class Discovery {
   }
   choose(emit: Emit) {
     if (!this.host.requestDevice) throw new HidUnsupportedError("WebHID selection is unavailable");
+    const previous = this.active;
     if (!this.chooser) {
-      const previous = this.active;
-      this.chooser = { members: new Set(), result: this.host.requestDevice({ filters: [] }) };
-      this.notify(previous);
+      const session = { members: new Set<Emit>(), result: this.host.requestDevice({ filters: [] }) };
+      this.chooser = session;
+      // A browser chooser cannot be cancelled by the SDK. Keep its promise so
+      // new demand can reuse the existing chooser if its last subscriber left.
+      const settled = () => {
+        if (this.chooser !== session) return;
+        const wasActive = this.active;
+        this.chooser = undefined;
+        this.notify(wasActive);
+      };
+      void session.result.then(settled, settled);
     }
     const session = this.chooser;
     session.members.add(emit);
+    this.notify(previous);
     return { result: session.result, release: () => {
-      if (!session.members.delete(emit) || session.members.size) return;
-      this.chooser = undefined;
-      this.notify(true);
+      const wasActive = this.active;
+      session.members.delete(emit);
+      this.notify(wasActive);
     }};
   }
 }
