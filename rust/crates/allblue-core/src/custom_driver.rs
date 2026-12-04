@@ -76,6 +76,9 @@ impl RawDriver for Attachment {
     fn write_packet(&self, packet: &[u8]) -> Result<usize> {
         self.driver.write_packet(packet)
     }
+    fn ble_capability(&self) -> Option<&dyn crate::RawBleCapability> {
+        self.driver.ble_capability()
+    }
     fn write_capabilities(&self) -> WriteCapabilities {
         self.driver.write_capabilities()
     }

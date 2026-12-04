@@ -9,6 +9,11 @@ using namespace allblue;
 using namespace std::chrono_literals;
 
 int main() {
+    auto control = allblue::OpenControl::create_nothrow(allblue::OpenRetry{2, 20ms, 1s});
+    assert(control.ok());
+    assert(control.value().remaining_ms_nothrow().ok());
+    control.value().cancel();
+    assert(!control.value().remaining_ms_nothrow().ok());
     auto list = ALLBlue::devices_nothrow(Transport::All, [](const auto& dev) { return !dev.id.empty(); });
     assert(list.ok());
     for (const auto& d : list.value()) (void)d.to_endpoint();

@@ -29,6 +29,7 @@ struct ErrorDetail {
     os_error: Option<i32>,
     bytes_written: usize,
     delivery_unknown: bool,
+    transient_open: bool,
 }
 
 impl Error {
@@ -43,6 +44,7 @@ impl Error {
                 os_error: None,
                 bytes_written: 0,
                 delivery_unknown: false,
+                transient_open: false,
             }),
         }
     }
@@ -71,6 +73,21 @@ impl Error {
     pub fn with_delivery_unknown(mut self) -> Self {
         Arc::make_mut(&mut self.detail).delivery_unknown = true;
         self
+    }
+
+    /// Classify a failure after the backend has released partial open resources.
+    pub fn with_transient_open(mut self) -> Self {
+        if matches!(
+            self.code(),
+            ErrorCode::Io | ErrorCode::Busy | ErrorCode::Timeout
+        ) {
+            Arc::make_mut(&mut self.detail).transient_open = true;
+        }
+        self
+    }
+
+    pub fn is_transient_open(&self) -> bool {
+        self.detail.transient_open
     }
 
     pub fn code(&self) -> ErrorCode {

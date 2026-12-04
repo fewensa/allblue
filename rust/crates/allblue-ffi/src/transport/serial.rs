@@ -25,7 +25,7 @@ pub(super) const HOOKS: Hooks = Hooks {
     start: |sink| desktop()?.watch_ports(sink),
 };
 
-pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHandle> {
+pub(super) unsafe fn endpoint(opts: allblue_serial_open_opts_t) -> Result<SerialEndpoint> {
     // SAFETY: the caller keeps the optional path string readable through open.
     let mut ep = SerialEndpoint::new(unsafe { string(opts.path)? }.unwrap_or_default());
     if opts.baud_rate != 0 {
@@ -59,6 +59,12 @@ pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHan
     ep.vid = (opts.vid != 0).then_some(opts.vid);
     ep.pid = (opts.pid != 0).then_some(opts.pid);
     ep.channel.ring_capacity = capacity(opts.ring_capacity);
+    Ok(ep)
+}
+
+pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHandle> {
+    // SAFETY: the caller keeps option pointers live through parsing.
+    let ep = unsafe { endpoint(opts)? };
     #[cfg(any(target_os = "android", target_os = "linux"))]
     return SerialChannelDriver::open(allblue_serial::backend::serial_backend(&ep), ep)
         .map(ChannelHandle::new);

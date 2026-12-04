@@ -1,5 +1,5 @@
 import { DisconnectedError, PacketTooBigError, UnsupportedError, TimeoutError, type BleChannel, type BleMtu, type GattReadOptions, type BleEndpoint,
-  type ConnectionState, type CustomFlowConfig, type ReadOptions, type SignalOptions, type WatchOptions,
+  type ConnectionState, type DisconnectReason, type CustomFlowConfig, type ReadOptions, type SignalOptions, type WatchOptions,
   type WriteMode, type WriteOptions } from "@allbluex/core";
 import { GattReads, readTarget } from "./gatt-read.js";
 import { call, type MiniAppBleApi, type ValueEvent } from "./host.js";
@@ -20,6 +20,8 @@ type Balance = { credits: number; mtu: number | undefined };
 
 export class MiniAppBleChannel implements BleChannel {
   private status: ConnectionState = "connected";
+  private terminal: DisconnectReason | undefined;
+  get disconnectReason() { return this.status === "disconnected" ? this.terminal : undefined; }
   get state() { return this.status; }
   private ring: Ring;
   private data = new Broadcast<Uint8Array>();
@@ -123,7 +125,10 @@ export class MiniAppBleChannel implements BleChannel {
           const decision = custom.config.parsePacket(packet);
           custom.credits = Math.max(0, custom.credits + (decision.creditDelta ?? 0));
           if (decision.newMtu && Number.isSafeInteger(decision.newMtu) && decision.newMtu > 0) custom.mtu = decision.newMtu;
-        } catch { void this.close().catch(() => {}); }
+        } catch (error) {
+          this.terminal ??= Object.freeze({ kind: "transportError", message: String(error) });
+          void this.close().catch(() => {});
+        }
       }
       this.permits.wake();
     }
@@ -253,6 +258,7 @@ export class MiniAppBleChannel implements BleChannel {
   }
   disconnected() {
     if (this.status === "disconnected") return;
+    this.terminal ??= Object.freeze({ kind: "bluetoothLinkLost" });
     this.status = "disconnected";
     router(this.api).release(this.deviceId);
     this.states.send(this.status);
@@ -266,6 +272,7 @@ export class MiniAppBleChannel implements BleChannel {
   close(): Promise<void> {
     if (this.closing) return this.closing;
     if (this.state === "disconnected") return Promise.resolve();
+    this.terminal ??= Object.freeze({ kind: "localClose" });
     this.status = "disconnecting";
     this.gatt.close();
     this.states.send(this.status);

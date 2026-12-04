@@ -380,7 +380,7 @@ Future<List<ALLBlueDevice>> runListDevices(Transport transport) async {
       try {
         final list = <ALLBlueDevice>[];
         for (var i = 0; i < count; i++) {
-          list.add(marshalNativeDevice(arrayPtr[i]));
+          list.add(marshalNativeDevice(arrayPtr + i));
         }
         return WorkerCallResult<List<ALLBlueDevice>>.ok(list);
       } finally {

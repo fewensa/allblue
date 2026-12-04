@@ -180,6 +180,9 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(channel_terminal_error);
         OPTIONAL(channel_write_report_v2);
         OPTIONAL(channel_cancel_writes);
+        OPTIONAL(channel_prepare_write);
+        OPTIONAL(prepared_write_report);
+        OPTIONAL(prepared_write_free);
         OPTIONAL(channel_disconnect_reason);
         OPTIONAL(channel_disconnect_diagnostic);
         OPTIONAL(ble_write_characteristic);

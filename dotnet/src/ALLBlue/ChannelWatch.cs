@@ -46,7 +46,7 @@ public sealed partial class ALLBlueChannel
         }
     }
 
-    public IAsyncEnumerable<ConnectionState> WatchStateAsync(CancellationToken ct = default) => new StateWatch(this, ct);
+    public IAsyncEnumerable<ConnectionState> WatchStateAsync(CancellationToken ct = default) => new CancellableWatch<ConnectionState>(StateChanges, ct);
 
     internal async IAsyncEnumerable<ConnectionState> StateChanges([EnumeratorCancellation] CancellationToken ct = default)
     {
