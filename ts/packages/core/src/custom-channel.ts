@@ -1,6 +1,6 @@
 import { abortable } from "./abort.js";
 import type { BleChannel, GattReadOptions } from "./ble-channel.js";
-import { Ring, size } from "./byte-ring.js";
+import { DatagramQueue, Ring, size } from "./byte-ring.js";
 import { Broadcast, writable } from "./channel-streams.js";
 import type { ALLBlueChannel, ConnectionState, DisconnectReason, Packet, ReadOptions, SignalOptions,
   WatchOptions, WriteOptions, WriteReport, WriteReportOptions } from "./channel.js";
@@ -52,7 +52,7 @@ class ChannelWakeup {
 
 class CustomChannel implements ALLBlueChannel {
   readonly writable = writable(bytes => this.write(bytes), () => this.close());
-  private readonly ring: Ring;
+  private readonly ring: Ring | DatagramQueue;
   private readonly data = new Broadcast<Uint8Array>();
   private readonly packets = new Broadcast<Packet>(packet => ({ ...packet, data: new Uint8Array(packet.data) }));
   private readonly states = new Broadcast<ConnectionState>();
@@ -70,7 +70,8 @@ class CustomChannel implements ALLBlueChannel {
 
   constructor(private readonly endpoint: CustomEndpoint) {
     size(endpoint.driver.maxPacketSize, 1);
-    this.ring = new Ring(endpoint.ringCapacity ?? 65536);
+    const capacity = endpoint.ringCapacity ?? 65536;
+    this.ring = endpoint.framing === "datagram" ? new DatagramQueue(capacity) : new Ring(capacity);
     this.configureFlow(endpoint.customFlow ?? null);
   }
 

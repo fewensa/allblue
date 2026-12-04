@@ -30,7 +30,8 @@ export function testCustomDriver(ALLBlue, isBleChannel) {
       const packets = channel.watchPackets().getReader();
       const states = channel.watchState().getReader();
       assert.equal((await states.read()).value, "connected");
-      for (const data of [Uint8Array.of(1, 0, 3), Uint8Array.of(4, 5)]) {
+      const expected = [Uint8Array.of(1, 0, 3), Uint8Array.of(4, 5), new Uint8Array()];
+      for (const data of expected) {
         const order = [];
         const report = await channel.writeReport(data, { onSubmitted: () => order.push("submitted") });
         order.push("result");
@@ -39,6 +40,7 @@ export function testCustomDriver(ALLBlue, isBleChannel) {
         assert.equal(report.confirmedBytes, data.length);
         assert.deepEqual((await packets.read()).value.data, data);
       }
+      for (const data of expected) assert.deepEqual(await channel.read(), data);
       external.sink.disconnect({ kind: "networkLost" });
       assert.equal((await states.read()).value, "disconnected");
       assert.equal(channel.disconnectReason?.kind, "networkLost");
