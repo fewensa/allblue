@@ -314,6 +314,67 @@ jobs:
           path: dist/
           retention-days: 7
 
+  desktop-custom-drivers:
+    name: Custom drivers (${{ matrix.os }})
+    needs: [native-build-and-size-gate]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            artifact: dist-macos-universal
+          - os: windows-latest
+            artifact: dist-windows-x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - uses: ./.github/actions/setup-zig
+      - name: Exercise packaged macOS custom drivers
+        if: runner.os == 'macOS'
+        run: |
+          tar -xf dist/allblue-v*-macos-universal.tar.gz
+          export ALLBLUE_LIB_DIR="$PWD/lib"
+          dotnet test dotnet/tests/ALLBlue.Tests -m:1 --filter FullyQualifiedName~CustomEndpointTests --logger "trx;LogFileName=custom.trx" --results-directory results
+          zig test -lc -j2 -L"$ALLBLUE_LIB_DIR" -lallblue -rpath "$ALLBLUE_LIB_DIR" \
+            --dep allblue -Mroot=zig/tests/custom.zig -I c/include -Mallblue=zig/src/root.zig
+      - name: Exercise packaged Windows custom drivers
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Get-Item dist/allblue-v*-windows-x86_64.zip
+          Expand-Archive $archive.FullName native
+          $env:ALLBLUE_LIB_DIR = (Resolve-Path native/bin).Path
+          $env:PATH = "$env:ALLBLUE_LIB_DIR;$env:PATH"
+          dotnet test dotnet/tests/ALLBlue.Tests -m:1 --filter FullyQualifiedName~CustomEndpointTests --logger "trx;LogFileName=custom.trx" --results-directory results
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          zig test -target x86_64-windows-msvc -lc -j2 native/lib/allblue.dll.lib `
+            --dep allblue -Mroot=zig/tests/custom.zig -I c/include -Mallblue=zig/src/root.zig
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Record executed custom endpoint cases
+        shell: bash
+        run: |
+          python - <<'PYTHON'
+          from xml.etree import ElementTree
+          counters = ElementTree.parse("results/custom.trx").find(".//{*}Counters")
+          passed = int(counters.attrib["passed"])
+          assert passed > 0 and passed == int(counters.attrib["total"]), counters.attrib
+          print(f"Passed all {passed} .NET custom endpoint cases.")
+          PYTHON
+      - uses: actions/upload-artifact@v7
+        with:
+          name: custom-endpoints-${{ runner.os }}
+          path: results/custom.trx
+          if-no-files-found: error
+
   resolver-failure-injection:
     name: Resolver Failure Injection
     needs: [native-build-and-size-gate]
@@ -482,13 +543,17 @@ jobs:
           SDK_LANE: ${{ matrix.lang }}
         run: bash tests/vhil-polyglot/ci/sdk-lane.sh
       - name: Exercise the BLE SDK against a private BlueZ service
-        if: matrix.lang == 'dotnet' || matrix.lang == 'zig'
+        if: matrix.lang == 'dotnet' || matrix.lang == 'zig' || matrix.lang == 'jvm'
         env:
           SDK_LANE: ${{ matrix.lang }}
           PYTHON: /usr/bin/python3
         run: |
           sudo apt-get install -y --no-install-recommends dbus-daemon python3-dbus-next
-          bash tests/ble-dotnet-zig/run.sh "$SDK_LANE"
+          if [[ $SDK_LANE == jvm ]]; then
+            bash tests/sdk-contract/runners/jvm/run-bluez.sh
+          else
+            bash tests/ble-dotnet-zig/run.sh "$SDK_LANE"
+          fi
 
   vhil-web-android:
     name: vHIL Web & Android (${{ matrix.suite }})
