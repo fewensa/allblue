@@ -6,6 +6,8 @@ public interface CustomDriver {
     interface Sink {
         /** One ordered stream fragment or one complete datagram, according to framing(). */
         void receive(byte[] packet);
+        /** Forward a BLE credit or peer-limit frame to the channel flow controller. */
+        void receiveFlowControl(byte[] packet);
         void writeReady();
         void disconnect(DisconnectReason.Kind reason);
     }

@@ -86,6 +86,41 @@ class CustomDriverTest {
         assertEquals(1, udp.closes);
     }
 
+    @Test void vendorGattAdapterUsesNativeTypedReadProfileAndMtuWatch() throws Exception {
+        class VendorGatt extends Echo implements CustomGattDriver {
+            volatile int att = 23;
+            @Override public byte[] readCharacteristic(String characteristic, String service, Duration timeout) {
+                if (service != null && !service.startsWith("0000ff00")) throw new ALLBlueException.NotFound("service");
+                assertTrue(characteristic.startsWith("0000ff02"));
+                assertEquals(TIMEOUT, timeout);
+                return new byte[512];
+            }
+            @Override public BleProfileInfo profileInfo() {
+                return new BleProfileInfo("ff00", "ff01", "ff02", null, true, WriteMode.CHUNKED);
+            }
+            @Override public BleMtu mtu(Integer peer) { return new BleMtu(att, null, peer, att - 3); }
+            @Override public boolean observesMtu() { return true; }
+        }
+        VendorGatt driver = new VendorGatt();
+        try (BleChannel ch = (BleChannel) ALLBlue.open(new CustomEndpoint(driver))) {
+            assertEquals(512, ch.readCharacteristic("ff02", null, TIMEOUT).length);
+            assertEquals(512, ch.readCharacteristic("ff02", "ff00", TIMEOUT).length);
+            assertThrows(ALLBlueException.NotFound.class, () -> ch.readCharacteristic("ff02", "ff01", TIMEOUT));
+            assertTrue(ch.profileInfo().writeWithResponse());
+            assertEquals("0000ff00-0000-1000-8000-00805f9b34fb", ch.profileInfo().serviceUuid());
+            assertNull(ch.profileInfo().flowUuid());
+            driver.sink.receiveFlowControl(new byte[]{2, 32, 0});
+            assertEquals(Integer.valueOf(32), ch.mtu().peerLimit());
+            assertEquals(20, ch.mtu().effectivePayload());
+            BlockingQueue<BleMtu> events = new LinkedBlockingQueue<>();
+            try (WatchSubscription sub = ch.watchMtu(events::add)) {
+                assertEquals(Integer.valueOf(23), events.poll(2, TimeUnit.SECONDS).attMtu());
+                driver.att = 247;
+                assertEquals(244, events.poll(2, TimeUnit.SECONDS).effectivePayload());
+            }
+        }
+    }
+
     @Test void pendingDriverWriteSeesCancellationAndRetiresBorrowedRequest() throws Exception {
         CountDownLatch started = new CountDownLatch(1);
         CustomDriver.Write[] saved = new CustomDriver.Write[1];

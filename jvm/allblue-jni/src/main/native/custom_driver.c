@@ -1,11 +1,6 @@
-#include "bridge.h"
+#include "custom_driver.h"
 
 #define CUSTOM(name) JNIEXPORT JNICALL Java_io_allblue_jni_CustomNative_##name
-
-typedef struct {
-    jobject adapter;
-    jmethodID attach, detach, size, ready, write, close;
-} driver;
 
 static allblue_status_t attach(void *ctx, allblue_custom_sink_t *sink) {
     driver *d = ctx;
@@ -23,9 +18,8 @@ static void detach(void *ctx, allblue_custom_sink_t *sink) {
     callback_thread thread = {0};
     if (enter_callback_thread(&thread)) {
         JNIEnv *env = thread.env;
-        (*env)->CallVoidMethod(env, d->adapter, d->detach);
+        (*env)->CallVoidMethod(env, d->adapter, d->detach, TOKEN(sink));
         leave_callback_thread(&thread);
-        core.custom_sink_free(sink);
     }
 }
 
@@ -99,7 +93,7 @@ static void destroy(void *ctx) {
 }
 
 jlong CUSTOM(open)(JNIEnv *env, jclass type, jobject adapter, jint ownership, jint framing,
-                   jint confirmation, jboolean observes) {
+                   jint confirmation, jboolean observes, jboolean has_gatt, jboolean observes_mtu) {
     if (!core.open_custom_v2 || !core.custom_sink_disconnect) {
         throw_status(env, ALLBLUE_ERR_UNSUPPORTED, "Native runtime lacks external driver support");
         return 0;
@@ -118,18 +112,25 @@ jlong CUSTOM(open)(JNIEnv *env, jclass type, jobject adapter, jint ownership, ji
     if (!(d->slot = (*env)->GetMethodID(env, klass, name, signature))) goto failed
     if (!klass) goto failed;
     METHOD(attach, "attach", "(J)I");
-    METHOD(detach, "detach", "()V");
+    METHOD(detach, "detach", "(J)V");
     METHOD(size, "maxPacketSize", "()I");
     METHOD(ready, "ready", "()Z");
     METHOD(write, "write", "([BJ[I)I");
     METHOD(close, "close", "()I");
+    if (has_gatt) {
+        METHOD(profile, "profile", "([Ljava/lang/String;[I)I");
+        METHOD(read_gatt, "readGatt", "(Ljava/lang/String;Ljava/lang/String;J[B)I");
+        METHOD(limits, "limits", "(I[I)I");
+    }
 #undef METHOD
     d->adapter = (*env)->NewGlobalRef(env, adapter);
     if (!d->adapter) goto failed;
+    allblue_custom_gatt_t gatt = custom_gatt_callbacks(observes_mtu);
     allblue_custom_driver_v2_t table = {
         .struct_size = sizeof(table), .driver_ctx = d, .framing = framing, .confirmation = confirmation,
         .observes_submission = observes, .attach = attach, .detach = detach, .max_packet_size = packet_size,
-        .is_write_ready = ready, .write_packet = write_packet, .close = close_driver, .destroy = destroy
+        .is_write_ready = ready, .write_packet = write_packet, .close = close_driver, .destroy = destroy,
+        .gatt = has_gatt ? &gatt : NULL
     };
     if (!check(env, core.open_custom_v2(&table, ownership, 0, ALLBLUE_WRITE_DEFAULT, &ch->handle), 0)) {
         free(ch); /* The validated table's destroy callback releases the adapter. */
@@ -142,12 +143,17 @@ failed:
     return 0;
 }
 
-void CUSTOM(receive)(JNIEnv *env, jclass type, jlong token, jbyteArray packet) {
+void CUSTOM(receive)(JNIEnv *env, jclass type, jlong token, jbyteArray packet, jboolean flow) {
     char *data = copy_array(env, packet, 0);
     if (!data) return;
-    core.custom_sink_push_data(HANDLE(allblue_custom_sink_t, token), (const uint8_t *)data,
-                               (size_t)(*env)->GetArrayLength(env, packet));
+    allblue_custom_sink_t *sink = HANDLE(allblue_custom_sink_t, token);
+    size_t len = (size_t)(*env)->GetArrayLength(env, packet);
+    if (flow) core.custom_sink_push_flow_control(sink, (const uint8_t *)data, len);
+    else core.custom_sink_push_data(sink, (const uint8_t *)data, len);
     free(data);
+}
+void CUSTOM(freeSink)(JNIEnv *env, jclass type, jlong token) {
+    core.custom_sink_free(HANDLE(allblue_custom_sink_t, token));
 }
 void CUSTOM(ready)(JNIEnv *env, jclass type, jlong token) {
     core.custom_sink_notify_write_ready(HANDLE(allblue_custom_sink_t, token));

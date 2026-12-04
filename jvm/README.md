@@ -48,6 +48,8 @@ ALLBlue.open(CustomEndpoint(driver)).use { channel ->
 }
 ```
 
+Implement `CustomGattDriver` when the external session supplies characteristic reads, resolved profile information and MTU observations. Java can then use `channel instanceof BleChannel`, and Kotlin can use `channel is CoroutinesBleChannel`.
+
 The default is borrowed. Pass `CustomEndpoint.Ownership.TRANSFERRED` to close the external connection on channel close. Ownership starts immediately before `attach`. A partial attach failure detaches its sink and closes a transferred driver once. Each open supplies a fresh sink. Android caller-managed connections can use the same endpoint without acquiring system transport permissions.
 
 ## Artifact Coordinates
