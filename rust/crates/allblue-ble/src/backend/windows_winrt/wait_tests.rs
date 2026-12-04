@@ -3,7 +3,7 @@ use crate::{
     Advertisement, BleBackend, BleChannelDriver, BleConnection, BleEndpoint, BleWriteRequest,
     Characteristic, DiscoveredService, NotificationHandler, ScanSink, Uuid, WritePropertyMode,
 };
-use allblue_core::{Channel, DiscoveryBackend, WriteMode};
+use allblue_core::{Channel, DiscoveryBackend, WriteControl, WriteMode};
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -173,11 +173,15 @@ impl BleConnection for TestConnection {
     ) -> Result<usize> {
         assert_eq!(bytes.len(), 1);
         self.link
-            .write(control, || {
-                lock(&self.queued)
-                    .pop_front()
-                    .ok_or_else(|| WinError::from_hresult(HRESULT(0x8000ffff_u32 as i32)))
-            })
+            .write(
+                &crate::write_interrupt::Interrupt::Deadline(control.clone()),
+                || {
+                    lock(&self.queued)
+                        .pop_front()
+                        .ok_or_else(|| WinError::from_hresult(HRESULT(0x8000ffff_u32 as i32)))
+                },
+                &|| {},
+            )
             .map(|count| count as usize)
     }
     fn close(&self) -> Result<()> {

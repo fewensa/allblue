@@ -1,4 +1,4 @@
-use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result, WriteControl};
+use allblue_core::{ConnectionState, Error, ErrorCode, InboundSink, Result};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 use windows::{
@@ -69,21 +69,24 @@ impl Link {
 
     pub fn write<T: RuntimeType + 'static>(
         self: &Arc<Self>,
-        control: &WriteControl,
+        control: &crate::write_interrupt::Interrupt,
         submit: impl FnOnce() -> windows::core::Result<IAsyncOperation<T>>,
+        submitted: &(dyn Fn() + Sync),
     ) -> Result<T> {
         if !self.open() {
             return Err(disconnected());
         }
         control.check()?;
-        self.wait_operation(submit(), None, Some(control))
+        let op = submit().map_err(io)?;
+        submitted();
+        self.wait_operation(Ok(op), None, Some(control))
     }
 
     fn wait_operation<T: RuntimeType + 'static>(
         self: &Arc<Self>,
         op: windows::core::Result<IAsyncOperation<T>>,
         deadline: Option<Instant>,
-        control: Option<&WriteControl>,
+        control: Option<&crate::write_interrupt::Interrupt>,
     ) -> Result<T> {
         let op = op.map_err(io)?;
         let done = Arc::new(OnceLock::new());
@@ -132,7 +135,7 @@ impl Link {
         &self,
         done: &OnceLock<Instant>,
         deadline: Option<Instant>,
-        control: Option<&WriteControl>,
+        control: Option<&crate::write_interrupt::Interrupt>,
     ) -> Result<()> {
         let mut state = lock(&self.state);
         loop {

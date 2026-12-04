@@ -115,9 +115,13 @@ mod read;
 
 #[path = "../src/backend/apple_cb/native/write.rs"]
 mod write;
+#[path = "../src/backend/write_interrupt.rs"]
+mod write_interrupt;
 
 #[path = "apple/operations.rs"]
 mod apple_operations;
 
 #[path = "apple/controlled_reads.rs"]
 mod controlled_reads;
+
+use allblue_ble::WritePropertyMode;
