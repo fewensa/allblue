@@ -398,9 +398,10 @@ final class _BrowserBleHostAdapter
           : await _pickCandidate(server, endpoint);
       final (service, write, notify, flow) = picked;
       final response = _writeProperty(write, endpoint.writeWithResponse);
-      if (response == null)
+      if (response == null) {
         throw const ALLBlueUnsupportedException(
             'Selected characteristic lacks the requested write property');
+      }
       final defaultMode = service.uuid == BleGattProfileUuids.ivtService &&
               flow?.uuid == BleGattProfileUuids.ivtFlow
           ? WriteMode.ivtFf03

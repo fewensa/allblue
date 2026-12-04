@@ -72,9 +72,10 @@ final class FfiALLBlueChannel
     if (ptr == nullptr) {
       throw const ALLBlueInternalException('Native channel handle is null');
     }
-    if (ble)
+    if (ble) {
       return _FfiBleChannel(
           channel: ptr, tcp: false, initialCustomFlow: initialCustomFlow);
+    }
     return FfiALLBlueChannel._(
       channel: ptr,
       tcp: tcp,

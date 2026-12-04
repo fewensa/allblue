@@ -116,8 +116,9 @@ final class BleWebDriver implements ALLBlueRuntime {
     DeviceFilter? filter,
     int queueCapacity = 256,
   }) {
-    if (transport != Transport.all && transport != Transport.ble)
+    if (transport != Transport.all && transport != Transport.ble) {
       return const Stream.empty();
+    }
     final source = host;
     if (source is BleWebAdvertisementSource) {
       final stream =

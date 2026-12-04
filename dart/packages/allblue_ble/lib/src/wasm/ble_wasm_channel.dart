@@ -76,10 +76,12 @@ final class BleWasmChannel implements DisconnectReasonChannel, BleChannel {
   Completer<void>? _pacing;
   BleMtu get _snapshot {
     var effective = _maxPacketSize;
-    if (overrideChunkSize > 0)
+    if (overrideChunkSize > 0) {
       effective = math.min(effective, overrideChunkSize);
-    if (_peerLimit != null && writeMode == WriteMode.ivtFf03)
+    }
+    if (_peerLimit != null && writeMode == WriteMode.ivtFf03) {
       effective = math.min(effective, _peerLimit!);
+    }
     // Web Bluetooth exposes neither the negotiated ATT MTU nor a host payload query.
     return BleMtu(peerLimit: _peerLimit, effectivePayload: effective);
   }
@@ -123,8 +125,9 @@ final class BleWasmChannel implements DisconnectReasonChannel, BleChannel {
     _requireOpen();
     if (timeout.isNegative) throw ArgumentError.value(timeout, 'timeout');
     final ops = gatt;
-    if (ops == null)
+    if (ops == null) {
       throw const ALLBlueUnsupportedException('GATT reads unavailable');
+    }
     final value = await ops.readValue(characteristicUuid, serviceUuid).timeout(
         timeout,
         onTimeout: () =>
@@ -222,7 +225,7 @@ final class BleWasmChannel implements DisconnectReasonChannel, BleChannel {
 
   /// Updates negotiated transport maximum packet size.
   void setMaxPacketSize(int maxPacketSize) {
-    if (_closed || _engine == 0 || maxPacketSize <= 0) {
+    if (_reason != null || _closed || _engine == 0 || maxPacketSize <= 0) {
       return;
     }
     if (maxPacketSize == _maxPacketSize) return;

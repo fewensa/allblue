@@ -54,14 +54,17 @@ final class BleEndpoint extends ALLBlueEndpoint {
 
   void validateBleOptions() {
     final mtu = preferredMtu;
-    if (mtu != null)
+    if (mtu != null) {
       RangeError.checkValueInInterval(mtu, 23, 517, 'preferredMtu');
+    }
     final stall = writeStallTimeout;
-    if (stall != null)
+    if (stall != null) {
       RangeError.checkValueInInterval(
           stall.inMilliseconds, 1, 0xffffffff, 'writeStallTimeout');
-    if (interChunkDelay.isNegative)
+    }
+    if (interChunkDelay.isNegative) {
       throw ArgumentError.value(interChunkDelay, 'interChunkDelay');
+    }
     RangeError.checkValueInInterval(
         interChunkDelay.inMilliseconds, 0, 0xffffffff, 'interChunkDelay');
     for (final candidate in profileCandidates) {

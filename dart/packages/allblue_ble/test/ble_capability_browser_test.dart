@@ -127,6 +127,8 @@ void main() {
     var stalled = false;
     final value = ByteData(512)..setUint8(511, 0xab);
     final frames = <List<int>>[];
+    final times = <Duration>[];
+    final clock = Stopwatch()..start();
     _Target characteristic(String id,
         {bool write = false, bool notify = false}) {
       final c = _Target()..['uuid'] = uuid(id).toJS;
@@ -145,6 +147,7 @@ void main() {
             .toJS;
       }).toJS;
       c['writeValueWithResponse'] = ((JSUint8Array bytes) {
+        times.add(clock.elapsed);
         frames.add(bytes.toDart.toList());
         return Future.value(JSObject()).toJS;
       }).toJS;
@@ -226,5 +229,13 @@ void main() {
     expect(reads, 2);
     await ble.write(Uint8List(42));
     expect(frames.map((a) => a.length), [20, 20, 2]);
+    for (var i = 1; i < times.length; i++) {
+      // Dart's browser timers have millisecond resolution.
+      expect((times[i] - times[i - 1]).inMilliseconds, greaterThanOrEqualTo(7));
+    }
+    await channel.close();
+    services.add(services.first);
+    await expectLater(
+        ALLBlue.open(endpoint), throwsA(isA<ALLBlueInvalidArgException>()));
   });
 }

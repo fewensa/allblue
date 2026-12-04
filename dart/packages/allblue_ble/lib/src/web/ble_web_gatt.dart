@@ -73,9 +73,10 @@ Future<_Selection> _pickCandidate(
         for (final n in notifications(candidate.notify)) {
           for (final f in notifications(candidate.flow)) {
             if (n != null && n.uuid == f?.uuid) continue;
-            if (result != null)
+            if (result != null) {
               throw const ALLBlueInvalidArgException(
                   'Ambiguous BLE profile candidate');
+            }
             result = (s, w, n, f);
           }
         }
@@ -96,14 +97,17 @@ Future<Uint8List> _readGatt(
       in services.where((s) => serviceId == null || s.uuid == serviceId)) {
     final chars = (await s.getCharacteristics().toALLBlueFuture).toDart;
     for (final c in chars.where((c) => wanted == c.uuid)) {
-      if (found != null)
+      if (found != null) {
         throw const ALLBlueInvalidArgException('Ambiguous GATT read');
+      }
       found = c;
     }
   }
-  if (found == null)
+  if (found == null) {
     throw const ALLBlueNotFoundException('GATT characteristic not found');
-  if (!found.properties.read)
+  }
+  if (!found.properties.read) {
     throw const ALLBlueUnsupportedException('Characteristic is not readable');
+  }
   return _viewBytes(await found.readValue().toALLBlueFuture);
 }
