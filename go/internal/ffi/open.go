@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/fewensa/allblue/go/ble"
 	"github.com/fewensa/allblue/go/internal/model"
 	"github.com/fewensa/allblue/go/serial"
 	"github.com/fewensa/allblue/go/usb"
@@ -55,7 +54,7 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 	switch e := ep.(type) {
 	case model.TcpEndpoint, model.UdpEndpoint:
 		return openNet(ep, timeout)
-	case ble.Endpoint:
+	case model.BleEndpoint:
 		o := C.allblue_ble_open_opts_t{
 			struct_size:             C.sizeof_allblue_ble_open_opts_t,
 			device_id:               s.get(e.DeviceID),
@@ -71,6 +70,10 @@ func Open(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			ring_capacity:           C.size_t(e.RingCapacity),
 			connect_timeout_ms:      C.uint32_t(timeout),
 		}
+		if err := bleOptions(&o, e, &s); err != nil {
+			return nil, err
+		}
+		defer C.free(unsafe.Pointer(o.profile_candidates))
 		if f := e.CustomFlow; f != nil {
 			if f.ParsePacket == nil {
 				return nil, model.ErrInvalidArg

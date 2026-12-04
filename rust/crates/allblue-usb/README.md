@@ -166,6 +166,36 @@ fn open_from_android_usb_manager(vid: u16, pid: u16, granted_fd: i32) -> Result<
 }
 ```
 
+### Android USB attachment events
+
+Subscribe before refreshing the device list. Match rows by the discovery ID.
+An attach supplies the Android device name and available interfaces, including
+the interface number, alternate setting, class, subclass, protocol, and endpoint
+count. A permission-granted event for that ID may add a serial. A detach removes
+the row, invalidates the endpoint and ends its channel when the USB driver
+observes removal. The next attachment at the same Android device path receives
+a fresh ID. Close the watcher when the picker is disposed.
+
+```dart
+final events = ALLBlueUsb.watchHotplug().listen((event) {
+  final info = event.device.detail as UsbDetail;
+  updateUsbRow(event.device.id, event.kind, info.deviceName,
+      info.interfaces, info.serialNumber);
+});
+try {
+  final devices = await ALLBlue.devices(transport: Transport.usb);
+  showUsbRows(devices);
+  await pickerClosed;
+} finally {
+  await events.cancel();
+}
+```
+
+Rust uses `allblue::usb::watch_hotplug()` and `next_timeout`. In C, release
+each event device with `allblue_devices_free(device, 1)` and close the watcher
+after the last read. A timeout yields an empty result. If the bounded native
+queue overflows, refresh the device list after subscribing again.
+
 ### Live USB Hotplug Discovery
 
 ```rust

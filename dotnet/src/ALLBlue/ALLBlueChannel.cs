@@ -14,6 +14,8 @@ public sealed partial class ALLBlueChannel : Stream, IAsyncDisposable
 
     public BleChannel? Ble { get; }
 
+    public NetInfo? NetInfo { get; internal init; }
+
     public ConnectionState State
     {
         get

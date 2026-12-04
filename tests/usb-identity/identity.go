@@ -17,6 +17,18 @@ func check(err error) {
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	watcher, err := blue.WatchUsbHotplug()
+	check(err)
+	defer watcher.Close()
+	for _, kind := range []blue.UsbHotplugKind{blue.UsbAttached, blue.UsbPermissionGranted, blue.UsbDetached} {
+		event, err := watcher.Next(ctx)
+		check(err)
+		u := event.Device.Usb
+		if event.Kind != kind || event.Device.ID != "attachment-a" || u.DeviceName != "/dev/bus/usb/001/004" ||
+			len(u.Interfaces) != 1 || u.Interfaces[0].ClassCode != 7 || (u.SerialNumber == "") != (kind == blue.UsbAttached) {
+			panic("wrong Android USB event")
+		}
+	}
 	rows, err := blue.Devices(blue.TransportUsb, nil)
 	check(err)
 	if len(rows) != 2 {

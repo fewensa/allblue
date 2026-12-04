@@ -3,6 +3,17 @@ const sdk = @import("allblue");
 
 pub fn main() !void {
     const allocator = std.heap.page_allocator;
+    var watcher = try sdk.watchUsbHotplug();
+    defer watcher.close();
+    for ([_]sdk.UsbHotplugKind{ .attached, .permission_granted, .detached }) |kind| {
+        const event = (try watcher.next(allocator, 0)) orelse return error.MissingEvent;
+        defer event.device.deinit(allocator);
+        const usb = event.device.detail.usb;
+        try std.testing.expectEqual(kind, event.kind);
+        try std.testing.expectEqualStrings("attachment-a", event.device.id);
+        try std.testing.expectEqualStrings("/dev/bus/usb/001/004", usb.device_name.?);
+        try std.testing.expect(usb.interfaces[0].number == 4 and (usb.serial_number == null) == (kind == .attached));
+    }
     const rows = try sdk.devices(allocator, .usb, null);
     defer sdk.freeDevices(allocator, rows);
     for ([_][]const u8{ "&AAA&", "&BBB&" }, "AB") |marker, receipt| {

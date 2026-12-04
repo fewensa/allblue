@@ -23,3 +23,9 @@ physical-interface verification requires a Windows machine with two devices.
 Web uses WebUSB in `ts/packages/web/src/usb_web.ts`. MiniApp rejects USB open in
 `ts/packages/miniapp/test/runtime.test.mjs`. Swift has no shipped Windows USB
 asset. See issue #210 for the physical probe and retained-endpoint sequence.
+
+The C, C++, Go, Dart, JVM and Zig lanes also consume three Android USB hotplug
+records through their public bindings. The fixture supplies the same attachment
+ID, device name and interface descriptors across attach, permission grant and
+detach. Serial appears after grant. Android host state transitions are exercised
+by `UsbAttachmentTest` under `platforms/android`.

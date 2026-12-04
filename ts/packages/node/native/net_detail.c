@@ -62,3 +62,29 @@ napi_value net_value(napi_env env, const allblue_net_detail_t *d) {
     napi_set_named_property(env, obj, "txtRecords", txt);
     return obj;
 }
+
+napi_value channel_net_info(napi_env env, napi_callback_info callback) {
+    napi_value arg, obj;
+    if (!get_args(env, callback, 1, &arg, NULL)) return NULL;
+    Channel *channel = channel_arg(env, arg);
+    if (!channel) return NULL;
+    if (!channel->has_net_info) {
+        napi_throw(env, js_error(env, ALLBLUE_ERR_UNSUPPORTED, "TCP metadata unavailable on this channel"));
+        return NULL;
+    }
+    const allblue_net_info_t *info = &channel->net_info;
+    napi_create_object(env, &obj);
+    if (info->local_ip[0]) {
+        set_text(env, obj, "localIp", info->local_ip);
+        napi_set_named_property(env, obj, "localPort", integer(env, info->local_port));
+    }
+    if (info->remote_ip[0]) {
+        set_text(env, obj, "remoteIp", info->remote_ip);
+        napi_set_named_property(env, obj, "remotePort", integer(env, info->remote_port));
+    }
+    if (info->local_scope_id)
+        napi_set_named_property(env, obj, "localScopeId", integer(env, info->local_scope_id));
+    if (info->remote_scope_id)
+        napi_set_named_property(env, obj, "remoteScopeId", integer(env, info->remote_scope_id));
+    return obj;
+}

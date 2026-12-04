@@ -39,6 +39,10 @@ type Packet struct {
 const Disconnected ConnectionState = 3
 
 type BleDetail struct {
+	LocalName, Address    *string
+	TxPowerDBm            *int16
+	ServiceData           map[string][]byte
+	ManufacturerRecords   []BleManufacturerRecord
 	RSSI                  int16
 	Connectable           bool
 	ManufacturerCompanyID uint16
@@ -46,7 +50,13 @@ type BleDetail struct {
 	ServiceUUIDs          []string
 }
 type ClassicDetail struct{ Paired bool }
+type UsbInterfaceDescriptor struct {
+	Number, AlternateSetting, ClassCode, SubclassCode, ProtocolCode, EndpointCount uint8
+}
+
 type UsbDetail struct {
+	DeviceName      string
+	Interfaces      []UsbInterfaceDescriptor
 	VID, PID        uint16
 	InterfaceNumber int32
 	SerialNumber    string
