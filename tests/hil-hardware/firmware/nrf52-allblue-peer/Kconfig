@@ -24,3 +24,7 @@ config PEER_FSC_COMBINED_ONLY
 config PEER_CUSTOM_ADVERTISE_UUID
 	bool "Include the custom service UUID in advertising"
 	depends on PEER_CUSTOM
+
+config PEER_NATIVE_TIMING
+	bool "Enable native Bluetooth timing probes"
+	depends on PEER_IVT

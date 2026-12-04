@@ -133,3 +133,9 @@ Dispatch **Real hardware bench** with the label, transport, chipset, device
 selector, soak bytes and reconnect cycles. The workflow writes the Markdown
 report to the job summary and uploads both reports, including available reports
 on failures.
+
+## Native Bluetooth timing
+
+Use the [Rust Bluetooth probes](native-bluetooth/README.md) with the opt-in
+Nordic timing overlay and a Windows Classic echo peer. They check the
+operation-specific contracts alongside the matrix's stream test.
