@@ -8,12 +8,31 @@ pub struct ALLBlue;
 
 impl ALLBlue {
     pub fn open(endpoint: impl Into<Endpoint>) -> Result<Channel> {
-        Self::open_endpoint(endpoint.into(), None)
+        Self::open_checked(endpoint.into(), None, false)
     }
     pub fn open_with_config(endpoint: impl Into<Endpoint>, cfg: ChannelConfig) -> Result<Channel> {
-        Self::open_endpoint(endpoint.into(), Some(cfg))
+        Self::open_with_interaction(endpoint, cfg, false)
     }
-    fn open_endpoint(endpoint: Endpoint, config: Option<ChannelConfig>) -> Result<Channel> {
+    pub fn open_with_interaction(
+        endpoint: impl Into<Endpoint>,
+        cfg: ChannelConfig,
+        interactive: bool,
+    ) -> Result<Channel> {
+        Self::open_checked(endpoint.into(), Some(cfg), interactive)
+    }
+    fn open_checked(
+        endpoint: Endpoint,
+        config: Option<ChannelConfig>,
+        interactive: bool,
+    ) -> Result<Channel> {
+        let control = crate::OpenControl::new(None)?;
+        let endpoint = crate::access::prepare_open(endpoint, interactive, &control)?;
+        Self::open_endpoint(endpoint, config)
+    }
+    pub(crate) fn open_endpoint(
+        endpoint: Endpoint,
+        config: Option<ChannelConfig>,
+    ) -> Result<Channel> {
         let core = match endpoint {
             #[cfg(feature = "ble")]
             Endpoint::Ble(mut ep) => {
@@ -67,7 +86,15 @@ impl ALLBlue {
         transport: impl Into<crate::DiscoveryRequest>,
         filter: Option<DeviceFilter>,
     ) -> Result<DeviceWatcher> {
-        discovery::request(transport.into(), filter)
+        Self::discover_with_options(transport, filter, false)
+    }
+
+    pub fn discover_with_options(
+        transport: impl Into<crate::DiscoveryRequest>,
+        filter: Option<DeviceFilter>,
+        interactive: bool,
+    ) -> Result<DeviceWatcher> {
+        discovery::request_with_access(transport.into(), filter, interactive)
     }
 }
 

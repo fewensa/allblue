@@ -43,6 +43,17 @@ typedef enum allblue_transport_t {
     ALLBLUE_TRANSPORT_NET     = 5,
 } allblue_transport_t;
 
+typedef enum allblue_access_operation_t {
+    ALLBLUE_ACCESS_DISCOVER = 1, ALLBLUE_ACCESS_OPEN = 2, ALLBLUE_ACCESS_SELECT = 3, ALLBLUE_ACCESS_PAIR = 4,
+} allblue_access_operation_t;
+typedef enum allblue_access_state_t {
+    ALLBLUE_ACCESS_READY = 0, ALLBLUE_ACCESS_PERMISSION_NEEDED = 1, ALLBLUE_ACCESS_SELECTION_NEEDED = 2,
+    ALLBLUE_ACCESS_PAIRING_NEEDED = 3, ALLBLUE_ACCESS_POWERED_OFF = 4, ALLBLUE_ACCESS_DENIED = 5,
+    ALLBLUE_ACCESS_UNSUPPORTED = 6, ALLBLUE_ACCESS_REQUIRES_OPERATION = 7, ALLBLUE_ACCESS_UNKNOWN = 8,
+    ALLBLUE_ACCESS_CANCELLED = 9, ALLBLUE_ACCESS_TIMEOUT = 10, ALLBLUE_ACCESS_MISSING_CONFIGURATION = 11,
+    ALLBLUE_ACCESS_UNAVAILABLE = 12,
+} allblue_access_state_t;
+
 /* Connection Lifecycle States */
 typedef enum allblue_conn_state_t {
     ALLBLUE_STATE_CONNECTING    = 0,
@@ -141,6 +152,8 @@ typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
 
 // Opaque owned radio association.
 typedef struct allblue_wifi_session_t allblue_wifi_session_t;
+
+typedef struct allblue_access_result_t allblue_access_result_t;
 
 typedef struct allblue_open_control_t allblue_open_control_t;
 
@@ -495,6 +508,30 @@ typedef struct allblue_serial_open_opts_t {
   size_t ring_capacity;
 } allblue_serial_open_opts_t;
 
+typedef struct allblue_endpoint_t {
+  uint32_t struct_size;
+  // BLE=1, Classic=2, USB=3, Serial=4, TCP=5, UDP=6.
+  int32_t kind;
+  // Borrowed typed open options matching kind.
+  const void *options;
+} allblue_endpoint_t;
+
+typedef struct allblue_open_options_t {
+  uint32_t struct_size;
+  uint8_t interactive;
+  // Optional borrowed control started before access. May be cancelled concurrently.
+  const struct allblue_open_control_t *control;
+} allblue_open_options_t;
+
+typedef struct allblue_access_request_t {
+  uint32_t struct_size;
+  int32_t operation;
+  // Discovery transport selector. Ignored for target-bearing operations.
+  int32_t transport;
+  const struct allblue_endpoint_t *endpoint;
+  const struct allblue_open_control_t *control;
+} allblue_access_request_t;
+
 typedef struct allblue_open_retry_t {
   uint32_t struct_size;
   uint32_t max_attempts;
@@ -731,6 +768,9 @@ allblue_status_t allblue_devices(int32_t transport, allblue_device_filter_fn fil
 
 allblue_status_t allblue_discover(int32_t transport, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
 
+// Start discovery with optional user-initiated access preparation.
+allblue_status_t allblue_discover_with_options(int32_t transport, uint8_t interactive, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
+
 allblue_status_t allblue_discover_classic(uint8_t include_cached, allblue_doorbell_fn complete, allblue_device_filter_fn filter, allblue_discover_fn on_device, void *user_data, allblue_discoverer_t **out_discoverer);
 
 void allblue_discover_stop(allblue_discoverer_t *p);
@@ -773,6 +813,23 @@ allblue_status_t allblue_open_serial(const struct allblue_serial_open_opts_t *op
 
 // Write within the selected service. response is -1 for automatic, 0 for unacknowledged, 1 for acknowledged.
 allblue_status_t allblue_ble_write_characteristic(allblue_channel_t *ch, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len);
+
+// Authorize the exact target once and open it under the same retry/deadline control.
+allblue_status_t allblue_open_with_options(const struct allblue_endpoint_t *endpoint, const struct allblue_open_options_t *options, allblue_channel_t **out_ch);
+
+// May request platform interaction. A successful ABI call returns an owned outcome.
+allblue_status_t allblue_request_access(const struct allblue_access_request_t *request, struct allblue_access_result_t **out);
+
+// Read the same prerequisites without starting a prompt, picker or pairing request.
+allblue_status_t allblue_access_status(const struct allblue_access_request_t *request, struct allblue_access_result_t **out);
+
+int32_t allblue_access_result_status(const struct allblue_access_result_t *result);
+
+// Borrow the prepared descriptor until result_free. Null when there is no ready target.
+// Callback contexts supplied in endpoint options retain their usual caller-owned lifetime.
+const struct allblue_endpoint_t *allblue_access_result_endpoint(const struct allblue_access_result_t *result);
+
+void allblue_access_result_free(struct allblue_access_result_t *result);
 
 // Start the total deadline before access preparation. Null retry selects one attempt.
 allblue_status_t allblue_open_control_new(const struct allblue_open_retry_t *retry, struct allblue_open_control_t **out);

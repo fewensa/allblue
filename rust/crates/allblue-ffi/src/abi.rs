@@ -79,6 +79,7 @@ pub struct allblue_ble_uuid_match_t {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct allblue_ble_profile_candidate_t {
     pub service: allblue_ble_uuid_match_t,
     pub write: allblue_ble_uuid_match_t,

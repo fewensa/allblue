@@ -84,13 +84,13 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
         Endpoint::Ble(ep) => Box::new(move |budget| {
             let mut ep = ep.clone();
             ep.connect_timeout = limit(ep.connect_timeout, budget);
-            ALLBlue::open(ep)
+            ALLBlue::open_endpoint(ep.into(), None)
         }),
         #[cfg(feature = "classic")]
         Endpoint::Classic(ep) => Box::new(move |budget| {
             let mut ep = ep.clone();
             ep.connect_timeout = limit(ep.connect_timeout, budget);
-            ALLBlue::open(ep)
+            ALLBlue::open_endpoint(ep.into(), None)
         }),
         #[cfg(feature = "usb")]
         Endpoint::Usb(mut ep) => {
@@ -99,7 +99,7 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
                 let _keep_alive = &owner;
                 let mut ep = ep.clone();
                 ep.open_timeout = limit(ep.open_timeout, budget);
-                ALLBlue::open(ep)
+                ALLBlue::open_endpoint(ep.into(), None)
             })
         }
         #[cfg(feature = "serial")]
@@ -107,17 +107,17 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
             let owner = retain_fd(&mut ep.android_fd)?;
             Box::new(move |_| {
                 let _keep_alive = &owner;
-                ALLBlue::open(ep.clone())
+                ALLBlue::open_endpoint(ep.clone().into(), None)
             })
         }
         #[cfg(feature = "net")]
         Endpoint::Tcp(ep) => Box::new(move |budget| {
             let mut ep = ep.clone();
             ep.connect_timeout = limit(ep.connect_timeout, budget);
-            ALLBlue::open(ep)
+            ALLBlue::open_endpoint(ep.into(), None)
         }),
         #[cfg(feature = "net")]
-        Endpoint::Udp(ep) => Box::new(move |_| ALLBlue::open(ep.clone())),
+        Endpoint::Udp(ep) => Box::new(move |_| ALLBlue::open_endpoint(ep.clone().into(), None)),
         Endpoint::Custom(factory) => {
             let mut factory = Some(factory);
             Box::new(move |_| {
@@ -127,7 +127,7 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
                         "Custom endpoint already consumed",
                     )
                 })?;
-                ALLBlue::open(Endpoint::Custom(factory))
+                ALLBlue::open_endpoint(Endpoint::Custom(factory), None)
             })
         }
     };
