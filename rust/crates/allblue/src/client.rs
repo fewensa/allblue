@@ -27,7 +27,44 @@ impl ALLBlue {
     ) -> Result<Channel> {
         let control = crate::OpenControl::new(None)?;
         let endpoint = crate::access::prepare_open(endpoint, interactive, &control)?;
-        Self::open_endpoint(endpoint, config)
+        Self::open_after_access(endpoint, config, interactive, &control, false)
+    }
+
+    pub(crate) fn open_after_access(
+        endpoint: Endpoint,
+        config: Option<ChannelConfig>,
+        interactive: bool,
+        control: &crate::OpenControl,
+        retry: bool,
+    ) -> Result<Channel> {
+        #[cfg(feature = "net")]
+        match endpoint {
+            Endpoint::Tcp(ep) if ep.wifi.is_some() => {
+                return crate::net::TcpChannelDriver::open_with_control(
+                    ep,
+                    config.unwrap_or_default(),
+                    interactive,
+                    control,
+                )
+                .map(Channel)
+            }
+            Endpoint::Udp(ep) if ep.wifi.is_some() => {
+                return crate::net::UdpChannelDriver::open_with_control(
+                    ep,
+                    config.unwrap_or_default(),
+                    interactive,
+                    control,
+                )
+                .map(Channel)
+            }
+            _ => {}
+        }
+        let _ = interactive;
+        if retry {
+            Self::open_prepared_with_control(endpoint, control)
+        } else {
+            Self::open_endpoint(endpoint, config)
+        }
     }
     pub(crate) fn open_endpoint(
         endpoint: Endpoint,

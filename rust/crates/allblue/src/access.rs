@@ -4,6 +4,8 @@ use crate::{
 pub use allblue_core::{AccessOperation, AccessStatus};
 use std::time::Duration;
 
+#[cfg(all(target_os = "android", any(feature = "ble", feature = "classic")))]
+mod android;
 mod host;
 
 /// The requested operation owns its endpoint, including one-shot custom driver factories.
@@ -13,6 +15,11 @@ pub enum AccessRequest {
     Select(Endpoint),
     #[cfg(feature = "classic")]
     Pair(crate::classic::ClassicEndpoint),
+    #[cfg(feature = "classic")]
+    PairWithHandler(
+        crate::classic::ClassicEndpoint,
+        std::sync::Arc<dyn crate::classic::PairingHandler>,
+    ),
 }
 
 impl AccessRequest {
@@ -28,6 +35,13 @@ impl AccessRequest {
     #[cfg(feature = "classic")]
     pub fn pair(endpoint: crate::classic::ClassicEndpoint) -> Self {
         Self::Pair(endpoint)
+    }
+    #[cfg(feature = "classic")]
+    pub fn pair_with_handler(
+        endpoint: crate::classic::ClassicEndpoint,
+        handler: std::sync::Arc<dyn crate::classic::PairingHandler>,
+    ) -> Self {
+        Self::PairWithHandler(endpoint, handler)
     }
 }
 
@@ -82,7 +96,8 @@ impl ALLBlue {
         interactive: bool,
         control: &OpenControl,
     ) -> Result<Channel> {
-        Self::open_prepared_with_control(prepare_open(endpoint, interactive, control)?, control)
+        let prepared = prepare_open(endpoint, interactive, control)?;
+        Self::open_after_access(prepared, None, interactive, control, true)
     }
 
     #[cfg(feature = "async")]
@@ -91,11 +106,19 @@ impl ALLBlue {
         options: OpenOptions,
     ) -> crate::OpenFuture {
         let control = OpenControl::new(options.retry);
-        let endpoint = endpoint.into();
+        let mut endpoint = endpoint.into();
+        let owner = match &mut endpoint {
+            #[cfg(feature = "usb")]
+            Endpoint::Usb(ep) => crate::open_control::retain_fd(&mut ep.android_fd),
+            #[cfg(feature = "serial")]
+            Endpoint::Serial(ep) => crate::open_control::retain_fd(&mut ep.android_fd),
+            _ => Ok(None::<std::fs::File>),
+        };
         Box::pin(async move {
             let control = control?;
             let scope = CancelOnDrop(control.clone());
             let channel = crate::async_channel::open_task(move || {
+                let _owner = owner?;
                 Self::open_with_access_control(endpoint, options.interactive, &control)
             })
             .await;
@@ -140,16 +163,28 @@ fn prepare(
 ) -> Result<(AccessStatus, Option<Endpoint>)> {
     let mut target = None;
     let state = (|| {
-        let budget = control.remaining()?;
+        control.remaining()?;
         let (op, endpoint) = match request {
-            AccessRequest::Discover(t) => return host::discovery(t),
+            AccessRequest::Discover(t) => return host::discovery(t, interactive, control),
             AccessRequest::Open(ep) => (AccessOperation::Open, ep),
             AccessRequest::Select(ep) => (AccessOperation::Select, ep),
             #[cfg(feature = "classic")]
             AccessRequest::Pair(ep) => (AccessOperation::Pair, ep.into()),
+            #[cfg(feature = "classic")]
+            AccessRequest::PairWithHandler(mut ep, handler) => {
+                let state = host::classic(
+                    &mut ep,
+                    AccessOperation::Pair,
+                    interactive,
+                    control,
+                    Some(handler.as_ref()),
+                )?;
+                target = Some(ep.into());
+                return Ok(state);
+            }
         };
         let mut endpoint = endpoint;
-        let status = host::endpoint(&mut endpoint, op, interactive, budget)?;
+        let status = host::endpoint(&mut endpoint, op, interactive, control)?;
         target = Some(endpoint);
         Ok(status)
     })()
