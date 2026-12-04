@@ -11,6 +11,7 @@ use allblue_pal::{
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 static JAVA_VM: JavaVmSlot = JavaVmSlot::new();
+static ADAPTER_VM: JavaVmSlot = JavaVmSlot::new();
 
 #[repr(usize)]
 enum Method {
@@ -47,9 +48,31 @@ const METHODS: &[Descriptor] = &[
 ];
 
 pub fn register_java_vm(env: &Env) -> Result<()> {
+    // A previous Android bridge can still perform I/O without exposing passive state.
+    let _ = ADAPTER_VM.install(
+        env,
+        c"io/allblue/android/ALLBlueBleBridge",
+        &[(c"adapterState", c"()I")],
+    );
     JAVA_VM
         .install(env, c"io/allblue/android/ALLBlueBleBridge", METHODS)
         .map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))
+}
+
+pub(crate) fn adapter_state() -> Result<crate::BleAdapterState> {
+    use crate::BleAdapterState::*;
+    let Ok(env) = ADAPTER_VM.attach() else {
+        return Ok(Unknown);
+    };
+    // SAFETY: the single cached descriptor is adapterState()I.
+    let value = unsafe { env.invoke(0, &[], Return::Int) }.map_err(io)?;
+    Ok(match value {
+        Reply::Int(1) => On,
+        Reply::Int(2) => Off,
+        Reply::Int(3) => Unauthorized,
+        Reply::Int(4) => Unsupported,
+        _ => Unknown,
+    })
 }
 
 fn io(error: PalError) -> Error {

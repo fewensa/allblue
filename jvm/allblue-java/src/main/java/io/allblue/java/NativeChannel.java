@@ -9,9 +9,9 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 
-final class NativeChannel implements ALLBlueChannel {
+class NativeChannel implements ALLBlueChannel {
     private static final int WRITE = 0, READ = 1, EXACT = 2, TRY = 3;
-    private final NativeResource handle;
+    final NativeResource handle;
 
     private final Terminal terminal;
 

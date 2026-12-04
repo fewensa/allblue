@@ -27,6 +27,11 @@ class BleEndpointDsl internal constructor(private val deviceId: String) {
     var flowUuid: String? = null
     var writeWithResponse: Boolean? = null
     var writeMode: WriteMode = WriteMode.DEFAULT
+    var preferredMtu: Int? = null
+    var writeStallTimeout: Duration = Duration.ZERO
+    var ivtFallbackOnCreditTimeout: Boolean = false
+    var interChunkDelay: Duration = Duration.ZERO
+    var profileCandidates: List<io.allblue.core.BleProfileCandidate> = emptyList()
     var overrideChunkSize: Int = 0
     var customFlow: CustomFlowConfig? = null
     var connectTimeout: Duration = Duration.ZERO
@@ -48,6 +53,11 @@ class BleEndpointDsl internal constructor(private val deviceId: String) {
             .notifyUuid(notifyUuid)
             .flowUuid(flowUuid)
             .writeMode(writeMode)
+            .preferredMtu(preferredMtu)
+            .writeStallTimeout(writeStallTimeout.toJavaDuration())
+            .ivtFallbackOnCreditTimeout(ivtFallbackOnCreditTimeout)
+            .interChunkDelay(interChunkDelay.toJavaDuration())
+            .profileCandidates(profileCandidates)
             .overrideChunkSize(overrideChunkSize)
             .customFlow(customFlow)
             .connectTimeout(connectTimeout.toJavaDuration())
