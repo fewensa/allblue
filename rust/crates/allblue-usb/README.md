@@ -169,3 +169,35 @@ fn watch_usb_arrivals() -> allblue_core::Result<()> {
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+### Selecting a discovered Windows device
+
+Keep the entire discovered ID, including any interface component. For example, an
+application can look up the user's selection and open that endpoint directly:
+
+```rust
+use allblue::{ALLBlue, ALLBlueDeviceExt, Error, ErrorCode, Result, Transport};
+
+fn open_selected(id: &str) -> Result<allblue::Channel> {
+    let selected = ALLBlue::devices(Transport::Usb, None)?.into_iter()
+        .find(|d| d.id == id)
+        .ok_or_else(|| Error::new(ErrorCode::NotFound, "Selected USB device is absent"))?;
+    ALLBlue::open(selected.to_endpoint()?)
+}
+```
+
+WinUSB exposes the uppercased PnP device instance ID. USBPrint exposes the
+uppercased instance ID of the node that owns the USB printer interface.
+A synthetic composite-interface example is
+`USB\VID_1209&PID_0001&MI_01\7&AAA&0&0001`. Its parent can have an ID such as
+`USB\VID_1209&PID_0001\5&AAA&0&1`. Auto uses a verified parent relationship to
+deduplicate discovery rows. Reuse the selected row's own ID during open.
+Serial numbers and VID/PID can be identical across multiple devices.
+
+Auto passes the exact selector to each candidate. The optional libusb provider
+enumerates bus/address IDs such as `usb:1:3` and cannot translate a PnP ID
+into that address. An absent interface fails selection. A present interface can
+also fail to open because of its driver or permissions. Rediscover after a
+replug, port or driver change. Windows instance IDs and libusb addresses can
+be reassigned, so neither proves the physical unit's identity across attachments.
+Print queues and logical port names are outside the USB selector's namespace.
