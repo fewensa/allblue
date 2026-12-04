@@ -289,6 +289,17 @@ latest 256 packets when the consumer falls behind.
 `submittedUnknownBytes` is nil if the backend cannot measure that count.
 `onSubmitted` fires before return when the backend observes handoff of the full payload.
 
+Open an existing caller-managed connection with
+`try await ALLBlue.open(CustomEndpoint(driver: driver))`. The driver supplies
+I/O and receives one attachment-specific sink for inbound events.
+`framing: .datagram` preserves datagram boundaries. A driver implementing
+`CustomGatt` returns the usual `ALLBlueBleChannel` with typed GATT methods.
+
+Channel close detaches a borrowed driver and leaves its connection with its owner.
+`ownership: .transferred` requires `TransferableCustomDriver` and accepts ownership
+when attach starts. ALLBlue detaches a failed or late attachment and closes a
+transferred driver after it settles. A custom attachment is attempted once.
+
 ### `ALLBlueHid` (`ALLBlueHidDevice`)
 
 - `ALLBlueHidDevice.devices(filter:) async throws -> [ALLBlueHidInfo]`
