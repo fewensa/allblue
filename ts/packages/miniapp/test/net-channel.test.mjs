@@ -7,6 +7,33 @@ import { bytes, fixture, message, tick } from "./net-host.mjs";
 const tcpEndpoint = { transport: "net", protocol: "tcp", host: "peer.test", port: 7341, bindWifi: true };
 const udpEndpoint = { transport: "net", protocol: "udp", remoteHost: "peer.test", remotePort: 5681 };
 
+test("MiniApp socket reports keep queued cancellations and UDP datagram boundaries", { timeout: 5000 }, async () => {
+  const f = fixture();
+  const miniapp = createMiniAppALLBlue({ api: f.api });
+  await using tcp = await miniapp.open(tcpEndpoint);
+  await using udp = await miniapp.open(udpEndpoint);
+  const started = Promise.withResolvers(), release = Promise.withResolvers();
+  f.tcp[0].write = buffer => {
+    f.tcp[0].writes.push(new Uint8Array(buffer));
+    started.resolve();
+    return release.promise;
+  };
+  const old = tcp.writeReport(bytes(1, 2));
+  await started.promise;
+  const queued = tcp.writeReport(bytes(99));
+  tcp.cancelWrites();
+  assert.equal((await queued).unsubmittedBytes, 1);
+  release.resolve();
+  const report = await old;
+  assert.equal(report.outcome, "cancelled");
+  assert.equal(report.confirmedBytes, 2);
+  assert.equal(report.observesSubmission, false);
+  assert.equal((await tcp.writeReport(bytes(3))).outcome, "success");
+  assert.deepEqual(f.tcp[0].writes, [bytes(1, 2), bytes(3)]);
+  assert.equal((await udp.writeReport(bytes(4, 0, 5))).confirmedBytes, 3);
+  assert.deepEqual(f.udp[0].sends.map(send => new Uint8Array(send.message)), [bytes(4, 0, 5)]);
+});
+
 test("wx TCP binds only its socket and tees partial stream reads and bounded writes", async t => {
   const { api, tcp } = fixture();
   globalThis.wx = api;

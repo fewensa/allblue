@@ -3,6 +3,7 @@ import {
   DisconnectedError,
   throwIfAborted,
   type ALLBlueDevice,
+  type DisconnectReason,
   type SerialEndpoint,
   type WriteMode,
 } from "@allbluex/core";
@@ -78,7 +79,7 @@ class WebSerialAdapter implements WebTransportAdapter {
       this.onDisconnectEvent = event => {
         if (event.target === (this.port as unknown)) {
           this.closed = true;
-          callbacks.onDisconnected();
+          callbacks.onDisconnected({ kind: "deviceRemoved" });
         }
       };
       serial.addEventListener("disconnect", this.onDisconnectEvent);
@@ -97,6 +98,7 @@ class WebSerialAdapter implements WebTransportAdapter {
     reader: ReadableStreamDefaultReader<Uint8Array>,
     callbacks: WebTransportCallbacks,
   ): Promise<void> {
+    let reason: DisconnectReason | undefined;
     try {
       while (!this.closed) {
         const next = await reader.read();
@@ -107,23 +109,24 @@ class WebSerialAdapter implements WebTransportAdapter {
           callbacks.onData(next.value);
         }
       }
-    } catch {
-      // Fall through to disconnect notification.
+    } catch (error) {
+      reason = { kind: "transportError", message: mapWebError(error, "Web Serial read failed").message };
     } finally {
       reader.releaseLock();
       if (!this.closed) {
         this.closed = true;
-        callbacks.onDisconnected();
+        callbacks.onDisconnected(reason);
       }
     }
   }
 
-  async sendPacket(slice: Uint8Array, signal?: AbortSignal): Promise<void> {
+  async sendPacket(slice: Uint8Array, signal?: AbortSignal, beforeSubmit?: AbortSignal): Promise<void> {
     if (this.closed || !this.writer) {
       throw new DisconnectedError("Web Serial port is not writable");
     }
     try {
-      await raceAbort(signal, this.writer.ready);
+      await raceAbort(beforeSubmit ?? signal, this.writer.ready);
+      throwIfAborted(beforeSubmit);
       const copy = new Uint8Array(slice.byteLength);
       copy.set(slice);
       await raceAbort(signal, this.writer.write(copy));

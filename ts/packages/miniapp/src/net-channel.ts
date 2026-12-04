@@ -1,6 +1,6 @@
-import { DisconnectedError, InvalidArgumentError, PacketTooBigError, UnsupportedError,
+import { DisconnectedError, InvalidArgumentError, PacketTooBigError, SerialWrites, UnsupportedError, WriteProgress,
   type ALLBlueChannel, type ConnectionState, type DisconnectReason, type CustomFlowConfig, type Packet, type ReadOptions,
-  type SignalOptions, type WatchOptions, type WriteOptions } from "@allbluex/core";
+  type SignalOptions, type WatchOptions, type WriteOptions, type WriteReportOptions } from "@allbluex/core";
 import { netError } from "./host-call.js";
 import type { HostSocket, SocketMessage } from "./net-host.js";
 import { Ring, size } from "./ring.js";
@@ -46,7 +46,7 @@ export abstract class NetChannel implements ALLBlueChannel {
   private permits = new Wakeup();
   private pending = new Set<(error: Error) => void>();
   private flow: Flow | undefined;
-  private writes = Promise.resolve();
+  private readonly writes = new SerialWrites();
   readonly writable = writable(bytes => this.write(bytes), () => this.close());
 
   protected constructor(private socket: HostSocket, ringCapacity: number | undefined, private limit: number,
@@ -108,6 +108,7 @@ export abstract class NetChannel implements ALLBlueChannel {
     this.packets.close();
     this.reads.wake();
     this.permits.wake();
+    this.writes.cancel(this.failure);
     for (const fail of this.pending) fail(this.failure);
     this.pending.clear();
     for (const release of this.releases.splice(0)) release();
@@ -129,11 +130,17 @@ export abstract class NetChannel implements ALLBlueChannel {
   }
   protected abstract transmit(buffer: ArrayBuffer): void | Promise<void>;
   write(bytes: Uint8Array, options: WriteOptions = {}) {
-    const op = this.writes.then(() => this.send(bytes, options));
-    this.writes = op.catch(() => {});
+    const op = this.writes.run(options.signal, signal => this.send(bytes, { ...options, signal }));
     return bounded(() => op, options.signal);
   }
-  private async send(bytes: Uint8Array, { signal, mode = "default" }: WriteOptions) {
+  writeReport(bytes: Uint8Array, options: WriteReportOptions = {}) {
+    const payload = new Uint8Array(bytes);
+    const progress = new WriteProgress(payload.byteLength, "driverAccepted", false, options.onSubmitted);
+    return this.writes.run(undefined, signal => this.send(payload, { ...options, signal }, progress))
+      .then(() => progress.result(), error => progress.failure(error));
+  }
+  cancelWrites(): void { this.writes.cancel(); }
+  private async send(bytes: Uint8Array, { signal, mode = "default" }: WriteOptions, progress?: WriteProgress) {
     if (mode === "ivt-ff03") throw new UnsupportedError("IVT flow requires BLE");
     let offset = 0;
     do {
@@ -148,9 +155,12 @@ export abstract class NetChannel implements ALLBlueChannel {
       if (flow && flow.credits <= 0) { await this.permits.wait(signal); continue; }
       const chunk = bytes.subarray(offset, offset + limit);
       if (flow) flow.credits--;
+      progress?.startPacket(chunk.length);
       try { await this.whileOpen(async () => this.transmit(exactBuffer(chunk))); }
       catch (error) { if (flow) flow.credits++; throw netError(error); }
+      progress?.completePacket();
       offset += chunk.length;
+      check(signal);
       if (offset === bytes.length) return;
     } while (true);
   }
