@@ -26,7 +26,8 @@ func (o *Owner) Start() bool {
 	return true
 }
 
-func (o *Owner) End() { o.calls.Done() }
+func (o *Owner) Done() <-chan struct{} { return o.done }
+func (o *Owner) End()                  { o.calls.Done() }
 func (o *Owner) Close(stop func() error, free func()) error {
 	o.once.Do(func() {
 		o.mu.Lock()

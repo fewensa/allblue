@@ -39,6 +39,10 @@ type Packet struct {
 const Disconnected ConnectionState = 3
 
 type BleDetail struct {
+	LocalName, Address    *string
+	TxPowerDBm            *int16
+	ServiceData           map[string][]byte
+	ManufacturerRecords   []BleManufacturerRecord
 	RSSI                  int16
 	Connectable           bool
 	ManufacturerCompanyID uint16

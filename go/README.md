@@ -335,3 +335,28 @@ Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LI
 For a live TCP channel, `info, err := ch.NetInfo()` reads the socket's actual
 `LocalIP`, `LocalPort`, `RemoteIP` and `RemotePort`. The returned copy remains
 usable after close. Querying a closed channel returns `ErrDisconnected`.
+
+### BLE observations and GATT
+
+`ble.GetAdapterState(ctx)` reads adapter state and `ble.WatchAdapterState(ctx)` emits the initial state and distinct changes. Cancel the context to release the observer. Discovered BLE details include optional `Address`, `LocalName` and `TxPowerDBm`, copied `ServiceData`, and ordered `ManufacturerRecords`, alongside the legacy single-record fields.
+
+```go
+ep := ble.Endpoint{
+    DeviceID: device.ID,
+    ProfileCandidates: []ble.ProfileCandidate{{
+        Service: ble.Prefix("0000fff0"), Write: ble.Exact("fff1"),
+    }},
+    PreferredMTU: 247, WriteStallTimeout: 3 * time.Second,
+    InterChunkDelay: 8 * time.Millisecond,
+}
+ch, err := allblue.Open(ctx, ep)
+if err != nil { return err }
+defer ch.Close()
+profile, err := ch.ProfileInfo()
+if err != nil { return err }
+status, err := ch.ReadCharacteristic(ctx, "2a19", "180f", 2*time.Second)
+if err != nil { return err }
+log.Printf("write=%s status=%x", profile.WriteUUID, status)
+```
+
+`ch.BLE()` narrows a channel opened from a BLE endpoint. `ch.MTU()` returns separate ATT, platform, peer and effective limits. `ch.WatchMTU(ctx)` returns an unsupported error on backends without observable changes. A credit timeout stops the write by default. Set `IVTFallbackOnCreditTimeout` to send only the unsent suffix.
