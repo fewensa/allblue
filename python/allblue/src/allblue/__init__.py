@@ -3,6 +3,7 @@ from .access import (
     access_status, access_status_async, request_access, request_access_async,
 )
 from . import ble, classic
+from .custom import (CustomDriver, CustomEndpoint, CustomGatt, DriverFraming, DriverOwnership, DriverSink, DriverWriteControl, DriverWriteResult)
 from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
 from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
 from .net_types import (
@@ -121,6 +122,16 @@ from .watcher import (
 __all__ = [
     "AccessOperation", "AccessRequest", "AccessResult", "AccessStatus",
     "access_status", "access_status_async", "request_access", "request_access_async",
+
+    "CustomDriver",
+    "CustomEndpoint",
+    "CustomGatt",
+    "DriverFraming",
+    "DriverOwnership",
+    "DriverSink",
+    "DriverWriteControl",
+    "DriverWriteResult",
+
     "DisconnectKind", "DisconnectReason", "WriteConfirmation", "WriteOutcome", "WriteReport",
     "classic",
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",

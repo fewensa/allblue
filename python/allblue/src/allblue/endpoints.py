@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal, Union
 
+from .custom import CustomEndpoint
 from .net_types import NetDetail, NetProtocol, TcpEndpoint, UdpEndpoint
 from .types import (BleServiceSelectionOrder, ZeroLengthInPolicy, OverflowPolicy, BleProfile, CustomFlowConfig, SerialFlowControl, SerialParity,
                     Transport, UsbBackend, WriteMode, WriteWithResponse)
@@ -112,7 +113,7 @@ class SerialEndpoint:
     ring_capacity: int = 0
 
 
-Endpoint = Union[BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint, TcpEndpoint, UdpEndpoint]
+Endpoint = Union[CustomEndpoint, BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint, TcpEndpoint, UdpEndpoint]
 
 
 @dataclass(frozen=True)

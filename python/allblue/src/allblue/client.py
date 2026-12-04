@@ -10,6 +10,8 @@ from ._loader import native
 from .access import access_status, access_status_async, request_access, request_access_async
 from . import ble, classic
 from .ble import AsyncBleChannel, BleChannel
+from .custom import CustomEndpoint
+from .custom_adapter import open_custom
 from .channel import AsyncChannel, Channel, open_cancellable, _flow, _milliseconds
 from .discovery_state import is_discovering, watch_discovery_state
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
@@ -136,6 +138,8 @@ def _native_endpoint(endpoint: Endpoint) -> tuple[int, Any, Any, tuple[Any, ...]
 
 
 def _open(endpoint: Endpoint, control: _OpenControl, interactive: bool) -> Channel:
+    if isinstance(endpoint, CustomEndpoint):
+        return open_custom(endpoint, control)
     wire_kind, opts, _pins, flow_pins = _native_endpoint(endpoint)
     channel_cls = BleChannel if isinstance(endpoint, BleEndpoint) else Channel
     return channel_cls(control.open(wire_kind, opts, interactive), flow_pins)

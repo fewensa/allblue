@@ -9,6 +9,7 @@ from typing import Any, BinaryIO
 
 from ._cdefs import ffi
 from ._loader import native
+from .custom import CustomEndpoint
 from .endpoints import BleEndpoint, ClassicEndpoint, Endpoint, SerialEndpoint, UsbEndpoint
 from .errors import InternalError, InvalidArgError, _start_cancellable, check
 from .open_retry import OpenRetry, _OpenControl
@@ -112,13 +113,16 @@ def _resolve(original: Endpoint, options: Any) -> tuple[Endpoint, BinaryIO | Non
 def _evaluate(request: AccessRequest, interactive: bool, control: _OpenControl) -> AccessResult:
     from .client import _native_endpoint
 
+    if (request.operation == AccessOperation.DISCOVER) != (request.endpoint is None):
+        raise InvalidArgError("Access request does not match the endpoint")
+    if isinstance(request.endpoint, CustomEndpoint):
+        return AccessResult(AccessStatus.UNSUPPORTED)
+
     descriptor = ffi.NULL
     kind = None
     if request.endpoint is not None:
         kind, typed, _pins, _flow_pins = _native_endpoint(request.endpoint)
         descriptor = ffi.new("allblue_endpoint_t *", [ffi.sizeof("allblue_endpoint_t"), kind, typed])
-    if (request.operation == AccessOperation.DISCOVER) != (request.endpoint is None):
-        raise InvalidArgError("Access request does not match the endpoint")
     raw = ffi.new("allblue_access_request_t *", [
         ffi.sizeof("allblue_access_request_t"), request.operation, request.transport, descriptor, control.handle
     ])
