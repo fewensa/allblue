@@ -1,5 +1,7 @@
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod android_fd;
+#[cfg(target_os = "android")]
+pub mod android_host;
 pub mod libusb_compat;
 pub mod mock;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
