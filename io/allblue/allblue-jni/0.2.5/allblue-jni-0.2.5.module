@@ -1,0 +1,60 @@
+{
+  "formatVersion": "1.1",
+  "component": {
+    "group": "io.allblue",
+    "module": "allblue-jni",
+    "version": "0.2.5",
+    "attributes": {
+      "org.gradle.status": "release"
+    }
+  },
+  "createdBy": {
+    "gradle": {
+      "version": "8.14"
+    }
+  },
+  "variants": [
+    {
+      "name": "apiElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-api"
+      },
+      "files": [
+        {
+          "name": "allblue-jni-0.2.5.jar",
+          "url": "allblue-jni-0.2.5.jar",
+          "size": 314734,
+          "sha512": "f21a700af260aadacceeb74b312bdf866cc1f94f7c4c3e1f6a76e175acd2686ee3377fec517aae16a2b4b47890aaea09b12af4bfd5c2cd3be631d97aad8bd65f",
+          "sha256": "03f65da59ffbb6edaffec82eede5421acddf3808119df0404bdb8545407ac705",
+          "sha1": "f1fbcafe3a400abbcbfc435f7b39b651a6873c85",
+          "md5": "a43b28b4e567937d4936cadc54dedce1"
+        }
+      ]
+    },
+    {
+      "name": "runtimeElements",
+      "attributes": {
+        "org.gradle.category": "library",
+        "org.gradle.dependency.bundling": "external",
+        "org.gradle.jvm.version": 8,
+        "org.gradle.libraryelements": "jar",
+        "org.gradle.usage": "java-runtime"
+      },
+      "files": [
+        {
+          "name": "allblue-jni-0.2.5.jar",
+          "url": "allblue-jni-0.2.5.jar",
+          "size": 314734,
+          "sha512": "f21a700af260aadacceeb74b312bdf866cc1f94f7c4c3e1f6a76e175acd2686ee3377fec517aae16a2b4b47890aaea09b12af4bfd5c2cd3be631d97aad8bd65f",
+          "sha256": "03f65da59ffbb6edaffec82eede5421acddf3808119df0404bdb8545407ac705",
+          "sha1": "f1fbcafe3a400abbcbfc435f7b39b651a6873c85",
+          "md5": "a43b28b4e567937d4936cadc54dedce1"
+        }
+      ]
+    }
+  ]
+}
