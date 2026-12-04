@@ -34,6 +34,7 @@ pub use allblue_core::{
 };
 #[cfg(feature = "async")]
 pub use async_channel::{AsyncChannel, OpenFuture};
+pub use allblue_core::{CustomDriver, CustomEndpoint, DriverOwnership};
 pub use client::{ALLBlue, Channel};
 pub use discovery::{DeviceFilter, DeviceWatcher, DiscoveryRequest};
 pub use endpoint::{ALLBlueDeviceExt, Endpoint};

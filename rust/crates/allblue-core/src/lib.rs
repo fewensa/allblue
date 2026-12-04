@@ -4,6 +4,7 @@
 mod async_adapter;
 mod channel;
 mod chunker;
+mod custom_driver;
 mod device;
 mod driver;
 mod error;
@@ -18,6 +19,7 @@ mod write_report;
 pub use async_adapter::AsyncChannel;
 pub use channel::{Channel, ChannelConfig};
 pub use chunker::next_chunk;
+pub use custom_driver::{CustomDriver, CustomEndpoint, DriverOwnership};
 pub use device::{
     ALLBlueDevice, BleDetail, ClassicDetail, DeviceDetail, NetDetail, NetProtocol, SerialDetail,
     Transport, UsbDetail,
