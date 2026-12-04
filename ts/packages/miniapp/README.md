@@ -38,7 +38,7 @@ With the umbrella package installed, import the same API from `allbluex/miniapp`
 
 ## Bluetooth LE discovery and communication
 
-The adapter opens on first use. Discovery probes `wx`, `uni`, then `Taro`. Cancelling the reader stops the scan. Use the discovered endpoint to preserve the host-specific device ID, including on iOS.
+Discovery and connection open the adapter on first use. Call `await ALLBlue.ble.adapterState()` for a passive snapshot or read `ALLBlue.ble.watchAdapterState()` for the initial value and changes. Cancel the reader when finished. An uninitialized host can report `unknown`; explicit Bluetooth permission denial yields `unauthorized`. A host without removable change listeners supplies a single snapshot. Discovery probes `wx`, `uni`, then `Taro`. Cancelling the reader stops the scan. Use the discovered endpoint to preserve the host-specific device ID, including on iOS.
 
 ```ts
 import { ALLBlue } from "@allbluex/miniapp";
@@ -61,7 +61,7 @@ try {
 }
 ```
 
-`devices()` combines previously discovered and connected devices. Mini-program device records also carry `macAddress` when the advertisement includes a six-byte address after the company ID, or when the host device ID is itself a MAC.
+`devices()` combines previously discovered and connected devices. Use `device.id` to open, `name` for display, and `detail.localName` for the name in the advertisement. The optional `detail.address` is an observed host address. Service data, TX power in dBm, and manufacturer records contain only host-supplied values. The legacy device field `macAddress` is populated when the advertisement includes a six-byte address after the company ID, or when the host device ID is itself a MAC.
 
 ## Raw TCP and UDP
 

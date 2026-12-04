@@ -424,21 +424,27 @@ export async function listWebBleDevices(): Promise<ALLBlueDevice[]> {
     return [];
   }
   const devices = await bluetooth.getDevices();
-  return devices.map(device => ({
+  return devices.map(device => advertisedDevice(device));
+}
+
+export function advertisedDevice(device: WebBluetoothDevice,
+  ad?: import("./web_types.js").WebAdvertisement): ALLBlueDevice {
+  return {
     id: device.id,
     name: device.name ?? null,
-    transport: "ble" as const,
+    transport: "ble",
     detail: {
-      kind: "ble" as const,
-      rssi: 0,
+      kind: "ble",
+      rssi: ad?.rssi ?? 0,
       connectable: true,
-      serviceUuids: [],
-      manufacturerData: [],
+      serviceUuids: [...(ad?.uuids ?? [])],
+      manufacturerData: Array.from(ad?.manufacturerData ?? [], ([companyId, view]) =>
+        ({ companyId, data: copyBuffer(view) })),
+      ...(ad?.serviceData && { serviceData: Object.fromEntries(Array.from(ad.serviceData,
+        ([key, view]) => [key, copyBuffer(view)])) }),
+      ...(ad?.name !== undefined && { localName: ad.name }),
+      ...(ad?.txPower !== undefined && { txPowerDbm: ad.txPower }),
     },
-    toEndpoint: () => ({
-      transport: "ble" as const,
-      deviceId: device.id,
-      device,
-    }),
-  }));
+    toEndpoint: () => ({ transport: "ble", deviceId: device.id, device }),
+  };
 }
