@@ -19,6 +19,7 @@ pub const FlowDecision = @import("flow.zig").FlowDecision;
 pub const WatchSubscription = @import("watch.zig").WatchSubscription;
 pub const Packet = @import("watch.zig").Packet;
 pub const PacketWatcher = @import("watch.zig").PacketWatcher;
+pub const NetInfo = @import("net_info.zig").NetInfo;
 pub const Channel = @import("channel.zig").Channel;
 pub const ALLBlueChannel = Channel;
 pub const ALLBlueDevice = @import("device.zig").ALLBlueDevice;

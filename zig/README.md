@@ -340,3 +340,9 @@ for (devices) |device| {
 
 `local_name`, `address` and `tx_power_dbm` are optional. Use
 `service_data.get(i)` to read each service UUID and its bytes.
+
+For an open TCP channel, `const info = try channel.netInfo();` returns the
+observed `local` and `remote` endpoints as optional owned `std.net.Address`
+values. Keep that value to read it after closing the channel. Calling the
+method on UDP returns `error.Unsupported`, and after close it returns
+`error.Disconnected`.

@@ -18,6 +18,7 @@ typedef struct {
     int32_t (*channel_state)(const allblue_channel_t *ch);
     allblue_status_t (*channel_disconnect_reason)(const allblue_channel_t *, int32_t *);
     allblue_status_t (*channel_disconnect_diagnostic)(const allblue_channel_t *);
+    allblue_status_t (*channel_net_info)(const allblue_channel_t *, allblue_net_info_t *);
     size_t (*channel_max_packet_size)(const allblue_channel_t *ch);
     allblue_status_t (*channel_close)(allblue_channel_t *ch);
     void (*channel_free)(allblue_channel_t *ch);

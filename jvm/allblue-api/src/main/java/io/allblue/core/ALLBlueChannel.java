@@ -13,6 +13,8 @@ public interface ALLBlueChannel extends AutoCloseable {
     default DisconnectReason disconnectReason() {
         return state() == ConnectionState.DISCONNECTED ? new DisconnectReason(DisconnectReason.Kind.UNKNOWN, null) : null;
     }
+    /** Observed socket endpoints, or null when unavailable. */
+    default NetInfo netInfo() { return null; }
     int maxPacketSize();
 
     default void write(byte[] data, WriteMode mode, Boolean withResponse, String characteristicUuid) {

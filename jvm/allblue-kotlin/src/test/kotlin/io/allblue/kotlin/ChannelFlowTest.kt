@@ -50,6 +50,19 @@ class ChannelFlowTest {
     }
 
     @Test
+    fun tcpMetadataUsesObservedPeer() = runTest {
+        java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
+            val endpoint = io.allblue.core.endpoint.TcpEndpoint.builder("127.0.0.1", server.localPort).build()
+            ALLBlue.open(endpoint).use { channel ->
+                server.accept().use { peer ->
+                    assertEquals(peer.port, channel.netInfo()?.localPort())
+                    assertEquals(peer.localPort, channel.netInfo()?.remotePort())
+                }
+            }
+        }
+    }
+
+    @Test
     fun writeReportRetainsBackendCapabilities() = runTest {
         TestLoopback.open().asCoroutines().use { ch ->
             ch.cancelWrites()

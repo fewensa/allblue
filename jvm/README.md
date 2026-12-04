@@ -377,3 +377,8 @@ OS acceptance means the host accepted the bytes. A PSDK-style per-write last-pac
 (`sendDone`) concerns this write milestone; application-level acknowledgement requires a peer response.
 Call `channel.cancelWrites()` from another thread or coroutine to cut off active and queued native writes.
 Subsequent writes on the live channel can proceed.
+
+Java and Kotlin TCP channels expose `channel.netInfo()`. It retains the
+observed local and remote IP, port, and IPv6 scope after close. Missing fields,
+non-TCP channels, and older libraries without the native query return null
+for the respective field or snapshot.

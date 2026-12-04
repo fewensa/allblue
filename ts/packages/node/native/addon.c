@@ -62,6 +62,7 @@ char *string_copy(napi_env env, napi_value value) {
 static bool optional_symbol(const char *name) {
     return strcmp(name, "allblue_channel_watch_packets") == 0 ||
         strcmp(name, "allblue_channel_watch_packet_details") == 0 ||
+        strcmp(name, "allblue_channel_net_info") == 0 ||
         strcmp(name, "allblue_channel_terminal_error") == 0 ||
         strcmp(name, "allblue_discover_classic") == 0 ||
         strcmp(name, "allblue_ble_write_characteristic") == 0 ||
@@ -150,6 +151,7 @@ NAPI_MODULE_INIT() {
     napi_property_descriptor methods[] = {
         METHOD("load", load), METHOD("run", run_job), METHOD("inspect", inspect),
         METHOD("observe", observe), METHOD("stop", stop_observing),
+        METHOD("netInfo", channel_net_info),
         METHOD("wifiToken", wifi_token), METHOD("wifiCancel", wifi_cancel),
         METHOD("lock", lock_file),
     };

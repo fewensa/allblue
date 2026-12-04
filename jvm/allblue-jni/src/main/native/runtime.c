@@ -193,6 +193,7 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(device_ble_service_data);
         OPTIONAL(device_ble_manufacturer_record);
         OPTIONAL(net_service_instance_name);
+        OPTIONAL(channel_net_info);
         OPTIONAL(wifi_cancellation_new);
         OPTIONAL(wifi_cancel);
         OPTIONAL(wifi_cancellation_free);

@@ -17,7 +17,14 @@ static void execute(napi_env env, void *data) {
     allblue_channel_t *ch = j->channel ? j->channel->raw : NULL;
     switch (j->op) {
     case WIFI_SCAN: case WIFI_CURRENT: case WIFI_CONNECT: case WIFI_CLOSE: execute_radio(j); break;
-    case OPEN: case LOOPBACK: j->status = open_channel(j); break;
+    case OPEN: case LOOPBACK:
+        j->status = open_channel(j);
+        if (!j->status && j->op == OPEN && j->mode == ALLBLUE_TRANSPORT_NET && !j->udp &&
+            j->api.allblue_channel_net_info) {
+            j->channel->has_net_info = j->api.allblue_channel_net_info(j->channel->raw,
+                &j->channel->net_info) == ALLBLUE_OK;
+        }
+        break;
     case DEVICES:
         j->status = j->api.allblue_devices(j->mode, NULL, NULL, &j->devices, &j->count);
         break;

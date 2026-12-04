@@ -8,6 +8,8 @@ public sealed partial class ALLBlueChannel : Stream, IAsyncDisposable
     private readonly SafeChannelHandle handle;
     internal ALLBlueChannel(SafeChannelHandle handle) => this.handle = handle;
 
+    public NetInfo? NetInfo { get; internal init; }
+
     public ConnectionState State
     {
         get
