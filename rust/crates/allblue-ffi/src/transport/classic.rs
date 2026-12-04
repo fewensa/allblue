@@ -39,7 +39,7 @@ pub(super) fn start(
     backend.start_scan(Arc::new(Sink(sink)))
 }
 
-pub(super) unsafe fn open(opts: allblue_classic_open_opts_t) -> Result<ChannelHandle> {
+pub(super) unsafe fn endpoint(opts: allblue_classic_open_opts_t) -> Result<ClassicEndpoint> {
     // SAFETY: the caller borrows these C strings for the duration of the open call.
     let (id, uuid, protocol) = unsafe {
         (
@@ -60,5 +60,11 @@ pub(super) unsafe fn open(opts: allblue_classic_open_opts_t) -> Result<ChannelHa
     if opts.connect_timeout_ms != 0 {
         ep.connect_timeout = Duration::from_millis(opts.connect_timeout_ms.into());
     }
+    Ok(ep)
+}
+
+pub(super) unsafe fn open(opts: allblue_classic_open_opts_t) -> Result<ChannelHandle> {
+    // SAFETY: the caller keeps option pointers live through parsing.
+    let ep = unsafe { endpoint(opts)? };
     ClassicChannelDriver::open(&native(), ep).map(ChannelHandle::new)
 }

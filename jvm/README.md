@@ -378,6 +378,43 @@ OS acceptance means the host accepted the bytes. A PSDK-style per-write last-pac
 Call `channel.cancelWrites()` from another thread or coroutine to cut off active and queued native writes.
 Subsequent writes on the live channel can proceed.
 
+### BLE adapter and connected GATT capabilities
+
+`ALLBlueBle.adapterState()` reads passive adapter readiness. Java
+`watchAdapterState(listener, onError)` returns a cancellable subscription with the initial state and updates.
+Kotlin's `ALLBlueBle.watchAdapterState()` exposes a cold flow.
+
+```java
+BleEndpoint endpoint = BleEndpoint.builder(device.id()).preferredMtu(247)
+        .writeStallTimeout(Duration.ofSeconds(3)).ivtFallbackOnCreditTimeout(false)
+        .profileCandidates(Arrays.asList(
+                new BleProfileCandidate(BleUuidMatch.exact("FF00"), BleUuidMatch.exact("FF02"),
+                        BleUuidMatch.exact("FF01"), BleUuidMatch.exact("FF03")),
+                new BleProfileCandidate(BleUuidMatch.prefix("0000fff0-"), BleUuidMatch.exact("FFF1"),
+                        BleUuidMatch.exact("FFF2"), null)))
+        .interChunkDelay(Duration.ofMillis(8)).build();
+try (BleChannel channel = ALLBlue.open(endpoint)) {
+    BleProfileInfo selected = channel.profileInfo();
+    byte[] status = channel.readCharacteristic(statusUuid, selected.serviceUuid(), Duration.ofSeconds(2));
+    BleMtu limits = channel.mtu();
+}
+```
+
+```kotlin
+val endpoint = bleEndpoint(device.id()) { preferredMtu = 247; writeStallTimeout = 3.seconds }
+ALLBlue.open(endpoint).use { channel ->
+    val value = channel.readCharacteristic(statusUuid)
+    val limits = channel.mtu()
+}
+```
+
+A read issues one ATT request with capacity for the maximum attribute value (512 bytes).
+Supply a service when the requested characteristic appears in several services.
+MTU snapshots distinguish observed ATT MTU, platform payload, IVT peer limit and effective chunk size.
+MTU observation is available when the backend can report changes. Explicit profile UUIDs take precedence
+over ordered candidates. The native resolver checks matching properties and rejects unresolved ties.
+The optional delay applies between chunks of one write. Default pacing is zero and credit fallback is opt-in.
+
 Java and Kotlin TCP channels expose `channel.netInfo()`. It retains the
 observed local and remote IP, port, and IPv6 scope after close. Missing fields,
 non-TCP channels, and older libraries without the native query return null

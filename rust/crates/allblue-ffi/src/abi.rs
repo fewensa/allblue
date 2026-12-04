@@ -154,6 +154,76 @@ pub struct allblue_custom_driver_vtable_t {
     pub destroy: Option<extern "C" fn(*mut c_void)>,
 }
 
+/// The context and its two callbacks are borrowed during one write_packet call.
+#[repr(C)]
+pub struct allblue_custom_write_t {
+    pub struct_size: u32,
+    pub context: *mut c_void,
+    pub is_cancelled: Option<extern "C" fn(*mut c_void) -> u8>,
+    pub submitted: Option<extern "C" fn(*mut c_void)>,
+}
+
+pub type allblue_custom_packet_write_fn = extern "C" fn(
+    *mut c_void,
+    *const u8,
+    usize,
+    *const allblue_custom_write_t,
+    *mut usize,
+    *mut u8,
+) -> allblue_status_t;
+
+/// Optional GATT operations on an external connection. All callbacks borrow
+/// driver_ctx. read_value receives canonical UUIDs (service may be NULL) and
+/// a 512-byte ATT value buffer; write the length only after one successful read.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_custom_gatt_t {
+    pub struct_size: u32,
+    pub observes_mtu: u8,
+    pub profile_info:
+        Option<extern "C" fn(*mut c_void, *mut allblue_ble_profile_info_t) -> allblue_status_t>,
+    pub read_value: Option<
+        extern "C" fn(
+            *mut c_void,
+            *const c_char,
+            *const c_char,
+            u32,
+            *mut u8,
+            usize,
+            *mut usize,
+        ) -> allblue_status_t,
+    >,
+    pub mtu: Option<extern "C" fn(*mut c_void, u32, *mut allblue_ble_mtu_t) -> allblue_status_t>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_custom_driver_v2_t {
+    pub struct_size: u32,
+    pub driver_ctx: *mut c_void,
+    pub framing: i32,
+    pub confirmation: i32,
+    pub observes_submission: u8,
+    pub attach: Option<extern "C" fn(*mut c_void, *mut allblue_custom_sink_t) -> allblue_status_t>,
+    pub detach: Option<extern "C" fn(*mut c_void, *mut allblue_custom_sink_t)>,
+    pub max_packet_size: Option<extern "C" fn(*mut c_void) -> usize>,
+    pub is_write_ready: Option<extern "C" fn(*mut c_void) -> u8>,
+    pub write_packet: Option<
+        extern "C" fn(
+            *mut c_void,
+            *const u8,
+            usize,
+            *const allblue_custom_write_t,
+            *mut usize,
+            *mut u8,
+        ) -> allblue_status_t,
+    >,
+    pub close: Option<extern "C" fn(*mut c_void) -> allblue_status_t>,
+    pub destroy: Option<extern "C" fn(*mut c_void)>,
+    /// NULL for an ordinary byte driver. Both tables are copied before attach.
+    pub gatt: *const allblue_custom_gatt_t,
+}
+
 #[repr(C)]
 pub struct allblue_device_t {
     pub struct_size: u32,
@@ -204,10 +274,20 @@ macro_rules! v1_layout {
         }
     };
 }
+v1_layout!(
+    allblue_custom_gatt_t,
+    mtu,
+    Option<extern "C" fn(*mut c_void, u32, *mut allblue_ble_mtu_t) -> i32>
+);
 v1_layout!(allblue_ble_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_classic_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_usb_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_serial_open_opts_t, ring_capacity, usize);
+v1_layout!(
+    allblue_custom_driver_v2_t,
+    destroy,
+    Option<extern "C" fn(*mut c_void)>
+);
 v1_layout!(allblue_custom_flow_t, user_data, *mut c_void);
 v1_layout!(
     allblue_custom_driver_vtable_t,
@@ -218,6 +298,7 @@ v1_layout!(
 pub type allblue_ble_observer_t = crate::ble_capability::Observer;
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct allblue_ble_mtu_t {
     pub att_mtu: u32,
     pub max_write_payload: u32,
@@ -226,6 +307,7 @@ pub struct allblue_ble_mtu_t {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy)]
 pub struct allblue_ble_profile_info_t {
     pub service_uuid: [c_char; 37],
     pub write_uuid: [c_char; 37],

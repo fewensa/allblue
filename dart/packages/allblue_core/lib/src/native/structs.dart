@@ -142,6 +142,19 @@ final class AllblueDeviceNative extends Struct {
   external int serviceUuidsLen;
 }
 
+final class NativeBleUuidMatch extends Struct {
+  @Int32()
+  external int kind;
+  external Pointer<Utf8> value;
+}
+
+final class NativeBleCandidate extends Struct {
+  external NativeBleUuidMatch service;
+  external NativeBleUuidMatch write;
+  external NativeBleUuidMatch notify;
+  external NativeBleUuidMatch flow;
+}
+
 final class AllblueBleOpenOpts extends Struct {
   @Uint32()
   external int structSize;
@@ -183,6 +196,11 @@ final class AllblueBleOpenOpts extends Struct {
   external int writeStallTimeout;
   @Size()
   external int serviceSelectionOrder;
+  external Pointer<NativeBleCandidate> candidates;
+  @Size()
+  external int candidateCount;
+  @Uint32()
+  external int interChunkDelayMs;
 }
 
 final class AllblueClassicOpenOpts extends Struct {

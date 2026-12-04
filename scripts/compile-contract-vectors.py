@@ -121,6 +121,14 @@ def compile_vectors(vectors, output):
                         data = bytes((i ^ (i >> 8) ^ (i >> 16)) & 255 for i in range(offset, end))
                         expanded.append(dict(op="assert_read_exact", length=len(data),
                                              timeout_ms=3000, expect_hex=data.hex()))
+                elif step["op"] == "assert_watch_burst":
+                    # Drain each frame before sending the next to isolate an idle
+                    # pull ring from subscriber queue overflow on fast producers.
+                    for offset in range(0, step["length"], 64):
+                        end = min(offset + 64, step["length"])
+                        data = bytes((i ^ (i >> 8)) & 255 for i in range(offset, end)).hex()
+                        expanded.append(dict(op="peer_push_rx", hex=data))
+                        expanded.append(dict(op="assert_watch_next", id=step["id"], expect_hex=data))
                 elif step["op"] in ("write_counting_datagram", "assert_counting_datagram"):
                     payload = bytes(i % 251 for i in range(step["length"])).hex()
                     if step["op"] == "write_counting_datagram":

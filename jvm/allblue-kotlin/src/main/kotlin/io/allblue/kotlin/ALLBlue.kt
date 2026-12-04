@@ -65,6 +65,9 @@ object ALLBlue {
      * If the calling coroutine is cancelled while the native open completes, the opened channel
      * is closed immediately so native resources never leak.
      */
+    suspend fun open(endpoint: io.allblue.core.endpoint.BleEndpoint): CoroutinesBleChannel =
+        open(endpoint as Endpoint) as CoroutinesBleChannel
+
     suspend fun open(endpoint: Endpoint): CoroutinesALLBlueChannel {
         val dispatcher = ioDispatcher
         var opened: ALLBlueChannel? = null
@@ -138,7 +141,8 @@ object ALLBlue {
  */
 fun ALLBlueChannel.asCoroutines(
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
-): CoroutinesALLBlueChannel = CoroutinesALLBlueChannel(this, dispatcher)
+): CoroutinesALLBlueChannel =
+    if (this is io.allblue.core.BleChannel) CoroutinesBleChannel(this, dispatcher) else CoroutinesALLBlueChannel(this, dispatcher)
 
 /**
  * Executes [block] and guarantees [CoroutinesALLBlueChannel.close] runs even under cancellation.

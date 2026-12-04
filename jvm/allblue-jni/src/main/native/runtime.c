@@ -180,6 +180,9 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(channel_terminal_error);
         OPTIONAL(channel_write_report_v2);
         OPTIONAL(channel_cancel_writes);
+        OPTIONAL(channel_prepare_write);
+        OPTIONAL(prepared_write_report);
+        OPTIONAL(prepared_write_free);
         OPTIONAL(channel_disconnect_reason);
         OPTIONAL(channel_disconnect_diagnostic);
         OPTIONAL(ble_write_characteristic);
@@ -188,6 +191,17 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(discovery_state_next);
         OPTIONAL(discovery_state_stop);
         OPTIONAL(discovery_state_free);
+
+        OPTIONAL(ble_adapter_state);
+        OPTIONAL(ble_mtu);
+        OPTIONAL(ble_profile_info);
+        OPTIONAL(ble_read_characteristic);
+        OPTIONAL(ble_watch_adapter_state);
+        OPTIONAL(ble_watch_mtu);
+        OPTIONAL(ble_adapter_state_next);
+        OPTIONAL(ble_mtu_next);
+        OPTIONAL(ble_observer_cancel);
+        OPTIONAL(ble_observer_free);
         OPTIONAL(discover_classic);
         OPTIONAL(device_ble_advertisement);
         OPTIONAL(device_ble_service_data);

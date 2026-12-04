@@ -57,9 +57,11 @@ pub unsafe extern "C" fn allblue_channel_write(
     })
 }
 fn custom_batch(channel: &allblue_core::Channel) -> Option<allblue_core::CallbackBatch> {
-    channel
-        .driver_as::<crate::custom::Driver>()
-        .map(|_| allblue_core::CallbackBatch::begin())
+    (channel.driver_as::<crate::custom::Driver>().is_some()
+        || channel
+            .driver_as::<crate::custom::external::Driver>()
+            .is_some())
+    .then(allblue_core::CallbackBatch::begin)
 }
 /// Writes the confirmed prefix length to out_written on success and failure.
 #[no_mangle]
@@ -373,46 +375,32 @@ pub unsafe extern "C" fn allblue_ble_read_characteristic(
         // SAFETY: caller supplies a live handle, terminated UUIDs and disjoint output storage.
         unsafe {
             output(out_read, 0)?;
-            #[cfg(feature = "ble")]
-            {
-                use allblue_core::{Error, ErrorCode};
-                let uuid = |p: *const std::ffi::c_char| {
-                    if p.is_null() {
-                        return Err(invalid("Missing UUID"));
-                    }
-                    std::ffi::CStr::from_ptr(p)
-                        .to_str()
-                        .map_err(|_| invalid("Invalid UUID"))?
-                        .parse()
-                };
-                let driver = handle(ch)?
-                    .core
-                    .driver_as::<allblue_ble::BleChannelDriver>()
-                    .ok_or_else(|| Error::new(ErrorCode::Unsupported, "Expected BLE channel"))?;
-                let dest = buffer(buf, cap)?;
-                let value = driver.read_value(
-                    uuid(characteristic_uuid)?,
-                    if service_uuid.is_null() {
-                        None
-                    } else {
-                        Some(uuid(service_uuid)?)
-                    },
-                    Duration::from_millis(timeout_ms.into()),
-                )?;
-                output(out_read, value.len())?;
-                dest.get_mut(..value.len())
-                    .ok_or_else(|| Error::new(ErrorCode::PacketTooBig, "Buffer too small"))?
-                    .copy_from_slice(&value);
-                Ok(())
-            }
-            #[cfg(not(feature = "ble"))]
-            {
-                let _ = (ch, service_uuid, characteristic_uuid, buf, cap, timeout_ms);
-                Err(allblue_core::Error::new(
-                    allblue_core::ErrorCode::Unsupported,
-                    "Transport backend unavailable",
-                ))
-            }
+            use allblue_core::{Error, ErrorCode};
+            let uuid = |p: *const std::ffi::c_char| {
+                if p.is_null() {
+                    return Err(invalid("Missing UUID"));
+                }
+                std::ffi::CStr::from_ptr(p)
+                    .to_str()
+                    .map_err(|_| invalid("Invalid UUID"))?
+                    .parse()
+            };
+            let driver = crate::ble_capability::channel(ch)?;
+            let dest = buffer(buf, cap)?;
+            let value = driver.read_characteristic(
+                uuid(characteristic_uuid)?,
+                if service_uuid.is_null() {
+                    None
+                } else {
+                    Some(uuid(service_uuid)?)
+                },
+                Duration::from_millis(timeout_ms.into()),
+            )?;
+            output(out_read, value.len())?;
+            dest.get_mut(..value.len())
+                .ok_or_else(|| Error::new(ErrorCode::PacketTooBig, "Buffer too small"))?
+                .copy_from_slice(&value);
+            Ok(())
         }
     })
 }
