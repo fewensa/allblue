@@ -98,6 +98,32 @@ final class HidTests: XCTestCase, @unchecked Sendable {
             XCTFail("Read survived disconnect")
         } catch let error as ALLBlueHidError { XCTAssertEqual(error.code, .disconnected) }
     }
+
+    func testOutputReportsCarryIDAndRetainCutoffWithoutAffectingOtherReports() async throws {
+        let device = try Driver().open()
+        defer { device.close() }
+        let data = Data([4, 5, 6])
+        let ticket = try device.prepareOutput()
+        try device.cancelWrites()
+        let old = try ticket.execute(reportId: 7, data: data)
+        XCTAssertEqual(old.reportId, 7)
+        XCTAssertEqual(old.outcome, .cancelled)
+        XCTAssertEqual(old.error?.code, .cancelled)
+        XCTAssertEqual(old.confirmedBytes, 0)
+        XCTAssertEqual(old.unsubmittedBytes, data.count)
+
+        let fresh = try await device.writeReport(reportId: 4, data: data) { XCTFail("Opaque driver reported submission") }
+        XCTAssertEqual(fresh.reportId, 4)
+        XCTAssertEqual(fresh.outcome, .success)
+        XCTAssertEqual(fresh.confirmedBytes, data.count)
+        XCTAssertEqual(fresh.confirmation, .driverAccepted)
+        XCTAssertFalse(fresh.observesSubmission)
+        try await device.sendFeatureReport(reportId: 9, data: data)
+        let input = try await device.readInputReport()
+        let feature = try await device.getFeatureReport(reportId: 9)
+        XCTAssertEqual(input, HidInputReport(reportId: 4, data: data))
+        XCTAssertEqual(feature, data)
+    }
 }
 
 

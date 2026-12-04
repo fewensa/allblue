@@ -30,16 +30,38 @@ public final class ALLBlueHidDevice: @unchecked Sendable {
     }
 
     public func writeOutputReport(reportId: UInt8, data: Data) async throws {
-        try await offload { [self] in
-            let handle = try native.acquire()
-            defer { withExtendedLifetime(handle) {} }
-            var written = 0
-            try data.withUnsafeBytes { bytes in
-                try check(allblue_hid_write_output_report(handle.pointer, reportId,
-                                                          bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, &written))
+        let write = try prepareOutput()
+        let report = try await offload { try write.execute(reportId: reportId, data: data) }
+        if let error = report.error { throw error }
+        guard report.confirmedBytes == data.count else { throw ALLBlueHidError(code: .io, message: "Short output report") }
+    }
+
+    /// Sends one output report. Counts exclude the report ID and platform padding.
+    public func writeReport(
+        reportId: UInt8, data: Data, onSubmitted: (@Sendable () -> Void)? = nil
+    ) async throws -> HidWriteReport {
+        let write = try prepareOutput()
+        return try await withCheckedThrowingContinuation { continuation in
+            ioQueue.async {
+                continuation.resume(with: Result { try write.execute(reportId: reportId, data: data, onSubmitted: onSubmitted) })
             }
-            guard written == data.count else { throw ALLBlueHidError(code: .io, message: "Short output report") }
         }
+    }
+
+    public func cancelWrites() throws {
+        let handle = try native.acquire()
+        defer { withExtendedLifetime(handle) {} }
+        try check(allblue_hid_cancel_writes(handle.pointer))
+    }
+
+    func prepareOutput() throws -> PreparedOutputWrite {
+        try Task.checkCancellation()
+        let handle = try native.acquire()
+        defer { withExtendedLifetime(handle) {} }
+        var ticket: OpaquePointer?
+        try check(allblue_hid_prepare_output_write(handle.pointer, &ticket))
+        guard let ticket else { throw ALLBlueHidError(code: .internalError, message: "Missing HID write ticket") }
+        return PreparedOutputWrite(ticket)
     }
 
     public func readInputReport(maxBytes: Int = 4096, timeout: TimeInterval = 2) async throws -> HidInputReport {

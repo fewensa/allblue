@@ -3,7 +3,7 @@ import gc
 
 import pytest
 
-from allblue_hid import ALLBlueHidDevice
+from allblue_hid import ALLBlueCancelledError, ALLBlueHidDevice, HidWriteConfirmation, HidWriteOutcome
 from allblue_hid._cdefs import ffi
 from allblue_hid._loader import native
 
@@ -55,6 +55,33 @@ def test_clear_read_buffer(device):
     device.clear_read_buffer()
     device.write_output_report(2, b"new")
     assert device.read_input_report(timeout=0) == (2, b"new")
+
+
+def test_output_progress_and_async_cutoff_preserve_other_reports(device):
+    observed = []
+    initial = device.write_report(5, b"one", lambda: observed.append("submitted"))
+    assert initial.report_id == 5
+    assert initial.outcome == HidWriteOutcome.SUCCESS
+    assert initial.confirmation == HidWriteConfirmation.DRIVER_ACCEPTED
+    assert initial.confirmed_bytes == 3 and not initial.observes_submission and observed == []
+    assert device.read_input_report(timeout=0) == (5, b"one")
+
+    async def run():
+        pending = device.write_report_async(7, b"old")
+        device.cancel_writes()
+        cancelled = await pending
+        assert cancelled.report_id == 7
+        assert cancelled.outcome == HidWriteOutcome.CANCELLED
+        assert isinstance(cancelled.error, ALLBlueCancelledError)
+        assert (cancelled.confirmed_bytes, cancelled.unsubmitted_bytes) == (0, 3)
+
+        fresh = await device.write_report_async(8, b"new")
+        assert fresh.outcome == HidWriteOutcome.SUCCESS and fresh.confirmed_bytes == 3
+        device.send_feature_report(3, b"feature")
+        assert device.get_feature_report(3) == b"feature"
+        assert device.read_input_report(timeout=0) == (8, b"new")
+
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("report_id", [0, 2])

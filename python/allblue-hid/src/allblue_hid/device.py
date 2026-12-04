@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from threading import Condition
-from typing import Any, Callable, Generic, TypeVar
+from typing import Any, Awaitable, Callable, Generic, TypeVar
 from weakref import finalize
 
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ from weakref import WeakSet
 from ._cdefs import ffi
 from ._loader import native
 from .open_retry import OpenRetry, _OpenControl, _open_async
+from .output_write import HidWriteReport, _PreparedOutput
 from .errors import ALLBlueCancelledError as ALLBlueCancelledError, _check
 from .discovery_state import is_discovering, watch_discovery_state
 
@@ -280,6 +281,32 @@ class ALLBlueHidDevice:
         count = ffi.new("size_t *")
         _check(self._lib.allblue_hid_write_output_report(self._live(), report_id, data, len(data), count))
         return int(count[0])
+
+    def _prepare_output(self) -> _PreparedOutput:
+        with self._lock:
+            return _PreparedOutput(self._lib, self._live())
+
+    def write_report(
+        self, report_id: int, payload: bytes | bytearray | memoryview,
+        on_submitted: Callable[[], None] | None = None,
+    ) -> HidWriteReport:
+        """Send one output report and preserve progress. Byte counts exclude its ID."""
+        return self._prepare_output().write(report_id, payload, on_submitted)
+
+    def write_report_async(
+        self, report_id: int, payload: bytes | bytearray | memoryview,
+        on_submitted: Callable[[], None] | None = None,
+    ) -> Awaitable[HidWriteReport]:
+        """Admit this output report now and execute it on an asyncio worker."""
+        return asyncio.to_thread(self._prepare_output().write, report_id, bytes(payload), on_submitted)
+
+    def cancel_writes(self) -> None:
+        with self._lock:
+            try:
+                cancel = self._lib.allblue_hid_cancel_writes
+            except AttributeError as exc:
+                raise NotImplementedError("Native HID write cancellation is unavailable") from exc
+            _check(cancel(self._live()))
 
     def clear_read_buffer(self) -> None:
         _check(self._lib.allblue_hid_clear_read_buffer(self._live()))
