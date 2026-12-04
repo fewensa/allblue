@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:allblue_core/allblue_core.dart';
@@ -14,15 +15,24 @@ abstract interface class BleWebFrameDriver {
   Future<void> close();
 }
 
+abstract interface class BleWebGattOperations {
+  Future<Uint8List> readValue(String uuid, String? service);
+  BleProfileInfo get profile;
+}
+
 /// Unified 11-member [ALLBlueChannel] backed by `allblue_wasm.wasm`
 /// (`WasmChannelEngine` linear-memory ABI) and a Web transport frame driver.
-final class BleWasmChannel implements DisconnectReasonChannel {
+final class BleWasmChannel implements DisconnectReasonChannel, BleChannel {
   BleWasmChannel({
     required BleWasmAbi wasm,
     required BleWebFrameDriver driver,
     int ringCapacity = 0,
-    WriteMode writeMode = WriteMode.chunked,
-    int overrideChunkSize = 0,
+    this.writeMode = WriteMode.chunked,
+    this.overrideChunkSize = 0,
+    this.interChunkDelay = Duration.zero,
+    this.writeStallTimeout,
+    this.ivtFallbackOnCreditTimeout = false,
+    this.gatt,
     CustomFlowConfig? initialCustomFlow,
   })  : _wasm = wasm,
         _driver = driver {
@@ -52,6 +62,78 @@ final class BleWasmChannel implements DisconnectReasonChannel {
         initialCustomFlow.initialMtu,
       );
     }
+  }
+
+  final WriteMode writeMode;
+  final int overrideChunkSize;
+  final Duration interChunkDelay;
+  final Duration? writeStallTimeout;
+  final bool ivtFallbackOnCreditTimeout;
+  final BleWebGattOperations? gatt;
+
+  int? _peerLimit;
+  final _limits = StreamController<BleMtu>.broadcast(sync: true);
+  Completer<void>? _pacing;
+  BleMtu get _snapshot {
+    var effective = _maxPacketSize;
+    if (overrideChunkSize > 0) {
+      effective = math.min(effective, overrideChunkSize);
+    }
+    if (_peerLimit != null && writeMode == WriteMode.ivtFf03) {
+      effective = math.min(effective, _peerLimit!);
+    }
+    // Web Bluetooth exposes neither the negotiated ATT MTU nor a host payload query.
+    return BleMtu(peerLimit: _peerLimit, effectivePayload: effective);
+  }
+
+  @override
+  Future<BleMtu> mtu() async {
+    _requireOpen();
+    return _snapshot;
+  }
+
+  @override
+  Stream<BleMtu> watchMtu() {
+    late StreamController<BleMtu> controller;
+    StreamSubscription<BleMtu>? subscription;
+    controller = StreamController(
+        onListen: () {
+          if (_closed || _reason != null) {
+            unawaited(controller.close());
+            return;
+          }
+          subscription =
+              _limits.stream.listen(controller.add, onDone: controller.close);
+          controller.add(_snapshot);
+        },
+        onCancel: () => subscription?.cancel());
+    return controller.stream;
+  }
+
+  @override
+  Future<BleProfileInfo> profileInfo() async {
+    _requireOpen();
+    return gatt?.profile ??
+        (throw const ALLBlueUnsupportedException(
+            'Profile not reported by adapter'));
+  }
+
+  @override
+  Future<Uint8List> readCharacteristic(String characteristicUuid,
+      {String? serviceUuid,
+      Duration timeout = const Duration(seconds: 2)}) async {
+    _requireOpen();
+    if (timeout.isNegative) throw ArgumentError.value(timeout, 'timeout');
+    final ops = gatt;
+    if (ops == null) {
+      throw const ALLBlueUnsupportedException('GATT reads unavailable');
+    }
+    final value = await ops.readValue(characteristicUuid, serviceUuid).timeout(
+        timeout,
+        onTimeout: () =>
+            throw const ALLBlueTimeoutException('GATT read timed out'));
+    _requireOpen();
+    return value;
   }
 
   final BleWasmAbi _wasm;
@@ -101,7 +183,7 @@ final class BleWasmChannel implements DisconnectReasonChannel {
 
   /// Feeds an inbound flow-control packet into both IVT FF03 and CustomFlow.
   void pushFlowControl(Uint8List packet) {
-    if (_closed || _engine == 0 || packet.isEmpty) {
+    if (_closed || _reason != null || _engine == 0 || packet.isEmpty) {
       return;
     }
     final ptr = _wasm.allblueWasmAlloc(packet.length);
@@ -110,6 +192,13 @@ final class BleWasmChannel implements DisconnectReasonChannel {
       _wasm.allblueWasmPushFlowControl(_engine, ptr, packet.length);
     } finally {
       _wasm.allblueWasmDealloc(ptr, packet.length);
+    }
+    if (packet.length >= 3 && packet[0] == 2) {
+      final size = packet[1] | (packet[2] << 8);
+      if (size > 0 && size != _peerLimit) {
+        _peerLimit = size;
+        _limits.add(_snapshot);
+      }
     }
     final flow = _customFlow;
     if (flow != null) {
@@ -136,10 +225,12 @@ final class BleWasmChannel implements DisconnectReasonChannel {
 
   /// Updates negotiated transport maximum packet size.
   void setMaxPacketSize(int maxPacketSize) {
-    if (_closed || _engine == 0 || maxPacketSize <= 0) {
+    if (_reason != null || _closed || _engine == 0 || maxPacketSize <= 0) {
       return;
     }
+    if (maxPacketSize == _maxPacketSize) return;
     _maxPacketSize = maxPacketSize;
+    _limits.add(_snapshot);
     _wasm.allblueWasmSetMaxPacketSize(_engine, maxPacketSize);
   }
 
@@ -149,6 +240,8 @@ final class BleWasmChannel implements DisconnectReasonChannel {
       return;
     }
     _reason = const DisconnectReason(DisconnectKind.bluetoothLinkLost);
+    if (_pacing case final wait? when !wait.isCompleted) wait.complete();
+    unawaited(_limits.close());
     _wasm.allblueWasmSetDisconnected(_engine);
     if (!_stateController.isClosed) {
       _stateController.add(ConnectionState.disconnected);
@@ -185,6 +278,8 @@ final class BleWasmChannel implements DisconnectReasonChannel {
   Future<void> _writeSerialized(Uint8List data, WriteMode mode) async {
     _requireOpen();
     var offset = 0;
+    var effectiveMode = mode == WriteMode.defaultMode ? writeMode : mode;
+    final stall = Stopwatch()..start();
     final slotPtr = _wasm.allblueWasmAlloc(8);
     try {
       while (true) {
@@ -195,7 +290,7 @@ final class BleWasmChannel implements DisconnectReasonChannel {
           _engine,
           data.length,
           offset,
-          mode.code,
+          effectiveMode.code,
           slotPtr,
           slotPtr + 4,
         );
@@ -212,7 +307,25 @@ final class BleWasmChannel implements DisconnectReasonChannel {
             step == BleWasmStep.waitCredit) {
           final waiter = Completer<void>();
           _writeWaiters.add(waiter);
-          await waiter.future;
+          try {
+            final limit = writeStallTimeout;
+            if (limit == null) {
+              await waiter.future;
+            } else {
+              await waiter.future.timeout(limit - stall.elapsed);
+            }
+          } on TimeoutException {
+            if (step == BleWasmStep.waitCredit &&
+                effectiveMode == WriteMode.ivtFf03 &&
+                ivtFallbackOnCreditTimeout) {
+              effectiveMode = WriteMode.chunked;
+              stall.reset();
+            } else {
+              throw const ALLBlueTimeoutException('BLE write stalled');
+            }
+          } finally {
+            _writeWaiters.remove(waiter);
+          }
           continue;
         }
         if (step == BleWasmStep.sendSlice) {
@@ -232,6 +345,15 @@ final class BleWasmChannel implements DisconnectReasonChannel {
             _wasm.allblueWasmConsumeWriteSlice(_engine);
           }
           offset = end;
+          if (offset < data.length && interChunkDelay > Duration.zero) {
+            final wait = Completer<void>();
+            _pacing = wait;
+            final timer = Timer(interChunkDelay, wait.complete);
+            await wait.future;
+            timer.cancel();
+            _pacing = null;
+          }
+          stall.reset();
         }
       }
     } finally {
@@ -392,6 +514,8 @@ final class BleWasmChannel implements DisconnectReasonChannel {
     final firstClose = _reason == null;
     _reason ??= const DisconnectReason(DisconnectKind.localClose);
     _closed = true;
+    if (_pacing case final wait? when !wait.isCompleted) wait.complete();
+    unawaited(_limits.close());
     final engine = _engine;
     if (engine != 0) {
       _wasm.allblueWasmSetDisconnected(engine);
@@ -422,7 +546,7 @@ final class BleWasmChannel implements DisconnectReasonChannel {
   }
 
   void _requireOpen() {
-    if (_closed || _engine == 0) {
+    if (_reason != null || _closed || _engine == 0) {
       throw const ALLBlueDisconnectedException('Channel is closed');
     }
   }

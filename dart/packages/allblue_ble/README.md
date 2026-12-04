@@ -199,3 +199,59 @@ Native builds resolve `liballblue` via `allblue_core/hook/build.dart` (`ALLBLUE_
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+Use the platform ID from `device.toEndpoint()` to reopen a discovered device.
+The display name can differ from `BleDetail.localName`. An observed radio
+address is optional. For example, an Apple peripheral UUID remains an ID.
+Native discovery preserves every manufacturer frame in order, even when a
+company ID repeats. Service and manufacturer payloads are read-only copies.
+`txPowerDbm` is null when the advertisement omits TX power.
+
+```dart
+for (final device in await ALLBlueBle.devices()) {
+  final detail = device.detail as BleDetail;
+  showAdvertisement(device.name, detail.localName, detail.address,
+      detail.manufacturerData, detail.serviceData, detail.txPowerDbm);
+}
+```
+
+Read adapter state without opening a chooser, and cancel the subscription when
+the UI is disposed. A browser can report denied permission. Web Bluetooth does
+not expose physical radio power, a physical address, negotiated ATT MTU, or an
+MTU setter. Browsers exposing `watchAdvertisements` can stream observations
+from granted devices; the browser manufacturer map contains one value per
+company ID.
+
+```dart
+final initial = await ALLBlueBle.adapterState();
+final stateChanges = ALLBlueBle.watchAdapterState().listen(showAdapterState);
+final channel = await ALLBlue.open(BleEndpoint(
+  deviceId: selectedId,
+  profileCandidates: const [
+    BleProfileCandidate(service: BleUuidMatch.exact('ff00'), write: BleUuidMatch.exact('ff02'),
+      notify: BleUuidMatch.exact('ff01'), flow: BleUuidMatch.exact('ff03')),
+    BleProfileCandidate(service: BleUuidMatch.prefix('0000fff0-'), write: BleUuidMatch.exact('fff1')),
+  ],
+  interChunkDelay: const Duration(milliseconds: 8),
+));
+try {
+  if (channel is BleChannel) {
+    final actual = await channel.profileInfo();
+    final limits = await channel.mtu();
+    final value = await channel.readCharacteristic(statusUuid, serviceUuid: statusServiceUuid);
+    useStatus(initial, actual, limits, value);
+  }
+  await channel.write(payload);
+} finally {
+  await channel.close();
+  await stateChanges.cancel();
+}
+```
+
+Profile selection uses the first complete, unambiguous candidate with matching
+properties. Prefix and glob selectors match canonical UUIDs. Web Bluetooth
+enumerates services granted to the page. A wildcard does not grant access to
+additional services in the system chooser. The default inter-chunk delay is zero.
+An IVT endpoint starts with zero credits. Set `writeStallTimeout` to bound a
+credit wait and `ivtFallbackOnCreditTimeout` to opt into sending the remaining
+suffix without credits. Physical FF03 measurements are tracked in issue #202.
