@@ -22,7 +22,7 @@ unsafe impl Versioned for allblue_open_retry_t {
 }
 
 #[allow(non_camel_case_types)]
-pub struct allblue_open_control_t(OpenControl);
+pub struct allblue_open_control_t(pub(super) OpenControl);
 
 /// Start the total deadline before access preparation. Null retry selects one attempt.
 #[no_mangle]
@@ -95,7 +95,7 @@ pub unsafe extern "C" fn allblue_open_control_free(control: *mut allblue_open_co
     });
 }
 
-unsafe fn parse(kind: i32, opts: *const c_void) -> Result<(Endpoint, Parsers)> {
+pub(super) unsafe fn parse(kind: i32, opts: *const c_void) -> Result<(Endpoint, Parsers)> {
     let _ = opts; // Feature-disabled targets still validate the selector.
                   // SAFETY: caller supplies the versioned structure matching kind and its borrowed fields.
     #[allow(unused_unsafe, unused_variables, unreachable_code)]

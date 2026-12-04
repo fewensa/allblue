@@ -47,8 +47,13 @@ pub fn devices_with_backend(
         .collect())
 }
 
-#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-fn desktop_backend() -> &'static dyn SerialBackend {
+#[cfg(any(
+    windows,
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android"
+))]
+fn platform_backend() -> &'static dyn SerialBackend {
     #[cfg(windows)]
     {
         &crate::backend::WindowsComBackend
@@ -60,11 +65,21 @@ fn desktop_backend() -> &'static dyn SerialBackend {
 }
 
 pub fn devices(filter: Option<DeviceFilter>) -> Result<Vec<ALLBlueDevice>> {
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android"
+    ))]
     {
-        devices_with_backend(desktop_backend(), filter)
+        devices_with_backend(platform_backend(), filter)
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android"
+    )))]
     {
         let _ = filter;
         Err(Error::new(
@@ -74,11 +89,21 @@ pub fn devices(filter: Option<DeviceFilter>) -> Result<Vec<ALLBlueDevice>> {
     }
 }
 pub fn discover(filter: Option<DeviceFilter>) -> Result<DeviceWatcher> {
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[cfg(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android"
+    ))]
     {
-        discover_with_backend(desktop_backend(), filter)
+        discover_with_backend(platform_backend(), filter)
     }
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    #[cfg(not(any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android"
+    )))]
     {
         let _ = filter;
         Err(Error::new(

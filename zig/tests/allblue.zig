@@ -322,10 +322,10 @@ test "cancelled open control is terminal on the public open path" {
     const control = try sdk.OpenControl.init(.{ .max_attempts = 3, .delay_ms = 30, .timeout_ms = 3000 });
     defer control.deinit();
     control.cancel();
-    const ep: sdk.Endpoint = .{ .tcp = .{
-        .host = "127.0.0.1",
-        .port = 1,
-        .open_options = .{ .control = control },
-    } };
-    try t.expectError(error.Cancelled, sdk.ALLBlue.open(ep));
+    const ep: sdk.Endpoint = .{ .tcp = .{ .host = "127.0.0.1", .port = 1 } };
+    try t.expectError(error.Cancelled, sdk.ALLBlue.openWithOptions(ep, .{ .control = control, .interactive = true }));
+}
+
+test {
+    _ = @import("custom.zig");
 }

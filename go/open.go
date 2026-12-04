@@ -23,19 +23,24 @@ func milliseconds(d time.Duration) uint32 {
 
 // Open returns when the endpoint opens or ctx ends. A late native open is closed automatically.
 func Open(ctx context.Context, ep Endpoint, options ...OpenOptions) (*Channel, error) {
-	if err := model.ContextError(ctx.Err()); err != nil {
-		return nil, err
-	}
-	ep, err := endpointValue(ep)
-	if err != nil {
-		return nil, err
-	}
 	if len(options) > 1 {
 		return nil, ErrInvalidArg
 	}
 	var opt OpenOptions
 	if len(options) == 1 {
 		opt = options[0]
+	}
+	return OpenWithOptions(ctx, ep, opt)
+}
+
+// OpenWithOptions prepares and opens the endpoint with a single native control.
+func OpenWithOptions(ctx context.Context, ep Endpoint, opt OpenOptions) (*Channel, error) {
+	if err := model.ContextError(ctx.Err()); err != nil {
+		return nil, err
+	}
+	ep, err := endpointValue(ep)
+	if err != nil {
+		return nil, err
 	}
 	var retry *ffi.Retry
 	if r := opt.Retry; r != nil {

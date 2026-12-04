@@ -23,7 +23,7 @@ public class OpenRetryTests
             Thread.Sleep(100);
             listener.Listen(1);
         }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
-        using var channel = await ALLBlue.OpenAsync(endpoint, retry: retry, ct: limit.Token);
+        using var channel = await ALLBlue.OpenAsync(endpoint, new OpenOptions(Interactive: true, Retry: retry), limit.Token);
         await listening;
         using var peer = await listener.AcceptAsync(limit.Token);
         channel.Write(new byte[] { 42 });

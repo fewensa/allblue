@@ -5,13 +5,13 @@ pub(crate) fn missing(message: &str) -> Error {
 }
 
 #[path = "apple_protocol.rs"]
-mod protocol;
+pub(crate) mod protocol;
 pub(crate) use protocol::{select_protocol, validate as validate_protocol};
 
 #[cfg(target_vendor = "apple")]
-pub(crate) use platform::observe_accessories;
-#[cfg(target_vendor = "apple")]
 pub use platform::AppleClassic;
+#[cfg(target_vendor = "apple")]
+pub(crate) use platform::{observe_accessories, snapshot as accessory_snapshot};
 #[cfg(target_os = "ios")]
 #[path = "apple_picker.rs"]
 pub(crate) mod picker;
@@ -57,7 +57,7 @@ mod platform {
     // SAFETY: cross-thread callers only signal the retained source or wake and stop the retained loop.
     unsafe impl Sync for Control {}
     impl Control {
-        fn install() -> Result<Self> {
+        pub(crate) fn install() -> Result<Self> {
             extern "C" fn wake(_: *const std::ffi::c_void) {}
             let mut context = CFRunLoopSourceContext {
                 version: 0,

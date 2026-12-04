@@ -24,9 +24,22 @@ internal sealed unsafe partial class OpenChannel : IDisposable
 
     internal ALLBlueChannel Open(Endpoint endpoint, OpenControl control, bool interactive, CancellationToken ct)
     {
-        nint channel = WithEndpoint(endpoint, (kind, typed) => control.Open(kind, typed, interactive, ct), out var context);
+        nint channel;
+        GCHandle context = default;
+        if (endpoint is CustomEndpoint custom)
+        {
+            control.CheckRemaining(ct);
+            channel = ExternalDriver.Open(custom);
+            try { control.CheckRemaining(ct); }
+            catch { Native.Free(channel); throw; }
+        }
+        else
+        {
+            channel = WithEndpoint(endpoint, (kind, typed) => control.Open(kind, typed, interactive, ct), out context);
+        }
         var handle = new SafeChannelHandle(channel, context);
-        return new ALLBlueChannel(handle, endpoint is BleEndpoint) { NetInfo = endpoint is TcpEndpoint ? NetInfoReader.Snapshot(handle) : null };
+        bool hasBle = endpoint is BleEndpoint or CustomEndpoint { Driver: ICustomGattDriver };
+        return new ALLBlueChannel(handle, hasBle) { NetInfo = endpoint is TcpEndpoint ? NetInfoReader.Snapshot(handle) : null };
     }
 
     internal delegate T EndpointCall<T>(int kind, void* options);

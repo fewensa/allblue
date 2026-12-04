@@ -37,6 +37,7 @@ from .net import (
     async_open_udp,
     async_discover_net,
 )
+from .channel_lifecycle import DisconnectKind, DisconnectReason, WriteConfirmation, WriteOutcome, WriteReport
 from .channel import (
     AsyncChannel,
     AsyncChannel as AsyncALLBlueChannel,
@@ -117,6 +118,7 @@ from .watcher import (
 __all__ = [
     "AccessOperation", "AccessRequest", "AccessResult", "AccessStatus",
     "access_status", "access_status_async", "request_access", "request_access_async",
+    "DisconnectKind", "DisconnectReason", "WriteConfirmation", "WriteOutcome", "WriteReport",
     "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
     "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",

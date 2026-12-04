@@ -29,6 +29,12 @@ public static partial class ALLBlue
         return channel;
     }
 
+    public static ValueTask<ALLBlueChannel> OpenAsync(Endpoint endpoint, OpenOptions options, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return OpenAsync(endpoint, ct, options.Retry, options.Interactive);
+    }
+
     public static ValueTask<ALLBlueChannel> OpenAsync(Endpoint endpoint, CancellationToken ct) =>
         OpenAsync(endpoint, ct, retry: null);
 

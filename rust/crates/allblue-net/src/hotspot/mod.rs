@@ -5,7 +5,7 @@ mod apple;
 mod lease;
 #[cfg(target_os = "linux")]
 mod linux;
-pub use lease::{acquire, acquire_with_control, HotspotLease};
+pub use lease::{acquire, acquire_with_control, association_ready, HotspotLease};
 mod types;
 #[cfg(windows)]
 mod windows;

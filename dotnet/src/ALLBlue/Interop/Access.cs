@@ -24,6 +24,7 @@ internal static unsafe class AccessInterop
         using var cancellation = ct.Register(control.Cancel);
         var endpoint = request.Endpoint;
         if (endpoint is null) return Call(request, interactive, control, 0, null);
+        if (endpoint is CustomEndpoint) return new(AccessStatus.Unsupported);
         using var scope = new OpenChannel();
         var result = scope.WithEndpoint(endpoint, (kind, typed) => Call(request, interactive, control, kind, typed),
             out var flow);

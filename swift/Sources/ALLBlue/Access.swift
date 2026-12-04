@@ -89,12 +89,14 @@ private func evaluate(_ request: AccessRequest, _ interactive: Bool, _ control: 
 
 private func resolve(_ input: ALLBlueEndpoint, _ options: UnsafeRawPointer) -> ALLBlueEndpoint {
     switch input {
-    case let .ble(_, profile, service, write, notify, flow, response, mode, chunk, config, timeout, order):
+    case let .ble(_, profile, service, write, notify, flow, response, mode, chunk, config, timeout, order,
+                  preferred, stall, fallback, candidates, delay):
         let raw = options.assumingMemoryBound(to: allblue_ble_open_opts_t.self).pointee
         return .ble(deviceId: raw.device_id.map(String.init(cString:)) ?? "", profile: profile, serviceUuid: service,
                     writeUuid: write, notifyUuid: notify, flowUuid: flow, writeWithResponse: response,
                     writeMode: mode, overrideChunkSize: chunk, customFlow: config, connectTimeout: timeout,
-                    serviceSelectionOrder: order)
+                    serviceSelectionOrder: order, preferredMtu: preferred, writeStallTimeout: stall,
+                    ivtFallbackOnCreditTimeout: fallback, profileCandidates: candidates, interChunkDelay: delay)
     case let .classic(_, uuid, _, secure, timeout, capacity, policy, channel):
         let raw = options.assumingMemoryBound(to: allblue_classic_open_opts_t.self).pointee
         return .classic(deviceId: raw.device_id.map(String.init(cString:)) ?? "", sppUuid: uuid,

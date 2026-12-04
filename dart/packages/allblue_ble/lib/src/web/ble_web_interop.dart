@@ -12,7 +12,6 @@ import '../wasm/ble_wasm_channel.dart';
 import 'ble_web_driver.dart';
 
 part 'ble_web_advertisement.dart';
-part 'ble_web_chooser.dart';
 part 'ble_web_gatt.dart';
 
 @JS('WebAssembly')
@@ -339,11 +338,15 @@ Uint8List _viewBytes(JSDataView view) {
 }
 
 final class _BrowserBleHostAdapter
-    implements BleWebHostAdapter, BleWebAdvertisementSource {
+    implements BleWebHostAdapter, BleWebTrackedAdvertisementSource {
   final Map<String, ALLBlueDevice> _advertisements = {};
   @override
   Stream<ALLBlueDevice> watchAdvertisements() =>
       _advertisementStream(_requireBluetooth(), _advertisements);
+
+  @override
+  Stream<ALLBlueDevice> watchAdvertisementsWithActivity(void Function() Function() begin) =>
+      _advertisementStream(_requireBluetooth(), _advertisements, begin: begin);
 
   _JsBluetooth _requireBluetooth() {
     final bt = _navigator?.bluetooth;
@@ -383,7 +386,7 @@ final class _BrowserBleHostAdapter
 
   @override
   Future<BleWebGattAdapter> connect(BleEndpoint endpoint) async {
-    final device = await _chooseDevice(_requireBluetooth(), endpoint);
+    final device = _JsBluetoothDevice._(await browserOpenHandle(endpoint));
     final gatt = device.gatt;
     if (gatt == null) {
       throw const ALLBlueUnsupportedException(

@@ -17,7 +17,7 @@ func TestBoundedOpen(t *testing.T) {
 	opts := ab.OpenOptions{Retry: &policy}
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
-	channel, err := ab.Open(ctx, ep, opts)
+	channel, err := ab.OpenWithOptions(ctx, ep, opts)
 	if err != nil {
 		t.Fatal(err)
 	}

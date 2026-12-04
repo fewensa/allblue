@@ -1,5 +1,12 @@
 #![forbid(unsafe_code)]
 
+#[cfg(any(target_os = "android", test))]
+mod host;
+#[cfg(target_os = "android")]
+pub use allblue_usb::backend::android_host::register as register_host;
+#[cfg(target_os = "android")]
+pub use host::{access, is_host_endpoint};
+
 use super::usb_chips::{CdcAcm, Ch340, Cp210x, Ftdi};
 use crate::{OutputLine, SerialBackend, SerialEndpoint, SerialPortIo};
 use allblue_core::{
@@ -48,12 +55,20 @@ pub trait UsbSerialChip: Send + Sync {
 pub struct AndroidUsbSerialBackend;
 impl SerialBackend for AndroidUsbSerialBackend {
     fn list_ports(&self) -> Result<Vec<ALLBlueDevice>> {
+        #[cfg(target_os = "android")]
+        return host::list();
+        #[cfg(not(target_os = "android"))]
         Err(Error::new(
             ErrorCode::Unsupported,
             "Enumerate serial devices through the USB host",
         ))
     }
-    fn watch_ports(&self, _: Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>> {
+    fn watch_ports(&self, sink: Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>> {
+        #[cfg(target_os = "android")]
+        return host::watch(sink);
+        #[cfg(not(target_os = "android"))]
+        let _ = sink;
+        #[cfg(not(target_os = "android"))]
         Err(Error::new(
             ErrorCode::Unsupported,
             "Monitor serial devices through the USB host",
@@ -66,16 +81,25 @@ impl SerialBackend for AndroidUsbSerialBackend {
     ) -> Result<Arc<dyn SerialPortIo>> {
         let mut endpoint = UsbEndpoint::default_for(cfg.vid.unwrap_or(0), cfg.pid.unwrap_or(0));
         endpoint.android_fd = cfg.android_fd;
-        let mut device = Device::open(&endpoint, |vid, pid, i| {
+        let accept = |vid, pid, i: &allblue_usb::backend::UsbInterface| {
             let vendor = matches!(
                 (vid, pid),
                 (0x0403, 0x6001 | 0x6010 | 0x6014 | 0x6015)
                     | (0x10c4, _)
                     | (0x1a86, 0x7523 | 0x5523)
             );
-            i.class == (if vendor { 0xff } else { 0x0a })
-                && i.bulk_endpoints.iter().any(|ep| (0x81..=0x8f).contains(ep))
-        })?;
+            let serial_class = (vendor && i.class == 0xff)
+                || (i.class == 0x0a && (!vendor || cfg.android_fd.is_none()));
+            serial_class && i.bulk_endpoints.iter().any(|ep| (0x81..=0x8f).contains(ep))
+        };
+        #[cfg(target_os = "android")]
+        let mut device = if endpoint.android_fd.is_some() {
+            Device::open(&endpoint, accept)?
+        } else {
+            allblue_usb::backend::android_host::open_device(&host::target(cfg)?, accept)?
+        };
+        #[cfg(not(target_os = "android"))]
+        let mut device = Device::open(&endpoint, accept)?;
         let interface = device.layout.endpoints.interface;
         let size = device.layout.in_packet_size;
         if size == 0 {
@@ -85,11 +109,6 @@ impl SerialBackend for AndroidUsbSerialBackend {
             ));
         }
         let mut chip: Box<dyn UsbSerialChip> = match (device.vid, device.pid) {
-            (0x0403, pid @ (0x6001 | 0x6010 | 0x6014 | 0x6015)) => {
-                Box::new(Ftdi::new(interface, pid, device.revision, size)?)
-            }
-            (0x10c4, _) => Box::new(Cp210x(interface)),
-            (0x1a86, 0x7523 | 0x5523) => Box::new(Ch340),
             _ if device.layout.class == 0x0a => {
                 let comm = device.layout.control_interface.ok_or_else(|| {
                     Error::new(ErrorCode::Unsupported, "Missing CDC ACM control interface")
@@ -97,6 +116,11 @@ impl SerialBackend for AndroidUsbSerialBackend {
                 device.claim(comm)?;
                 Box::new(CdcAcm(comm))
             }
+            (0x0403, pid @ (0x6001 | 0x6010 | 0x6014 | 0x6015)) => {
+                Box::new(Ftdi::new(interface, pid, device.revision, size)?)
+            }
+            (0x10c4, _) => Box::new(Cp210x(interface)),
+            (0x1a86, 0x7523 | 0x5523) => Box::new(Ch340),
             _ => {
                 return Err(Error::new(
                     ErrorCode::Unsupported,
