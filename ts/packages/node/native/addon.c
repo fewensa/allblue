@@ -62,6 +62,10 @@ char *string_copy(napi_env env, napi_value value) {
 static bool optional_symbol(const char *name) {
     return strncmp(name, "allblue_classic_accessory_", sizeof("allblue_classic_accessory_") - 1) == 0 ||
         strcmp(name, "allblue_classic_watch_accessories") == 0 || strcmp(name, "allblue_classic_show_accessory_picker") == 0 ||
+        strncmp(name, "allblue_open_control_", 21) == 0 ||
+        strcmp(name, "allblue_open_prepared_with_control") == 0 || strcmp(name, "allblue_open_with_options") == 0 ||
+        strcmp(name, "allblue_is_discovering") == 0 || strcmp(name, "allblue_watch_discovery_state") == 0 ||
+        strncmp(name, "allblue_discovery_state_", 23) == 0 ||
         strncmp(name, "allblue_process_network_", 23) == 0 ||
         strcmp(name, "allblue_channel_watch_packets") == 0 ||
         strcmp(name, "allblue_channel_watch_packet_details") == 0 ||
@@ -160,6 +164,9 @@ NAPI_MODULE_INIT() {
         METHOD("bleNext", ble_next), METHOD("bleStop", ble_stop),
         METHOD("netInfo", channel_net_info),
         METHOD("accessoryStart", accessory_start), METHOD("accessoryNext", accessory_next), METHOD("accessoryClose", accessory_close),
+        METHOD("openToken", open_token), METHOD("cancelOpen", cancel_open),
+        METHOD("discoveryCurrent", discovery_current), METHOD("discoveryObserve", discovery_observe),
+        METHOD("discoveryStop", discovery_stop),
         METHOD("wifiToken", wifi_token), METHOD("wifiCancel", wifi_cancel),
         METHOD("lock", lock_file),
     };

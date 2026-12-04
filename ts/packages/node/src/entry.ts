@@ -1,9 +1,11 @@
 import { classicAccessories } from "./accessory.js";
-import { throwIfAborted, netDevice, type AccessOptions, type ClassicAccessories, type BleEndpoint, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
+import { throwIfAborted, netDevice, type OpenOptions, type ClassicAccessories, type BleEndpoint, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
 import { ble, NodeBleChannel } from "./ble.js";
 import { NodeALLBlueChannel } from "./channel.js";
-import { nativeEndpoint, type NativeEndpoint } from "./endpoint.js";
+import { controlledOpen } from "./controlled-open.js";
+import { discoveryState } from "./discovery-state.js";
+import { type NativeEndpoint } from "./endpoint.js";
 import { stream } from "./stream.js";
 import { toDevice, type RawDevice } from "./device.js";
 import { resolveLibrary } from "./resolver.js";
@@ -19,17 +21,15 @@ export async function openCustomLoopback() {
   await load();
   return new NodeALLBlueChannel(await nativeCall(() => addon().run(Op.Loopback, null, null, 0)));
 }
-function open(endpoint: BleEndpoint, options?: AccessOptions): Promise<NodeBleChannel>;
-function open(endpoint: NativeEndpoint, options?: AccessOptions): Promise<NodeALLBlueChannel>;
-function open(endpoint: NativeEndpoint, { signal }: AccessOptions = {}) {
-  return abortable(signal, async () => {
-    await load();
-    throwIfAborted(signal);
-    const handle = await nativeCall(() => addon().run(Op.Open, null, nativeEndpoint(endpoint), 0));
-    return endpoint.transport === "ble" ? new NodeBleChannel(handle) : new NodeALLBlueChannel(handle);
-  }, undefined, ch => ch.close());
+function open(endpoint: BleEndpoint, options?: OpenOptions): Promise<NodeBleChannel>;
+function open(endpoint: NativeEndpoint, options?: OpenOptions): Promise<NodeALLBlueChannel>;
+function open(endpoint: NativeEndpoint, options?: OpenOptions) {
+  return controlledOpen(load, endpoint, options, handle =>
+    endpoint.transport === "ble" ? new NodeBleChannel(handle) : new NodeALLBlueChannel(handle));
 }
-export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>, "open"> & { open: typeof open; ble: typeof ble; classic: ClassicAccessories } = {
+export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>, "open"> &
+  ReturnType<typeof discoveryState> & { open: typeof open; ble: typeof ble; classic: ClassicAccessories } = {
+  ...discoveryState(load),
   classic: classicAccessories(load),
   ble,
   open,

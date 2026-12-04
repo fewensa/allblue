@@ -238,3 +238,25 @@ The BLE channel exposes payload-limit changes through `watchMtu({ signal })`.
 Use ordered `profileCandidates` for service-scoped matching and
 `interChunkDelayMs` for pacing. IVT writes honor `writeStallTimeoutMs`.
 Set `ivtFallbackOnCreditTimeout` to send the remaining suffix when credits stall.
+
+### Open retry and discovery state
+
+```ts
+const state = ALLBlue.watchDiscoveryState("serial").getReader();
+const devices = ALLBlue.discover({ transport: "serial" }).getReader();
+try {
+  const current = await state.read();
+  const device = await devices.read();
+  if (device.value) {
+    const channel = await ALLBlue.open(device.value.toEndpoint(), {
+      retry: { maxAttempts: 2, delayMs: 300, timeoutMs: 8000 },
+    });
+    await channel.close();
+  }
+} finally {
+  await devices.cancel();
+  await state.cancel();
+}
+```
+
+Use `await ALLBlue.isDiscovering("all")` for one state read. State observers start no native monitors. The native open control handles access preparation and classified retries under one budget.
