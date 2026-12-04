@@ -11,9 +11,8 @@ import 'package:allblue_core/allblue_core.dart';
 /// socket itself until [close]. The caller may use [socket] for metadata,
 /// options and outgoing writes, but must not listen to its inbound stream or
 /// independently close it while channel operations are pending. Drain inbound
-/// bytes with [read] or [readExact]; [watch] only observes copies and does not
-/// drain the bounded read track. A watch-only receiver eventually pauses the
-/// socket when the read buffer fills.
+/// bytes with [watch], [read], or [readExact]. Until the first pull read, a
+/// live watcher receives the stream and the read buffer keeps its newest tail.
 final class DartTcpChannel implements ALLBlueChannel {
   DartTcpChannel._(this.socket, this._readBufferCapacity) {
     // Socket.listen throws StateError if another reader already owns it.
@@ -102,6 +101,8 @@ final class DartTcpChannel implements ALLBlueChannel {
   Future<void> _writeTail = Future<void>.value();
   int _bufferOffset = 0;
   int _bufferLength = 0;
+  bool _pullStarted = false;
+  bool get _watchOnly => !_pullStarted && _watchers.isNotEmpty;
   bool _paused = false;
   bool _eof = false;
   bool _closed = false;
@@ -220,6 +221,7 @@ final class DartTcpChannel implements ALLBlueChannel {
     if (_terminalError case final error?) {
       if (_bufferLength == 0) return Future<Uint8List>.error(error);
     }
+    _pullStarted = true;
     final pending = _PendingRead(count, exact);
     _reads.add(pending);
     _drainReads();
@@ -251,6 +253,7 @@ final class DartTcpChannel implements ALLBlueChannel {
       if (_bufferLength == 0) throw error;
     }
     if (_reads.isNotEmpty || maxBytes == 0) return Uint8List(0);
+    _pullStarted = true;
     final bytes = _take(maxBytes);
     _resumeIfNeeded();
     return bytes;
@@ -280,7 +283,13 @@ final class DartTcpChannel implements ALLBlueChannel {
     late final _ByteWatcher watcher;
     watcher = _ByteWatcher(
       queueCapacity,
-      onListen: () => _watchers.add(watcher),
+      onListen: () {
+        _watchers.add(watcher);
+        if (_watchOnly) {
+          _trimWatchMirror();
+          _resumeIfNeeded();
+        }
+      },
       onCancel: () => _watchers.remove(watcher),
     );
     return watcher.stream;
@@ -334,12 +343,13 @@ final class DartTcpChannel implements ALLBlueChannel {
     final copy = Uint8List.fromList(data);
     _buffer.add(copy);
     _bufferLength += copy.length;
+    if (_watchOnly) _trimWatchMirror();
     for (final watcher in _watchers.toList()) {
       watcher.add(copy);
     }
     if (_closed) return;
     _drainReads();
-    if (_bufferLength >= _readBufferCapacity && !_paused) {
+    if (!_watchOnly && _bufferLength >= _readBufferCapacity && !_paused) {
       _paused = true;
       _subscription.pause();
     }
@@ -458,8 +468,27 @@ final class DartTcpChannel implements ALLBlueChannel {
     return result;
   }
 
+  void _trimWatchMirror() {
+    while (_bufferLength > _readBufferCapacity) {
+      final first = _buffer.removeFirst();
+      final available = first.length - _bufferOffset;
+      final excess = _bufferLength - _readBufferCapacity;
+      if (available > excess) {
+        // Copy the retained tail to release the backing store of a large burst.
+        _buffer.addFirst(first.sublist(_bufferOffset + excess));
+        _bufferLength -= excess;
+      } else {
+        _bufferLength -= available;
+      }
+      _bufferOffset = 0;
+    }
+  }
+
   void _resumeIfNeeded() {
-    if (_paused && _bufferLength < _readBufferCapacity && !_eof && !_closed) {
+    if (_paused &&
+        (_watchOnly || _bufferLength < _readBufferCapacity) &&
+        !_eof &&
+        !_closed) {
       _paused = false;
       _subscription.resume();
     }

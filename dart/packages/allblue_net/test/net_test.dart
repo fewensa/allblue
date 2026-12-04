@@ -43,6 +43,32 @@ void main() {
     expect(await channel.readExact(data.length, timeout: timeout), data);
   });
 
+  test('watch-only native TCP drains beyond the pull-buffer capacity',
+      () async {
+    final server = await ServerSocket.bind(host, 0);
+    addTearDown(server.close);
+    final incoming = server.first;
+    final channel = await ALLBlueNet.open(TcpEndpoint(
+      host: host,
+      port: server.port,
+      readBufferCapacity: 1024,
+      overflowPolicy: OverflowPolicy.block,
+    ));
+    addTearDown(channel.close);
+    final peer = await incoming.timeout(timeout);
+    addTearDown(peer.destroy);
+    final expected = Uint8List.fromList(List.generate(8192, (i) => i & 255));
+    final collected = channel
+        .watch(queueCapacity: 65536)
+        .expand((chunk) => chunk)
+        .take(expected.length)
+        .toList()
+        .timeout(timeout);
+    peer.add(expected);
+    await peer.flush().timeout(timeout);
+    expect(await collected, orderedEquals(expected));
+  });
+
   test('UDP preserves native packet boundaries', () async {
     final peer = await udpPeer((s, d) => s.send(d.data, d.address, d.port));
     final channel = await ALLBlueNet.open(
