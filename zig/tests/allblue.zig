@@ -308,3 +308,7 @@ test "BLE options preserve size-versioned defaults, ordered selectors and limits
     defer other.close();
     try t.expect(other.asBle() == null);
 }
+
+test {
+    _ = @import("custom.zig");
+}
