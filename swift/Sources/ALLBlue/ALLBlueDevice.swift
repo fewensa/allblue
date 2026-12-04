@@ -7,6 +7,10 @@ public struct BleDetail: Sendable {
     public let manufacturerCompanyId: UInt16
     public let manufacturerData: Data
     public let serviceUuids: [String]
+    public let localName, address: String?
+    public let txPowerDbm: Int16?
+    public let manufacturerRecords: [BleManufacturerRecord]
+    public let serviceData: [String: Data]
 }
 public struct ClassicDetail: Sendable {
     public let rssi: Int16
@@ -42,10 +46,7 @@ public struct ALLBlueDevice: Sendable {
         let serial = raw.serial_number.map { String(cString: $0) }
         switch transport {
         case .ble:
-            detail = .ble(.init(rssi: raw.rssi, connectable: raw.connectable != 0,
-                                manufacturerCompanyId: raw.manufacturer_company_id,
-                                manufacturerData: raw.manufacturer_data.map { Data(bytes: $0, count: raw.manufacturer_data_len) } ?? Data(),
-                                serviceUuids: services))
+            detail = .ble(BleDetail(raw, services: services))
         case .classic:
             detail = .classic(.init(rssi: raw.rssi, paired: raw.paired != 0, services: services))
         case .usb:

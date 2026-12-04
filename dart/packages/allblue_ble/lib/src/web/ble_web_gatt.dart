@@ -11,21 +11,12 @@ extension type _Properties(JSObject _) implements JSObject {
   external bool get read;
 }
 
-String _canonical(String uuid) {
-  final id = uuid.toLowerCase();
-  if (RegExp(r'^(?:[0-9a-f]{4}|[0-9a-f]{8})$').hasMatch(id)) {
-    return '${id.padLeft(8, '0')}-0000-1000-8000-00805f9b34fb';
-  }
-  if (!RegExp(r'^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$').hasMatch(id)) {
-    throw ALLBlueInvalidArgException('Invalid Bluetooth UUID: $uuid');
-  }
-  return id;
-}
+
 
 bool _matches(BleUuidMatch selector, String uuid) {
-  final id = _canonical(uuid);
+  final id = browserBluetoothUuid(uuid);
   final value = selector.value.toLowerCase();
-  if (selector.kind == BleUuidMatchKind.exact) return id == _canonical(value);
+  if (selector.kind == BleUuidMatchKind.exact) return id == browserBluetoothUuid(value);
   final pattern = selector.kind == BleUuidMatchKind.pattern;
   if (value.length > 72 ||
       !(pattern ? RegExp(r'^[0-9a-f*?-]+$') : RegExp(r'^[0-9a-f-]+$'))
@@ -89,9 +80,9 @@ Future<_Selection> _pickCandidate(
 
 Future<Uint8List> _readGatt(
     _JsBluetoothRemoteGattServer server, String uuid, String? service) async {
-  final wanted = _canonical(uuid);
+  final wanted = browserBluetoothUuid(uuid);
   final services = (await server.getPrimaryServices().toALLBlueFuture).toDart;
-  final serviceId = service == null ? null : _canonical(service);
+  final serviceId = service == null ? null : browserBluetoothUuid(service);
   _Char? found;
   for (final s
       in services.where((s) => serviceId == null || s.uuid == serviceId)) {

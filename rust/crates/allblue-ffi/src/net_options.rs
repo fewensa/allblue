@@ -23,11 +23,20 @@ pub(crate) unsafe fn binding(
         }))
     }
 }
+unsafe fn wifi(ptr: *const allblue_wifi_config_t) -> Result<Option<WifiHotspotConfig>> {
+    if ptr.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: the caller keeps the versioned config and its fields live for this call.
+    unsafe { crate::wifi::config(crate::boundary::versioned(ptr)?).map(Some) }
+}
 pub(crate) unsafe fn tcp_endpoint(o: allblue_tcp_endpoint_t) -> Result<TcpEndpoint> {
     // SAFETY: caller retains all option strings and the binding for open.
     let mut ep = unsafe { TcpEndpoint::new(required(o.host)?, o.port) };
     // SAFETY: optional binding has the same lifetime as the endpoint.
     ep.bind = unsafe { binding(o.bind) }?;
+    // SAFETY: wifi has the same lifetime as the binding.
+    ep.wifi = unsafe { wifi(o.wifi) }?;
     ep.nodelay = o.enable_nagle == 0;
     if o.connect_timeout_ms != 0 {
         ep.connect_timeout = Duration::from_millis(o.connect_timeout_ms.into())
@@ -65,6 +74,8 @@ pub(crate) unsafe fn udp_endpoint(o: allblue_udp_endpoint_t) -> Result<UdpEndpoi
         )
     };
     ep.bind = bind;
+    // SAFETY: wifi has the same lifetime as the binding.
+    ep.wifi = unsafe { wifi(o.wifi) }?;
     ep.broadcast = o.broadcast != 0;
     ep.local_port = Some(o.local_port);
     ep.multicast_group = group;

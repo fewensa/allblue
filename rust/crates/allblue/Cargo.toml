@@ -55,3 +55,6 @@ required-features = ["serial"]
 [[example]]
 name = "usb_sync_print"
 required-features = ["usb"]
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31", features = ["fs"] }
