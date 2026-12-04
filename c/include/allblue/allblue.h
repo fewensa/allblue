@@ -110,6 +110,8 @@ typedef enum allblue_usb_zlp_t { ALLBLUE_USB_ZLP_IGNORE, ALLBLUE_USB_ZLP_EMIT_EM
 typedef allblue_conn_state_t allblue_state_t;
 
 
+typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher;
+
 typedef struct allblue_channel allblue_channel;
 
 typedef struct allblue_discover_watcher allblue_discover_watcher;
@@ -122,6 +124,8 @@ typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
 
 // Opaque owned radio association.
 typedef struct allblue_wifi_session_t allblue_wifi_session_t;
+
+typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher_t;
 
 typedef struct allblue_channel allblue_channel_t;
 
@@ -459,6 +463,20 @@ typedef struct allblue_wifi_config_t {
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
+
+allblue_status_t allblue_is_discovering(int32_t transport, uint8_t *out);
+
+// The first read yields the current state. Later reads return each transition.
+allblue_status_t allblue_watch_discovery_state(int32_t transport, allblue_discovery_state_watcher_t **out);
+
+// Set wait to zero to poll. Returns -1 in out_state if closed or no state is ready.
+allblue_status_t allblue_discovery_state_next(const allblue_discovery_state_watcher_t *watcher, uint8_t wait, int32_t *out_state);
+
+// Stop observation and wake any concurrent reader.
+void allblue_discovery_state_stop(const allblue_discovery_state_watcher_t *watcher);
+
+// Free once, after all readers and stop calls have returned.
+void allblue_discovery_state_free(allblue_discovery_state_watcher_t *watcher);
 
 uint32_t allblue_abi_version(void);
 

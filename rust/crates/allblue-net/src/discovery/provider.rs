@@ -14,11 +14,15 @@ use std::{
 
 /// Receives resolved network metadata directly, including binary probe and TXT values.
 pub trait NetDiscoverySink: Send + Sync {
+    fn complete(&self) {}
     fn found(&self, detail: NetDetail);
     fn report_error(&self, error: Error);
 }
 struct DeviceSink(Arc<dyn DiscoverySink>);
 impl NetDiscoverySink for DeviceSink {
+    fn complete(&self) {
+        self.0.complete();
+    }
     fn found(&self, n: NetDetail) {
         let protocol = match n.protocol {
             NetProtocol::Tcp => "tcp",
@@ -52,11 +56,27 @@ type Sighting = (
 
 pub(super) struct Scan {
     stopped: AtomicBool,
+    activity: Mutex<Option<allblue_core::DiscoveryLease>>,
     sink: Arc<dyn NetDiscoverySink>,
     deduplicate_responses: bool,
     seen: Mutex<Vec<Sighting>>,
 }
 impl Scan {
+    fn stop(&self) -> bool {
+        let first = !self.stopped.swap(true, Ordering::AcqRel);
+        let lease = self
+            .activity
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        drop(lease);
+        first
+    }
+    pub(super) fn complete(&self) {
+        if self.stop() {
+            self.sink.complete();
+        }
+    }
     pub(super) fn running(&self) -> bool {
         !self.stopped.load(Ordering::Acquire)
     }
@@ -115,6 +135,7 @@ impl NetDiscoveryProvider {
         let scan = Arc::new(Scan {
             sink,
             stopped: AtomicBool::new(false),
+            activity: Mutex::default(),
             seen: Mutex::default(),
             deduplicate_responses: cfg.deduplicate_responses,
         });
@@ -123,6 +144,7 @@ impl NetDiscoveryProvider {
             && cfg.mdns_service_types.is_empty()
             && cfg.tcp_candidates.is_empty()
         {
+            scan.complete();
             return Ok(Box::new(session));
         }
         let mut links = interfaces::active().map_err(error)?;
@@ -152,7 +174,10 @@ impl NetDiscoveryProvider {
         )?;
         let mut probes = udp_probe::prepare(&cfg, &links).map_err(error)?;
         let mut dns = mdns::prepare(&cfg, &links).map_err(error)?;
-        tcp_probe::start(cfg.tcp_candidates, links, scan.clone()).map_err(error)?;
+        let finite = probes.is_empty() && dns.is_empty();
+        let lease = allblue_core::DiscoveryLease::begin(Transport::Net);
+        *scan.activity.lock().unwrap_or_else(|p| p.into_inner()) = Some(lease);
+        tcp_probe::start(cfg.tcp_candidates, links, scan.clone(), finite).map_err(error)?;
         if !probes.is_empty() || !dns.is_empty() {
             allblue_core::spawn_worker(
                 None,
@@ -165,7 +190,9 @@ impl NetDiscoveryProvider {
                             .try_for_each(|p| p.step(&scan))
                             .and_then(|()| dns.iter_mut().try_for_each(|m| m.step(&scan)));
                         if let Err(e) = result {
-                            scan.sink.report_error(error(e));
+                            if scan.stop() {
+                                scan.sink.report_error(error(e));
+                            }
                             return;
                         }
                         std::thread::sleep(Duration::from_millis(10));
@@ -179,7 +206,7 @@ impl NetDiscoveryProvider {
 }
 impl DiscoveryBackend for NetDiscoveryProvider {
     fn stop(&self) {
-        self.0.stopped.store(true, Ordering::Release)
+        self.0.stop();
     }
 }
 impl Drop for NetDiscoveryProvider {
