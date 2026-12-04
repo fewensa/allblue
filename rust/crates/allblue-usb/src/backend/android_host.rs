@@ -21,13 +21,11 @@ fn decode(row: &[String]) -> Result<ALLBlueDevice> {
     let [id, vid, pid, name, serial, path, descriptors] = row else {
         return Err(io("Invalid USB device record"));
     };
-    let interfaces = descriptors.split(';').filter(|s| !s.is_empty()).map(|descriptor| {
-        let fields: Vec<u8> = descriptor.split(',').map(str::parse).collect::<std::result::Result<_, _>>().map_err(io)?;
-        let [number, alternate_setting, class_code, subclass_code, protocol_code, endpoint_count] = fields[..] else {
-            return Err(io("Invalid USB interface descriptor"));
-        };
-        Ok(crate::UsbInterfaceDescriptor {number, alternate_setting, class_code, subclass_code, protocol_code, endpoint_count})
-    }).collect::<Result<_>>()?;
+    let interfaces = descriptors
+        .split(';')
+        .filter(|s| !s.is_empty())
+        .map(parse_interface)
+        .collect::<Result<_>>()?;
     Ok(device(
         id.clone(),
         Some(name.clone()),
@@ -40,6 +38,27 @@ fn decode(row: &[String]) -> Result<ALLBlueDevice> {
             interfaces,
         },
     ))
+}
+
+fn parse_interface(descriptor: &str) -> Result<crate::UsbInterfaceDescriptor> {
+    let fields = descriptor
+        .split(',')
+        .map(str::parse)
+        .collect::<std::result::Result<Vec<u8>, _>>()
+        .map_err(io)?;
+    let [number, alternate_setting, class_code, subclass_code, protocol_code, endpoint_count] =
+        fields[..]
+    else {
+        return Err(io("Invalid USB interface descriptor"));
+    };
+    Ok(crate::UsbInterfaceDescriptor {
+        number,
+        alternate_setting,
+        class_code,
+        subclass_code,
+        protocol_code,
+        endpoint_count,
+    })
 }
 
 extern "system" fn changed(

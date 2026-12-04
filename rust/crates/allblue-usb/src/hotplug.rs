@@ -93,8 +93,9 @@ pub fn watch_hotplug() -> Result<UsbHotplugWatcher> {
     #[cfg(target_os = "android")]
     {
         use crate::UsbTransportBackend;
+        let watcher = bus::subscribe();
         crate::backend::android_host::AndroidUsbBackend.devices()?;
-        Ok(bus::subscribe())
+        Ok(watcher)
     }
     #[cfg(not(target_os = "android"))]
     Err(Error::new(

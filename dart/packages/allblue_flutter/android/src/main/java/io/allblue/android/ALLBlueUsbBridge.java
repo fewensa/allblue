@@ -122,11 +122,17 @@ public final class ALLBlueUsbBridge {
                 serial == null ? "" : serial, info.deviceName, interfaces.toString()};
     }
 
+    static synchronized void releaseTracker() {
+        if (trackedContext == null) return;
+        trackedContext.unregisterReceiver(attachments);
+        trackedContext = null;
+        for (String name : new ArrayList<>(attached.keySet())) remove(name);
+    }
+
     private static synchronized Map<String, UsbDevice> current(UsbManager manager) {
         Context context = ALLBlueAndroidHost.requireContext();
         if (trackedContext != context) {
-            if (trackedContext != null) trackedContext.unregisterReceiver(attachments);
-            for (String name : new ArrayList<>(attached.keySet())) remove(name);
+            releaseTracker();
             IntentFilter filter = new IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED);
             filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
             ALLBlueAndroidHost.registerUnexportedReceiver(attachments, filter);
@@ -191,11 +197,15 @@ public final class ALLBlueUsbBridge {
         UsbDevice device = selected(manager, id);
         if (device == null) return NOT_FOUND;
         int fd = openDeviceFd(device);
-        if (fd >= 0 && selected(manager, id) == null) {
-            closeConnection(fd);
-            return NOT_FOUND;
+        if (fd < 0) return fd;
+        boolean handedOff = false;
+        try {
+            if (selected(manager, id) == null) return NOT_FOUND;
+            handedOff = true;
+            return fd;
+        } finally {
+            if (!handedOff) closeConnection(fd);
         }
-        return fd;
     }
 
     static int pendingIntentFlags() {
@@ -273,7 +283,14 @@ public final class ALLBlueUsbBridge {
             if (!manager.hasPermission(device)) return PERMISSION;
             UsbDeviceConnection connection = manager.openDevice(device);
             if (connection == null) return NOT_FOUND;
-            return retain(connection.getFileDescriptor(), connection::close);
+            int fd;
+            try {
+                fd = connection.getFileDescriptor();
+            } catch (RuntimeException failure) {
+                connection.close();
+                throw failure;
+            }
+            return retain(fd, connection::close);
         } catch (SecurityException denied) {
             return PERMISSION;
         }
