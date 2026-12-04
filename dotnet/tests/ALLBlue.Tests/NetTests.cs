@@ -11,6 +11,28 @@ public class NetTests
     private static ushort Port(IPEndPoint endpoint) => checked((ushort)endpoint.Port);
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(5));
 
+    private sealed class HotspotFixtureAttribute : FactAttribute
+    {
+        public HotspotFixtureAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("ALLBLUE_HOTSPOT_TCP_PORT") is null)
+                Skip = "requires scripts/test-hotspot-open.py";
+        }
+    }
+
+    [HotspotFixture]
+    public async Task SharedHotspot()
+    {
+        var wifi = new WifiHotspotConfig("Printer");
+        var tcpPort = ushort.Parse(Environment.GetEnvironmentVariable("ALLBLUE_HOTSPOT_TCP_PORT")!);
+        var udpPort = ushort.Parse(Environment.GetEnvironmentVariable("ALLBLUE_HOTSPOT_UDP_PORT")!);
+        using var tcp = await ALLBlue.OpenAsync(new TcpEndpoint(Local.ToString(), tcpPort) { Wifi = wifi }, interactive: true);
+        using var udp = await ALLBlue.OpenAsync(new UdpEndpoint(Local.ToString(), udpPort) { Wifi = wifi });
+        tcp.Write([84]);
+        tcp.Dispose();
+        udp.Write([85]);
+    }
+
     [Fact]
     public async Task HotspotAndBindingConflict()
     {

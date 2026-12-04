@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -34,6 +36,40 @@ func udpPeer(t *testing.T) (*net.UDPConn, uint16) {
 	l.SetDeadline(time.Now().Add(5 * time.Second))
 	return l, uint16(l.LocalAddr().(*net.UDPAddr).Port)
 }
+func TestSharedHotspot(t *testing.T) {
+	port := func(name string) uint16 {
+		raw := os.Getenv(name)
+		if raw == "" {
+			t.Skip("requires scripts/test-hotspot-open.py")
+		}
+		n, err := strconv.ParseUint(raw, 10, 16)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return uint16(n)
+	}
+	wifi := &ab.WifiHotspotConfig{SSID: "Printer"}
+	tcp, err := ab.Open(context.Background(), cfg.TcpEndpoint{Host: host, Port: port("ALLBLUE_HOTSPOT_TCP_PORT"), WiFi: wifi}, ab.OpenOptions{Interactive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tcp.Close()
+	udp, err := ab.Open(context.Background(), cfg.UdpEndpoint{RemoteHost: host, RemotePort: port("ALLBLUE_HOTSPOT_UDP_PORT"), WiFi: wifi})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	if _, err := tcp.Write([]byte("T")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tcp.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := udp.Write([]byte("U")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHotspotAndBindingConflict(t *testing.T) {
 	wifi := &ab.WifiHotspotConfig{SSID: "Printer"}
 	bind := cfg.NetworkBinding{LocalIP: host}

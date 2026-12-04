@@ -46,3 +46,14 @@ test("native TCP and UDP receive both hotspot configuration and explicit binding
     await assert.rejects(ALLBlue.open({ transport: "net", ...endpoint, wifi, bind: { localIp: "127.0.0.1" } }), InvalidArgumentError);
   }
 });
+
+test("shared hotspot TCP and UDP", { skip: !process.env.ALLBLUE_HOTSPOT_TCP_PORT }, async () => {
+  const wifi = { ssid: "Printer" };
+  await using tcp = await ALLBlue.open({ transport: "net", protocol: "tcp", host: "127.0.0.1",
+    port: Number(process.env.ALLBLUE_HOTSPOT_TCP_PORT), wifi }, { interactive: true });
+  await using udp = await ALLBlue.open({ transport: "net", protocol: "udp", remoteHost: "127.0.0.1",
+    remotePort: Number(process.env.ALLBLUE_HOTSPOT_UDP_PORT), wifi });
+  await tcp.write(Uint8Array.of(84));
+  await tcp.close();
+  await udp.write(Uint8Array.of(85));
+});

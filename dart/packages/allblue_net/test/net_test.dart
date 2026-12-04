@@ -34,6 +34,20 @@ Future<RawDatagramSocket> udpPeer(
 }
 
 void main() {
+  test('shared hotspot TCP and UDP', () async {
+    const wifi = WifiHotspotConfig(ssid: SsidMatch.exact('Printer'));
+    final tcp = await ALLBlue.open(TcpEndpoint(host: host,
+        port: int.parse(Platform.environment['ALLBLUE_HOTSPOT_TCP_PORT']!), wifi: wifi), interactive: true);
+    addTearDown(tcp.close);
+    final udp = await ALLBlue.open(UdpEndpoint(remoteHost: host,
+        remotePort: int.parse(Platform.environment['ALLBLUE_HOTSPOT_UDP_PORT']!), wifi: wifi));
+    addTearDown(udp.close);
+    await tcp.write(Uint8List.fromList([84]));
+    await tcp.close();
+    await udp.write(Uint8List.fromList([85]));
+    await udp.close();
+  }, skip: !Platform.environment.containsKey('ALLBLUE_HOTSPOT_TCP_PORT'));
+
   test('TCP and UDP reject competing hotspot and explicit routes', () async {
     const wifi = WifiHotspotConfig(ssid: SsidMatch.exact('Printer'));
     const bind = NetworkBinding(localIp: host);

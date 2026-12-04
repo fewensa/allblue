@@ -75,6 +75,22 @@ private func first(_ stream: AsyncThrowingStream<ALLBlueDevice, Error>) async th
 }
 
 final class NetTests: XCTestCase, @unchecked Sendable {
+    func testSharedHotspot() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let tcpPort = UInt16(env["ALLBLUE_HOTSPOT_TCP_PORT"] ?? ""),
+              let udpPort = UInt16(env["ALLBLUE_HOTSPOT_UDP_PORT"] ?? "") else {
+            throw XCTSkip("requires scripts/test-hotspot-open.py")
+        }
+        let wifi = WifiHotspotConfig(ssid: .exact("Printer"))
+        let tcp = try await ALLBlue.open(TcpEndpoint(host: local, port: tcpPort, wifi: wifi), interactive: true)
+        defer { tcp.close() }
+        let udp = try await ALLBlue.open(UdpEndpoint(remoteHost: local, remotePort: udpPort, wifi: wifi))
+        defer { udp.close() }
+        try await tcp.write(Data([84]))
+        tcp.close()
+        try await udp.write(Data([85]))
+    }
+
     func testHotspotAndBindingConflict() async throws {
         let wifi = WifiHotspotConfig(ssid: .exact("Printer"))
         let bind = NetworkBinding(localIp: local)
