@@ -650,7 +650,7 @@ impl Channel {
     }
 
     fn subscribed<T>(&self, watcher: T) -> T {
-        if self.shared().reliable_stream {
+        if self.shared().config.overflow_policy == OverflowPolicy::Block {
             self.shared().ring.subscribe();
         }
         watcher
