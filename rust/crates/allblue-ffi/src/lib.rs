@@ -2,6 +2,7 @@ mod abi;
 mod activity;
 #[cfg(target_os = "android")]
 mod android;
+mod ble_capability;
 mod boundary;
 mod callback;
 mod channel;

@@ -433,3 +433,37 @@ mod tests {
         Ok(())
     }
 }
+
+/// Read class authorization before creating a manager so observation cannot prompt.
+pub(in crate::backend::apple_cb) fn passive_state() -> crate::BleAdapterState {
+    use crate::BleAdapterState::*;
+    use objc2_core_bluetooth::{CBManager, CBManagerAuthorization};
+    if !objc2::available!(macos = 10.15, ios = 13.1, tvos = 13.1, watchos = 6.1) {
+        return Unknown;
+    }
+    // SAFETY: class authorization is available on the checked OS versions.
+    match unsafe { CBManager::authorization_class() } {
+        CBManagerAuthorization::Denied | CBManagerAuthorization::Restricted => return Unauthorized,
+        CBManagerAuthorization::AllowedAlways => {}
+        _ => return Unknown,
+    }
+    let (send, receive) = std::sync::mpsc::channel();
+    let manager = Central::new(Arc::new(move |event| {
+        if let Event::Power(power) = event {
+            let _ = send.send(match power {
+                Ok(()) => On,
+                Err(e) => match e.code() {
+                    ErrorCode::Permission => Unauthorized,
+                    ErrorCode::Unsupported => Unsupported,
+                    ErrorCode::Io => Off,
+                    _ => Unknown,
+                },
+            });
+        }
+    }));
+    let result = receive
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .unwrap_or(Unknown);
+    manager.close();
+    result
+}
