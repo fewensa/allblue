@@ -156,6 +156,39 @@ public final class ALLBlue {
         return stop::run;
     }
 
+    /** Starts discovery with optional user-initiated access and cancellable native startup. */
+    public static WatchSubscription discover(Transport transport, boolean interactive,
+            Predicate<ALLBlueDevice> filter, Consumer<ALLBlueDevice> listener,
+            Runnable onComplete, Consumer<Throwable> onError) {
+        if (!interactive) return discover(transport, filter, listener, onComplete, onError);
+        Objects.requireNonNull(transport);
+        Objects.requireNonNull(listener);
+        Objects.requireNonNull(onComplete);
+        Objects.requireNonNull(onError);
+        final OpenOperation operation;
+        try { operation = new OpenOperation(null); }
+        catch (RuntimeException error) { onError.accept(error); return () -> {}; }
+
+        // The discovery worker alone accesses the published watcher.
+        long[] watcher = {0};
+        try {
+            return Discovery.start(() -> Desktop.call(() -> {
+                if (watcher[0] == 0) watcher[0] = CoreNative.openInteractiveDiscovery(transport.code(), operation.handle());
+                DeviceRecord record = CoreNative.nextDevice(watcher[0]);
+                return record == null ? null : Desktop.device(record);
+            }), () -> {
+                try {
+                    if (watcher[0] != 0) CoreNative.closeDiscovery(watcher[0]);
+                } finally { operation.close(); }
+            }, device -> {
+                if (filter == null || filter.test(device)) listener.accept(device);
+            }, onComplete, onError, operation::cancel);
+        } catch (RuntimeException | Error failure) {
+            operation.close();
+            throw failure;
+        }
+    }
+
     /** Delivers ordered device events until cancellation, disconnection, or a terminal failure. */
     public static WatchSubscription discover(Transport transport, Predicate<ALLBlueDevice> filter,
             Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {

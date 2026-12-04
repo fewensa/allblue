@@ -253,6 +253,14 @@ public final class ALLBlueAndroid {
         return io.allblue.java.ALLBlue.discover(transport, filter, listener);
     }
 
+    public static WatchSubscription discover(
+            Transport transport, boolean interactive, Predicate<ALLBlueDevice> filter,
+            Consumer<ALLBlueDevice> listener, Runnable onComplete, Consumer<Throwable> onError) {
+        requireInitialized();
+        if (!interactive) preflightDiscover(transport);
+        return io.allblue.java.ALLBlue.discover(transport, interactive, filter, listener, onComplete, onError);
+    }
+
     public static List<io.allblue.core.WifiAccessPoint> scanAccessPoints(java.time.Duration timeout) {
         requireInitialized();
         return io.allblue.java.WifiHotspot.scanAccessPoints(timeout);

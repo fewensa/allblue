@@ -513,6 +513,9 @@ async methods return cancellable futures. Kotlin exposes suspend functions
 for both operations. Android apps use the same flow through `ALLBlueAndroid`
 after installing the app host with `init(Context)` and supplying the
 foreground activity when the platform requires one.
+Java and Kotlin also accept `interactive` on transport discovery so SDK host
+authorization runs during discovery startup. Closing the subscription cancels
+startup and releases the scan lease.
 
 ```java
 AccessRequest request = AccessRequest.open(device.toEndpoint());

@@ -1,6 +1,6 @@
 #![allow(non_camel_case_types)]
 use super::{
-    open_control::{allblue_open_control_t, parse},
+    open_control::{clone_control, parse},
     *,
 };
 use crate::boundary::{guard, handle};
@@ -78,11 +78,6 @@ pub struct allblue_access_result_t {
     target: Option<OwnedEndpoint>,
 }
 
-unsafe fn control(raw: *const allblue_open_control_t) -> Result<OpenControl> {
-    // SAFETY: callers retain any supplied control until the operation returns.
-    unsafe { raw.as_ref() }.map_or_else(|| OpenControl::new(None), |c| Ok(c.0.clone()))
-}
-
 /// Authorize the exact target once and open it under the same retry/deadline control.
 #[no_mangle]
 pub unsafe extern "C" fn allblue_open_with_options(
@@ -99,7 +94,7 @@ pub unsafe extern "C" fn allblue_open_with_options(
                 (false, OpenControl::new(None)?)
             } else {
                 let opts = versioned(options)?;
-                (opts.interactive != 0, control(opts.control)?)
+                (opts.interactive != 0, clone_control(opts.control)?)
             };
             scope.remaining()?;
             let ep = versioned(endpoint)?;
@@ -130,7 +125,7 @@ unsafe fn evaluate(
     unsafe {
         output(out, ptr::null_mut())?;
         let req = versioned(raw)?;
-        let control = control(req.control)?;
+        let control = clone_control(req.control)?;
         if let Err(error) = control.remaining() {
             let state = AccessStatus::from_host_error(error, interactive)?;
             return output(
