@@ -57,9 +57,11 @@ export abstract class NetChannel implements ALLBlueChannel {
       start().then(resolve, reject);
     }).finally(() => this.pending.delete(fail));
   }
-  private onMessage = ({ message }: SocketMessage) => {
+  protected observeMessage(_event: SocketMessage) {}
+  private onMessage = (event: SocketMessage) => {
     if (this.status === "disconnected" || this.status === "disconnecting") return;
-    const bytes = new Uint8Array(message);
+    this.observeMessage(event);
+    const bytes = new Uint8Array(event.message);
     this.ring.append(bytes);
     this.data.send(bytes);
     this.packets.send({ data: bytes });
