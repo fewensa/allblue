@@ -325,3 +325,84 @@ fn failed_native_acknowledgement_keeps_delivery_unknown() {
     assert_eq!(error.code(), ErrorCode::Io);
     assert!(error.delivery_unknown());
 }
+
+#[test]
+fn channel_cutoff_observes_native_handoff_before_awaiting_ack() {
+    use crate::write_interrupt::{capabilities, Interrupt};
+    use allblue_core::{
+        Channel, ChannelConfig, RawDriver, Transport, WriteCancellation, WriteMode, WriteOutcome,
+    };
+    struct Pending(mpsc::Sender<Arc<Completion>>);
+    impl RawDriver for Pending {
+        fn transport(&self) -> Option<Transport> {
+            Some(Transport::Ble)
+        }
+        fn max_packet_size(&self) -> usize {
+            20
+        }
+        fn is_write_ready(&self) -> bool {
+            true
+        }
+        fn write_packet(&self, _: &[u8]) -> allblue_core::Result<usize> {
+            panic!("expected tracked write")
+        }
+        fn write_capabilities(&self) -> allblue_core::WriteCapabilities {
+            capabilities(crate::WritePropertyMode::WithResponse)
+        }
+        fn write_packet_tracked(
+            &self,
+            _: &[u8],
+            cutoff: &WriteCancellation,
+            submitted: &(dyn Fn() + Sync),
+        ) -> allblue_core::Result<usize> {
+            let completion = Arc::new(Completion::with_interrupt(Some(Interrupt::Channel(
+                cutoff.clone(),
+            ))));
+            self.0.send(completion.clone()).unwrap();
+            completion.wait_tracked(submitted)
+        }
+        fn close(&self) -> allblue_core::Result<()> {
+            Ok(())
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+    let (queue, receiver) = mpsc::channel();
+    let ch =
+        Channel::open_with(ChannelConfig::default(), |_| Ok(Box::new(Pending(queue)))).unwrap();
+    let (submitted, received) = mpsc::channel();
+    let start = || {
+        let ch = ch.clone();
+        let submitted = submitted.clone();
+        std::thread::spawn(move || {
+            ch.write_report_with(
+                b"abc",
+                WriteMode::SinglePacket,
+                Some(&|| submitted.send(()).unwrap()),
+            )
+        })
+    };
+    let operation = start();
+    let a = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(a.submit());
+    a.handed_off();
+    received.recv_timeout(Duration::from_secs(2)).unwrap();
+    ch.cancel_writes();
+    let report = operation.join().unwrap();
+    assert_eq!(report.outcome, WriteOutcome::Cancelled);
+    assert_eq!(report.confirmed_bytes, 0);
+    assert_eq!(report.submitted_unknown_bytes, Some(3));
+    assert_eq!(report.unsubmitted_bytes, 0);
+
+    let operation = start();
+    let b = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+    a.finish(Ok(3)); // A late delegate acknowledgement belongs to the old request.
+    assert!(b.submit());
+    b.handed_off();
+    b.finish(Ok(3));
+    let report = operation.join().unwrap();
+    assert_eq!(report.confirmed_bytes, 3);
+    assert_eq!(report.outcome, WriteOutcome::Success);
+    assert_eq!(received.try_iter().count(), 1);
+}

@@ -205,6 +205,7 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         OPTIONAL(channel_disconnect_reason);
         OPTIONAL(channel_disconnect_diagnostic);
         OPTIONAL(ble_write_characteristic);
+        OPTIONAL(ble_prepared_write_report);
         OPTIONAL(is_discovering);
         OPTIONAL(watch_discovery_state);
         OPTIONAL(discovery_state_next);
