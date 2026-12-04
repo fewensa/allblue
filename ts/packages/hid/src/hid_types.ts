@@ -1,4 +1,4 @@
-import { CancelledError } from "@allbluex/core";
+import { CancelledError, type OpenRetry } from "@allbluex/core";
 
 export type HidBusType = "unknown" | "usb" | "bluetooth" | "ble-hogp";
 
@@ -37,11 +37,14 @@ export interface HidSignalOptions {
 }
 
 export interface HidDiscoverOptions extends HidSignalOptions {
+  interactive?: boolean;
   filter?: HidDeviceFilter;
   queueCapacity?: number;
 }
 
 export interface HidOpenOptions extends HidSignalOptions {
+  interactive?: boolean;
+  retry?: OpenRetry;
   filters?: ReadonlyArray<{
     vendorId?: number;
     productId?: number;

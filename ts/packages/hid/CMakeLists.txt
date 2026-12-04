@@ -3,6 +3,8 @@ project(allblue_hid_node LANGUAGES C)
 add_library(allblue_hid_node MODULE
   native/addon.c
   native/jobs.c
+  native/open_control.c
+  native/discovery_state.c
   native/watch.c
   native/loopback.c
   native/lock.c

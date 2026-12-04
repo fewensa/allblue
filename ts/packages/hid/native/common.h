@@ -47,6 +47,8 @@ typedef struct {
     napi_async_work work;
     napi_deferred promise;
     napi_ref owner;
+    napi_ref open_token;
+    const allblue_hid_open_control_t *open_control;
     HidOperation op;
     HidSymbols api;
     HidDevice *device;
@@ -86,7 +88,15 @@ void hid_abandon_device(HidDevice *dev);
 int32_t hid_open_loopback(const HidSymbols *api, allblue_hid_device_t **out_dev);
 napi_value hid_run_job(napi_env env, napi_callback_info info);
 napi_value hid_observe(napi_env env, napi_callback_info info);
+napi_value hid_discovery_status(napi_env env, napi_callback_info info);
 napi_value hid_stop_observing(napi_env env, napi_callback_info info);
+napi_value hid_open_token(napi_env env, napi_callback_info info);
+napi_value hid_cancel_open(napi_env env, napi_callback_info info);
+int hid_prepare_open_control(napi_env env, HidJob *job, napi_value token);
+napi_value hid_discovery_current(napi_env env, napi_callback_info info);
+napi_value hid_discovery_start(napi_env env, napi_callback_info info);
+napi_value hid_discovery_next(napi_env env, napi_callback_info info);
+napi_value hid_discovery_close(napi_env env, napi_callback_info info);
 napi_value hid_lock_file(napi_env env, napi_callback_info info);
 
 #endif
