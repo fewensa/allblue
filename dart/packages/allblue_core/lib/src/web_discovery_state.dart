@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:allblue_core/allblue_core.dart';
+import 'device.dart';
+import 'transport.dart';
 
 /// Shares browser event listeners and observes their actual lifetimes.
 final class WebDiscoveryState {
@@ -27,7 +28,10 @@ final class WebDiscoveryState {
         }
       });
     };
-    events.onCancel = () => subscription?.cancel();
+    events.onCancel = () async {
+      await subscription?.cancel();
+      unawaited(events.close());
+    };
     return events.stream;
   }
 
@@ -50,7 +54,7 @@ final class WebDiscoveryState {
   }
 
   Stream<ALLBlueDevice> monitor(
-      Transport transport, Stream<ALLBlueDevice> Function() start) {
+      Transport transport, Stream<ALLBlueDevice> Function() start, {bool trackOnListen = true}) {
     final output = StreamController<ALLBlueDevice>();
     _Monitor? attached;
     output.onListen = () {
@@ -69,7 +73,7 @@ final class WebDiscoveryState {
         if (!identical(_sessions[transport], session)) return;
         _sessions.remove(transport);
         try {
-          await session.source?.cancel();
+          await session.cancel();
         } finally {
           session.end?.call();
           for (final client in session.clients) {
@@ -88,7 +92,7 @@ final class WebDiscoveryState {
             onError: (Object error, StackTrace stack) =>
                 unawaited(finish(error, stack)),
             onDone: () => unawaited(finish()));
-        session.end = begin(transport);
+        if (trackOnListen) session.end = begin(transport);
       } catch (error, stack) {
         unawaited(finish(error, stack));
       }
@@ -98,10 +102,12 @@ final class WebDiscoveryState {
       if (session == null) return;
       session.clients.remove(output);
       if (session.clients.isNotEmpty ||
-          !identical(_sessions[transport], session)) return;
+          !identical(_sessions[transport], session)) {
+        return;
+      }
       _sessions.remove(transport);
       try {
-        await session.source?.cancel();
+        await session.cancel();
       } finally {
         session.end?.call();
       }
@@ -114,4 +120,5 @@ final class _Monitor {
   final clients = <StreamController<ALLBlueDevice>>{};
   StreamSubscription<ALLBlueDevice>? source;
   void Function()? end;
+  Future<void> cancel() async => source?.cancel();
 }

@@ -339,11 +339,15 @@ Uint8List _viewBytes(JSDataView view) {
 }
 
 final class _BrowserBleHostAdapter
-    implements BleWebHostAdapter, BleWebAdvertisementSource {
+    implements BleWebHostAdapter, BleWebTrackedAdvertisementSource {
   final Map<String, ALLBlueDevice> _advertisements = {};
   @override
   Stream<ALLBlueDevice> watchAdvertisements() =>
       _advertisementStream(_requireBluetooth(), _advertisements);
+
+  @override
+  Stream<ALLBlueDevice> watchAdvertisementsWithActivity(void Function() Function() begin) =>
+      _advertisementStream(_requireBluetooth(), _advertisements, begin: begin);
 
   _JsBluetooth _requireBluetooth() {
     final bt = _navigator?.bluetooth;

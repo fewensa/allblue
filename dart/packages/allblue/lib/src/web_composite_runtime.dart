@@ -1,8 +1,7 @@
 import 'dart:async';
 
+import 'package:allblue_ble/allblue_ble.dart' show BleWebDriver;
 import 'package:allblue_core/allblue_core.dart';
-
-import 'web_discovery_state.dart';
 
 /// Routes browser operations to their transport and merges discovery streams.
 final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime {
@@ -117,10 +116,11 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
         if (cancelled) return;
         Stream<ALLBlueDevice> startMonitor() =>
             driver.discover(transport: t, queueCapacity: queueCapacity);
-        // Silent Web Bluetooth discovery only enumerates already granted devices.
-        final devices = t == Transport.ble
-            ? startMonitor()
-            : _activity.monitor(t, startMonitor);
+        final devices = switch (t) {
+          Transport.ble when driver is BleWebDriver => driver.discoverUsing(_activity),
+          Transport.ble => startMonitor(),
+          _ => _activity.monitor(t, startMonitor),
+        };
         final stream = filter == null ? devices : devices.where(filter);
         final sub = stream.listen(controller.add, onError: error, onDone: done);
         subscriptions.add(sub);
