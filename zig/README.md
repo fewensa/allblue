@@ -32,6 +32,16 @@ HID report I/O uses the standalone companion.
 
 *Cross-compiled Android NDK and Apple `XCFramework` targets link via `-Dallblue-lib-dir=<dir>`.*
 
+## Discovery activity
+
+```zig
+const states = try allblue.ALLBlue.watchDiscoveryState(.net);
+defer states.deinit();
+while (try states.next(true)) |active| showDiscovering(active);
+```
+
+The first read delivers the current state. Use `next(false)` to poll, or call `stop()` to wake a blocking read on another thread. Join the reader before `deinit()`. Use `try allblue.ALLBlue.isDiscovering(.all)` for an aggregate snapshot.
+
 ## Network channels and discovery
 
 Open a TCP channel with `try allblue.open(.{ .tcp = .{ .host = host, .port = port } })`
