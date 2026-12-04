@@ -15,6 +15,8 @@ pub use discovery_state::DiscoveryStateWatcher;
 mod endpoint;
 mod io_adapter;
 mod native;
+mod open_control;
+pub use allblue_core::{OpenControl, OpenRetry};
 #[cfg(feature = "net")]
 mod net_info;
 #[cfg(feature = "net")]

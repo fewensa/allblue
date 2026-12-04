@@ -23,7 +23,7 @@ pub(crate) unsafe fn binding(
         }))
     }
 }
-pub(super) unsafe fn tcp(o: allblue_tcp_endpoint_t) -> Result<Channel> {
+pub(crate) unsafe fn tcp_endpoint(o: allblue_tcp_endpoint_t) -> Result<TcpEndpoint> {
     // SAFETY: caller retains all option strings and the binding for open.
     let mut ep = unsafe { TcpEndpoint::new(required(o.host)?, o.port) };
     // SAFETY: optional binding has the same lifetime as the endpoint.
@@ -49,9 +49,13 @@ pub(super) unsafe fn tcp(o: allblue_tcp_endpoint_t) -> Result<Channel> {
     ep.read_buffer_capacity = (o.read_buffer_capacity != 0).then_some(o.read_buffer_capacity);
     ep.recv_buffer_size = (o.recv_buffer_size > 0).then_some(o.recv_buffer_size);
     ep.send_buffer_size = (o.send_buffer_size > 0).then_some(o.send_buffer_size);
-    TcpChannelDriver::open(ep, Default::default())
+    Ok(ep)
 }
-pub(super) unsafe fn udp(o: allblue_udp_endpoint_t) -> Result<Channel> {
+pub(super) unsafe fn tcp(o: allblue_tcp_endpoint_t) -> Result<Channel> {
+    // SAFETY: endpoint data is borrowed only while parsing.
+    TcpChannelDriver::open(unsafe { tcp_endpoint(o)? }, Default::default())
+}
+pub(crate) unsafe fn udp_endpoint(o: allblue_udp_endpoint_t) -> Result<UdpEndpoint> {
     // SAFETY: caller retains all referenced bindings and strings until open returns.
     let (mut ep, bind, group) = unsafe {
         (
@@ -67,7 +71,11 @@ pub(super) unsafe fn udp(o: allblue_udp_endpoint_t) -> Result<Channel> {
     if o.max_datagram_size != 0 {
         ep.max_datagram_size = o.max_datagram_size
     }
-    UdpChannelDriver::open(ep, Default::default())
+    Ok(ep)
+}
+pub(super) unsafe fn udp(o: allblue_udp_endpoint_t) -> Result<Channel> {
+    // SAFETY: endpoint data is borrowed only while parsing.
+    UdpChannelDriver::open(unsafe { udp_endpoint(o)? }, Default::default())
 }
 unsafe fn array<'a, T>(p: *const T, n: usize) -> Result<&'a [T]> {
     if n == 0 {

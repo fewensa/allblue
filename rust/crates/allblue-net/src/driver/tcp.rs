@@ -22,7 +22,18 @@ impl TcpChannelDriver {
             config.ring_capacity = cap;
         }
         Channel::open_stream_with(config, move |sink| {
-            let socket = socket_sys::tcp(&ep).map_err(socket_sys::error)?;
+            let socket = socket_sys::tcp(&ep).map_err(|e| {
+                let retry = matches!(
+                    e.kind(),
+                    std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::TimedOut
+                );
+                let error = socket_sys::error(e);
+                if retry {
+                    error.with_transient_open()
+                } else {
+                    error
+                }
+            })?;
             let info = NetInfo {
                 local: socket.local_addr().ok().and_then(|addr| addr.as_socket()),
                 remote: socket.peer_addr().ok().and_then(|addr| addr.as_socket()),
