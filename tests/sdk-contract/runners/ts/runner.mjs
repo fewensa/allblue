@@ -20,6 +20,31 @@ async function next(reader) {
   return packet.value;
 }
 
+// A byte stream can split or combine peer writes independently of packet boundaries.
+class ByteWatcher {
+  pending = new Uint8Array();
+  constructor(reader) { this.reader = reader; }
+
+  async assertNext(hex) {
+    const expected = bytes(hex);
+    const actual = new Uint8Array(expected.length);
+    let offset = 0;
+    while (offset < actual.length) {
+      if (!this.pending.length) this.pending = await next(this.reader);
+      const size = Math.min(actual.length - offset, this.pending.length);
+      actual.set(this.pending.subarray(0, size), offset);
+      this.pending = this.pending.subarray(size);
+      offset += size;
+    }
+    assert.deepEqual(actual, expected);
+  }
+
+  async cancel() {
+    await this.reader.cancel();
+    assert.equal(this.pending.length, 0, "unexpected trailing watcher bytes");
+  }
+}
+
 class Fixture {
   watchers = new Map();
   constructor(api) { this.api = api; }
@@ -72,9 +97,9 @@ class Fixture {
       }
       case "DELAY_READ": await delay(n); break;
       case "OPEN_HID": [this.peer, this.hid] = await this.api.hid(n); break;
-      case "WATCH_OPEN": this.watchers.set(n, ch.watch().getReader()); break;
+      case "WATCH_OPEN": this.watchers.set(n, new ByteWatcher(ch.watch().getReader())); break;
       case "WATCH_CLOSE": await this.watchers.get(n).cancel(); this.watchers.delete(n); break;
-      case "ASSERT_WATCH_NEXT": compare(await next(this.watchers.get(n)), a[1]); break;
+      case "ASSERT_WATCH_NEXT": await this.watchers.get(n).assertNext(a[1]); break;
       case "WATCH_STATE_OPEN": this.states = ch.watchState().getReader(); break;
       case "ASSERT_DISCONNECTED_EVENT": while (await next(this.states) !== "disconnected") {} break;
       case "CLEAR_READ_BUFFER": await ch.clearReadBuffer(); break;

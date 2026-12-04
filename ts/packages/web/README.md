@@ -149,7 +149,7 @@ document.querySelector("#open-serial")?.addEventListener("click", async () => {
 
 ### Receive buffering
 
-For Web Bluetooth, Web Serial, and streaming WebUSB, `ringCapacity` caps the independent pull buffer. Byte watchers use their own `queueCapacity` in bytes (64 KiB by default). A full buffer drops its oldest bytes, so an idle pull buffer or slow watcher leaves other watchers running. `clearReadBuffer()` clears only the pull buffer. On disconnect, a watcher can drain its remaining bytes before the stream ends.
+For Web Bluetooth, Web Serial, and streaming WebUSB, `ringCapacity` caps the independent pull buffer. Byte watchers use their own `queueCapacity` in bytes (64 KiB by default). A full buffer drops its oldest bytes, so an idle pull buffer or slow watcher leaves other watchers running. `clearReadBuffer()` clears only the pull buffer. On disconnect, a watcher can drain its remaining bytes before the stream ends. The chunks from `watch()` contain an ordered byte stream and can combine or split host deliveries. Use `watchPackets()` when you need the original packet boundaries.
 
 ---
 
