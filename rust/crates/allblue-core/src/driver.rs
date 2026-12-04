@@ -37,6 +37,9 @@ pub trait RawDriver: Send + Sync + Any {
     fn max_packet_size(&self) -> usize;
     fn is_write_ready(&self) -> bool;
     fn write_packet(&self, packet: &[u8]) -> Result<usize>;
+    fn ble_capability(&self) -> Option<&dyn crate::RawBleCapability> {
+        None
+    }
     fn write_capabilities(&self) -> crate::WriteCapabilities {
         crate::WriteCapabilities::default()
     }
