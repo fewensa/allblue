@@ -175,6 +175,6 @@ pub const Endpoint = union(enum) {
             .serial => |ep| c.allblue_open_serial(&ep.toNative(), &handle),
         };
         try errors.check(status);
-        return .{ .raw = handle.?, .has_ble = self == .ble };
+        return .{ .raw = handle.?, .has_ble = self == .ble or (self == .custom and self.custom.driver.gatt != null) };
     }
 };

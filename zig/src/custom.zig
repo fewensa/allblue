@@ -63,6 +63,7 @@ pub const PacketResult = struct {
 };
 
 pub const Driver = struct {
+    gatt: ?@import("custom_gatt.zig").Driver = null,
     context: *anyopaque,
     attach: *const fn (*anyopaque, *Sink) Error!void,
     detach: *const fn (*anyopaque, *Sink) void,
@@ -85,7 +86,9 @@ pub const Endpoint = struct {
         const bridge = heap.create(Bridge) catch return c.ALLBLUE_ERR_INTERNAL;
         bridge.* = .{ .driver = self.driver };
         defer bridge.release();
+        const gatt = if (self.driver.gatt) |provider| @import("custom_gatt.zig").table(provider.observes_mtu) else null;
         const table = c.allblue_custom_driver_v2_t{
+            .gatt = if (gatt) |*hooks| hooks else null,
             .struct_size = @sizeOf(c.allblue_custom_driver_v2_t),
             .driver_ctx = bridge,
             .framing = @intFromEnum(self.driver.framing),
@@ -105,7 +108,7 @@ pub const Endpoint = struct {
     }
 };
 
-const Bridge = struct {
+pub const Bridge = struct {
     driver: Driver,
     sink: ?*Sink = null,
     // The opening call and native vtable each hold a reference. Native ownership
@@ -113,7 +116,7 @@ const Bridge = struct {
     refs: std.atomic.Value(usize) = .init(2),
     native_reference: std.atomic.Value(bool) = .init(true),
 
-    fn from(ctx: ?*anyopaque) *Bridge {
+    pub fn from(ctx: ?*anyopaque) *Bridge {
         return @ptrCast(@alignCast(ctx));
     }
 

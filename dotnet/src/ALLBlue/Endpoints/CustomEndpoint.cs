@@ -22,3 +22,12 @@ public interface ICustomDriver
     DriverWriteResult WritePacket(ReadOnlySpan<byte> packet, CustomWriteContext write);
     void Close();
 }
+
+/// <summary>Optional GATT provider. UUID arguments to reads are canonical Bluetooth UUIDs.</summary>
+public interface ICustomGattDriver : ICustomDriver
+{
+    BleProfileInfo GetProfileInfo();
+    int ReadCharacteristic(string characteristicUuid, string? serviceUuid, TimeSpan timeout, Span<byte> value);
+    BleMtu GetMtu(uint? peerLimit);
+    bool ObservesMtu => false;
+}

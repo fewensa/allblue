@@ -6,7 +6,7 @@ namespace AllBlue.Tests;
 
 public class CustomEndpointTests
 {
-    private sealed class Driver : ICustomDriver
+    private class Driver : ICustomDriver
     {
         internal CustomSink? Sink;
         internal int Attaches, Detaches, Closes;
@@ -41,6 +41,63 @@ public class CustomEndpointTests
         }
     }
 
+    private sealed class VendorGatt : Driver, ICustomGattDriver
+    {
+        internal volatile uint Payload = 20;
+        internal int Reads;
+        public bool ObservesMtu { get; init; }
+        public BleProfileInfo GetProfileInfo() => new("ff00", "ff02", "ff01", "ff03", false, WriteMode.IvtFf03);
+        public int ReadCharacteristic(string characteristic, string? service, TimeSpan timeout, Span<byte> buffer)
+        {
+            if (service != null && !service.StartsWith("0000ff00-")) throw new ALLBlueException(ErrorCode.NotFound, "service");
+            if (!characteristic.StartsWith("0000ff01-")) throw new ALLBlueException(ErrorCode.NotFound, "characteristic");
+            if (timeout != TimeSpan.FromMilliseconds(250)) throw new TimeoutException();
+            Reads++;
+            buffer.Fill(0xAB);
+            return buffer.Length;
+        }
+        public BleMtu GetMtu(uint? peer) => new(null, Payload, peer, Payload);
+    }
+
+    [Fact]
+    public async Task VendorGattSuppliesTypedCapabilitiesUntilClose()
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var driver = new VendorGatt { ObservesMtu = true };
+        await using var ch = await ALLBlue.OpenAsync(new CustomEndpoint(driver), limit.Token);
+        var ble = Assert.IsType<BleChannel>(ch.Ble);
+        var profile = await ble.GetProfileInfoAsync();
+        Assert.StartsWith("0000ff02-", profile.WriteUuid);
+        Assert.Equal(WriteMode.IvtFf03, profile.WriteMode);
+        byte[] response = await ble.ReadCharacteristicAsync("ff01", timeout: TimeSpan.FromMilliseconds(250));
+        Assert.Equal(512, response.Length);
+        Assert.Equal(0xAB, response[511]);
+        Assert.Equal(1, driver.Reads);
+        var error = await Assert.ThrowsAsync<ALLBlueException>(() => ble.ReadCharacteristicAsync("ff01", "ffff").AsTask());
+        Assert.Equal(ErrorCode.NotFound, error.Code);
+        await using var changes = ble.WatchMtuAsync(limit.Token).GetAsyncEnumerator();
+        Assert.True(await changes.MoveNextAsync());
+        Assert.Equal(20u, changes.Current.EffectivePayload);
+        driver.Payload = 100;
+        Assert.True(await changes.MoveNextAsync());
+        Assert.Equal(100u, changes.Current.EffectivePayload);
+        Assert.Null(changes.Current.AttMtu);
+        ch.Close();
+        Assert.Equal(0, driver.Closes);
+        await changes.DisposeAsync();
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => ble.GetMtuAsync().AsTask());
+    }
+
+    [Fact]
+    public async Task VendorGattMayHaveSnapshotWithoutObservableChanges()
+    {
+        await using var ch = await ALLBlue.OpenAsync(new CustomEndpoint(new VendorGatt()));
+        Assert.Equal(20u, (await ch.Ble!.GetMtuAsync()).EffectivePayload);
+        await using var it = ch.Ble.WatchMtuAsync().GetAsyncEnumerator();
+        var error = await Assert.ThrowsAsync<ALLBlueException>(() => it.MoveNextAsync().AsTask());
+        Assert.Equal(ErrorCode.Unsupported, error.Code);
+    }
+
     [Theory]
     [InlineData(DriverOwnership.Borrowed)]
     [InlineData(DriverOwnership.Transferred)]
@@ -49,6 +106,7 @@ public class CustomEndpointTests
         var driver = new Driver();
         var endpoint = new CustomEndpoint(driver, ownership);
         await using var ch = await ALLBlue.OpenAsync(endpoint);
+        Assert.Null(ch.Ble);
         var first = driver.Sink!;
         int submitted = 0;
         var report = ch.WriteReport(new byte[] { 1, 2, 3, 4 }, () => submitted++);

@@ -20,7 +20,7 @@ internal sealed class Peer
         var type = typeof(ALLBlueChannel).Assembly.GetType("AllBlue.Interop.SafeChannelHandle", true)!;
         var safe = Activator.CreateInstance(type, BindingFlags.NonPublic | BindingFlags.Instance,
             null, [raw, default(GCHandle)], null)!;
-        return Construct<ALLBlueChannel>(safe);
+        return Construct<ALLBlueChannel>(safe, false);
     }
 
     internal ALLBlueHidDevice Hid(int features)

@@ -29,6 +29,7 @@ internal unsafe struct ExternalDriverTable
     internal delegate* unmanaged[Cdecl]<nint, byte*, nuint, CustomWriteInfo*, nuint*, byte*, int> Write;
     internal delegate* unmanaged[Cdecl]<nint, int> Close;
     internal delegate* unmanaged[Cdecl]<nint, void> Destroy;
+    internal ExternalGattTable* Gatt;
 }
 
 internal static unsafe partial class Native
@@ -42,7 +43,7 @@ internal static unsafe partial class Native
     internal static partial void CustomReady(nint sink);
 }
 
-internal sealed unsafe class ExternalDriver(ICustomDriver driver)
+internal sealed unsafe partial class ExternalDriver(ICustomDriver driver)
 {
     private nint context;
     private CustomSink? sink;
@@ -56,6 +57,12 @@ internal sealed unsafe class ExternalDriver(ICustomDriver driver)
             ObservesSubmission = (byte)(ep.Driver.ObservesSubmission ? 1 : 0),
             Attach = &Attach, Detach = &Detach, MaxPacket = &MaxPacket, Ready = &Ready,
             Write = &Write, Close = &Close, Destroy = &Destroy };
+        ExternalGattTable gatt = default;
+        if (ep.Driver is ICustomGattDriver provider)
+        {
+            gatt = GattTable(provider);
+            table.Gatt = &gatt;
+        }
         bridge.context = table.Context = GCHandle.ToIntPtr(GCHandle.Alloc(bridge));
         try
         {

@@ -8,6 +8,8 @@ const Driver = struct {
     detaches: usize = 0,
     fail_attach: bool = false,
     fail_write: bool = false,
+    reads: usize = 0,
+    payload: std.atomic.Value(u32) = .init(20),
     entered: ?*std.Thread.ResetEvent = null,
 
     fn from(ctx: *anyopaque) *Driver {
@@ -66,6 +68,7 @@ test "public custom endpoint keeps an externally owned stream and ignores stale 
         ep.ownership = ownership;
         var ch = try sdk.open(.{ .custom = ep });
         defer ch.close();
+        try t.expect(ch.asBle() == null);
         const first = driver.sink.?.retain();
         defer first.release();
         const report = try ch.writeReport(&.{ 1, 2, 3, 4 }, .{});
@@ -144,4 +147,52 @@ test "custom callback observes channel cancellation and following write succeeds
     try t.expectEqual(sdk.WriteOutcome.cancelled, (try work.result).outcome);
     d.entered = null;
     try t.expectEqual(sdk.WriteOutcome.success, (try ch.writeReport("x", .{})).outcome);
+}
+
+const Gatt = struct {
+    fn profile(_: *anyopaque) sdk.Error!sdk.BleProfileInfo {
+        return .{ .service_uuid = try .init("ff00"), .write_uuid = try .init("ff02"), .notify_uuid = null, .flow_uuid = try sdk.BleProfileUuid.init("ff03"), .write_with_response = false, .write_mode = .ivt_ff03 };
+    }
+    fn read(ctx: *anyopaque, characteristic: [:0]const u8, service: ?[:0]const u8, timeout: u32, bytes: []u8) sdk.Error!usize {
+        if (service) |id| if (!std.mem.startsWith(u8, id, "0000ff00-")) return error.NotFound;
+        if (!std.mem.startsWith(u8, characteristic, "0000ff01-")) return error.NotFound;
+        if (timeout != 250) return error.Timeout;
+        Driver.from(ctx).reads += 1;
+        @memset(bytes, 0xAB);
+        return bytes.len;
+    }
+    fn mtu(ctx: *anyopaque, peer: ?u32) sdk.Error!sdk.BleMtu {
+        const payload = Driver.from(ctx).payload.load(.acquire);
+        return .{ .att_mtu = null, .max_write_payload = payload, .peer_limit = peer, .effective_payload = payload };
+    }
+};
+
+test "only custom GATT drivers advertise typed reads and MTU observations" {
+    var driver = Driver{};
+    var ep = driver.endpoint();
+    ep.driver.gatt = .{ .profile_info = Gatt.profile, .read_value = Gatt.read, .mtu = Gatt.mtu, .observes_mtu = true };
+    var ch = try sdk.open(.{ .custom = ep });
+    defer ch.close();
+    const ble = ch.asBle().?;
+    const profile = try ble.profileInfo();
+    try t.expect(std.mem.startsWith(u8, profile.write_uuid.slice(), "0000ff02-"));
+    try t.expectEqual(sdk.WriteMode.ivt_ff03, profile.write_mode);
+    const value = try ble.readCharacteristic(t.allocator, "ff01", .{ .timeout_ms = 250 });
+    defer t.allocator.free(value);
+    try t.expect(value.len == 512 and value[511] == 0xAB and driver.reads == 1);
+    try t.expectError(error.NotFound, ble.readCharacteristic(t.allocator, "ff01", .{ .service_uuid = "ffff" }));
+    var watch = try ble.watchMtu();
+    defer watch.deinit();
+    try t.expectEqual(@as(?u32, 20), (try watch.next(2000)).effective_payload);
+    driver.payload.store(100, .release);
+    try t.expectEqual(@as(?u32, 100), (try watch.next(2000)).max_write_payload);
+    ch.close();
+    try t.expectError(error.Disconnected, ble.mtu());
+    watch.deinit();
+    try t.expectEqual(@as(usize, 0), driver.closes);
+    ep.driver.gatt.?.observes_mtu = false;
+    var snapshot = try sdk.open(.{ .custom = ep });
+    defer snapshot.close();
+    try t.expectEqual(@as(?u32, 100), (try snapshot.asBle().?.mtu()).effective_payload);
+    try t.expectError(error.Unsupported, snapshot.asBle().?.watchMtu());
 }

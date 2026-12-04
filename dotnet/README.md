@@ -257,6 +257,11 @@ Borrowed ownership detaches and leaves the external connection open. Pass
 before `Attach`, and partial attachment runs the same cleanup. The driver
 should stop its callbacks in `Detach`. Saved sinks ignore late events.
 
+Implement `ICustomGattDriver` when the external session can read GATT values,
+supply its selected profile, and report MTU limits. The ordinary open result
+then exposes `channel.Ble`. Set `ObservesMtu` only if the driver can observe
+changes. [Vendor driver example](tests/ALLBlue.Tests/CustomEndpointTests.cs)
+
 A PSDK adapter can wait for its per-write last-packet `sendDone` before
 returning that packet's result. Signal `CustomWriteContext.Submitted()` at
 observed submission. Confirmation describes the level the transport can

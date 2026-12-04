@@ -316,6 +316,11 @@ Datagram drivers set `.framing = .datagram` and push one complete packet per
 call. Stream drivers push ordered chunks. Late pushes on a retained, detached
 sink are ignored. [Driver example and ownership tests](tests/custom.zig)
 
+An externally managed GATT driver sets its optional `.gatt` callback table.
+Its channel exposes the same `asBle()` operations, including single-value
+reads and the resolved profile. The driver opts into MTU observation with
+`.observes_mtu`. An ordinary byte driver leaves `.gatt` null.
+
 A PSDK adapter may wait for its per-write last-packet `sendDone` before
 returning the packet result. Call `writeContext.submitted()` when submission
 is observable. A device application acknowledgement requires its own response.
