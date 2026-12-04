@@ -31,6 +31,9 @@ export interface Binding {
   bleStop(token: Handle): void;
   openToken(retry: import("@allbluex/core").OpenRetry | null): Handle | undefined;
   cancelOpen(token: Handle): void;
+  startQueuedDiscovery(transport: number, token: Handle): Promise<Handle>;
+  nextQueuedDiscovery(watcher: Handle): RawDevice | null | undefined;
+  closeQueuedDiscovery(watcher: Handle): void;
   discoveryCurrent(transport: number): boolean;
   discoveryObserve(transport: number, notify: (value: boolean | Error) => void): Handle;
   discoveryStop(token: Handle): void;

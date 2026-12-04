@@ -24,6 +24,7 @@ final class NativeALLBlueRuntime
     implements
         ALLBlueRuntime,
         ALLBlueAccessRuntime,
+        InteractiveDiscoveryRuntime,
         DiscoveryStateRuntime,
         OpenOptionsRuntime {
   const NativeALLBlueRuntime();
@@ -134,10 +135,25 @@ final class NativeALLBlueRuntime
     Transport transport = Transport.all,
     DeviceFilter? filter,
     int queueCapacity = 256,
+  }) =>
+      discoverWithAccess(
+        transport: transport,
+        interactive: false,
+        filter: filter,
+        queueCapacity: queueCapacity,
+      );
+
+  @override
+  Stream<ALLBlueDevice> discoverWithAccess({
+    required Transport transport,
+    required bool interactive,
+    DeviceFilter? filter,
+    int queueCapacity = 256,
   }) {
     AllblueNativeLibrary.instance;
     return openDiscoveryStream(
       transport: transport,
+      interactive: interactive,
       filter: filter,
       queueCapacity: queueCapacity,
     );

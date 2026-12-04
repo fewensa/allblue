@@ -76,6 +76,7 @@ static bool optional_symbol(const char *name) {
         strcmp(name, "allblue_channel_net_info") == 0 ||
         strcmp(name, "allblue_channel_terminal_error") == 0 ||
         strcmp(name, "allblue_discover_classic") == 0 ||
+        strcmp(name, "allblue_discover_watcher_open_with_access") == 0 ||
         strncmp(name, "allblue_ble_", sizeof("allblue_ble_")-1) == 0 ||
         strncmp(name, "allblue_device_ble_", sizeof("allblue_device_ble_")-1) == 0 ||
         strcmp(name, "allblue_net_service_instance_name") == 0 ||
@@ -167,6 +168,8 @@ NAPI_MODULE_INIT() {
         METHOD("netInfo", channel_net_info), METHOD("netInterfaces", net_interfaces),
         METHOD("acceptUdp", accept_udp),
         METHOD("accessoryStart", accessory_start), METHOD("accessoryNext", accessory_next), METHOD("accessoryClose", accessory_close),
+        METHOD("startQueuedDiscovery", start_queued_discovery), METHOD("nextQueuedDiscovery", next_queued_discovery),
+        METHOD("closeQueuedDiscovery", close_queued_discovery),
         METHOD("openToken", open_token), METHOD("cancelOpen", cancel_open),
         METHOD("discoveryCurrent", discovery_current), METHOD("discoveryObserve", discovery_observe),
         METHOD("discoveryStop", discovery_stop),
