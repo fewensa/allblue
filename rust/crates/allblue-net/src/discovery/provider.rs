@@ -144,7 +144,10 @@ impl NetDiscoveryProvider {
         }
         #[cfg(target_os = "android")]
         let locks = crate::hotspot::android::locks(
-            !cfg.mdns_service_types.is_empty()
+            (!cfg.mdns_service_types.is_empty()
+                && cfg
+                    .mdns_destination
+                    .is_none_or(|addr| addr.ip().is_multicast()))
                 || cfg
                     .udp_probes
                     .iter()

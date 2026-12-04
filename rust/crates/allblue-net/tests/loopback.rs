@@ -259,3 +259,34 @@ fn late_subscriber_reads_entire_burst_after_fin() -> Result<(), Box<dyn std::err
     assert_eq!(ch.dropped_inbound_bytes(), 0);
     Ok(())
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn closing_one_multicast_listener_preserves_the_other() -> Result<(), Box<dyn std::error::Error>> {
+    let group = Ipv4Addr::new(239, 255, 42, 1);
+    let listener = || -> Result<_, Box<dyn std::error::Error>> {
+        let local = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+        let port = local.local_addr()?.port();
+        drop(local);
+        let mut endpoint = UdpEndpoint::listen(port);
+        endpoint.multicast_group = Some(group.to_string());
+        let channel = UdpChannelDriver::open(endpoint, Default::default())?;
+        Ok((channel, port))
+    };
+    let (first, _) = listener()?;
+    let (second, port) = listener()?;
+    let packets = second.watch_packets();
+    first.close()?;
+    let sender = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+    sender.set_multicast_loop_v4(true)?;
+    sender.set_multicast_ttl_v4(0)?; // Local multicast loop only.
+    sender.send_to(b"alive", (group, port))?;
+    let mut observed = None;
+    wait(|| {
+        observed = packets.try_next().ok().flatten();
+        observed.is_some()
+    });
+    assert_eq!(observed.ok_or("no local multicast packet")?.data, b"alive");
+    second.close()?;
+    Ok(())
+}
