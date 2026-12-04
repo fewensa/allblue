@@ -34,6 +34,13 @@ pub struct allblue_hid_write_report_t {
 }
 
 pub type allblue_hid_device_t = crate::device::Device;
+#[repr(C)]
+pub struct allblue_hid_open_retry_t {
+    pub struct_size: u32,
+    pub max_attempts: u32,
+    pub delay_ms: u32,
+    pub timeout_ms: u32,
+}
 pub type allblue_hid_watcher_t = crate::watch::ReportQueue;
 pub type allblue_hid_watch_report_fn = Option<extern "C" fn(u8, *const u8, usize, *mut c_void)>;
 pub type allblue_hid_filter_fn =
