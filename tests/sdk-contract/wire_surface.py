@@ -71,7 +71,7 @@ def audit_wire(root, wire):
         abi(base+"allblue_hid.h", ("HidBusType", "Status"), "ALLBLUE_HID_")
     abi("python/allblue-hid/src/allblue_hid/_cdefs.py", ("HidBusType", "Status"), "ALLBLUE_HID_")
 
-    for group, header in [("Transport", "discovery"), ("ConnectionState", "watch"), ("BleProfile", "endpoint")]:
+    for group, header in [("Transport", "access"), ("ConnectionState", "watch"), ("BleProfile", "endpoint")]:
         enum("c/include/allblue/detail/"+header+".hpp", group)
     for group, header in [("Status", "error"), ("WriteMode", "flow")]:
         path = "c/include/allblue/detail/"+header+".hpp"
