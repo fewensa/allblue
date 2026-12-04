@@ -293,7 +293,13 @@ extension type _JsUsbDevice._(JSObject _) implements JSObject {
     int endpointNumber,
     int length,
   );
-  external JSPromise<JSAny?> transferOut(int endpointNumber, JSUint8Array data);
+  external JSPromise<_OutResult> transferOut(
+      int endpointNumber, JSUint8Array data);
+}
+
+extension type _OutResult(JSObject _) implements JSObject {
+  external String get status;
+  external int get bytesWritten;
 }
 
 extension type _JsUsbConfiguration._(JSObject _) implements JSObject {
@@ -442,7 +448,7 @@ final class _BrowserUsbHostAdapter implements UsbWebHostAdapter {
 }
 
 final class _BrowserUsbDeviceAdapter
-    implements UsbWebDeviceAdapter, DisconnectReasonSource {
+    implements UsbWebDeviceAdapter, DisconnectReasonSource, FrameWriteDriver {
   _BrowserUsbDeviceAdapter({
     required _JsUsbDevice device,
     required int interfaceNumber,
@@ -519,10 +525,25 @@ final class _BrowserUsbDeviceAdapter
 
   @override
   Future<void> transferOut(Uint8List frame) async {
+    await sendTrackedFrame(frame, () {});
+  }
+
+  @override
+  WriteConfirmation get confirmation => WriteConfirmation.osAccepted;
+  @override
+  Future<int> sendTrackedFrame(
+      Uint8List frame, void Function() submitted) async {
     if (_outEndpoint <= 0) {
       throw const ALLBlueUnsupportedException('USB bulk OUT endpoint missing');
     }
-    await _device.transferOut(_outEndpoint, frame.toJS).toALLBlueFuture;
+    final pending = _device.transferOut(_outEndpoint, frame.toJS);
+    submitted();
+    final result = await pending.toALLBlueFuture;
+    if (result.status != 'ok') {
+      throw FrameWriteFailure(result.bytesWritten,
+          ALLBlueIoException('USB transfer: ${result.status}'));
+    }
+    return result.bytesWritten;
   }
 
   @override

@@ -10,10 +10,12 @@ import '../channel.dart';
 import '../connection_state.dart';
 import '../exception.dart';
 import '../write_mode.dart';
+import '../write_report.dart';
 import 'bindings.dart';
 import 'ffi_channel.dart';
 import 'library_loader.dart';
 import 'worker_start.dart';
+import 'write_report.dart';
 
 /// Deterministic hardware-free loopback channel backed by `allblue_open_custom`.
 ///
@@ -23,7 +25,10 @@ import 'worker_start.dart';
 /// thread while the caller Isolate stays non-blocking for `pushData`,
 /// `pushFlowControl`, `watch()`, and `CustomFlowConfig` callbacks.
 final class CustomLoopbackChannel
-    implements ALLBluePacketChannel, DisconnectReasonChannel {
+    implements
+        ALLBluePacketChannel,
+        DisconnectReasonChannel,
+        WriteReportingChannel {
   CustomLoopbackChannel._({
     required FfiALLBlueChannel inner,
     required Pointer<AllblueCustomSink> sink,
@@ -165,6 +170,7 @@ final class CustomLoopbackChannel
     final inner = FfiALLBlueChannel.fromAddress(
       reply.chAddress,
       customHooks: CustomChannelHooks(
+        report: sendDriverCmd,
         maxPacketSize: () => loopback._closed ? 0 : loopback._mtuCell.value,
         write: (Uint8List data, int modeCode) async {
           final transferable =
@@ -308,6 +314,14 @@ final class CustomLoopbackChannel
 
   @override
   int get maxPacketSize => _inner.maxPacketSize;
+
+  @override
+  Future<WriteReport> writeReport(Uint8List data,
+          {WriteMode mode = WriteMode.defaultMode,
+          void Function()? onSubmitted}) =>
+      _inner.writeReport(data, mode: mode, onSubmitted: onSubmitted);
+  @override
+  Future<void> cancelWrites() => _inner.cancelWrites();
 
   @override
   Future<void> write(Uint8List data,
@@ -481,7 +495,9 @@ void _customDriverIsolateMain(List<Object> init) {
       final cmd = item[1] as List<Object>;
       final op = cmd[0] as String;
 
-      if (op == 'write') {
+      if (op == 'report') {
+        parentPort.send(<Object>['reply', id, executePreparedWrite(cmd)]);
+      } else if (op == 'write') {
         final bytes =
             (cmd[1] as TransferableTypedData).materialize().asUint8List();
         final mode = cmd[2] as int;

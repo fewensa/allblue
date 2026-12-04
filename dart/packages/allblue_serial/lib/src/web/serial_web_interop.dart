@@ -441,7 +441,7 @@ final class _BrowserSerialHostAdapter implements SerialWebHostAdapter {
 }
 
 final class _BrowserSerialPortAdapter
-    implements SerialWebPortAdapter, DisconnectReasonSource {
+    implements SerialWebPortAdapter, DisconnectReasonSource, FrameWriteDriver {
   _BrowserSerialPortAdapter(this._port);
 
   final _JsSerialPort _port;
@@ -510,16 +510,25 @@ final class _BrowserSerialPortAdapter
   }
 
   @override
-  Future<void> writeChunk(Uint8List chunk) async {
+  Future<void> writeChunk(Uint8List frame) async {
+    await sendTrackedFrame(frame, () {});
+  }
+
+  @override
+  WriteConfirmation get confirmation => WriteConfirmation.osAccepted;
+  @override
+  Future<int> sendTrackedFrame(
+      Uint8List frame, void Function() submitted) async {
     final writable = _port.writable;
     if (writable == null) {
-      throw const ALLBlueDisconnectedException(
-        'Web Serial port writable stream is unavailable.',
-      );
+      throw const ALLBlueDisconnectedException('Serial port is not writable');
     }
     final writer = writable.getWriter();
     try {
-      await writer.write(chunk.toJS).toALLBlueFuture;
+      final pending = writer.write(frame.toJS);
+      submitted();
+      await pending.toALLBlueFuture;
+      return frame.length;
     } finally {
       writer.releaseLock();
     }

@@ -68,6 +68,8 @@ final class BleWebDriver implements ALLBlueRuntime {
       wasm: wasm,
       driver: frameDriver,
       ringCapacity: endpoint.ringCapacity,
+      trackedDriver:
+          adapter is FrameWriteDriver ? adapter as FrameWriteDriver : null,
       gatt: adapter is BleWebGattOperations
           ? adapter as BleWebGattOperations
           : null,
