@@ -25,6 +25,21 @@ allblue_status_t allblue_open_ble(const allblue_ble_open_opts_t *o, allblue_chan
     return allblue_open_custom(&driver, 0, ALLBLUE_WRITE_DEFAULT, out);
 }
 
+/* Route the SDK's public open through this hosted BLE provider, preserving
+ * the real native control and the fixture's typed GATT option checks. */
+allblue_status_t allblue_open_with_options(const allblue_endpoint_t *endpoint,
+        const allblue_open_options_t *options, allblue_channel_t **out) {
+    if (!endpoint || endpoint->struct_size != sizeof(*endpoint) || endpoint->kind != 1 ||
+        !endpoint->options || !options || options->struct_size != sizeof(*options) || options->interactive)
+        return ALLBLUE_ERR_INVALID_ARG;
+    if (options->control) {
+        uint32_t remaining;
+        allblue_status_t status = allblue_open_control_remaining(options->control, &remaining);
+        if (status != ALLBLUE_OK) return status;
+    }
+    return allblue_open_ble(endpoint->options, out);
+}
+
 allblue_status_t allblue_ble_read_characteristic(allblue_channel_t *ch, const char *service, const char *id,
                                                 uint8_t *buf, size_t cap, uint32_t ms, size_t *out) {
     (void)ch;

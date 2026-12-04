@@ -3,7 +3,7 @@ use crate::{
     Advertisement, BleBackend, BleChannelDriver, BleConnection, BleEndpoint, BleWriteRequest,
     Characteristic, DiscoveredService, NotificationHandler, ScanSink, Uuid, WritePropertyMode,
 };
-use allblue_core::{Channel, DiscoveryBackend, WriteMode};
+use allblue_core::{Channel, DiscoveryBackend, WriteControl, WriteMode};
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -160,6 +160,30 @@ impl BleConnection for TestConnection {
     fn write(&self, _: Uuid, _: Uuid, _: WritePropertyMode, _: &[u8]) -> Result<usize> {
         panic!("expected a controlled write")
     }
+    fn write_capabilities(&self, property: WritePropertyMode) -> allblue_core::WriteCapabilities {
+        crate::write_interrupt::capabilities(property)
+    }
+    fn write_tracked(
+        &self,
+        _: Uuid,
+        _: Uuid,
+        _: WritePropertyMode,
+        _: &[u8],
+        cutoff: &allblue_core::WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        self.link
+            .write(
+                &crate::write_interrupt::Interrupt::Channel(cutoff.clone()),
+                || {
+                    lock(&self.queued)
+                        .pop_front()
+                        .ok_or_else(|| WinError::from_hresult(HRESULT(0x8000ffff_u32 as i32)))
+                },
+                submitted,
+            )
+            .map(|count| count as usize)
+    }
     fn controlled_write_mtu(&self) -> Option<usize> {
         Some(self.negotiated_mtu())
     }
@@ -173,11 +197,15 @@ impl BleConnection for TestConnection {
     ) -> Result<usize> {
         assert_eq!(bytes.len(), 1);
         self.link
-            .write(control, || {
-                lock(&self.queued)
-                    .pop_front()
-                    .ok_or_else(|| WinError::from_hresult(HRESULT(0x8000ffff_u32 as i32)))
-            })
+            .write(
+                &crate::write_interrupt::Interrupt::Deadline(control.clone()),
+                || {
+                    lock(&self.queued)
+                        .pop_front()
+                        .ok_or_else(|| WinError::from_hresult(HRESULT(0x8000ffff_u32 as i32)))
+                },
+                &|| {},
+            )
             .map(|count| count as usize)
     }
     fn close(&self) -> Result<()> {
@@ -288,5 +316,48 @@ fn queued_and_submitted_cancellation_do_not_retire_link() -> Result<()> {
     assert!(matches!(last.recv_timeout(OBSERVATION_LIMIT),
         Ok(Err(e)) if e.code() == ErrorCode::Disconnected && e.delivery_unknown()));
     assert_eq!(b.cancellations(), 1);
+    Ok(())
+}
+
+#[test]
+fn cancel_writes_interrupts_submitted_winrt_operation_and_preserves_next_write() -> Result<()> {
+    use allblue_core::WriteOutcome;
+    let (a, b) = (WriteProbe::new(), WriteProbe::new());
+    let (channel, _) = channel(&[&a, &b])?;
+    let (submitted, received) = mpsc::channel();
+    let start = || {
+        let admitted = channel.prepare_write();
+        let submitted = submitted.clone();
+        thread::spawn(move || {
+            admitted.execute(
+                b"x",
+                WriteMode::SinglePacket,
+                Some(&|| {
+                    let _ = submitted.send(());
+                }),
+            )
+        })
+    };
+    let first = start();
+    a.await_registration();
+    assert!(received.recv_timeout(LIMIT).is_ok());
+    channel.cancel_writes();
+    let report = first
+        .join()
+        .map_err(|_| Error::new(ErrorCode::Internal, "writer panicked"))?;
+    assert_eq!(report.outcome, WriteOutcome::Cancelled);
+    assert_eq!(report.submitted_unknown_bytes, Some(1));
+    assert_eq!(report.unsubmitted_bytes, 0);
+    assert_eq!(a.cancellations(), 1);
+    let next = start();
+    b.await_registration();
+    a.complete()?;
+    b.complete()?;
+    let report = next
+        .join()
+        .map_err(|_| Error::new(ErrorCode::Internal, "writer panicked"))?;
+    assert_eq!(report.outcome, WriteOutcome::Success);
+    assert_eq!(report.confirmed_bytes, 1);
+    assert_eq!(b.cancellations(), 0);
     Ok(())
 }

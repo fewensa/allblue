@@ -16,7 +16,10 @@ class Channel {
         if (keep->updating.test_and_set()) return detail::failure(ALLBLUE_ERR_BUSY, "Flow update in progress");
         auto status = allblue_channel_set_custom_flow(keep->raw, next ? &next->native : nullptr);
         auto result = detail::checked(status);
-        if (result.ok()) keep->flow.swap(next);
+        if (result.ok()) {
+            keep->flow.swap(next);
+            keep->prepared_flow.reset();
+        }
         keep->updating.clear();
         return result;
     }

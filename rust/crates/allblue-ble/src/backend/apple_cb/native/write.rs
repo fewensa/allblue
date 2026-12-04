@@ -1,5 +1,7 @@
+use crate::write_interrupt::Interrupt;
 use allblue_core::{Error, ErrorCode, Result, WriteControl};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -10,14 +12,19 @@ enum Phase {
 }
 
 pub(super) struct Completion {
-    control: Option<WriteControl>,
+    control: Option<Interrupt>,
+    handed_off: AtomicBool,
     phase: Mutex<Phase>,
     changed: Condvar,
 }
 
 impl Completion {
     pub fn new(control: Option<WriteControl>) -> Self {
+        Self::with_interrupt(control.map(Interrupt::Deadline))
+    }
+    pub fn with_interrupt(control: Option<Interrupt>) -> Self {
         Self {
+            handed_off: AtomicBool::new(false),
             control,
             phase: Mutex::new(Phase::Queued),
             changed: Condvar::new(),
@@ -93,11 +100,41 @@ impl Completion {
         self.changed.notify_all();
     }
 
+    pub fn handed_off(&self) {
+        let _phase = self.lock();
+        self.handed_off.store(true, Ordering::Release);
+        self.changed.notify_all();
+    }
+
     pub fn wait(&self) -> Result<usize> {
+        self.wait_tracked(&|| {})
+    }
+
+    pub fn wait_tracked(&self, submitted: &(dyn Fn() + Sync)) -> Result<usize> {
+        let mut notified = false;
         let mut phase = self.lock();
         loop {
+            if !notified && self.handed_off.load(Ordering::Acquire) {
+                notified = true;
+                drop(phase);
+                submitted();
+                phase = self.lock();
+                continue;
+            }
             if let Phase::Done(result) = &*phase {
                 return result.clone();
+            }
+            // The serial delegate has committed to the immediate CoreBluetooth call.
+            // Observe its handoff before returning a channel-cutoff report.
+            if !notified
+                && matches!(self.control, Some(Interrupt::Channel(_)))
+                && matches!(*phase, Phase::Submitted)
+            {
+                phase = self
+                    .changed
+                    .wait(phase)
+                    .unwrap_or_else(PoisonError::into_inner);
+                continue;
             }
             phase = if let Some(control) = &self.control {
                 if let Err(error) = control.check() {

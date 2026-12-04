@@ -5,8 +5,8 @@ static allblue_custom_flow_t flow_config(subscription *s, jint credits, jint mtu
     return config;
 }
 
-jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
-                 jobject parser, jint credits, jint mtu) {
+static jlong open_impl(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
+                 jobject parser, jint credits, jint mtu, jlong control, jboolean interactive) {
     channel *ch = allocate(env, sizeof(*ch));
     if (!ch) return 0;
     char *s[5] = {0};
@@ -37,14 +37,14 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
                 .notify_uuid=s[3], .flow_uuid=s[4], .service_selection_order=(size_t)n[4], .profile=n[0], .write_with_response=n[1],
                 .write_mode=n[2], .override_chunk_size=(size_t)n[3], .custom_flow=parser ? &flow : NULL,
                 .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
-            status = core.open_ble(&opts, &ch->handle);
+            status = open_endpoint(env, 1, &opts, control, interactive, &ch->handle);
             break;
         }
         case ALLBLUE_TRANSPORT_CLASSIC: {
             allblue_classic_open_opts_t opts = {
                 .struct_size=sizeof(opts), .device_id=s[0], .spp_uuid=s[1], .mfi_protocol=s[2],
                 .rfcomm_channel=(uint8_t)n[2], .overflow_policy=(size_t)n[1], .secure=(uint8_t)n[0], .connect_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
-            status = core.open_classic(&opts, &ch->handle);
+            status = open_endpoint(env, 2, &opts, control, interactive, &ch->handle);
             break;
         }
         case ALLBLUE_TRANSPORT_USB: {
@@ -54,7 +54,7 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
                 .device_id=s[1], .has_configuration_value=n[9] >= 0, .configuration_value=(uint8_t)n[9],
                 .has_alternate_setting=n[10] >= 0, .alternate_setting=(uint8_t)n[10], .detach_kernel_driver=(int8_t)n[11],
                 .zero_length_in_policy=(size_t)n[12], .android_fd=count == 13 ? n[6] : -1, .open_timeout_ms=(uint32_t)n[7], .ring_capacity=(size_t)n[8]};
-            status = core.open_usb(&opts, &ch->handle);
+            status = open_endpoint(env, 3, &opts, control, interactive, &ch->handle);
             break;
         }
         case ALLBLUE_TRANSPORT_SERIAL: {
@@ -62,7 +62,7 @@ jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, ji
                 .struct_size=sizeof(opts), .path=s[0], .baud_rate=(uint32_t)n[0], .data_bits=(uint8_t)n[1],
                 .parity=(uint8_t)n[2], .stop_bits=(uint8_t)n[3], .flow_control=(uint8_t)n[4],
                 .vid=(uint16_t)n[5], .pid=(uint16_t)n[6], .android_fd=n[9], .ring_capacity=(size_t)n[8]};
-            status = core.open_serial(&opts, &ch->handle);
+            status = open_endpoint(env, 4, &opts, control, interactive, &ch->handle);
             break;
         }
         default:
@@ -74,6 +74,16 @@ done:
     for (size_t i = 0; i < 5; i++) free(s[i]);
     if (!ch->handle) { release(env, ch->parser); free(ch); return 0; }
     return TOKEN(ch);
+}
+
+jlong CORE(open)(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
+                 jobject parser, jint credits, jint mtu) {
+    return open_impl(env, type, transport, text, options, parser, credits, mtu, 0, JNI_FALSE);
+}
+
+jlong CORE(openControlled)(JNIEnv *env, jclass type, jint transport, jobjectArray text, jintArray options,
+                 jobject parser, jint credits, jint mtu, jlong control, jboolean interactive) {
+    return open_impl(env, type, transport, text, options, parser, credits, mtu, control, interactive);
 }
 
 jint CORE(transfer)(JNIEnv *env, jclass type, jlong token, jint op, jbyteArray array, jobject direct,

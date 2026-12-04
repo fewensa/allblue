@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/fewensa/allblue/go/classic"
 	"github.com/fewensa/allblue/go/internal/ffi"
 	"github.com/fewensa/allblue/go/internal/model"
 )
@@ -77,6 +78,9 @@ func OpenWithOptions(ctx context.Context, ep Endpoint, opt OpenOptions) (*Channe
 	defer control.Free()
 	if ctxErr := model.ContextError(ctx.Err()); ctxErr != nil {
 		return nil, ctxErr
+	}
+	if endpoint, ok := ep.(classic.Endpoint); ok {
+		ep = model.ClassicOptions(endpoint)
 	}
 	raw, err := ffi.Open(ep, ms, control, opt.Interactive)
 	if ctxErr := model.ContextError(ctx.Err()); ctxErr != nil {

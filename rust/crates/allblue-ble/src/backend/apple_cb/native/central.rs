@@ -316,7 +316,32 @@ impl Central {
         if let Some(control) = control {
             control.check()?;
         }
-        let completion = Arc::new(Completion::new(control.cloned()));
+        let op = Arc::new(Completion::new(control.cloned()));
+        self.dispatch_write(index, response, data, op, control.is_some(), None)
+    }
+    pub fn write_tracked(
+        &self,
+        index: usize,
+        response: bool,
+        data: &[u8],
+        cutoff: &allblue_core::WriteCancellation,
+        submitted: &(dyn Fn() + Sync),
+    ) -> Result<usize> {
+        cutoff.check()?;
+        let op = Arc::new(Completion::with_interrupt(Some(
+            crate::write_interrupt::Interrupt::Channel(cutoff.clone()),
+        )));
+        self.dispatch_write(index, response, data, op, false, Some(submitted))
+    }
+    fn dispatch_write(
+        &self,
+        index: usize,
+        response: bool,
+        data: &[u8],
+        completion: Arc<Completion>,
+        exclusive: bool,
+        submitted: Option<&(dyn Fn() + Sync)>,
+    ) -> Result<usize> {
         let request = Write {
             index,
             response,
@@ -325,12 +350,11 @@ impl Central {
         };
         let objects = self.objects.clone();
         let completion_error = completion.clone();
-        let controlled = control.is_some();
         self.queue.exec_async(move || {
             let objects = objects.lock().unwrap_or_else(|e| e.into_inner());
             let result = (|| {
                 let objects = objects.as_ref().ok_or_else(closed)?;
-                if controlled {
+                if exclusive {
                     objects.require_exclusive_delegate()?;
                 }
                 objects.with_peripheral(|peripheral, delegate| {
@@ -342,8 +366,11 @@ impl Central {
                 completion_error.finish(Err(error));
             }
         });
-        let result = completion.wait();
-        if result.is_err() && control.is_some() {
+        let result = match submitted {
+            Some(callback) => completion.wait_tracked(callback),
+            None => completion.wait(),
+        };
+        if result.is_err() && (exclusive || submitted.is_some()) {
             let objects = self.objects.clone();
             self.queue.exec_async(move || {
                 let objects = objects.lock().unwrap_or_else(|e| e.into_inner());

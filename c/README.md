@@ -32,6 +32,22 @@ HID report I/O uses the standalone companion.
 
 ---
 
+## Apple Classic accessories
+
+Register before taking the initial Classic device snapshot. On iOS, call the system picker on a background thread while the app's main run loop is running. After it returns, refresh the snapshot and let the user choose a connection ID and a protocol declared in `UISupportedExternalAccessoryProtocols`.
+
+```cpp
+auto changes = allblue::classic::watch_accessories();
+allblue::classic::show_accessory_picker(); // iOS
+auto connected = allblue::ALLBlue::devices(allblue::Transport::Classic);
+// selected_id and protocol come from the user's choice among connected accessories.
+auto channel = allblue::ALLBlue::open(allblue::ClassicEndpoint::mfi(selected_id, protocol));
+channel.write(payload);
+channel.close();
+```
+
+`changes.next()` yields attachment and removal events. Destruction releases the observer. The no-exception equivalents are `watch_accessories_nothrow`, `show_accessory_picker_nothrow`, and `next_nothrow`. macOS supports ExternalAccessory observation on capable hosts. The system Bluetooth accessory picker requires iOS. An RFCOMM channel number selects a different Classic service on supporting hosts.
+
 ## Exported Targets
 
 | Marine Codename | Hardware Bus | C11 Header | C++17 Header | CMake Targets |
