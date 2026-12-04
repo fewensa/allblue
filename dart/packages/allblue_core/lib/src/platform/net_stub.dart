@@ -17,6 +17,23 @@ Stream<ALLBlueDevice> discoverNet(NetDiscoveryOptions options,
     Stream.error(const ALLBlueUnsupportedException(
         'Native network discovery is unavailable'));
 
+abstract final class ProcessNetworkBinding {
+  static Future<ProcessNetworkBinding> acquire({
+    WifiHotspotConfig? wifi,
+    NetworkBinding? binding,
+    bool interactive = false,
+  }) async {
+    if ((wifi == null) == (binding == null)) {
+      throw const ALLBlueInvalidArgException(
+        'Select exactly one Wi-Fi configuration or network binding',
+      );
+    }
+    return _unsupported();
+  }
+
+  Future<void> close();
+}
+
 abstract final class WifiHotspot {
   static Future<List<WifiAccessPoint>> scan(
           {Duration timeout = const Duration(seconds: 30)}) async =>

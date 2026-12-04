@@ -6,6 +6,7 @@ import { addon, nativeCall, Op, StreamKind } from "./binding.js";
 import { ble, NodeBleChannel } from "./ble.js";
 import { NodeALLBlueChannel } from "./channel.js";
 import { controlledOpen } from "./controlled-open.js";
+import { interactiveDiscovery } from "./discovery-access.js";
 import { discoveryState } from "./discovery-state.js";
 import { type NativeEndpoint } from "./endpoint.js";
 import { networkDiscovery } from "./network-discovery.js";
@@ -54,11 +55,12 @@ export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>,
       return devices.map(toDevice).filter(device => filter?.(device) ?? true);
     });
   },
-  discover({ net, classic, transport = net ? "net" : "all", filter, signal } = {}) {
+  discover({ net, classic, transport = net ? "net" : "all", filter, signal, interactive } = {}) {
     return stream<ALLBlueDevice>(signal, async sink => {
       await load();
       if (sink.done) return () => {};
       if (transport === "net") return networkDiscovery(sink, net, filter);
+      if (interactive && !classic) return interactiveDiscovery(sink, transport, filter);
       const token = addon().observe<RawDevice | null>(classic ? StreamKind.Classic : StreamKind.Discover, null,
         classic ? +(classic.includeCached !== false) : transports[transport], raw => {
         if (raw === null) { sink.finish(); return; }

@@ -6,6 +6,12 @@ const host = "127.0.0.1";
 const query = "q\x00?";
 const reply = "r\x00!";
 
+test "desktop host reports unsupported process routing" {
+    if (@import("builtin").target.abi == .android) return error.SkipZigTest;
+    try t.expectError(error.Unsupported, sdk.ProcessNetworkBinding.acquire(.{ .network_handle = 42 }));
+    try t.expectError(error.Unsupported, sdk.ProcessNetworkBinding.acquireWifi(.{ .ssid = .{ .exact = "Station" } }, true));
+}
+
 fn readable(fd: posix.socket_t) !void {
     var fds = [_]posix.pollfd{.{ .fd = fd, .events = posix.POLL.IN, .revents = 0 }};
     if (try posix.poll(&fds, 4000) == 0) return error.Timeout;

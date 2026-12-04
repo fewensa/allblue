@@ -55,3 +55,20 @@ test("Node serial discovery has current-first state and stays active until the l
   const reader = ALLBlue.watchDiscoveryState("serial", { signal: aborted }).getReader();
   assert.equal((await reader.read()).done, true);
 });
+
+test("Node interactive discovery starts the native lease and closes it on cancellation",
+  { skip: process.platform !== "linux" }, async t => {
+    const state = ALLBlue.watchDiscoveryState("serial").getReader();
+    t.after(() => state.cancel());
+    assert.equal((await state.read()).value, false);
+
+    const reader = ALLBlue.discover({ transport: "serial", interactive: true }).getReader();
+    t.after(() => reader.cancel());
+    assert.equal((await state.read()).value, true);
+    await reader.cancel();
+    assert.equal((await state.read()).value, false);
+
+    const cancelled = ALLBlue.discover({ transport: "serial", interactive: true }).getReader();
+    await cancelled.cancel();
+    assert.equal(await ALLBlue.isDiscovering("serial"), false);
+  });

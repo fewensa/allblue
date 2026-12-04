@@ -42,36 +42,8 @@ Future<ALLBlueChannel> withNativeOpenControl(
   if (retry == null && token == null) {
     return open(NativeOpenRequest(0, interactive));
   }
-  final lib = AllblueNativeLibrary.instance;
-  final dll = lib.library;
-  if (!dll.providesSymbol('allblue_open_control_new')) {
-    throw const ALLBlueUnsupportedException(
-      'Native library lacks open control',
-    );
-  }
-  final create = dll.lookupFunction<
-      Int32 Function(Pointer<_Retry>, Pointer<Pointer<_Control>>),
-      int Function(Pointer<_Retry>,
-          Pointer<Pointer<_Control>>)>('allblue_open_control_new');
-  final cancel = dll.lookupFunction<Void Function(Pointer<_Control>),
-      void Function(Pointer<_Control>)>('allblue_open_control_cancel');
-  final free = dll.lookupFunction<Void Function(Pointer<_Control>),
-      void Function(Pointer<_Control>)>('allblue_open_control_free');
-  final control = using((arena) {
-    final out = arena<Pointer<_Control>>();
-    Pointer<_Retry> options = nullptr;
-    if (retry != null) {
-      options = arena<_Retry>();
-      options.ref
-        ..structSize = sizeOf<_Retry>()
-        ..maxAttempts = retry.maxAttempts
-        ..delayMs = (retry.delay.inMicroseconds + 999) ~/ 1000
-        ..timeoutMs = (retry.timeout.inMicroseconds + 999) ~/ 1000;
-    }
-    lib.checkStatus(create(options, out));
-    return out.value;
-  });
-  void stop() => cancel(control);
+  final control = NativeOpenControl.create(retry);
+  final stop = control.cancel;
   token?.addListener(stop);
   try {
     final channel = await open(NativeOpenRequest(control.address, interactive));
@@ -82,7 +54,52 @@ Future<ALLBlueChannel> withNativeOpenControl(
     return channel;
   } finally {
     token?.removeListener(stop);
-    free(control);
+    control.dispose();
+  }
+}
+
+final class NativeOpenControl {
+  NativeOpenControl._(this._handle, this._cancel, this._free);
+
+  final Pointer<_Control> _handle;
+  final void Function(Pointer<_Control>) _cancel;
+  final void Function(Pointer<_Control>) _free;
+
+  int get address => _handle.address;
+  void cancel() => _cancel(_handle);
+  void dispose() => _free(_handle);
+
+  factory NativeOpenControl.create([OpenRetry? retry]) {
+    final lib = AllblueNativeLibrary.instance;
+    final dll = lib.library;
+    if (!dll.providesSymbol('allblue_open_control_new')) {
+      throw const ALLBlueUnsupportedException(
+        'Native library lacks open control',
+      );
+    }
+    final create = dll.lookupFunction<
+        Int32 Function(Pointer<_Retry>, Pointer<Pointer<_Control>>),
+        int Function(Pointer<_Retry>,
+            Pointer<Pointer<_Control>>)>('allblue_open_control_new');
+    final cancel = dll.lookupFunction<Void Function(Pointer<_Control>),
+        void Function(Pointer<_Control>)>('allblue_open_control_cancel');
+    final free = dll.lookupFunction<Void Function(Pointer<_Control>),
+        void Function(Pointer<_Control>)>('allblue_open_control_free');
+    final handle = using((arena) {
+      final out = arena<Pointer<_Control>>();
+      Pointer<_Retry> options = nullptr;
+      if (retry != null) {
+        options = arena<_Retry>();
+        options.ref
+          ..structSize = sizeOf<_Retry>()
+          ..maxAttempts = retry.maxAttempts
+          ..delayMs = (retry.delay.inMicroseconds + 999) ~/ 1000
+          ..timeoutMs = (retry.timeout.inMicroseconds + 999) ~/ 1000;
+      }
+      lib.checkStatus(create(options, out));
+      return out.value;
+    });
+    return NativeOpenControl._(handle, cancel, free);
   }
 }
 

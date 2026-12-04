@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
@@ -12,6 +13,7 @@ import '../transport.dart';
 import 'bindings.dart';
 import 'device_marshal.dart';
 import 'library_loader.dart';
+import 'open_control.dart';
 
 const _watcherScratchCap = 4096;
 
@@ -110,7 +112,8 @@ final class ChannelDataWatcher {
             'allblue_channel_terminal_error')(channel);
         if (cause != 0) {
           _controller.addError(
-              ALLBlueException.fromStatus(cause, lib.lastErrorMessage()));
+            ALLBlueException.fromStatus(cause, lib.lastErrorMessage()),
+          );
         }
         unawaited(close());
         return;
@@ -251,6 +254,7 @@ final class ChannelStateWatcher {
 /// `NativeCallable.listener` doorbell with Dart-side [filter] evaluation.
 Stream<ALLBlueDevice> openDiscoveryStream({
   required Transport transport,
+  bool interactive = false,
   DeviceFilter? filter,
   int queueCapacity = 256,
 }) {
@@ -259,6 +263,8 @@ Stream<ALLBlueDevice> openDiscoveryStream({
   Pointer<Pointer<AllblueDeviceNative>> outDevice = nullptr;
   var closed = false;
   var drainScheduled = false;
+  NativeOpenControl? startupControl;
+  Future<void>? startup;
 
   late final StreamController<ALLBlueDevice> controller;
 
@@ -267,6 +273,9 @@ Stream<ALLBlueDevice> openDiscoveryStream({
       return;
     }
     closed = true;
+    startupControl?.cancel();
+    final pending = startup;
+    if (pending != null) await pending;
     final w = watcher;
     watcher = nullptr;
     if (w != nullptr) {
@@ -331,37 +340,65 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     });
   }
 
-  controller = StreamController<ALLBlueDevice>(
-    onListen: () {
-      if (closed) {
-        return;
-      }
-      final lib = AllblueNativeLibrary.instance;
-      final bell = NativeCallable<AllblueDoorbellNative>.listener(onDoorbell);
-      final outWatcher = calloc<Pointer<AllblueDiscoverWatcher>>();
-      try {
-        final status = lib.bindings.discoverWatcherOpen(
-          transport.code,
-          queueCapacity,
-          bell.nativeFunction,
-          nullptr,
-          outWatcher,
-        );
-        if (status != 0) {
-          bell.close();
-          closed = true;
-          controller.addError(
-            ALLBlueException.fromStatus(status, lib.lastErrorMessage()),
-          );
-          unawaited(controller.close());
-          return;
-        }
-        doorbell = bell;
-        watcher = outWatcher.value;
+  void failed(Object error, StackTrace stack) {
+    if (closed) return;
+    controller.addError(error, stack);
+    unawaited(cleanup());
+  }
+
+  Future<void> startInteractive(int bell) async {
+    NativeOpenControl? control;
+    try {
+      control = NativeOpenControl.create();
+      startupControl = control;
+      final address = await _openInteractiveDiscovery(
+        transport.code,
+        queueCapacity,
+        control.address,
+        bell,
+      );
+      watcher = Pointer.fromAddress(address);
+      if (!closed) {
         outDevice = calloc<Pointer<AllblueDeviceNative>>();
         drain();
-      } finally {
-        calloc.free(outWatcher);
+      }
+    } catch (error, stack) {
+      failed(error, stack);
+    } finally {
+      startupControl = null;
+      control?.dispose();
+    }
+  }
+
+  controller = StreamController<ALLBlueDevice>(
+    onListen: () {
+      if (closed) return;
+      final lib = AllblueNativeLibrary.instance;
+      final bell = NativeCallable<AllblueDoorbellNative>.listener(onDoorbell);
+      doorbell = bell;
+      if (interactive) {
+        startup = startInteractive(bell.nativeFunction.address);
+        return;
+      }
+
+      try {
+        watcher = using((arena) {
+          final out = arena<Pointer<AllblueDiscoverWatcher>>();
+          lib.checkStatus(
+            lib.bindings.discoverWatcherOpen(
+              transport.code,
+              queueCapacity,
+              bell.nativeFunction,
+              nullptr,
+              out,
+            ),
+          );
+          return out.value;
+        });
+        outDevice = calloc<Pointer<AllblueDeviceNative>>();
+        drain();
+      } catch (error, stack) {
+        failed(error, stack);
       }
     },
     onCancel: cleanup,
@@ -369,3 +406,54 @@ Stream<ALLBlueDevice> openDiscoveryStream({
 
   return controller.stream;
 }
+
+Future<int> _openInteractiveDiscovery(
+  int transport,
+  int capacity,
+  int control,
+  int doorbell,
+) =>
+    Isolate.run(() {
+      final lib = AllblueNativeLibrary.instance;
+      final dll = lib.library;
+      const symbol = 'allblue_discover_watcher_open_with_access';
+      if (!dll.providesSymbol(symbol)) {
+        throw const ALLBlueUnsupportedException(
+          'Native interactive discovery is unavailable',
+        );
+      }
+      final open = dll.lookupFunction<
+          Int32 Function(
+            Int32,
+            Size,
+            Uint8,
+            Pointer<Void>,
+            Pointer<NativeFunction<AllblueDoorbellNative>>,
+            Pointer<Void>,
+            Pointer<Pointer<AllblueDiscoverWatcher>>,
+          ),
+          int Function(
+            int,
+            int,
+            int,
+            Pointer<Void>,
+            Pointer<NativeFunction<AllblueDoorbellNative>>,
+            Pointer<Void>,
+            Pointer<Pointer<AllblueDiscoverWatcher>>,
+          )>(symbol);
+      return using((arena) {
+        final out = arena<Pointer<AllblueDiscoverWatcher>>();
+        lib.checkStatus(
+          open(
+            transport,
+            capacity,
+            1,
+            Pointer.fromAddress(control),
+            Pointer.fromAddress(doorbell),
+            nullptr,
+            out,
+          ),
+        );
+        return out.value.address;
+      });
+    });

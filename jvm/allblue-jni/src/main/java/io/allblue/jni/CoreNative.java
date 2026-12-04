@@ -35,6 +35,7 @@ public final class CoreNative {
     public static native int nextDiscoveryState(long watcher);
     public static native void closeDiscoveryState(long watcher);
     public static native long openDiscovery(int transport);
+    public static native long openInteractiveDiscovery(int transport, long control);
     public static native DeviceRecord nextDevice(long watcher);
     public static native void closeDiscovery(long watcher);
     public static native long discover(int transport, Events events);

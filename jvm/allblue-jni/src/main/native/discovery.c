@@ -147,6 +147,17 @@ jlong CORE(openDiscovery)(JNIEnv *env, jclass type, jint transport) {
     return TOKEN(watcher);
 }
 
+jlong CORE(openInteractiveDiscovery)(JNIEnv *env, jclass type, jint transport, jlong control) {
+    if (!core.discover_watcher_open_with_access) {
+        throw_status(env, ALLBLUE_ERR_UNSUPPORTED, "Native interactive discovery is unavailable");
+        return 0;
+    }
+    allblue_discover_watcher_t *watcher = NULL;
+    if (!check(env, core.discover_watcher_open_with_access(transport, 256, 1,
+            HANDLE(allblue_open_control_t, control), NULL, NULL, &watcher), 0)) return 0;
+    return TOKEN(watcher);
+}
+
 jobject CORE(nextDevice)(JNIEnv *env, jclass type, jlong token) {
     allblue_device_t *device = NULL;
     if (!check(env, core.discover_watcher_try_next(HANDLE(allblue_discover_watcher_t, token), &device), 0)
