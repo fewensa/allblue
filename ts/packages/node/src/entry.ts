@@ -1,4 +1,5 @@
 import { throwIfAborted, type OpenOptions, type ClassicAccessories, type BleEndpoint, type NetInterface, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
+import { nativeAccess } from "./access.js";
 import { classicAccessories } from "./accessory.js";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
 import { ble, NodeBleChannel } from "./ble.js";
@@ -29,13 +30,14 @@ function open(endpoint: NativeEndpoint, options?: OpenOptions) {
     endpoint.transport === "ble" ? new NodeBleChannel(handle) : new NodeALLBlueChannel(handle));
 }
 export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>, "open"> &
-  ReturnType<typeof discoveryState> & {
+  ReturnType<typeof discoveryState> & ReturnType<typeof nativeAccess> & {
     open: typeof open;
     ble: typeof ble;
     classic: ClassicAccessories;
     net: { interfaces(): Promise<NetInterface[]> };
   } = {
   ...discoveryState(load),
+  ...nativeAccess(load),
   classic: classicAccessories(load),
   net: { async interfaces() { await load(); return nativeCall(async () => addon().netInterfaces()); } },
   ble,
