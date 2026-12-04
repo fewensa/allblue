@@ -73,5 +73,6 @@ test("discovery reports missing capabilities and host errors and releases earlie
   assert.equal(udp[0].closes, 1);
   api.createUDPSocket = () => { throw new Error("socket failure"); };
   await assert.rejects(discover(api, net).read(), IoError);
-  assert.equal((await discover({}, {}).read()).done, true);
+  await assert.rejects(discover({}, {}).read(), UnsupportedError);
+  assert.equal((await discover(api, {}).read()).done, true);
 });

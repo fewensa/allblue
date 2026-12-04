@@ -5,6 +5,7 @@ import { address, exactBuffer } from "./net-channel.js";
 import { bindUdp, MiniAppTcpDriver, udpSocket } from "./net-sockets.js";
 import type { NetDevice, NetDeviceOptions, NetDetail } from "./net-types.js";
 import { size } from "./ring.js";
+import { activity, requireDiscovery } from "./discovery-state.js";
 import { readable } from "./streams.js";
 
 function sighting(host: string, port: number, protocol: NetDetail["protocol"], rawProbeResponse: Uint8Array,
@@ -22,6 +23,8 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
   return readable<NetDevice>(sink => {
     if (signal?.aborted) return sink.close();
     const sockets = new Map<number, UdpSocket>();
+    let finish: (() => void) | undefined;
+    const started = () => { finish ??= activity(api).begin("net"); };
     const seen = new Set<string>();
     const cleanup: (() => void)[] = [];
     let stopped = false;
@@ -36,7 +39,7 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
       if (stopped) return;
       stopped = true;
       signal?.removeEventListener("abort", abort);
-      for (const dispose of cleanup.reverse()) dispose();
+      try { for (const dispose of cleanup.reverse()) dispose(); } finally { finish?.(); }
     };
     signal?.addEventListener("abort", abort);
     const publish = (device: NetDevice) => {
@@ -66,9 +69,11 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
       socket.onError(failed);
       socket.onClose(closed);
       bindUdp(socket, port, true);
+      started();
       return socket;
     }
     try {
+      requireDiscovery(api, "net");
       for (const probe of udpProbes) {
         const target = typeof probe.target === "string" ? probe.target :
           "host" in probe.target ? probe.target.host : undefined;
@@ -112,6 +117,7 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
           publish(sighting(candidate.host, candidate.port, "tcp", new Uint8Array(), candidate.bindWifi));
         }
       }
+      started();
       const workers = Array.from({ length: Math.min(4, tcpCandidates.length) }, probeCandidates);
       void Promise.all(workers).then(() => { if (!udpProbes.length) end(); }, end);
     } catch (error) { failed(error); }
