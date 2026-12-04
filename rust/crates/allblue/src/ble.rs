@@ -1,7 +1,7 @@
 pub use allblue_ble::{
     BleChannelDriver as BleDriver, BleEndpoint, BleProfile, BleProfile as BleGattProfile,
-    BleReadOperation, BleReadPolicy, BleWriteRequest, CustomProfile, Uuid, WriteControl,
-    WritePropertyMode as WriteWithResponse,
+    BleReadControl, BleReadMatcher, BleReadOperation, BleReadPolicy, BleWriteRequest,
+    CustomProfile, Uuid, WriteControl, WritePropertyMode as WriteWithResponse,
 };
 
 impl crate::Channel {

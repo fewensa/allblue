@@ -95,16 +95,10 @@ impl Connection {
         let writer = DataWriter::new().map_err(io)?;
         writer.WriteBytes(packet).map_err(io)?;
         let buffer = writer.DetachBuffer().map_err(io)?;
-        if let Some(control) = control {
-            if !self.link.open() {
-                return Err(disconnected());
-            }
-            control.check()?;
-        }
-        let op = chr.WriteValueWithResultAndOptionAsync(&buffer, mode);
+        let submit = || chr.WriteValueWithResultAndOptionAsync(&buffer, mode);
         let result = match control {
-            Some(control) => self.link.wait_write(op, control)?,
-            None => self.link.wait(op, None)?,
+            Some(control) => self.link.write(control, submit)?,
+            None => self.link.wait(submit(), None)?,
         };
         let status = result.Status().map_err(|e| {
             let e = io(e);

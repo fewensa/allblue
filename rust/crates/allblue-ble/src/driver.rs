@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
 
 use crate::{
-    resolve_gatt_profile, Advertisement, BleEndpoint, BleReadOperation, BleReadPolicy,
-    DiscoveredService, ResolvedProfile, ScanSink, Uuid, WriteControl, WritePropertyMode,
+    resolve_gatt_profile, Advertisement, BleEndpoint, BleReadControl, BleReadMatcher,
+    BleReadOperation, BleReadPolicy, DiscoveredService, ResolvedProfile, ScanSink, Uuid,
+    WriteControl, WritePropertyMode,
 };
 use allblue_core::{
     Channel, DiscoveryBackend, Error, ErrorCode, InboundSink, RawDriver, Result, Transport,
@@ -66,6 +67,24 @@ pub trait BleConnection: Send + Sync {
         Err(Error::new(
             ErrorCode::Unsupported,
             "Notification-preserving GATT reads unavailable",
+        ))
+    }
+
+    /// Queue a read with a total deadline, cancellation, and optional reply matcher.
+    ///
+    /// The operation handle reports native admission errors as well as read results.
+    /// On a subscribed characteristic an absent matcher returns `Unsupported`
+    /// without changing notification state. Unsupported by default.
+    fn begin_read_with_control(
+        &self,
+        _service: Uuid,
+        _characteristic: Uuid,
+        _matcher: Option<BleReadMatcher>,
+        _control: &BleReadControl,
+    ) -> Result<BleReadOperation> {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "Controlled GATT reads unavailable",
         ))
     }
 
@@ -276,6 +295,18 @@ impl BleChannelDriver {
         policy: BleReadPolicy,
     ) -> Result<BleReadOperation> {
         self.connection.begin_read(service, characteristic, policy)
+    }
+
+    /// Queue a read with an operation deadline and cancellation.
+    pub fn begin_read_with_control(
+        &self,
+        service: Uuid,
+        characteristic: Uuid,
+        matcher: Option<BleReadMatcher>,
+        control: &BleReadControl,
+    ) -> Result<BleReadOperation> {
+        self.connection
+            .begin_read_with_control(service, characteristic, matcher, control)
     }
 
     pub fn read_rssi(&self) -> Result<i16> {

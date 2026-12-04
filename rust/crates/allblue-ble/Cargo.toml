@@ -39,6 +39,10 @@ windows = { version = "0.58", features = [
     "Devices_Radios", "Foundation", "Foundation_Collections", "Storage_Streams",
 ] }
 
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows = { version = "0.58", features = ["implement"] }
+windows-core = "0.58"
+
 [target.'cfg(target_vendor = "apple")'.dependencies]
 allblue-pal = { version = "0.2.4", path = "../allblue-pal" }
 objc2 = "0.6"

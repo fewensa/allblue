@@ -80,17 +80,19 @@ the OS accepted the bytes, and success with response includes a GATT acknowledge
 After an interrupted write, `Error::bytes_written()` reports the confirmed prefix.
 If `Error::delivery_unknown()` is true, the packet in flight might also have reached
 the peer. Retry that packet only if the device protocol makes a duplicate safe.
-WinRT requests cancellation on the individual async operation. CoreBluetooth
-can skip a queued write before submission, but it exposes no per-write cancellation
-after submission. On CoreBluetooth, another write on the same characteristic waits
-for the original acknowledgement to drain. If it never arrives, reconnecting
-releases that slot. An acknowledgement on one characteristic cannot complete a
-write on another. An independent acknowledgement slot does not guarantee that
-the operating system or ATT bearer can complete another request while an
-earlier one is outstanding. A write without response has no peer acknowledgement,
-so use a peripheral trace when the test needs evidence of peer receipt.
-The Linux BlueZ backend currently uses its existing write path and returns
-`Unsupported` for controlled writes.
+WinRT requests cancellation on the individual async operation. The Windows
+stack can still serialize requests on one ATT bearer. CoreBluetooth can skip a
+queued write before submission, and Apple exposes no individual write
+cancellation after submission. A submitted write that fails or is interrupted can
+have reached the device. CoreBluetooth holds its acknowledgement slot until the
+callback drains or the link closes. A second controlled write on that
+characteristic that expires while queued reports zero confirmed bytes and known
+non-submission. Its old queue entry cannot submit when the first reply arrives.
+After the slot drains, start a fresh operation. Other characteristics have their
+own acknowledgement slots, while the operating system or ATT bearer can still
+delay their writes. Without-response success means OS acceptance. Use a peer
+trace to establish receipt. The Linux BlueZ backend returns `Unsupported` for
+controlled writes.
 
 Use `BleChannelDriver::begin_read` on CoreBluetooth to start a single read and call
 `BleReadOperation::wait(slice)` as often as needed. `Ok(None)` means the slice
@@ -101,15 +103,68 @@ that notifications never do. Other values continue through the notification path
 `BleReadPolicy::PreserveNotifications` returns `Unsupported` on a subscribed
 characteristic before submitting a read. Both policies leave notifications enabled.
 
-Dropping the read handle abandons the wait. The native slot remains until the
-identifiable reply drains or the connection closes. CoreBluetooth reports both
-reads and notifications through the same callback, including payload-less errors.
-An error during a matched read goes through the notification error path because
-its origin is ambiguous. If no identifiable reply follows, the same characteristic
+For a deadline that includes time on the native queue, use
+`BleConnection::begin_read_with_control` or
+`BleChannelDriver::begin_read_with_control` with a fresh `BleReadControl`.
+Pass `None` to read an unsubscribed characteristic, or a `BleReadMatcher`
+when the peripheral protocol identifies the reply by a byte pattern at a known
+offset and, optionally, by exact frame length. Use `matcher.matches(bytes)`
+to check expected reply and notification captures before configuring a
+protocol. The production matcher leaves unmatched bytes on the notification
+path and runs without calling application code on the delegate queue.
+
+A returned handle can still report native admission errors on the first wait,
+including `Unsupported` for a subscribed characteristic with no matcher and
+`Busy` for a characteristic holding a prior callback slot. A short wait can
+return `Ok(None)` and the operation remains available. The operation deadline
+returns `Timeout` and `control.cancel()` returns `Cancelled` to the waiter.
+Clone the control to cancel from another thread. Dropping the controlled read
+handle also abandons the wait. The terminal result remains available on a
+controlled handle, and an observed link loss completes a pending read with its
+disconnect error.
+
+A submitted CoreBluetooth read retains its slot after cancellation or expiry
+until its identifiable reply drains or the link closes. An error for an
+unsubscribed read is attributable to that read. A payload-less error during
+a matched subscribed read goes through the notification error path because the
+origin is ambiguous. If no identifiable reply follows, the same characteristic
 remains busy until the link closes. Opt-in operations require a delegate owned
-by ALLBlue because a shared peripheral can produce callbacks from external operations.
-Keep reads, subscription changes, and writes on the affected characteristics
-inside ALLBlue while using these operations.
+by ALLBlue. Keep reads, subscription changes, and writes on the affected
+characteristics inside ALLBlue while using these operations.
+
+#### Physical compatibility checks
+
+Use a Windows or macOS central, its normal Bluetooth permissions, a peer that
+can hold GATT replies and emit notifications independently, and an ATT trace or
+timestamped peer log. Record the ALLBlue commit, OS build, adapter, firmware,
+and both the application and native timestamps. The repository's
+[hardware bench guide](../../../tests/hil-hardware/README.md) describes the
+fixture controls. Use the actual target peripheral to verify its reply framing.
+
+1. With an active subscription, submit acknowledged write A with a 250 ms budget
+   and withhold the peer response for more than 1 s. Verify timeout by 500 ms
+   including scheduling allowance, unknown delivery, and continued notification
+   delivery. On WinRT, try B on the same connection with a fresh 250 ms budget and
+   correlate its result with its own operation and peer trace. A serialized
+   bearer can delay B. On CoreBluetooth, expect a same-characteristic B to wait
+   for A's callback and possibly expire before submission. After the delayed
+   callback, submit a fresh write and check its actual acknowledgement. Repeat
+   with explicit cancellation, disconnect, and without-response backpressure.
+   An absent readiness stall makes the without-response trial inconclusive.
+2. On macOS, subscribe to a Read+Notify characteristic and send N0. Start a
+   controlled read with a one-second deadline and a verified matcher. Hold R
+   for at least 50 ms, deliver N1 while pending, wait in slices, then reply with
+   R and send N2. Check N0, N1, N2 exactly once and in order, only R returned,
+   and no intervening CCCD writes. Repeat with cancellation or expiry, release
+   the late reply, and verify that a fresh read receives only its own reply.
+   Disconnect during another pending read. Without a verified discriminator,
+   check that a subscribed controlled read returns `Unsupported` with the
+   subscription intact.
+
+Hosted Windows tests exercise the production WinRT wait with a controllable
+`IAsyncOperation`, including `Cancel()`, late completions and reuse of the
+same channel. The callback tests do not establish physical ATT progress or a
+reply format for a deployed device.
 
 With the IVT profile, `watch_packets` reports both the FF03 credit frame and the FF01 application packet with their characteristic UUIDs. Ordinary byte reads and byte watchers receive the FF01 payload.
 

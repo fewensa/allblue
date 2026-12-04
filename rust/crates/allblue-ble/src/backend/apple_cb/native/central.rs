@@ -4,7 +4,7 @@ use super::{
     peripheral,
     write::{Completion, Write},
 };
-use crate::{BleReadOperation, BleReadPolicy};
+use crate::{BleReadControl, BleReadMatcher, BleReadOperation, BleReadPolicy};
 use allblue_core::{Error, ErrorCode, Result, WriteControl};
 use allblue_pal::objc_ext::RetainedObjcPtr as Retained;
 use dispatch2::{DispatchQueue, DispatchRetained};
@@ -31,6 +31,37 @@ unsafe impl Send for Objects {}
 pub struct Central {
     pub(super) queue: DispatchRetained<DispatchQueue>,
     pub(super) objects: Arc<Mutex<Option<Objects>>>,
+}
+
+impl Objects {
+    fn require_exclusive_delegate(&self) -> Result<()> {
+        if self.peripheral_proxy.is_some() {
+            return Err(Error::new(
+                ErrorCode::Unsupported,
+                "CoreBluetooth cannot attribute callbacks on a shared peripheral delegate",
+            ));
+        }
+        Ok(())
+    }
+
+    fn with_peripheral<T>(
+        &self,
+        work: impl FnOnce(&CBPeripheral, &Delegate) -> Result<T>,
+    ) -> Result<T> {
+        let delegate = &self.delegate;
+        let peripheral = delegate
+            .ivars()
+            .peripheral
+            .borrow()
+            .clone()
+            .ok_or_else(closed)?;
+        // SAFETY: this method is called only on the owning delegate queue.
+        if unsafe { peripheral.state() } != CBPeripheralState::Connected {
+            return Err(closed());
+        }
+        delegate.check_operations()?;
+        work(&peripheral, delegate)
+    }
 }
 
 fn option(key: &NSString, value: bool) -> Retained<NSDictionary<NSString, AnyObject>> {
@@ -150,41 +181,11 @@ impl Central {
             Ok(())
         })
     }
-    pub(super) fn require_exclusive_delegate(&self) -> Result<()> {
-        let objects = self.objects.lock().unwrap_or_else(|e| e.into_inner());
-        if objects
-            .as_ref()
-            .ok_or_else(closed)?
-            .peripheral_proxy
-            .is_some()
-        {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                "CoreBluetooth cannot attribute callbacks on a shared peripheral delegate",
-            ));
-        }
-        Ok(())
-    }
-
     fn peripheral<T: Send>(
         &self,
         work: impl FnOnce(&CBPeripheral, &Delegate) -> Result<T> + Send,
     ) -> Result<T> {
-        self.call(|o| {
-            let p = o
-                .delegate
-                .ivars()
-                .peripheral
-                .borrow()
-                .clone()
-                .ok_or_else(closed)?;
-            // SAFETY: Read the retained peripheral state on its manager queue.
-            if unsafe { p.state() } != CBPeripheralState::Connected {
-                return Err(closed());
-            }
-            o.delegate.check_operations()?;
-            work(&p, &o.delegate)
-        })
+        self.call(|objects| objects.with_peripheral(work))
     }
     pub fn services(&self) -> Result<()> {
         self.peripheral(|p, _| {
@@ -214,23 +215,77 @@ impl Central {
     }
     pub fn read(&self, index: usize, policy: Option<BleReadPolicy>) -> Result<BleReadOperation> {
         let (reply, result) = std::sync::mpsc::channel();
-        if policy.is_some() {
-            self.require_exclusive_delegate()?;
-        }
-        self.peripheral(move |p, d| {
-            let handles = d.ivars().handles.borrow();
-            let c = handles.get(index).ok_or_else(closed)?;
-            // SAFETY: discovery retained this characteristic on the peripheral's owner queue.
-            let notifying = unsafe { c.isNotifying() };
-            let action = d
-                .ivars()
-                .reads
-                .borrow_mut()
-                .begin(index, notifying, policy, reply)?;
-            d.apply(index, p, c, action);
-            Ok(())
+        self.call(move |objects| {
+            if policy.is_some() {
+                objects.require_exclusive_delegate()?;
+            }
+            objects.with_peripheral(|p, d| {
+                let c = d
+                    .ivars()
+                    .handles
+                    .borrow()
+                    .get(index)
+                    .cloned()
+                    .ok_or_else(closed)?;
+                // SAFETY: discovery retained this characteristic on the peripheral's owner queue.
+                let notifying = unsafe { c.isNotifying() };
+                let action = d
+                    .ivars()
+                    .reads
+                    .borrow_mut()
+                    .begin(index, notifying, policy, reply)?;
+                d.apply(index, p, &c, action);
+                Ok(())
+            })
         })?;
         Ok(BleReadOperation::from_receiver(result))
+    }
+
+    pub fn read_with_control(
+        &self,
+        index: usize,
+        matcher: Option<BleReadMatcher>,
+        control: &BleReadControl,
+    ) -> Result<BleReadOperation> {
+        control.queue()?;
+        let read = control.clone();
+        let objects = self.objects.clone();
+        self.queue.exec_async(move || {
+            let objects = objects.lock().unwrap_or_else(|e| e.into_inner());
+            let started = (|| {
+                let objects = objects.as_ref().ok_or_else(closed)?;
+                objects.require_exclusive_delegate()?;
+                objects.with_peripheral(|p, d| {
+                    let c = d
+                        .ivars()
+                        .handles
+                        .borrow()
+                        .get(index)
+                        .cloned()
+                        .ok_or_else(closed)?;
+                    // SAFETY: the retained characteristic belongs to this peripheral on its queue.
+                    let (properties, notifying) = unsafe { (c.properties(), c.isNotifying()) };
+                    if !properties.contains(CBCharacteristicProperties::Read) {
+                        return Err(Error::new(
+                            ErrorCode::Unsupported,
+                            "Characteristic is not readable",
+                        ));
+                    }
+                    let action = d.ivars().reads.borrow_mut().begin_controlled(
+                        index,
+                        notifying,
+                        matcher,
+                        read.clone(),
+                    )?;
+                    d.apply(index, p, &c, action);
+                    Ok(())
+                })
+            })();
+            if let Err(error) = started {
+                read.complete(Err(error));
+            }
+        });
+        Ok(BleReadOperation::controlled(control.clone()))
     }
 
     pub fn subscribe(&self, index: usize, arm: impl FnOnce() + Send) -> Result<()> {
@@ -275,26 +330,13 @@ impl Central {
             let objects = objects.lock().unwrap_or_else(|e| e.into_inner());
             let result = (|| {
                 let objects = objects.as_ref().ok_or_else(closed)?;
-                if controlled && objects.peripheral_proxy.is_some() {
-                    return Err(Error::new(
-                        ErrorCode::Unsupported,
-                        "CoreBluetooth cannot attribute callbacks on a shared peripheral delegate",
-                    ));
+                if controlled {
+                    objects.require_exclusive_delegate()?;
                 }
-                let delegate = &objects.delegate;
-                delegate.check_operations()?;
-                let peripheral = delegate
-                    .ivars()
-                    .peripheral
-                    .borrow()
-                    .clone()
-                    .ok_or_else(closed)?;
-                // SAFETY: all peripheral accesses are on the owner queue.
-                if unsafe { peripheral.state() } != CBPeripheralState::Connected {
-                    return Err(closed());
-                }
-                delegate.queue_write(&peripheral, request);
-                Ok(())
+                objects.with_peripheral(|peripheral, delegate| {
+                    delegate.queue_write(peripheral, request);
+                    Ok(())
+                })
             })();
             if let Err(error) = result {
                 completion_error.finish(Err(error));
@@ -355,5 +397,39 @@ impl Central {
 impl Drop for Central {
     fn drop(&mut self) {
         self.close();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn controlled_read_expires_while_apple_delegate_queue_is_held() -> Result<()> {
+        let queue = DispatchQueue::new("io.allblue.ble.test", None);
+        let (entered, waiting) = mpsc::channel();
+        let (unblock, held) = mpsc::channel();
+        let limit = Duration::from_secs(3);
+        queue.exec_async(move || {
+            let _ = entered.send(());
+            let _ = held.recv_timeout(limit);
+        });
+        assert!(waiting.recv_timeout(limit).is_ok());
+
+        let central = Central {
+            queue,
+            objects: Arc::new(Mutex::new(None)),
+        };
+        let started = Instant::now();
+        let control = BleReadControl::new(started + Duration::from_millis(250));
+        let result = central.read_with_control(0, None, &control)?.wait(limit);
+        assert!(matches!(result, Err(e) if e.code() == ErrorCode::Timeout));
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert!(unblock.send(()).is_ok());
+        Ok(())
     }
 }
