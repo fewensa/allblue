@@ -111,6 +111,24 @@ test "custom datagrams stay whole and stream writes report a partial packet" {
     datagram.driver.framing = .datagram;
     var udp = try sdk.open(.{ .custom = datagram });
     defer udp.close();
+    const Receiver = struct {
+        frames: [2][3]u8 = undefined,
+        count: usize = 0,
+        fn receive(self: *@This(), packet: sdk.Packet) void {
+            if (self.count < self.frames.len and packet.data.len == 3)
+                @memcpy(&self.frames[self.count], packet.data);
+            self.count += 1;
+        }
+    };
+    var receiver = Receiver{ .frames = .{ .{ 0, 0, 0 }, .{ 0, 0, 0 } } };
+    var subscription = try udp.watchPackets(&receiver, Receiver.receive);
+    defer subscription.cancel();
+    driver.sink.?.pushData("one");
+    driver.sink.?.pushData("two");
+    subscription.cancel();
+    try t.expectEqual(@as(usize, 2), receiver.count);
+    try t.expectEqualStrings("one", &receiver.frames[0]);
+    try t.expectEqualStrings("two", &receiver.frames[1]);
     const oversized = try udp.writeReport("1234", .{});
     try t.expectEqual(error.PacketTooBig, oversized.failure.?);
     try t.expectEqual(@as(usize, 4), oversized.unsubmitted_bytes);
