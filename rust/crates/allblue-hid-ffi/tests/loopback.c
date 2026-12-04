@@ -167,6 +167,21 @@ static void on_device(const allblue_hid_info_t *info, void *ctx) {
 }
 int main(void) {
     alarm(20);
+    allblue_hid_open_control_t *control = NULL;
+    allblue_hid_open_retry_t retry = {sizeof(retry), 2, 300, 8000};
+    uint32_t remaining = 0;
+    allblue_hid_device_t *device = NULL;
+    assert(allblue_hid_open_control_new(&retry, &control) == ALLBLUE_HID_OK);
+    assert(allblue_hid_open_control_remaining(control, &remaining) == 0 && remaining > 0 && remaining <= 8000);
+    allblue_hid_open_control_cancel(control);
+    assert(allblue_hid_open_with_control("missing", control, &device) == ALLBLUE_HID_ERR_CANCELLED && !device);
+    assert(allblue_hid_open_control_remaining(control, &remaining) == ALLBLUE_HID_ERR_CANCELLED && remaining == 0);
+    allblue_hid_open_control_free(control);
+    retry.struct_size = sizeof(uint32_t);
+    assert(allblue_hid_open_control_new(&retry, &control) == ALLBLUE_HID_ERR_INVALID_ARG && !control);
+    assert(allblue_hid_open_control_new(NULL, &control) == 0);
+    assert(allblue_hid_open_control_remaining(control, &remaining) == 0 && remaining == UINT32_MAX);
+    allblue_hid_open_control_free(control);
     exercise(0);
     exercise(1);
     allblue_hid_info_t *list = NULL;

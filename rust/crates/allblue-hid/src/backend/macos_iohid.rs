@@ -14,7 +14,11 @@ pub fn devices() -> HidResult<Vec<ALLBlueHidInfo>> {
         .collect())
 }
 
-pub(crate) fn open(device: &ALLBlueHidInfo, reports: Arc<Reports>) -> HidResult<ALLBlueHidDevice> {
+pub(crate) fn open(
+    device: &ALLBlueHidInfo,
+    reports: Arc<Reports>,
+    transient: &mut bool,
+) -> HidResult<ALLBlueHidDevice> {
     let sink = reports.clone();
     let session = Session::open(device.path.clone(), move |input| match input {
         Some((report_id, payload)) => sink.publish(HidReport {
@@ -22,6 +26,10 @@ pub(crate) fn open(device: &ALLBlueHidInfo, reports: Arc<Reports>) -> HidResult<
             payload: Arc::from(payload),
         }),
         None => sink.close(HidError::disconnected()),
+    })
+    .inspect_err(|err| {
+        // Session reports kIOReturnExclusiveAccess from IOHIDDeviceOpen as ResourceBusy.
+        *transient = err.kind() == std::io::ErrorKind::ResourceBusy;
     })?;
     Ok(ALLBlueHidDevice::new(reports, Arc::new(Mac(session))))
 }
