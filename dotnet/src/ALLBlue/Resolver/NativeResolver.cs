@@ -19,6 +19,13 @@ internal static class NativeResolver
             name == library ? NativeLibrary.Load(Resolve(name, NativeHashes.Pins)) : 0);
     }
 
+    internal static bool HasSymbol(string library, string symbol)
+    {
+        var handle = NativeLibrary.Load(Resolve(library, NativeHashes.Pins));
+        try { return NativeLibrary.TryGetExport(handle, symbol, out _); }
+        finally { NativeLibrary.Free(handle); }
+    }
+
     internal static string Target()
     {
         var arch = RuntimeInformation.ProcessArchitecture;

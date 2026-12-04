@@ -56,13 +56,15 @@ func discovery(_ transport: Transport, _ filter: (@Sendable (ALLBlueDevice) -> B
 }
 
 func discovery(_ filter: (@Sendable (ALLBlueDevice) -> Bool)?,
+               filterInBackend: Bool = false,
                start: @escaping @Sendable (UnsafeMutableRawPointer, inout OpaquePointer?) throws -> Void)
     -> AsyncThrowingStream<ALLBlueDevice, Error> {
     AsyncThrowingStream { sink in
         let scan = Scan()
         scan.queue.async {
-            let box = CallbackBox<ALLBlueDevice>(complete: { sink.finish() }) { value in
-                if filter?(value) != false { sink.yield(value) }
+            let box = CallbackBox<ALLBlueDevice>(complete: { sink.finish() },
+                    accept: { filter?($0) != false }, fail: { sink.finish(throwing: $0) }) { value in
+                if filterInBackend || filter?(value) != false { sink.yield(value) }
             }
             let retained = Unmanaged.passRetained(box)
             scan.retained = retained
