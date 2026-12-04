@@ -2,14 +2,15 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, replace
+import os
+from dataclasses import dataclass, field, replace
 from enum import IntEnum
-from typing import Any
+from typing import Any, BinaryIO
 
 from ._cdefs import ffi
 from ._loader import native
 from .endpoints import BleEndpoint, ClassicEndpoint, Endpoint, SerialEndpoint, UsbEndpoint
-from .errors import InternalError, InvalidArgError, cancellable, check
+from .errors import InternalError, InvalidArgError, _start_cancellable, check
 from .open_retry import OpenRetry, _OpenControl
 from .types import Transport
 
@@ -64,28 +65,48 @@ class AccessRequest:
 class AccessResult:
     status: AccessStatus
     endpoint: Endpoint | None = None
+    _descriptor: BinaryIO | None = field(default=None, repr=False, compare=False)
+
+    def close(self) -> None:
+        """Release any owned descriptor after opening the prepared endpoint."""
+        if self._descriptor is not None:
+            self._descriptor.close()
 
 
 def _text(string: Any) -> str | None:
     return ffi.string(string).decode("utf-8") if string else None
 
 
-def _resolve(original: Endpoint, options: Any) -> Endpoint:
-    # Preserve the input's settings and caller-owned descriptor; only the resolved
-    # identity and MFi protocol can change. Copy those before freeing the result.
+def _access_descriptor(native: int) -> BinaryIO | None:
+    if native < 0:
+        return None
+    fd = os.dup(native)
+    try:
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _resolve(original: Endpoint, options: Any) -> tuple[Endpoint, BinaryIO | None]:
+    # Keep the caller's endpoint settings and copy the resolved identity before
+    # freeing the native result. Duplicate its descriptor if access exported one.
     if isinstance(original, BleEndpoint):
         raw = ffi.cast("const allblue_ble_open_opts_t *", options)
-        return replace(original, device_id=_text(raw.device_id) or "")
+        return replace(original, device_id=_text(raw.device_id) or ""), None
     if isinstance(original, ClassicEndpoint):
         raw = ffi.cast("const allblue_classic_open_opts_t *", options)
-        return replace(original, device_id=_text(raw.device_id) or "", mfi_protocol=_text(raw.mfi_protocol))
+        return replace(original, device_id=_text(raw.device_id) or "", mfi_protocol=_text(raw.mfi_protocol)), None
     if isinstance(original, UsbEndpoint):
         raw = ffi.cast("const allblue_usb_open_opts_t *", options)
-        return replace(original, device_id=_text(raw.device_id))
-    if isinstance(original, SerialEndpoint):
+        identity = {"device_id": _text(raw.device_id)}
+    elif isinstance(original, SerialEndpoint):
         raw = ffi.cast("const allblue_serial_open_opts_t *", options)
-        return replace(original, path=_text(raw.path) or "")
-    return original
+        identity = {"path": _text(raw.path) or ""}
+    else:
+        return original, None
+    descriptor = _access_descriptor(raw.android_fd)
+    return replace(original, **identity, android_fd=descriptor.fileno() if descriptor else -1), descriptor
 
 
 def _evaluate(request: AccessRequest, interactive: bool, control: _OpenControl) -> AccessResult:
@@ -108,15 +129,17 @@ def _evaluate(request: AccessRequest, interactive: bool, control: _OpenControl) 
     if not out[0]:
         raise InternalError("Missing native access result")
     try:
-        value = lib.allblue_access_result_status(out[0])
-        status = AccessStatus(value) if value in AccessStatus._value2member_map_ else AccessStatus.UNKNOWN
+        try:
+            status = AccessStatus(lib.allblue_access_result_status(out[0]))
+        except ValueError:
+            status = AccessStatus.UNKNOWN
         target = lib.allblue_access_result_endpoint(out[0])
-        endpoint = None
+        endpoint, descriptor = None, None
         if status == AccessStatus.READY and target:
             if request.endpoint is None or target.kind != kind or not target.options:
                 raise InternalError("Invalid native access endpoint")
-            endpoint = _resolve(request.endpoint, target.options)
-        return AccessResult(status, endpoint)
+            endpoint, descriptor = _resolve(request.endpoint, target.options)
+        return AccessResult(status, endpoint, descriptor)
     finally:
         lib.allblue_access_result_free(out[0])
 
@@ -138,7 +161,9 @@ def request_access(request: AccessRequest, *, timeout: float | None = None) -> A
 async def _evaluate_async(request: AccessRequest, interactive: bool, timeout: float | None) -> AccessResult:
     control = _control(timeout)
     try:
-        return await cancellable(asyncio.to_thread(_evaluate, request, interactive, control))
+        return await _start_cancellable(
+            lambda: _evaluate(request, interactive, control), AccessResult.close
+        )
     except asyncio.CancelledError:
         control.cancel()
         raise

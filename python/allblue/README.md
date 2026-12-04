@@ -378,3 +378,20 @@ the returned coroutine to execute it. The optional callback runs on the writing
 thread when the backend observes full submission. The report names the actual
 confirmation level. `submitted_unknown_bytes` is `None` if its count is
 unknown. Synchronous channels expose the same methods without `await`.
+
+### Check and request access
+
+`access_status()` reads readiness without prompting. Call `request_access()` in the user's Authorize action. Its result has an endpoint when ready and resolved. Use `interactive=True` on the explicit `open()` or `discover()` if access requires the actual operation.
+
+```python
+request = allblue.AccessRequest.open(endpoint)
+show_status(allblue.access_status(request).status)
+
+# In the user's Authorize action.
+prepared = await allblue.request_access_async(request, timeout=10)
+if prepared.status == allblue.AccessStatus.READY and prepared.endpoint is not None:
+    async with await allblue.open_async(prepared.endpoint, interactive=False) as channel:
+        await channel.write(payload)
+```
+
+The same request type supports `AccessRequest.discover(transport)` and `AccessRequest.select(template)`. The async discovery starter is `await discover_async(transport, interactive=True)`. Close the watcher or use an `async with` block.

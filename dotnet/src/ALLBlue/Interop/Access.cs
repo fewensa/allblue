@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AllBlue.Endpoints;
+using Microsoft.Win32.SafeHandles;
 
 namespace AllBlue.Interop;
 
@@ -29,7 +30,9 @@ internal static unsafe class AccessInterop
         var result = scope.WithEndpoint(endpoint, (kind, typed) => Call(request, interactive, control, kind, typed),
             out var flow);
         if (flow.IsAllocated) flow.Free();
-        return ct.IsCancellationRequested ? new(AccessStatus.Cancelled) : result;
+        if (!ct.IsCancellationRequested) return result;
+        result.Dispose();
+        return new(AccessStatus.Cancelled);
     }
 
     private static AccessResult Call(AccessRequest request, bool interactive, OpenControl control, int kind, void* options)
@@ -51,26 +54,70 @@ internal static unsafe class AccessInterop
             if (status != AccessStatus.Ready || target == null) return new(status);
             if (request.Endpoint is null || target->Kind != kind || target->Options == null)
                 throw new InvalidDataException("Invalid native access endpoint.");
-            return new(status, Resolve(request.Endpoint, target->Options));
+            return Resolve(status, request.Endpoint, target->Options);
         }
         finally { Native.FreeAccessResult(raw); }
     }
 
-    private static Endpoint Resolve(Endpoint original, void* options) => original switch
+    private static AccessResult Resolve(AccessStatus status, Endpoint original, void* options)
     {
-        BleEndpoint e => e with { DeviceId = Marshal.PtrToStringUTF8(((BleOptions*)options)->DeviceId)! },
-        ClassicEndpoint e => e with {
-            DeviceId = Marshal.PtrToStringUTF8(((ClassicOptions*)options)->DeviceId)!,
-            MfiProtocol = Marshal.PtrToStringUTF8(((ClassicOptions*)options)->Protocol)
-        },
-        UsbEndpoint e => e with { DeviceId = Marshal.PtrToStringUTF8(((UsbOptions*)options)->DeviceId) },
-        SerialEndpoint e => e with { Path = Marshal.PtrToStringUTF8(((SerialOptions*)options)->Path)! },
-        _ => original
-    };
+        SafeFileHandle? descriptor = null;
+        try
+        {
+            Endpoint target;
+            switch (original)
+            {
+                case UsbEndpoint usb:
+                    var usbOptions = (UsbOptions*)options;
+                    descriptor = Duplicate(usbOptions->Fd);
+                    target = usb with { DeviceId = Marshal.PtrToStringUTF8(usbOptions->DeviceId),
+                        AndroidFd = descriptor?.DangerousGetHandle().ToInt32() ?? -1 };
+                    break;
+                case SerialEndpoint serial:
+                    var serialOptions = (SerialOptions*)options;
+                    descriptor = Duplicate(serialOptions->Fd);
+                    target = serial with { Path = Marshal.PtrToStringUTF8(serialOptions->Path)!,
+                        AndroidFd = descriptor?.DangerousGetHandle().ToInt32() ?? -1 };
+                    break;
+                case BleEndpoint ble:
+                    target = ble with { DeviceId = Marshal.PtrToStringUTF8(((BleOptions*)options)->DeviceId)! };
+                    break;
+                case ClassicEndpoint classic:
+                    var classicOptions = (ClassicOptions*)options;
+                    target = classic with { DeviceId = Marshal.PtrToStringUTF8(classicOptions->DeviceId)!,
+                        MfiProtocol = Marshal.PtrToStringUTF8(classicOptions->Protocol) };
+                    break;
+                default:
+                    target = original;
+                    break;
+            }
+            return new(status, target) { Descriptor = descriptor };
+        }
+        catch
+        {
+            descriptor?.Dispose();
+            throw;
+        }
+    }
+
+    private static SafeFileHandle? Duplicate(int native)
+    {
+        if (native < 0) return null;
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid())
+            throw new PlatformNotSupportedException("This host has no transferable access descriptor.");
+        const int duplicateCloseOnExec = 1030; // Linux F_DUPFD_CLOEXEC.
+        int fd = Native.DuplicateAccessDescriptor(native, duplicateCloseOnExec, 3);
+        if (fd < 0) throw new IOException($"Could not duplicate access descriptor: {Marshal.GetLastPInvokeErrorMessage()}");
+        return new SafeFileHandle(fd, ownsHandle: true);
+    }
+
 }
 
 internal static unsafe partial class Native
 {
+    [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
+    internal static partial int DuplicateAccessDescriptor(int fd, int command, int start);
+
     [LibraryImport("allblue", EntryPoint = "allblue_access_status")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int AccessStatus(NativeAccessRequest* request, out nint result);

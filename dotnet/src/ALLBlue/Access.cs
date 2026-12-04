@@ -1,5 +1,6 @@
 using AllBlue.Endpoints;
 using AllBlue.Interop;
+using Microsoft.Win32.SafeHandles;
 
 namespace AllBlue;
 
@@ -34,7 +35,13 @@ public sealed class AccessRequest
     }
 }
 
-public sealed record AccessResult(AccessStatus Status, Endpoint? Endpoint = null);
+public sealed record AccessResult(AccessStatus Status, Endpoint? Endpoint = null) : IDisposable
+{
+    internal SafeFileHandle? Descriptor { get; init; }
+
+    /// <summary>Release any owned descriptor after opening the prepared endpoint.</summary>
+    public void Dispose() => Descriptor?.Dispose();
+}
 
 public static partial class ALLBlue
 {

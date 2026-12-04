@@ -329,3 +329,62 @@ test "cancelled open control is terminal on the public open path" {
 test {
     _ = @import("custom.zig");
 }
+
+test "access reports exact ready endpoint and unsupported selection" {
+    const endpoint: sdk.Endpoint = .{ .tcp = .{ .host = "127.0.0.1", .port = 9, .read_buffer_capacity = 32 } };
+    const options: sdk.AccessOptions = .{ .allocator = t.allocator };
+    const passive = try sdk.ALLBlue.accessStatusWithOptions(.{ .open = endpoint }, options);
+    defer passive.deinit();
+    const prepared = try sdk.ALLBlue.requestAccessWithOptions(.{ .open = endpoint }, options);
+    defer prepared.deinit();
+    for ([_]sdk.AccessResult{ passive, prepared }) |result| {
+        try t.expectEqual(sdk.AccessStatus.ready, result.status);
+        try t.expectEqualStrings(endpoint.tcp.host, result.endpoint.?.tcp.host);
+        try t.expectEqual(endpoint.tcp.port, result.endpoint.?.tcp.port);
+        try t.expectEqual(endpoint.tcp.read_buffer_capacity, result.endpoint.?.tcp.read_buffer_capacity);
+    }
+    const selected = try sdk.ALLBlue.requestAccess(.{ .select = endpoint });
+    defer selected.deinit();
+    try t.expectEqual(sdk.AccessStatus.unsupported, selected.status);
+    try t.expect(selected.endpoint == null);
+}
+
+test "access honours cancelled and expired native control" {
+    const cancelled = try sdk.OpenControl.init(null);
+    defer cancelled.deinit();
+    cancelled.cancel();
+    const result = try sdk.ALLBlue.requestAccessWithOptions(.{ .discover = .net }, .{ .control = cancelled });
+    defer result.deinit();
+    try t.expectEqual(sdk.AccessStatus.cancelled, result.status);
+    try t.expect(result.endpoint == null);
+
+    const expired = try sdk.OpenControl.init(.{ .max_attempts = 1, .delay_ms = 0, .timeout_ms = 1 });
+    defer expired.deinit();
+    std.Thread.sleep(10 * std.time.ns_per_ms);
+    const timeout = try sdk.ALLBlue.requestAccessWithOptions(.{ .discover = .net }, .{ .control = expired });
+    defer timeout.deinit();
+    try t.expectEqual(sdk.AccessStatus.timeout, timeout.status);
+}
+
+test "access owns prepared Linux descriptor" {
+    if (@import("builtin").os.tag != .linux) return error.SkipZigTest;
+    const posix = std.posix;
+    const input = try posix.open("/dev/null", .{}, 0);
+    var input_open = true;
+    defer if (input_open) posix.close(input);
+    const endpoint: sdk.Endpoint = .{ .usb = .{ .vid = 0x1209, .pid = 1, .device_id = "captured-attachment", .android_fd = input } };
+    const result = try sdk.ALLBlue.requestAccessWithOptions(.{ .open = endpoint }, .{ .allocator = t.allocator });
+    var result_owned = true;
+    defer if (result_owned) result.deinit();
+    try t.expectEqual(sdk.AccessStatus.ready, result.status);
+    const target = result.endpoint.?.usb;
+    try t.expectEqualStrings(endpoint.usb.device_id.?, target.device_id.?);
+    try t.expect(target.android_fd >= 0 and target.android_fd != input);
+    posix.close(input);
+    input_open = false;
+    const linux = std.os.linux;
+    try t.expectEqual(@as(usize, 1), linux.fcntl(target.android_fd, 1, 0)); // F_GETFD and FD_CLOEXEC.
+    result.deinit();
+    result_owned = false;
+    try t.expectEqual(linux.E.BADF, linux.E.init(linux.fcntl(target.android_fd, 1, 0)));
+}

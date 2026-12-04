@@ -335,3 +335,21 @@ in advertisement order, including repeated company IDs.
 For TCP, `channel.NetInfo` retains the socket’s observed local and remote IP,
 port, and IPv6 scope after disposal. Missing fields are null. Other channels
 have a null snapshot.
+
+### Check and request access
+
+```csharp
+var request = AccessRequest.Open(endpoint);
+var passive = await ALLBlue.AccessStatusAsync(request, ct: ct);
+ShowStatus(passive.Status);
+
+// In the user's Authorize action.
+var prepared = await ALLBlue.RequestAccessAsync(request, ct: ct);
+if (prepared is { Status: AccessStatus.Ready, Endpoint: { } target })
+{
+    await using var channel = await ALLBlue.OpenAsync(target, new OpenOptions(Interactive: false), ct);
+    await channel.WriteAsync(payload, ct);
+}
+```
+
+Use `AccessRequest.Discover(transport)` to authorize scanning separately or `AccessRequest.Select(template)` to let a capable host select a device. For `AccessStatus.RequiresOperation`, call the intended open or `DiscoverAsync(transport, interactive: true)` from the user's action.

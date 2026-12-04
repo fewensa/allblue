@@ -2,6 +2,8 @@ package allblue
 
 import (
 	"context"
+	"errors"
+	"os"
 	"time"
 
 	"github.com/fewensa/allblue/go/classic"
@@ -58,8 +60,22 @@ func PairAccessRequest(endpoint classic.Endpoint) AccessRequest {
 }
 
 type AccessResult struct {
-	Status   AccessState
-	Endpoint Endpoint
+	Status     AccessState
+	Endpoint   Endpoint
+	descriptor *os.File
+}
+
+// Close releases any descriptor owned by the prepared endpoint. Keep the
+// result alive until an open using that endpoint has returned.
+func (r AccessResult) Close() error {
+	if r.descriptor == nil {
+		return nil
+	}
+	err := r.descriptor.Close()
+	if errors.Is(err, os.ErrClosed) {
+		return nil
+	}
+	return err
 }
 
 // AccessStatus reads readiness without prompting, selecting or pairing.
@@ -111,9 +127,15 @@ func evaluateAccess(ctx context.Context, request AccessRequest, interactive bool
 		return AccessResult{}, err
 	}
 	defer control.Free()
-	state, target, err := ffi.EvaluateAccess(int32(request.Operation), request.Transport, request.Endpoint, control, interactive)
+	outcome, err := ffi.EvaluateAccess(int32(request.Operation), request.Transport, request.Endpoint, control, interactive)
+	result := AccessResult{Status: AccessState(outcome.State), Endpoint: outcome.Endpoint, descriptor: outcome.Descriptor}
 	if state := accessContextState(ctx); state != AccessReady {
+		_ = result.Close()
 		return AccessResult{Status: state}, nil
 	}
-	return AccessResult{Status: AccessState(state), Endpoint: target}, err
+	if err != nil {
+		_ = result.Close()
+		return AccessResult{}, err
+	}
+	return result, nil
 }

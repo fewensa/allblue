@@ -2,10 +2,33 @@ package ffi
 
 /*
 #include <allblue/allblue.h>
+#include <errno.h>
+#if defined(__linux__)
+#include <fcntl.h>
+#endif
+
+static inline int duplicate_access_fd(int fd) {
+#if defined(__linux__)
+    return fcntl(fd, F_DUPFD_CLOEXEC, 0);
+#else
+    (void)fd;
+    errno = EINVAL;
+    return -1;
+#endif
+}
+
 static inline allblue_status_t evaluate_access(int32_t operation, int32_t transport,
     int32_t kind, const void *typed, const allblue_open_control_t *control,
     uint8_t interactive, allblue_access_result_t **out) {
     allblue_endpoint_t endpoint = {sizeof(endpoint), kind, typed};
+    allblue_ble_open_opts_t ble_template;
+    if (operation == 3 && kind == 1 && typed) {
+        ble_template = *(const allblue_ble_open_opts_t *)typed;
+        if (!ble_template.device_id) {
+            ble_template.device_id = "";
+        }
+        endpoint.options = &ble_template;
+    }
     allblue_access_request_t request = {
         .struct_size = sizeof(request), .operation = operation, .transport = transport,
         .endpoint = typed ? &endpoint : NULL, .control = control,
@@ -17,6 +40,7 @@ import "C"
 
 import (
 	"errors"
+	"os"
 	"unsafe"
 
 	"github.com/fewensa/allblue/go/classic"
@@ -25,7 +49,13 @@ import (
 	"github.com/fewensa/allblue/go/usb"
 )
 
-func EvaluateAccess(operation int32, transport model.Transport, ep model.Endpoint, control *OpenControl, interactive bool) (int32, model.Endpoint, error) {
+type AccessOutcome struct {
+	State      int32
+	Endpoint   model.Endpoint
+	Descriptor *os.File
+}
+
+func EvaluateAccess(operation int32, transport model.Transport, ep model.Endpoint, control *OpenControl, interactive bool) (AccessOutcome, error) {
 	var raw *C.allblue_access_result_t
 	var kind int
 	evaluate := func(wireKind int, opts unsafe.Pointer) C.allblue_status_t {
@@ -39,47 +69,66 @@ func EvaluateAccess(operation int32, transport model.Transport, ep model.Endpoin
 	} else {
 		flow, marshalErr := withEndpoint(ep, 0, evaluate)
 		if flow != 0 {
-			flow.Delete()
+			defer flow.Delete()
 		}
 		err = marshalErr
 	}
 	if err != nil {
-		return 0, nil, err
+		return AccessOutcome{}, err
 	}
 	if raw == nil {
-		return 0, nil, errors.New("allblue: missing native access result")
+		return AccessOutcome{}, errors.New("allblue: missing native access result")
 	}
 	defer C.allblue_access_result_free(raw)
 	state := int32(C.allblue_access_result_status(raw))
 	if state != 0 {
-		return state, nil, nil
+		return AccessOutcome{State: state}, nil
 	}
 	target := C.allblue_access_result_endpoint(raw)
 	if target == nil {
-		return state, nil, nil
+		return AccessOutcome{State: state}, nil
 	}
 	if ep == nil || target.kind != C.int32_t(kind) || target.options == nil {
-		return 0, nil, errors.New("allblue: invalid native access endpoint")
+		return AccessOutcome{}, errors.New("allblue: invalid native access endpoint")
 	}
-	return state, resolveAccess(ep, target.options), nil
+	endpoint, descriptor, err := resolveAccess(ep, target.options)
+	return AccessOutcome{State: state, Endpoint: endpoint, Descriptor: descriptor}, err
 }
 
-func resolveAccess(ep model.Endpoint, opts unsafe.Pointer) model.Endpoint {
+func resolveAccess(ep model.Endpoint, opts unsafe.Pointer) (model.Endpoint, *os.File, error) {
 	switch target := ep.(type) {
 	case model.BleEndpoint:
 		target.DeviceID = C.GoString((*C.allblue_ble_open_opts_t)(opts).device_id)
-		return target
+		return target, nil, nil
 	case classic.Endpoint:
 		raw := (*C.allblue_classic_open_opts_t)(opts)
 		target.DeviceID, target.MFiProtocol = C.GoString(raw.device_id), C.GoString(raw.mfi_protocol)
-		return target
+		return target, nil, nil
 	case usb.Endpoint:
-		target.DeviceID = C.GoString((*C.allblue_usb_open_opts_t)(opts).device_id)
-		return target
+		raw := (*C.allblue_usb_open_opts_t)(opts)
+		target.DeviceID = C.GoString(raw.device_id)
+		file, fd, err := accessDescriptor(raw.android_fd)
+		target.AndroidFD = fd
+		return target, file, err
 	case serial.Endpoint:
-		target.Path = C.GoString((*C.allblue_serial_open_opts_t)(opts).path)
-		return target
+		raw := (*C.allblue_serial_open_opts_t)(opts)
+		target.Path = C.GoString(raw.path)
+		file, fd, err := accessDescriptor(raw.android_fd)
+		target.AndroidFD = fd
+		return target, file, err
 	default:
-		return ep
+		return ep, nil, nil
 	}
+}
+
+func accessDescriptor(native C.int32_t) (*os.File, *int32, error) {
+	if native < 0 {
+		return nil, nil, nil
+	}
+	duplicate, err := C.duplicate_access_fd(C.int(native))
+	if duplicate < 0 {
+		return nil, nil, &os.SyscallError{Syscall: "fcntl", Err: err}
+	}
+	fd := int32(duplicate)
+	return os.NewFile(uintptr(fd), "allblue-access"), &fd, nil
 }

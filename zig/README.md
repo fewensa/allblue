@@ -413,3 +413,25 @@ observed `local` and `remote` endpoints as optional owned `std.net.Address`
 values. Keep that value to read it after closing the channel. Calling the
 method on UDP returns `error.Unsupported`, and after close it returns
 `error.Disconnected`.
+
+### Check and request access
+
+```zig
+const request: sdk.AccessRequest = .{ .open = endpoint };
+const passive = try sdk.ALLBlue.accessStatus(request);
+defer passive.deinit();
+showStatus(passive.status);
+
+// In the user's Authorize action.
+const prepared = try sdk.ALLBlue.requestAccess(request);
+defer prepared.deinit();
+if (prepared.status == .ready) {
+    if (prepared.endpoint) |target| {
+        var channel = try sdk.ALLBlue.openWithOptions(target, .{ .interactive = false });
+        defer channel.close();
+        try channel.write(payload, .default);
+    }
+}
+```
+
+Use `.{ .discover = transport }` or `.{ .select = template }` for scan access and first-device selection. For `.requires_operation`, enable interaction on the intended operation with `openWithOptions` or `discoverWithOptions`. Keep the access result alive while using its resolved endpoint.

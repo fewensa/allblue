@@ -1,4 +1,5 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const c = @import("c.zig").abi;
 const errors = @import("error.zig");
 const endpoint = @import("endpoint.zig");
@@ -42,11 +43,15 @@ pub const AccessResult = struct {
     endpoint: ?endpoint.Endpoint = null,
     identity: ?[:0]const u8 = null,
     mfi_protocol: ?[:0]const u8 = null,
+    descriptor: ?i32 = null,
     allocator: Allocator,
 
     pub fn deinit(self: AccessResult) void {
         if (self.identity) |value| self.allocator.free(value);
         if (self.mfi_protocol) |value| self.allocator.free(value);
+        if (builtin.os.tag == .linux) {
+            if (self.descriptor) |fd| std.posix.close(fd);
+        }
     }
 
     fn copyString(self: AccessResult, value: [*c]const u8) Allocator.Error!?[:0]const u8 {
@@ -54,7 +59,7 @@ pub const AccessResult = struct {
         return try self.allocator.dupeZ(u8, std.mem.span(value));
     }
 
-    fn resolve(self: *AccessResult, original: endpoint.Endpoint, raw: *const anyopaque) Allocator.Error!void {
+    fn resolve(self: *AccessResult, original: endpoint.Endpoint, raw: *const anyopaque) AccessError!void {
         var target = original;
         switch (target) {
             .ble => |*ep| {
@@ -73,17 +78,30 @@ pub const AccessResult = struct {
                 const opts: *const c.allblue_usb_open_opts_t = @ptrCast(@alignCast(raw));
                 self.identity = try self.copyString(opts.device_id);
                 ep.device_id = self.identity;
+                self.descriptor = try duplicateDescriptor(opts.android_fd);
+                ep.android_fd = self.descriptor orelse -1;
             },
             .serial => |*ep| {
                 const opts: *const c.allblue_serial_open_opts_t = @ptrCast(@alignCast(raw));
                 self.identity = try self.copyString(opts.path);
                 ep.path = self.identity orelse "";
+                self.descriptor = try duplicateDescriptor(opts.android_fd);
+                ep.android_fd = self.descriptor orelse -1;
             },
             else => {},
         }
         self.endpoint = target;
     }
 };
+
+fn duplicateDescriptor(native: i32) errors.Error!?i32 {
+    if (native < 0) return null;
+    if (builtin.os.tag == .linux) {
+        const duplicate_close_on_exec = 1030; // Linux F_DUPFD_CLOEXEC.
+        return @intCast(std.posix.fcntl(native, duplicate_close_on_exec, 0) catch return error.Io);
+    }
+    return error.Unsupported;
+}
 
 const AccessError = Allocator.Error || errors.Error;
 
@@ -98,8 +116,10 @@ const Call = struct {
         var request = self.request;
         request.endpoint = if (typed == null) null else &input;
         self.kind.* = kind;
-        const run = if (self.interactive) c.allblue_request_access else c.allblue_access_status;
-        return run(&request, self.result);
+        return if (self.interactive)
+            c.allblue_request_access(&request, self.result)
+        else
+            c.allblue_access_status(&request, self.result);
     }
 };
 
