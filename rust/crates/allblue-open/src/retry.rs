@@ -133,11 +133,12 @@ impl RetryControl {
     /// Run owned, repeatable attempts on a worker. Cancellation never re-enters
     /// an in-flight attempt. A success after the caller leaves is dropped there.
     /// An attempt can mark an error retryable after releasing partial resources.
-    pub fn run<T: Send + 'static, E: From<OpenError> + Send + 'static>(
+    pub fn run<T: Send + 'static, E: Send + 'static>(
         &self,
+        map_error: fn(OpenError) -> E,
         mut attempt: impl FnMut(Option<Duration>) -> Result<T, (E, bool)> + Send + 'static,
     ) -> Result<T, E> {
-        self.remaining()?;
+        self.remaining().map_err(map_error)?;
         let result = Arc::new(Mutex::new(None));
         let out = result.clone();
         let control = self.clone();
@@ -146,9 +147,11 @@ impl RetryControl {
             .spawn(move || {
                 let run = || {
                     for n in 1..=control.0.attempts {
-                        let remaining = control.remaining()?;
+                        let remaining = control.remaining().map_err(map_error)?;
                         match attempt(remaining) {
-                            Err((_, true)) if n < control.0.attempts => control.delay()?,
+                            Err((_, true)) if n < control.0.attempts => {
+                                control.delay().map_err(map_error)?
+                            }
                             Err((error, _)) => return Err(error),
                             Ok(value) => return Ok(value),
                         }
@@ -156,16 +159,16 @@ impl RetryControl {
                     unreachable!("at least one attempt")
                 };
                 let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
-                    .unwrap_or_else(|_| Err(OpenError::WorkerPanicked.into()));
+                    .unwrap_or_else(|_| Err(map_error(OpenError::WorkerPanicked)));
                 let guard = control.lock();
                 *out.lock().unwrap_or_else(|p| p.into_inner()) = Some(value);
                 drop(guard);
                 control.0.changed.notify_all();
             })
-            .map_err(OpenError::Spawn)?;
+            .map_err(|error| map_error(OpenError::Spawn(error)))?;
         let mut guard = self.lock();
         loop {
-            let remaining = self.budget(&guard)?;
+            let remaining = self.budget(&guard).map_err(map_error)?;
             if let Some(value) = result.lock().unwrap_or_else(|p| p.into_inner()).take() {
                 return value;
             }

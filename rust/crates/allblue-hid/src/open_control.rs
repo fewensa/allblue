@@ -8,29 +8,27 @@ pub use allblue_open::OpenRetry;
 #[derive(Clone)]
 pub struct HidOpenControl(RetryControl);
 
-impl From<OpenError> for HidError {
-    fn from(error: OpenError) -> Self {
-        let code = match error {
-            OpenError::InvalidPolicy | OpenError::DeadlineOutOfRange => HidErrorCode::InvalidArg,
-            OpenError::Cancelled => HidErrorCode::Cancelled,
-            OpenError::Timeout => HidErrorCode::Timeout,
-            OpenError::WorkerPanicked => HidErrorCode::Internal,
-            OpenError::Spawn(_) => HidErrorCode::Io,
-        };
-        Self {
-            code,
-            message: error.to_string(),
-            os_error: None,
-        }
+fn control_error(error: OpenError) -> HidError {
+    let code = match error {
+        OpenError::InvalidPolicy | OpenError::DeadlineOutOfRange => HidErrorCode::InvalidArg,
+        OpenError::Cancelled => HidErrorCode::Cancelled,
+        OpenError::Timeout => HidErrorCode::Timeout,
+        OpenError::WorkerPanicked => HidErrorCode::Internal,
+        OpenError::Spawn(_) => HidErrorCode::Io,
+    };
+    HidError {
+        code,
+        message: error.to_string(),
+        os_error: None,
     }
 }
 
 impl HidOpenControl {
     pub fn new(retry: Option<OpenRetry>) -> HidResult<Self> {
-        Ok(Self(RetryControl::new(retry)?))
+        RetryControl::new(retry).map(Self).map_err(control_error)
     }
     pub fn remaining(&self) -> HidResult<Option<Duration>> {
-        Ok(self.0.remaining()?)
+        self.0.remaining().map_err(control_error)
     }
     pub fn cancel(&self) {
         self.0.cancel();
@@ -40,7 +38,7 @@ impl HidOpenControl {
         &self,
         mut open: impl FnMut(&mut bool) -> HidResult<T> + Send + 'static,
     ) -> HidResult<T> {
-        self.0.run(move |_| {
+        self.0.run(control_error, move |_| {
             let mut transient = false;
             open(&mut transient).map_err(|mut error| {
                 if transient {
@@ -56,7 +54,7 @@ impl HidOpenControl {
         let key = id_or_path.to_owned();
         let info = self
             .0
-            .run(move |_| {
+            .run(control_error, move |_| {
                 crate::backend::platform::devices()
                     .map(|list| list.into_iter().find(|d| d.path == key || d.id == key))
                     .map_err(|error| (error, false))
