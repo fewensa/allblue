@@ -332,10 +332,33 @@ fn deliver(
 
 #[derive(Default)]
 struct Peer {
-    latest: Option<(Instant, u64)>,
-    name: Option<String>,
-    paired: Option<bool>,
+    latest: Option<Stamp>,
+    removed_at: Option<Stamp>,
+    name: Option<(Stamp, String)>,
+    paired: Option<(Stamp, bool)>,
     delivered: Option<ClassicDevice>,
+}
+
+impl Stamp {
+    fn is_after(self, other: Self) -> bool {
+        (self.received_at, self.order) > (other.received_at, other.order)
+    }
+
+    fn observation(self, device: ClassicDevice) -> WindowsClassicObservation {
+        WindowsClassicObservation {
+            device,
+            received_at: self.received_at,
+            provenance: self.provenance,
+        }
+    }
+}
+
+fn record_field<T>(field: &mut Option<(Stamp, T)>, stamp: Stamp, value: Option<T>) {
+    if let Some(value) = value {
+        if field.as_ref().is_none_or(|(last, _)| stamp.is_after(*last)) {
+            *field = Some((stamp, value));
+        }
+    }
 }
 
 impl Peer {
@@ -346,51 +369,50 @@ impl Peer {
         change: Change,
         options: WindowsClassicDiscoveryOptions,
     ) -> Option<WindowsClassicEvent> {
-        let arrival = (stamp.received_at, stamp.order);
-        if self.latest.is_some_and(|latest| arrival <= latest) {
-            return None;
-        }
-        self.latest = Some(arrival);
-        let observation = |device| WindowsClassicObservation {
-            device,
-            received_at: stamp.received_at,
-            provenance: stamp.provenance,
-        };
-        match change {
-            Change::Removed => {
-                self.name = None;
-                self.paired = None;
-                return self
-                    .delivered
-                    .take()
-                    .map(observation)
-                    .map(WindowsClassicEvent::Removed);
-            }
-            Change::Upsert { name, paired } => {
-                if let Some(name) = name {
-                    self.name = (!name.is_empty()).then_some(name);
-                }
-                if paired.is_some() {
-                    self.paired = paired;
-                }
-            }
-        }
-        if !options.include_initial
-            && stamp.provenance == WindowsClassicProvenance::InitialEnumeration
+        if self
+            .removed_at
+            .is_some_and(|removed| !stamp.is_after(removed))
         {
             return None;
         }
-        let paired = self.paired?;
+        let newest = self.latest.is_none_or(|latest| stamp.is_after(latest));
+        match change {
+            Change::Removed if newest => {
+                self.latest = Some(stamp);
+                self.removed_at = Some(stamp);
+                self.name = None;
+                self.paired = None;
+                return self.take_removed(stamp);
+            }
+            Change::Removed => return None,
+            Change::Upsert { name, paired } => {
+                record_field(&mut self.name, stamp, name);
+                record_field(&mut self.paired, stamp, paired);
+                if newest {
+                    self.latest = Some(stamp);
+                }
+            }
+        }
+        // A delayed callback can supply a missing field even after a later update
+        // to the same ID. The newest watcher record determines the phase and timestamp.
+        let latest = self.latest?;
+        if !options.include_initial
+            && latest.provenance == WindowsClassicProvenance::InitialEnumeration
+        {
+            return None;
+        }
+        let (_, paired) = self.paired?;
         if options.paired_only && !paired {
-            return self
-                .delivered
-                .take()
-                .map(observation)
-                .map(WindowsClassicEvent::Removed);
+            return self.take_removed(latest);
         }
         let device = ClassicDevice {
             id,
-            name: self.name.clone(),
+            name: self
+                .name
+                .as_ref()
+                .map(|(_, name)| name)
+                .filter(|name| !name.is_empty())
+                .cloned(),
             detail: ClassicDetail {
                 paired,
                 class_of_device: None,
@@ -403,8 +425,14 @@ impl Peer {
             Some(previous) if previous.name == device.name && previous.detail.paired == paired => {
                 None
             }
-            Some(_) => Some(WindowsClassicEvent::Updated(observation(device))),
-            None => Some(WindowsClassicEvent::Added(observation(device))),
+            Some(_) => Some(WindowsClassicEvent::Updated(latest.observation(device))),
+            None => Some(WindowsClassicEvent::Added(latest.observation(device))),
         }
+    }
+
+    fn take_removed(&mut self, stamp: Stamp) -> Option<WindowsClassicEvent> {
+        self.delivered
+            .take()
+            .map(|device| WindowsClassicEvent::Removed(stamp.observation(device)))
     }
 }

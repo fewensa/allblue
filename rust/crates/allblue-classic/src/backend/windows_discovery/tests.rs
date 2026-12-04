@@ -239,6 +239,35 @@ fn ready_event_cannot_begin_delivery_at_the_deadline() {
 }
 
 #[test]
+fn delayed_inventory_can_supply_pairing_without_reverting_a_newer_name() {
+    let scan = Fixture::new(false, true);
+    let initial = scan.ingress.stamp(scan.set_time(50));
+    scan.ingress.enumeration_completed(scan.set_time(60));
+    assert!(matches!(
+        scan.next(),
+        WindowsClassicEvent::InitialEnumerationCompleted { .. }
+    ));
+    let changed = scan.set_time(100);
+    scan.observe(SAVED_ID, Some("Newest name"), None);
+    scan.ingress.send(Input::Device {
+        stamp: initial,
+        id: SAVED_ID.into(),
+        change: Change::Upsert {
+            name: Some("Cached name".into()),
+            paired: Some(true),
+        },
+    });
+    let WindowsClassicEvent::Added(peer) = scan.next() else {
+        panic!("expected the resolved paired peer");
+    };
+    assert_eq!(peer.device.id, SAVED_ID);
+    assert_eq!(peer.device.name.as_deref(), Some("Newest name"));
+    assert!(peer.device.detail.paired);
+    assert_eq!(peer.received_at, changed);
+    assert_eq!(peer.provenance, WindowsClassicProvenance::WatcherChange);
+}
+
+#[test]
 fn stale_observation_cannot_restore_a_removed_peer() {
     let scan = Fixture::new(true, false);
     scan.observe(SAVED_ID, Some("Present"), Some(true));
