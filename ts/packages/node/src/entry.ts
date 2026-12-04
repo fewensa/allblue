@@ -1,3 +1,5 @@
+import { classicAccessories } from "./accessory.js";
+import type { ClassicAccessories } from "@allbluex/core";
 import { throwIfAborted, netDevice, type NetDetail, transports, type ALLBlueNamespace, type ALLBlueDevice, abortable } from "@allbluex/core";
 import { addon, nativeCall, Op, StreamKind } from "./binding.js";
 import { NodeALLBlueChannel } from "./channel.js";
@@ -17,7 +19,8 @@ export async function openCustomLoopback() {
   await load();
   return new NodeALLBlueChannel(await nativeCall(() => addon().run(Op.Loopback, null, null, 0)));
 }
-export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint> = {
+export const ALLBlue: ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint> & { classic: ClassicAccessories } = {
+  classic: classicAccessories(load),
   open(endpoint, { signal } = {}) {
     return abortable(signal, async () => {
       await load();

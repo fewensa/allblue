@@ -9,6 +9,7 @@ export 'package:allblue_core/allblue_core.dart'
         DisconnectReason,
         DisconnectReasonSource,
         ALLBlueDevice,
+        AccessoryEvent,
         ALLBlueEndpoint,
         ALLBlueException,
         ClassicDetail,

@@ -174,7 +174,12 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         // Network entry points were added to ABI v1. Older libraries can still open other transports.
 #define OPTIONAL(n) find_symbol(lib, "allblue_" #n, &api.n, sizeof(api.n))
         OPTIONAL(device_usb_interfaces);
-        OPTIONAL(usb_watch_hotplug);
+        OPTIONAL(classic_show_accessory_picker);
+    OPTIONAL(classic_watch_accessories);
+    OPTIONAL(classic_accessory_next);
+    OPTIONAL(classic_accessory_stop);
+    OPTIONAL(classic_accessory_free);
+    OPTIONAL(usb_watch_hotplug);
         OPTIONAL(usb_hotplug_next);
         OPTIONAL(usb_hotplug_close);
         OPTIONAL(open_tcp);

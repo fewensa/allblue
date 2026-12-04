@@ -1,3 +1,4 @@
+import { unsupportedAccessories } from "@allbluex/core";
 import { miniAppAccess, requireSocketAccess } from "./access.js";
 import { openWithRetry, type OpenOptions, UnsupportedError, type ALLBlueChannel,
   type ALLBlueDevice as CoreDevice, type DeviceOptions as CoreOptions } from "@allbluex/core";
@@ -51,6 +52,7 @@ function namespace(config: () => MiniAppConfig) {
     return options?.transport === "net" ? discoverNet(api, { ...options, transport: "net" }) : discover(api, settings, options);
   }
   return {
+    classic: unsupportedAccessories("MiniApp Bluetooth"),
     net: { interfaces: () => interfaces(host(config())) },
     ble: bleState(config),
     ...discoveryState(config),

@@ -11,6 +11,11 @@ public final class CoreNative {
                                    int credits, int mtu);
     public static native long loopback();
     public static native void pushFlow(long channel, byte[] packet);
+    public static native void showAccessoryPicker(long timeoutMs);
+    public static native long watchAccessories();
+    public static native DeviceRecord accessoryNext(long handle, boolean wait, boolean[] attached);
+    public static native void accessoryStop(long handle);
+    public static native void accessoryFree(long handle);
     public static native long usbWatchHotplug();
     public static native DeviceRecord usbHotplugNext(long handle, int timeout, int[] kind);
     public static native void usbHotplugClose(long handle);
