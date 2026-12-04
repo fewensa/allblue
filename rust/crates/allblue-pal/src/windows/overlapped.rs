@@ -91,7 +91,7 @@ unsafe fn wait_for_transfer(
     event: &OverlappedEvent,
     cancel: &CancelToken,
     timeout: Option<Duration>,
-    write_cancel: Option<&AtomicBool>,
+    write_cancel: Option<&dyn Fn() -> bool>,
 ) -> Result<usize, PalError> {
     let handles = [
         event.as_handle().as_raw_handle(),
@@ -103,8 +103,8 @@ unsafe fn wait_for_transfer(
             let ns = limit.saturating_sub(start.elapsed()).as_nanos();
             ns.div_ceil(1_000_000).min(u128::from(INFINITE - 1)) as u32
         });
-        let ms = if let Some(flag) = write_cancel {
-            if flag.load(Ordering::Acquire) {
+        let ms = if let Some(is_cancelled) = write_cancel {
+            if is_cancelled() {
                 break Some(PalError {
                     os_code: Some(ERROR_OPERATION_ABORTED as i32),
                     context: "output write cancelled",
@@ -161,6 +161,8 @@ unsafe fn wait_for_transfer(
     }
     Err(PalError::from_io("complete overlapped operation", error))
 }
+
+type TrackedWrite<'a> = (&'a dyn Fn() -> bool, &'a mut dyn FnMut());
 
 /// Interruptible reads and writes for stream devices opened with FILE_FLAG_OVERLAPPED.
 pub struct Win32OverlappedStream(OwnedHandle);
@@ -231,7 +233,26 @@ impl Win32OverlappedStream {
         write_cancel: &AtomicBool,
         on_submitted: &mut dyn FnMut(),
     ) -> Result<usize, PalError> {
-        self.write_inner(buf, cancel, timeout, Some((write_cancel, on_submitted)))
+        self.write_tracked_with_cancel(
+            buf,
+            cancel,
+            timeout,
+            &|| write_cancel.load(Ordering::Acquire),
+            on_submitted,
+        )
+    }
+
+    /// Like `write_tracked`, using a cancellation predicate owned by the caller.
+    /// The predicate runs just before submission and while completion is pending.
+    pub fn write_tracked_with_cancel(
+        &self,
+        buf: &[u8],
+        cancel: &CancelToken,
+        timeout: Option<Duration>,
+        is_cancelled: &dyn Fn() -> bool,
+        on_submitted: &mut dyn FnMut(),
+    ) -> Result<usize, PalError> {
+        self.write_inner(buf, cancel, timeout, Some((is_cancelled, on_submitted)))
     }
 
     fn write_inner(
@@ -239,7 +260,7 @@ impl Win32OverlappedStream {
         buf: &[u8],
         cancel: &CancelToken,
         timeout: Option<Duration>,
-        tracked: Option<(&AtomicBool, &mut dyn FnMut())>,
+        tracked: Option<TrackedWrite<'_>>,
     ) -> Result<usize, PalError> {
         self.transfer(cancel, timeout, tracked, |handle, op| {
             // SAFETY: buf stays readable and immutably borrowed until transfer completes.
@@ -259,7 +280,7 @@ impl Win32OverlappedStream {
         &self,
         cancel: &CancelToken,
         timeout: Option<Duration>,
-        tracked: Option<(&AtomicBool, &mut dyn FnMut())>,
+        tracked: Option<TrackedWrite<'_>>,
         submit: impl FnOnce(BorrowedHandle<'_>, *mut OVERLAPPED) -> i32,
     ) -> Result<usize, PalError> {
         let event = OverlappedEvent::new()?;
@@ -270,7 +291,7 @@ impl Win32OverlappedStream {
         let handle = self.0.as_handle();
         if tracked
             .as_ref()
-            .is_some_and(|(flag, _)| flag.load(Ordering::Acquire))
+            .is_some_and(|(is_cancelled, _)| is_cancelled())
         {
             return Err(PalError {
                 os_code: Some(ERROR_OPERATION_ABORTED as i32),
@@ -283,21 +304,27 @@ impl Win32OverlappedStream {
                 return Err(PalError::from_io("submit overlapped operation", error));
             }
         }
-        let flag = if let Some((flag, notify)) = tracked {
-            // A callback can unwind. Drain the OS operation before unwinding past its buffer.
-            if let Err(panic) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(notify)) {
-                // SAFETY: the zero timeout cancels and drains this still-live operation.
+        let wait = |is_cancelled| {
+            // SAFETY: the submitted record stays at the same stack address and its event
+            // is private. The enclosing read/write retains the buffer until this returns.
+            unsafe { wait_for_transfer(handle, pointer, &event, cancel, timeout, is_cancelled) }
+        };
+        let Some((is_cancelled, notify)) = tracked else {
+            return wait(None);
+        };
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            notify();
+            wait(Some(is_cancelled))
+        })) {
+            Ok(result) => result,
+            Err(panic) => {
+                // Both the submission callback and cancellation predicate can unwind.
+                // SAFETY: zero timeout cancels and drains this still-live operation.
                 let _ = unsafe {
                     wait_for_transfer(handle, pointer, &event, cancel, Some(Duration::ZERO), None)
                 };
                 std::panic::resume_unwind(panic);
             }
-            Some(flag)
-        } else {
-            None
-        };
-        // SAFETY: the submitted record stays at the same stack address and its event
-        // is private. The enclosing read/write retains the buffer until this returns.
-        unsafe { wait_for_transfer(handle, pointer, &event, cancel, timeout, flag) }
+        }
     }
 }

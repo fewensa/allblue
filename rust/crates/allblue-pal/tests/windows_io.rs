@@ -111,11 +111,11 @@ fn output_cutoff_cancels_only_its_overlapped_write() -> TestResult {
     let pair = DuplexNamedPipePair::open()?;
     let stop = CancelToken::new()?;
     let cancelled = AtomicBool::new(false);
-    let first = pair.client.write_tracked(
+    let first = pair.client.write_tracked_with_cancel(
         &vec![7; 2 * 1024 * 1024],
         &stop,
         Some(Duration::from_secs(2)),
-        &cancelled,
+        &|| cancelled.load(Ordering::Acquire),
         &mut || cancelled.store(true, Ordering::Release),
     );
     assert_eq!(
