@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import fields
-from typing import Any, Callable
+from typing import Any, Callable, overload
 
 from ._cdefs import ffi
 from ._loader import native
+from . import ble
+from .ble import AsyncBleChannel, BleChannel
 from .channel import AsyncChannel, Channel, open_cancellable, _flow, _milliseconds
 from .discovery_state import is_discovering, watch_discovery_state
 from .endpoints import (ALLBlueDevice, BleDetail, BleEndpoint, ClassicDetail, ClassicEndpoint,
-                        DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
+                        BleManufacturerRecord, BleProfileCandidate, DeviceDetail, Endpoint, SerialDetail, SerialEndpoint, UsbDetail, UsbEndpoint)
 from .errors import check
 from .net import _open_tcp, _open_udp
 from .open_retry import OpenRetry, _OpenControl
@@ -22,14 +24,59 @@ def _text(value: Any) -> str:
     return bytes(ffi.string(value)).decode("utf-8")
 
 
+def _ble_detail(item: Any, uuids: tuple[str, ...]) -> BleDetail:
+    lib = native()
+    data = bytes(ffi.buffer(item.manufacturer_data, item.manufacturer_data_len))
+    legacy = (item.rssi, bool(item.connectable), item.manufacturer_company_id, data, uuids)
+    if not hasattr(lib, "allblue_device_ble_advertisement"):
+        return BleDetail(*legacy)
+    ad = ffi.new("allblue_ble_advertisement_t *")
+    check(lib.allblue_device_ble_advertisement(item, ad))
+    service_data: dict[str, bytes] = {}
+    service = ffi.new("allblue_ble_service_data_t *")
+    for index in range(ad.metadata.service_data_count):
+        check(lib.allblue_device_ble_service_data(item, index, service))
+        key = bytes(ffi.buffer(service.uuid, service.uuid_len)).decode()
+        service_data[key] = bytes(ffi.buffer(service.data, service.data_len))
+    records = []
+    record = ffi.new("allblue_ble_manufacturer_record_t *")
+    for index in range(ad.manufacturer_record_count):
+        check(lib.allblue_device_ble_manufacturer_record(item, index, record))
+        records.append(BleManufacturerRecord(record.company_id, bytes(ffi.buffer(record.data, record.data_len))))
+    return BleDetail(*legacy, local_name=_text(ad.metadata.local_name) if ad.metadata.local_name else None,
+                     address=_text(ad.address) if ad.address else None,
+                     tx_power_dbm=ad.metadata.tx_power_level if ad.metadata.has_tx_power_level else None,
+                     service_data=service_data, manufacturer_records=tuple(records))
+
+
+def _candidates(opts: Any, candidates: tuple[BleProfileCandidate, ...], pins: list[Any]) -> None:
+    if not candidates:
+        return
+    array = ffi.new("allblue_ble_profile_candidate_t[]", len(candidates))
+    pins.append(array)
+    for index, candidate in enumerate(candidates):
+        for role in ("service", "write", "notify", "flow"):
+            selector = getattr(candidate, role)
+            if selector is None:
+                continue
+            if "\0" in selector.value:
+                raise ValueError(f"NUL in {role} UUID selector")
+            text = ffi.new("char[]", selector.value.encode())
+            pins.append(text)
+            target = getattr(array[index], role)
+            target.kind = ("exact", "prefix", "pattern").index(selector.kind)
+            target.value = text
+    opts.profile_candidates = array
+    opts.profile_candidate_count = len(candidates)
+
+
 def _device(item: Any) -> ALLBlueDevice:
     transport = Transport(item.transport)
     uuids = tuple(_text(item.service_uuids[i]) for i in range(item.service_uuids_len))
     serial = _text(item.serial_number) if item.serial_number else None
     detail: DeviceDetail
     if transport == Transport.BLE:
-        data = bytes(ffi.buffer(item.manufacturer_data, item.manufacturer_data_len))
-        detail = BleDetail(item.rssi, bool(item.connectable), item.manufacturer_company_id, data, uuids)
+        detail = _ble_detail(item, uuids)
     elif transport == Transport.CLASSIC:
         detail = ClassicDetail(bool(item.paired), item.rssi, uuids)
     elif transport == Transport.USB:
@@ -53,12 +100,15 @@ def _open(endpoint: Endpoint, control: _OpenControl, interactive: bool) -> Chann
     kind, wire_kind = transports[type(endpoint)]
     opts = ffi.new(f"allblue_{kind}_open_opts_t *")
     opts.struct_size = ffi.sizeof(opts[0])
-    strings = []
+    strings: list[Any] = []
     flow_pins: tuple[Any, ...] = ()
     for field in fields(endpoint):
         key = field.name
         value = getattr(endpoint, key)
         if value is None:
+            continue
+        if key == "profile_candidates":
+            _candidates(opts, value, strings)
             continue
         if key == "custom_flow":
             flow_pins = _flow(value)
@@ -70,7 +120,7 @@ def _open(endpoint: Endpoint, control: _OpenControl, interactive: bool) -> Chann
             strings.append(value)
         elif key == "read_buffer_capacity":
             key = "ring_capacity"
-        elif key.endswith("_timeout"):
+        elif key in ("open_timeout", "connect_timeout", "write_stall_timeout", "inter_chunk_delay"):
             key += "_ms"
             value = _milliseconds(value)
         elif key in ("configuration_value", "alternate_setting"):
@@ -78,20 +128,37 @@ def _open(endpoint: Endpoint, control: _OpenControl, interactive: bool) -> Chann
         elif key == "detach_kernel_driver":
             value = 1 if value else -1
         setattr(opts, key, value)
-    return Channel(control.open(wire_kind, opts, interactive), flow_pins)
+    channel_cls = BleChannel if isinstance(endpoint, BleEndpoint) else Channel
+    return channel_cls(control.open(wire_kind, opts, interactive), flow_pins)
 
 
 class ALLBlue:
+    ble = ble
     is_discovering = staticmethod(is_discovering)
     watch_discovery_state = staticmethod(watch_discovery_state)
+
+    @staticmethod
+    @overload
+    def open(endpoint: BleEndpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> BleChannel: ...
+
+    @staticmethod
+    @overload
+    def open(endpoint: Endpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> Channel: ...
 
     @staticmethod
     def open(endpoint: Endpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> Channel:
         return _open(endpoint, _OpenControl(retry), interactive)
 
     @staticmethod
-    async def open_async(endpoint: Endpoint, *, retry: OpenRetry | None = None,
-                         interactive: bool = False) -> AsyncChannel:
+    @overload
+    async def open_async(endpoint: BleEndpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> AsyncBleChannel: ...
+
+    @staticmethod
+    @overload
+    async def open_async(endpoint: Endpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> AsyncChannel: ...
+
+    @staticmethod
+    async def open_async(endpoint: Endpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> AsyncChannel:
         control = _OpenControl(retry)
         try:
             return await open_cancellable(lambda: _open(endpoint, control, interactive))
@@ -107,7 +174,7 @@ class ALLBlue:
         count = ffi.new("size_t *")
         check(lib.allblue_devices(transport, ffi.NULL, ffi.NULL, out, count))
         try:
-            devices = [_device(out[0][i]) for i in range(count[0])]
+            devices = [_device(out[0] + i) for i in range(count[0])]
         finally:
             lib.allblue_devices_free(out[0], count[0])
         return devices if filter is None else [dev for dev in devices if filter(dev)]

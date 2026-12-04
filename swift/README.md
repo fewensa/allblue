@@ -283,3 +283,7 @@ On Apple platforms, `allblue-swift` downloads SHA-256 verified 5-slice `XCFramew
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+For TCP, `channel.netInfo` retains the socket’s observed local and remote IP,
+port, and IPv6 scope after close. Missing fields are nil. Other channels have
+a nil snapshot.

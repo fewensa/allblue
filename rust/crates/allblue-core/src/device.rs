@@ -32,12 +32,25 @@ pub struct ClassicDetail {
     pub mfi_protocols: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct UsbDetail {
     pub vid: u16,
     pub pid: u16,
     pub serial_number: Option<String>,
     pub interface_number: Option<u8>,
+    pub device_name: Option<String>,
+    pub interfaces: Vec<UsbInterfaceDescriptor>,
+}
+
+/// Interface descriptor available from the Android host before a device grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UsbInterfaceDescriptor {
+    pub number: u8,
+    pub alternate_setting: u8,
+    pub class_code: u8,
+    pub subclass_code: u8,
+    pub protocol_code: u8,
+    pub endpoint_count: u8,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

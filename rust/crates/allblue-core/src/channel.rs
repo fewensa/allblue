@@ -553,6 +553,10 @@ impl Channel {
             .map_or(0, |d| d.max_packet_size())
     }
 
+    pub(crate) fn ble_capability(&self) -> Option<&dyn crate::RawBleCapability> {
+        self.shared().driver.get()?.ble_capability()
+    }
+
     pub fn driver_as<T: 'static>(&self) -> Option<&T> {
         self.shared().driver.get()?.as_any().downcast_ref()
     }

@@ -131,6 +131,18 @@ typedef void (*allblue_doorbell_fn)(void*);
 
 typedef struct allblue_discover_watcher allblue_discover_watcher_t;
 
+typedef struct allblue_ble_uuid_match_t {
+  int32_t kind;
+  const char *value;
+} allblue_ble_uuid_match_t;
+
+typedef struct allblue_ble_profile_candidate_t {
+  struct allblue_ble_uuid_match_t service;
+  struct allblue_ble_uuid_match_t write;
+  struct allblue_ble_uuid_match_t notify;
+  struct allblue_ble_uuid_match_t flow;
+} allblue_ble_profile_candidate_t;
+
 typedef struct allblue_ble_open_opts_t {
   uint32_t struct_size;
   const char *device_id;
@@ -149,6 +161,9 @@ typedef struct allblue_ble_open_opts_t {
   uint8_t ivt_fallback_on_credit_timeout;
   uint32_t write_stall_timeout_ms;
   size_t service_selection_order;
+  const allblue_ble_profile_candidate_t *profile_candidates;
+  size_t profile_candidate_count;
+  uint32_t inter_chunk_delay_ms;
 } allblue_ble_open_opts_t;
 
 typedef struct allblue_classic_open_opts_t {
@@ -354,6 +369,65 @@ allblue_status_t allblue_is_discovering(int32_t transport, uint8_t *out);
 allblue_status_t allblue_watch_discovery_state(int32_t transport, allblue_discovery_state_watcher_t **out);
 allblue_status_t allblue_discovery_state_next(const allblue_discovery_state_watcher_t *watcher, uint8_t wait, int32_t *out);
 void allblue_discovery_state_stop(const allblue_discovery_state_watcher_t *watcher);
+typedef struct allblue_ble_mtu_t {
+  uint32_t att_mtu;
+  uint32_t max_write_payload;
+  uint32_t peer_limit;
+  uint32_t effective_payload;
+} allblue_ble_mtu_t;
+
+typedef struct allblue_ble_profile_info_t {
+  char service_uuid[37];
+  char write_uuid[37];
+  char notify_uuid[37];
+  char flow_uuid[37];
+  int32_t write_with_response;
+  int32_t write_mode;
+} allblue_ble_profile_info_t;
+
+typedef struct allblue_ble_observer allblue_ble_observer_t;
+
+typedef struct allblue_ble_metadata_t {
+  const char *local_name;
+  uint8_t has_tx_power_level;
+  int16_t tx_power_level;
+  size_t service_data_count;
+} allblue_ble_metadata_t;
+
+typedef struct allblue_ble_service_data_t {
+  const char *uuid;
+  size_t uuid_len;
+  const uint8_t *data;
+  size_t data_len;
+} allblue_ble_service_data_t;
+
+typedef struct allblue_ble_advertisement_t {
+  struct allblue_ble_metadata_t metadata;
+  const char *address;
+  size_t manufacturer_record_count;
+} allblue_ble_advertisement_t;
+
+typedef struct allblue_ble_manufacturer_record_t {
+  uint16_t company_id;
+  const uint8_t *data;
+  size_t data_len;
+} allblue_ble_manufacturer_record_t;
+
+allblue_status_t allblue_ble_adapter_state(int32_t *out);
+allblue_status_t allblue_ble_mtu(const allblue_channel_t *ch, struct allblue_ble_mtu_t *out);
+allblue_status_t allblue_ble_profile_info(const allblue_channel_t *ch, struct allblue_ble_profile_info_t *out);
+allblue_status_t allblue_ble_watch_adapter_state(allblue_ble_observer_t **out);
+allblue_status_t allblue_ble_watch_mtu(const allblue_channel_t *ch, allblue_ble_observer_t **out);
+allblue_status_t allblue_ble_adapter_state_next(const allblue_ble_observer_t *w, uint32_t timeout_ms, int32_t *out);
+allblue_status_t allblue_ble_mtu_next(const allblue_ble_observer_t *w, uint32_t timeout_ms, struct allblue_ble_mtu_t *out);
+void allblue_ble_observer_cancel(const allblue_ble_observer_t *w);
+void allblue_ble_observer_free(allblue_ble_observer_t *w);
+allblue_status_t allblue_ble_read_characteristic(allblue_channel_t *ch, const char *service_uuid, const char *characteristic_uuid, uint8_t *buf, size_t cap, uint32_t timeout_ms, size_t *out_read);
+allblue_status_t allblue_device_ble_metadata(const struct allblue_device_t *device, struct allblue_ble_metadata_t *out);
+allblue_status_t allblue_device_ble_service_data(const struct allblue_device_t *device, size_t index, struct allblue_ble_service_data_t *out);
+allblue_status_t allblue_device_ble_advertisement(const struct allblue_device_t *device, struct allblue_ble_advertisement_t *out);
+allblue_status_t allblue_device_ble_manufacturer_record(const struct allblue_device_t *device, size_t index, struct allblue_ble_manufacturer_record_t *out);
+
 void allblue_discovery_state_free(allblue_discovery_state_watcher_t *watcher);
 """)
 

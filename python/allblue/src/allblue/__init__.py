@@ -1,3 +1,6 @@
+from . import ble
+from .ble import AsyncBleChannel, BleAdapterState, BleChannel, BleMtu, BleObserver, BleProfileInfo
+from .endpoints import BleManufacturerRecord, BleProfileCandidate, BleUuidMatch
 from .net_types import (
     NetProtocol,
     NetInfo,
@@ -107,6 +110,8 @@ from .watcher import (
 )
 
 __all__ = [
+    "ble", "AsyncBleChannel", "BleAdapterState", "BleChannel", "BleManufacturerRecord",
+    "BleMtu", "BleObserver", "BleProfileCandidate", "BleProfileInfo", "BleUuidMatch",
     "NetProtocol",
     "NetInfo",
     "NetworkBinding",

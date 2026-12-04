@@ -16,7 +16,7 @@ public final class ALLBlue {
     }
     public static ALLBlueChannel open(Endpoint endpoint) {
         if (endpoint instanceof BleEndpoint) return open((BleEndpoint)endpoint);
-        return Desktop.call(() -> new NativeChannel(Desktop.open(endpoint)));
+        return Desktop.call(() -> new NativeChannel(Desktop.open(endpoint), endpoint instanceof io.allblue.core.endpoint.TcpEndpoint));
     }
     public static CompletableFuture<ALLBlueChannel> openAsync(Endpoint endpoint) {
         return CompletableFuture.supplyAsync(() -> open(endpoint), Desktop.IO);

@@ -3,6 +3,10 @@
 #include <chrono>
 using namespace allblue;
 int main() {
+    auto watcher = UsbHotplugWatcher::watch_nothrow();
+    assert(watcher.ok());
+    auto first = watcher.value().next_nothrow();
+    assert(first.ok() && first.value()->kind == UsbHotplugKind::Attached);
     auto list = ALLBlue::devices_nothrow(Transport::Usb);
     assert(list.ok() && list.value().size() == 2);
     for (char receipt : {'A', 'B'}) {

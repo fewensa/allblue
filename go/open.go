@@ -84,5 +84,7 @@ func Open(ctx context.Context, ep Endpoint, options ...OpenOptions) (*Channel, e
 	if err != nil {
 		return nil, err
 	}
-	return newChannel(raw), nil
+	channel := newChannel(raw)
+	channel.ble = ep.EndpointKind() == model.Ble
+	return channel, nil
 }

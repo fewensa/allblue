@@ -38,6 +38,8 @@ open class CoroutinesALLBlueChannel(
     val state: ConnectionState
         get() = raw.state()
 
+    fun netInfo(): io.allblue.core.NetInfo? = raw.netInfo()
+
     val disconnectReason: DisconnectReason?
         get() = raw.disconnectReason()
 

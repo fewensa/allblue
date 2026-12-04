@@ -51,7 +51,9 @@ extension ALLBlueEndpoint {
         var pointer: OpaquePointer?
         var parser: Unmanaged<FlowBox>?
         switch self {
-        case .tcp(let endpoint): try endpoint.open(strings, &pointer, using: open)
+        case .tcp(let endpoint):
+            try endpoint.open(strings, &pointer, using: open)
+            return ALLBlueChannel(pointer!, netInfo: NetInfo(pointer!))
         case .udp(let endpoint): try endpoint.open(strings, &pointer, using: open)
         case let .ble(id, profile, service, write, notify, flow, response, mode, chunk, config, timeout, order):
             guard chunk >= 0 else { throw ALLBlueError.invalid("Negative chunk size") }
