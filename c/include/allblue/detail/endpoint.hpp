@@ -168,18 +168,30 @@ public:
     }
 };
 
+enum class DriverOwnership : int32_t { Borrowed = ALLBLUE_DRIVER_BORROWED, Transferred = ALLBLUE_DRIVER_TRANSFERRED };
 class CustomEndpoint {
     friend class ALLBlue;
-    allblue_custom_driver_vtable_t table_;
+    std::variant<allblue_custom_driver_vtable_t, allblue_custom_driver_v2_t> table_;
     size_t capacity_;
     WriteMode mode_;
+    DriverOwnership ownership_;
     Result<void> open(allblue_channel_t** out, std::unique_ptr<detail::FlowBox>&) const {
-        return detail::checked(allblue_open_custom(&table_, capacity_, static_cast<int32_t>(mode_), out));
+        if (const auto* legacy = std::get_if<allblue_custom_driver_vtable_t>(&table_))
+            return detail::checked(allblue_open_custom(legacy, capacity_, static_cast<int32_t>(mode_), out));
+        return detail::checked(allblue_open_custom_v2(&std::get<allblue_custom_driver_v2_t>(table_),
+            static_cast<int32_t>(ownership_), capacity_, static_cast<int32_t>(mode_), out));
     }
 public:
     explicit CustomEndpoint(allblue_custom_driver_vtable_t table, size_t capacity = 0,
                             WriteMode mode = WriteMode::Default)
-        : table_(table), capacity_(capacity), mode_(mode) { table_.struct_size = sizeof(table_); }
+        : table_(table), capacity_(capacity), mode_(mode), ownership_(DriverOwnership::Transferred) {
+        std::get<allblue_custom_driver_vtable_t>(table_).struct_size = sizeof(table);
+    }
+    explicit CustomEndpoint(allblue_custom_driver_v2_t table, DriverOwnership ownership = DriverOwnership::Borrowed,
+                            size_t capacity = 0, WriteMode mode = WriteMode::Default)
+        : table_(table), capacity_(capacity), mode_(mode), ownership_(ownership) {
+        std::get<allblue_custom_driver_v2_t>(table_).struct_size = sizeof(table);
+    }
 };
 
 using Endpoint = std::variant<BleEndpoint, ClassicEndpoint, UsbEndpoint, SerialEndpoint, CustomEndpoint, TcpEndpoint, UdpEndpoint>;

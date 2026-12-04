@@ -78,6 +78,12 @@ typedef enum allblue_write_mode_t {
     ALLBLUE_WRITE_CUSTOM_FLOW   = 1000, /* User-defined flow-control protocol via allblue_custom_flow_t */
 } allblue_write_mode_t;
 
+typedef enum allblue_driver_ownership_t {
+    ALLBLUE_DRIVER_BORROWED = 0, ALLBLUE_DRIVER_TRANSFERRED = 1,
+} allblue_driver_ownership_t;
+typedef enum allblue_driver_framing_t {
+    ALLBLUE_DRIVER_STREAM = 0, ALLBLUE_DRIVER_DATAGRAM = 1,
+} allblue_driver_framing_t;
 typedef enum allblue_write_outcome_t {
     ALLBLUE_WRITE_SUCCESS = 0, ALLBLUE_WRITE_FAILURE = 1, ALLBLUE_WRITE_CANCELLED = 2,
 } allblue_write_outcome_t;

@@ -154,6 +154,50 @@ pub struct allblue_custom_driver_vtable_t {
     pub destroy: Option<extern "C" fn(*mut c_void)>,
 }
 
+/// The context and its two callbacks are borrowed during one write_packet call.
+#[repr(C)]
+pub struct allblue_custom_write_t {
+    pub struct_size: u32,
+    pub context: *mut c_void,
+    pub is_cancelled: Option<extern "C" fn(*mut c_void) -> u8>,
+    pub submitted: Option<extern "C" fn(*mut c_void)>,
+}
+
+pub type allblue_custom_packet_write_fn = extern "C" fn(
+    *mut c_void,
+    *const u8,
+    usize,
+    *const allblue_custom_write_t,
+    *mut usize,
+    *mut u8,
+) -> allblue_status_t;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct allblue_custom_driver_v2_t {
+    pub struct_size: u32,
+    pub driver_ctx: *mut c_void,
+    pub framing: i32,
+    pub confirmation: i32,
+    pub observes_submission: u8,
+    pub attach: Option<extern "C" fn(*mut c_void, *mut allblue_custom_sink_t) -> allblue_status_t>,
+    pub detach: Option<extern "C" fn(*mut c_void, *mut allblue_custom_sink_t)>,
+    pub max_packet_size: Option<extern "C" fn(*mut c_void) -> usize>,
+    pub is_write_ready: Option<extern "C" fn(*mut c_void) -> u8>,
+    pub write_packet: Option<
+        extern "C" fn(
+            *mut c_void,
+            *const u8,
+            usize,
+            *const allblue_custom_write_t,
+            *mut usize,
+            *mut u8,
+        ) -> allblue_status_t,
+    >,
+    pub close: Option<extern "C" fn(*mut c_void) -> allblue_status_t>,
+    pub destroy: Option<extern "C" fn(*mut c_void)>,
+}
+
 #[repr(C)]
 pub struct allblue_device_t {
     pub struct_size: u32,
@@ -208,6 +252,11 @@ v1_layout!(allblue_ble_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_classic_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_usb_open_opts_t, ring_capacity, usize);
 v1_layout!(allblue_serial_open_opts_t, ring_capacity, usize);
+v1_layout!(
+    allblue_custom_driver_v2_t,
+    destroy,
+    Option<extern "C" fn(*mut c_void)>
+);
 v1_layout!(allblue_custom_flow_t, user_data, *mut c_void);
 v1_layout!(
     allblue_custom_driver_vtable_t,
