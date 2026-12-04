@@ -377,6 +377,26 @@ const struct allblue_endpoint_t *allblue_access_result_endpoint(const struct all
 
 void allblue_access_result_free(struct allblue_access_result_t *result);
 
+// Allocates one managed pairing dialog with a monotonic timeout.
+int32_t allblue_pairing_dialog_new(uint32_t timeout_ms, struct allblue_pairing_dialog_t **out);
+
+// Performs one interactive Classic pairing request. Poll prompts concurrently.
+int32_t allblue_request_access_with_pairing_dialog(const struct allblue_access_request_t *request, const struct allblue_pairing_dialog_t *dialog, struct allblue_access_result_t **out);
+
+// Takes one owned prompt, writing null when no new prompt is available.
+int32_t allblue_pairing_dialog_take(const struct allblue_pairing_dialog_t *dialog, struct allblue_pairing_prompt_t **out);
+
+// Submits a single reply. Values match the synchronous pairing challenge callback.
+int32_t allblue_pairing_dialog_reply(const struct allblue_pairing_dialog_t *dialog, uint64_t ticket, int32_t decision, const char *pin);
+
+void allblue_pairing_prompt_free(struct allblue_pairing_prompt_t *prompt);
+
+// Cancels a running pairing operation and wakes any pending prompt.
+void allblue_pairing_dialog_cancel(const struct allblue_pairing_dialog_t *dialog);
+
+// Releases a dialog after all calls borrowing it have returned.
+void allblue_pairing_dialog_free(struct allblue_pairing_dialog_t *dialog);
+
 // Start the total deadline before access preparation. Null retry selects one attempt.
 allblue_status_t allblue_open_control_new(const struct allblue_open_retry_t *retry, struct allblue_open_control_t **out);
 

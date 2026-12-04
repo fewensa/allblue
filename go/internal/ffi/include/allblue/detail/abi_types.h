@@ -29,6 +29,8 @@ typedef struct allblue_access_result_t allblue_access_result_t;
 
 typedef struct allblue_open_control_t allblue_open_control_t;
 
+typedef struct allblue_pairing_dialog_t allblue_pairing_dialog_t;
+
 typedef struct allblue_device_t {
   uint32_t struct_size;
   const char *id;
@@ -441,7 +443,7 @@ typedef struct allblue_open_options_t {
 } allblue_open_options_t;
 
 // Kinds: 1 request PIN, 2 confirm (passkey -1 if absent), 3 display PIN.
-// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), or -11 cancel.
+// Return 0 reject, 1 accept, 2 PIN (NUL-terminated UTF-8 in pin_out), -4 timeout, or -11 cancel.
 // All pointers are borrowed for this single callback only.
 typedef int32_t (*allblue_pairing_challenge_fn)(int32_t kind, const char *device_id, const char *display_pin, int32_t passkey_or_minus_one, char *pin_out, size_t pin_capacity, void *user_data);
 
@@ -456,6 +458,14 @@ typedef struct allblue_access_request_t {
   allblue_pairing_challenge_fn challenge;
   void *user_data;
 } allblue_access_request_t;
+
+typedef struct allblue_pairing_prompt_t {
+  uint64_t ticket;
+  int32_t kind;
+  int32_t passkey_or_minus_one;
+  const char *device_id;
+  const char *display_pin;
+} allblue_pairing_prompt_t;
 
 typedef struct allblue_open_retry_t {
   uint32_t struct_size;
