@@ -22,8 +22,9 @@ public enum ALLBlue {
         try await open(.udp(endpoint), retry: retry, interactive: interactive)
     }
 
-    public static func discover(_ options: NetDiscoveryOptions) -> AsyncThrowingStream<ALLBlueDevice, Error> {
-        discovery(nil) { try options.start($0, &$1) }
+    public static func discover(_ options: NetDiscoveryOptions, filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil)
+        -> AsyncThrowingStream<ALLBlueDevice, Error> {
+        discovery(filter, filterInBackend: true) { try options.start($0, &$1, filtering: filter != nil) }
     }
 
     public static func devices(transport: Transport = .all, filter: (@Sendable (ALLBlueDevice) -> Bool)? = nil)

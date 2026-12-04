@@ -12,7 +12,9 @@ pub(super) fn prepare(
     if operation != AccessOperation::Select && !ep.is_some_and(|e| e.mfi_protocol.is_some()) {
         return super::macos_pair::prepare(operation, ep, interactive, remaining, handler);
     }
-    let _ = handler;
+    if handler.is_some() {
+        return Ok(AccessStatus::Unsupported);
+    }
     let declared = protocol::declared();
     let requested = ep.and_then(|e| e.mfi_protocol.as_deref());
     if let Err(e) = validate_protocol(requested, &declared) {

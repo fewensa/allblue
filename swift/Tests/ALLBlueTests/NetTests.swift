@@ -75,6 +75,41 @@ private func first(_ stream: AsyncThrowingStream<ALLBlueDevice, Error>) async th
 }
 
 final class NetTests: XCTestCase, @unchecked Sendable {
+    func testBoundedDiscoveryStopsAfterTheAcceptedReply() async throws {
+        let interfaces = try await ALLBlueNet.interfaces()
+        let link = try XCTUnwrap(interfaces.first { $0.binding.localIp == local })
+        XCTAssertEqual(link.kind, .loopback)
+        XCTAssertLessThanOrEqual(link.prefixLength, 32)
+        let first = try Peer(datagram), second = try Peer(datagram), late = try Peer(datagram)
+        let query = Data([42]), valid = Data([21])
+        let responder = Task.detached {
+            try first.reply(to: query, with: Data([0]))
+            try second.reply(to: query, with: valid)
+        }
+        var options = NetDiscoveryOptions()
+        options.bind = link.binding
+        options.stopUdpOnFirstMatch = true
+        options.udpProbes = zip([first.port, second.port, late.port], [0.0, 0.1, 0.8]).map { port, delay in
+            .init(port: port, payload: query, target: .hostSweep("(local)/32", maxHosts: 1),
+                  interval: 0.1, startAfter: delay)
+        }
+        var stream = ALLBlue.discover(options) { device in
+            if case .net(let detail) = device.detail { return detail.rawProbeResponse == valid }
+            return false
+        }.makeAsyncIterator()
+        let match = try await stream.next()
+        if case .net(let detail) = match?.detail {
+            XCTAssertEqual(detail.port, second.port)
+        } else {
+            XCTFail("Missing accepted reply")
+        }
+        try await responder.value
+        let completed = try await stream.next()
+        XCTAssertNil(completed)
+        var pollDescriptor = pollfd(fd: late.fd, events: Int16(POLLIN), revents: 0)
+        XCTAssertEqual(try checked(poll(&pollDescriptor, 1, 850)), 0)
+    }
+
     func testSharedHotspot() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let tcpPort = UInt16(env["ALLBLUE_HOTSPOT_TCP_PORT"] ?? ""),

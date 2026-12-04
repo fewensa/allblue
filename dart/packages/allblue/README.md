@@ -340,3 +340,8 @@ for Web Serial. Before reconnecting, `ALLBlue.accessStatus(AccessRequest.open(ta
 silently checks the current grant. A missing exact target returns
 `AccessStatus.unavailable`. Browsers require a secure context and a user
 gesture for first-time selection. Browser APIs do not expose Classic pairing.
+
+For a Classic host that supports app-handled challenges, use
+`AccessRequest.pair(endpoint, handler: handlePrompt)`. The callback can await
+your UI and return a `PairingReply` for the one prompt it receives. Use a
+pairing request without a handler on hosts with system-owned pairing UI.

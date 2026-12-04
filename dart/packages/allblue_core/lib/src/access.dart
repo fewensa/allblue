@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'device.dart';
 import 'endpoint.dart';
 import 'exception.dart';
@@ -22,24 +24,62 @@ enum AccessStatus {
   unavailable,
 }
 
+enum PairingChallengeKind { requestPin, confirm, displayPin }
+
+final class PairingChallenge {
+  const PairingChallenge(this.kind, this.deviceId, {this.passkey, this.pin});
+
+  final PairingChallengeKind kind;
+  final String deviceId;
+  final int? passkey;
+  final String? pin;
+}
+
+enum PairingDecision { reject, accept, pin, cancel }
+
+final class PairingReply {
+  const PairingReply.reject() : this._(PairingDecision.reject);
+  const PairingReply.accept() : this._(PairingDecision.accept);
+  const PairingReply.pin(String pin) : this._(PairingDecision.pin, pin);
+  const PairingReply.cancel() : this._(PairingDecision.cancel);
+  const PairingReply._(this.decision, [this.pin]);
+
+  final PairingDecision decision;
+  final String? pin;
+}
+
+typedef PairingHandler = FutureOr<PairingReply> Function(PairingChallenge);
+
 /// One operation and its exact endpoint or discovery transport.
 final class AccessRequest {
   const AccessRequest.discover(this.transport)
       : operation = AccessOperation.discover,
-        endpoint = null;
+        endpoint = null,
+        pairingHandler = null,
+        pairingTimeout = const Duration(seconds: 30);
   AccessRequest.open(ALLBlueEndpoint target)
       : this._(AccessOperation.open, target);
   AccessRequest.select(ALLBlueEndpoint template)
       : this._(AccessOperation.select, template);
-  AccessRequest.pair(ClassicEndpoint target)
-      : this._(AccessOperation.pair, target);
-  AccessRequest._(this.operation, ALLBlueEndpoint target)
-      : endpoint = target,
+  AccessRequest.pair(
+    ClassicEndpoint target, {
+    PairingHandler? handler,
+    Duration timeout = const Duration(seconds: 30),
+  }) : this._(AccessOperation.pair, target,
+            pairingHandler: handler, pairingTimeout: timeout);
+  AccessRequest._(
+    this.operation,
+    ALLBlueEndpoint target, {
+    this.pairingHandler,
+    this.pairingTimeout = const Duration(seconds: 30),
+  })  : endpoint = target,
         transport = target.transport;
 
   final AccessOperation operation;
   final Transport transport;
   final ALLBlueEndpoint? endpoint;
+  final PairingHandler? pairingHandler;
+  final Duration pairingTimeout;
 }
 
 final class AccessResult {

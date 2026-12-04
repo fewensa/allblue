@@ -4,6 +4,7 @@ import {
 } from "@allbluex/core";
 import { addon, nativeCall, Op, type RawAccess } from "./binding.js";
 import { nativeEndpoint } from "./endpoint.js";
+import { pairingAccess } from "./pairing.js";
 
 const operations = { discover: 1, open: 2, select: 3, pair: 4 } as const;
 const statuses: readonly AccessStatus[] = [
@@ -45,7 +46,8 @@ export function nativeAccess(load: () => Promise<void>) {
     const operation = operations[request.operation];
     if (!operation) throw new InvalidArgumentError("Unknown access operation");
     const api = addon();
-    const openControl = signal ? api.openToken(null) : undefined;
+    const managedPair = interactive && request.operation === "pair" && request.handler ? request : undefined;
+    const openControl = signal && !managedPair ? api.openToken(null) : undefined;
     const stop = () => { if (openControl) api.cancelOpen(openControl); };
     signal?.addEventListener("abort", stop, { once: true });
     try {
@@ -53,9 +55,10 @@ export function nativeAccess(load: () => Promise<void>) {
       const args = request.operation === "discover"
         ? { transport: transports[request.transport] }
         : { target: nativeEndpoint(request.endpoint) };
-      const raw = await nativeCall(() => api.run(Op.Access, null, {
-        ...args, operation, openControl, interactive,
-      }, 0));
+      const job = { ...args, operation, openControl, interactive };
+      const raw = managedPair
+        ? await pairingAccess(api, job, managedPair, signal)
+        : await nativeCall(() => api.run(Op.Access, null, job, 0));
       throwIfAborted(signal);
       const status = statuses[raw.status] ?? "unknown";
       if (status !== "ready") return { status };

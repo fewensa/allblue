@@ -38,6 +38,10 @@ const Peer = struct {
     }
 
     fn replyUdp(self: Peer) !void {
+        try self.replyUdpWith(reply);
+    }
+
+    fn replyUdpWith(self: Peer, payload: []const u8) !void {
         const fd = self.socket.handle;
         try readable(fd);
         var src: std.net.Address = undefined;
@@ -45,9 +49,63 @@ const Peer = struct {
         var buf: [32]u8 = undefined;
         const n = try posix.recvfrom(fd, &buf, 0, &src.any, &len);
         try t.expectEqualSlices(u8, query, buf[0..n]);
-        try t.expectEqual(reply.len, try posix.sendto(fd, reply, 0, &src.any, len));
+        try t.expectEqual(payload.len, try posix.sendto(fd, payload, 0, &src.any, len));
     }
 };
+
+test "bound discovery stops after an accepted reply" {
+    const rows = try sdk.interfaces(t.allocator);
+    defer sdk.freeInterfaces(t.allocator, rows);
+    const bind = for (rows) |row| {
+        if (row.bind.local_ip) |ip| {
+            if (std.mem.eql(u8, ip, host)) {
+                try t.expectEqual(sdk.NetInterfaceKind.loopback, row.kind);
+                try t.expect(row.prefix_len <= 32);
+                break row.bind;
+            }
+        }
+    } else return error.MissingLoopback;
+    const first = try Peer.init(true);
+    defer first.socket.close();
+    const second = try Peer.init(true);
+    defer second.socket.close();
+    const delayed = try Peer.init(true);
+    defer delayed.socket.close();
+    const Context = struct {
+        ended: std.Thread.ResetEvent = .{},
+        status: ?sdk.Error = null,
+        port: u16 = 0,
+        fn filter(_: *@This(), device: sdk.Device) bool {
+            return std.mem.eql(u8, device.detail.net.raw_probe_response, reply);
+        }
+        fn found(self: *@This(), device: sdk.Device) void {
+            self.port = device.detail.net.port;
+        }
+        fn finished(self: *@This(), status: ?sdk.Error, _: []const u8) void {
+            self.status = status;
+            self.ended.set();
+        }
+    };
+    var context = Context{};
+    const target: sdk.UdpProbeTarget = .{ .host_sweep = .{ .cidr = host ++ "/32", .max_hosts = 1 } };
+    var scan = try sdk.discoverNetWithObserver(t.allocator, .{
+        .bind = bind,
+        .stop_udp_on_first_match = true,
+        .udp_probes = &.{
+            .{ .target = target, .port = first.port, .payload = query, .interval_ms = 100 },
+            .{ .target = target, .port = second.port, .payload = query, .interval_ms = 100, .start_after_ms = 100 },
+            .{ .target = target, .port = delayed.port, .payload = query, .interval_ms = 100, .start_after_ms = 800 },
+        },
+    }, &context, .{ .filter = Context.filter, .on_device = Context.found, .on_finished = Context.finished });
+    defer scan.cancel();
+    try first.replyUdpWith("wrong");
+    try second.replyUdp();
+    try context.ended.timedWait(3 * std.time.ns_per_s);
+    try t.expectEqual(@as(?sdk.Error, null), context.status);
+    try t.expectEqual(second.port, context.port);
+    var fds = [_]posix.pollfd{.{ .fd = delayed.socket.handle, .events = posix.POLL.IN, .revents = 0 }};
+    try t.expectEqual(@as(usize, 0), try posix.poll(&fds, 850));
+}
 
 test "shared hotspot TCP and UDP" {
     const tcp_port = std.posix.getenv("ALLBLUE_HOTSPOT_TCP_PORT") orelse return error.SkipZigTest;

@@ -44,6 +44,13 @@ internal struct ProbeOptions
     internal nuint Length;
 }
 internal struct Candidate { internal nint Host; internal ushort Port; }
+internal struct ProbeSchedule { internal uint StartAfter; internal ushort MaxHosts; }
+internal struct InterfaceRecord
+{
+    internal BindingOptions Bind;
+    internal byte PrefixLength;
+    internal NetInterfaceKind Kind;
+}
 internal unsafe struct NetOptions
 {
     internal uint Size;
@@ -56,6 +63,10 @@ internal unsafe struct NetOptions
     internal nuint CandidateCount;
     internal nint Destination;
     internal byte RepeatResponses;
+    internal ProbeSchedule* Schedules;
+    internal nint Filter;
+    internal delegate* unmanaged[Cdecl]<int, nint, nint, void> OnFinished;
+    internal byte StopUdpOnFirstMatch, DeferUdpMatch;
 }
 internal unsafe struct TxtRecord { internal nint Key; internal byte* Value; internal nuint Length; }
 internal unsafe struct NetRecord
@@ -137,6 +148,14 @@ internal static unsafe partial class Native
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     internal static partial int DiscoverNet(NetOptions* options, delegate* unmanaged[Cdecl]<NetRecord*, nint, void> notify,
         nint context, out nint discoverer);
+
+    [LibraryImport("allblue", EntryPoint = "allblue_net_accept_udp")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int NetAcceptUdp(SafeDiscovererHandle scan);
+
+    [LibraryImport("allblue", EntryPoint = "allblue_net_interfaces")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial int NetInterfaces(delegate* unmanaged[Cdecl]<InterfaceRecord*, nint, void> notify, nint context);
 
     [LibraryImport("allblue", EntryPoint = "allblue_wifi_scan")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
