@@ -7,6 +7,8 @@ pub mod linux_bluez;
 #[cfg(any(target_os = "macos", test))]
 pub mod macos_iobt;
 pub mod mock;
+#[cfg(any(windows, test))]
+mod windows_discovery;
 #[cfg(windows)]
 pub mod windows_rfcomm;
 

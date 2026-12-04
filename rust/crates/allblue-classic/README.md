@@ -66,18 +66,77 @@ returning. `discover_with_options` with `include_cached: false` returns
 `Unsupported` on Windows because the batch does not establish a fresh sighting
 for each device.
 
-WinRT `DeviceWatcher` publishes initial inventory through `Added` and later
-property changes through `Updated`. Those events do not identify a fresh Classic
-inquiry response. The Winsock inquiry API documents that it can return cached
-results even when the caller uses its inquiry flag. The Windows SDK's
-`GUID_BLUETOOTH_RADIO_IN_RANGE` event carries device information and previous
-flags. Its provenance during an active Classic inquiry and its delivery latency
-still need native verification. No short-window native timing measurement was
-available for this change.
+### Incremental WinRT discovery
+
+Use `WindowsRfcomm::start_incremental_discovery` when you need incremental
+Windows Classic AssociationEndpoint records with WinRT IDs.
+
+```rust,no_run
+# #[cfg(windows)]
+# fn main() -> allblue_core::Result<()> {
+use allblue_classic::backend::windows_rfcomm::{
+    WindowsClassicDiscoveryOptions, WindowsClassicEvent, WindowsRfcomm,
+};
+use std::time::{Duration, Instant};
+
+let mut options = WindowsClassicDiscoveryOptions::new(Instant::now() + Duration::from_millis(750));
+options.paired_only = true;
+let scan = WindowsRfcomm.start_incremental_discovery(options, |result| {
+    if let Ok(WindowsClassicEvent::Added(observation)) = result {
+        println!("{} {:?}", observation.device.id, observation.provenance);
+    }
+})?;
+// Keep scan alive while the application consumes events.
+# std::thread::sleep(Duration::from_millis(750));
+scan.stop();
+# Ok(())
+# }
+# #[cfg(not(windows))]
+# fn main() {}
+```
+
+- The provider watches a single Classic AssociationEndpoint query with paired and
+  unpaired selectors. Windows documents that its unpaired selector requests
+  scanning. The Add and Update records supply the saved
+  `DeviceInformation.Id()` directly. No per-address WinRT lookup or synchronous
+  Win32 enumeration is needed to deliver it. IDs from paired inventory and later
+  changes use the same WinRT identity. Legacy discovery uses MAC IDs and
+  `ClassicEndpoint::new` accepts both address spellings.
+- The watcher delivers initial records as they arrive, including cached records.
+  `include_initial: false` suppresses delivery of that phase while retaining
+  metadata needed to interpret later changes. `WatcherChange` includes local
+  name and pairing changes and can still describe a cached device. The
+  `received_at` field is callback entry time. It does not timestamp an air packet.
+- `paired_only` applies to initial and later rows. Pairing information must be
+  available before delivery. A pairing or name update keeps the same ID. A peer
+  that leaves the pairing filter emits `Removed`. AssociationEndpoint records
+  carry no SPP service validation or radio signal strength in this API.
+- Deadline checks cover arrival and callback dispatch. A callback already
+  running at the deadline can finish. `stop()` fences later application
+  callbacks and stops the native watcher asynchronously. Keep callbacks short
+  so they do not consume the delivery window. Provider errors arrive through
+  the callback while the window is open.
+
+Strict current-inquiry discovery requires a controller observation with an
+inquiry association. The supported runtime APIs evaluated here lack that
+contract. WinRT `Added` and `Updated` can report inventory and status changes.
+Winsock inquiry can return cached results. `GUID_BLUETOOTH_RADIO_IN_RANGE` can
+report discovery, name, class, connection state, and remembered-state changes
+without a scan identifier or sighting timestamp. Bluetooth Virtual Sniffer can
+capture HCI results for hardware validation. It is a diagnostic tool.
 [WinRT DeviceWatcher](https://learn.microsoft.com/en-us/uwp/api/windows.devices.enumeration.devicewatcher)
+[WinRT pairing selector](https://learn.microsoft.com/en-us/uwp/api/windows.devices.bluetooth.bluetoothdevice.getdeviceselectorfrompairingstate)
 [Winsock device inquiry](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-wsalookupservicebegin-for-device-inquiry)
 [Win32 inquiry parameters](https://learn.microsoft.com/en-us/windows/win32/api/bluetoothapis/ns-bluetoothapis-bluetooth_device_search_params)
-[Windows SDK Bluetooth declarations](https://github.com/microsoft/win32metadata/blob/main/generation/WinSDK/RecompiledIdlHeaders/shared/bthdef.h)
+[Windows radio notifications](https://learn.microsoft.com/en-us/windows/win32/bluetooth/bluetooth-and-wm-devicechange-messages)
+[Bluetooth Virtual Sniffer](https://learn.microsoft.com/en-us/windows-hardware/drivers/bluetooth/testing-btp-tools-btvs)
+
+Hosted tests inject watcher records into the production dispatch path. To measure
+hardware timing, correlate a BR/EDR HCI inquiry response with an application
+`Added` carrying the historical WinRT ID, within the same 750 ms scan window.
+Repeat with a paired peer, an unpaired peer, and a quiet cached peer. Check
+saved-ID and MAC connections separately. An inquiry response first seen after
+the window does not exercise prompt delivery.
 
 ## Stream Architecture
 

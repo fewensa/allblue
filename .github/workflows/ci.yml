@@ -104,6 +104,26 @@ jobs:
           else
             cargo test --manifest-path rust/Cargo.toml --workspace --all-features
           fi
+      - name: Check out the exact PR head for Windows Classic tests
+        if: matrix.os == 'windows-latest' && github.event_name == 'pull_request'
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: windows-classic-pr-head
+          persist-credentials: false
+      - name: Test the Windows Classic provider at the PR head
+        if: matrix.os == 'windows-latest' && github.event_name == 'pull_request'
+        working-directory: windows-classic-pr-head
+        shell: pwsh
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $head = git rev-parse HEAD
+          if ($head -ne $env:PR_HEAD_SHA) {
+            throw "Expected PR head $env:PR_HEAD_SHA, checked out $head"
+          }
+          Write-Host "Testing Windows Classic at $head"
+          cargo test --manifest-path rust/Cargo.toml -p allblue-classic backend::windows_discovery
       - uses: actions/setup-java@v6
         if: matrix.os == 'ubuntu-24.04'
         with: &java-with
