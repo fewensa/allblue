@@ -6,13 +6,45 @@ namespace AllBlue;
 
 public static partial class ALLBlue
 {
-    public static ALLBlueChannel Open(Endpoint endpoint)
+    public static ALLBlueChannel Open(Endpoint endpoint) => Open(endpoint, retry: null);
+
+    public static ALLBlueChannel Open(Endpoint endpoint, OpenRetry? retry = null, bool interactive = false,
+        CancellationToken ct = default)
     {
-        using var scope = new OpenChannel();
-        return scope.Open(endpoint);
+        ct.ThrowIfCancellationRequested();
+        using var control = new OpenControl(retry);
+        return Open(endpoint, control, interactive, ct);
     }
-    public static ValueTask<ALLBlueChannel> OpenAsync(Endpoint endpoint, CancellationToken ct = default)
-        => new(Task.Run(() => Open(endpoint), ct));
+
+    private static ALLBlueChannel Open(Endpoint endpoint, OpenControl control, bool interactive, CancellationToken ct)
+    {
+        using var registration = ct.Register(control.Cancel);
+        using var scope = new OpenChannel();
+        var channel = scope.Open(endpoint, control, interactive, ct);
+        if (ct.IsCancellationRequested)
+        {
+            channel.Dispose();
+            ct.ThrowIfCancellationRequested();
+        }
+        return channel;
+    }
+
+    public static ValueTask<ALLBlueChannel> OpenAsync(Endpoint endpoint, OpenOptions options, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        return OpenAsync(endpoint, ct, options.Retry, options.Interactive);
+    }
+
+    public static ValueTask<ALLBlueChannel> OpenAsync(Endpoint endpoint, CancellationToken ct) =>
+        OpenAsync(endpoint, ct, retry: null);
+
+    public static async ValueTask<ALLBlueChannel> OpenAsync(Endpoint endpoint, CancellationToken ct = default,
+        OpenRetry? retry = null, bool interactive = false)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var control = new OpenControl(retry);
+        return await Task.Run(() => Open(endpoint, control, interactive, ct), ct).ConfigureAwait(false);
+    }
 
     public static IReadOnlyList<ALLBlueDevice> Devices(Transport transport = Transport.All,
         Func<ALLBlueDevice, bool>? filter = null) => Discovery.Snapshot(transport, filter);

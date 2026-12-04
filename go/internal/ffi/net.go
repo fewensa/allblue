@@ -69,7 +69,7 @@ func flag(b bool) C.uint8_t {
 	return 0
 }
 
-func openNet(ep model.Endpoint, timeout uint32) (*Channel, error) {
+func openNet(ep model.Endpoint, timeout uint32, control *OpenControl, interactive bool) (*Channel, error) {
 	var a netArgs
 	defer a.free()
 	var ch *C.allblue_channel_t
@@ -95,7 +95,7 @@ func openNet(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			send_buffer_size:        C.size_t(e.SendBufferSize),
 			bind:                    a.binding(e.Bind),
 		}
-		run = func() C.allblue_status_t { return C.allblue_open_tcp(&opts, &ch) }
+		run = func() C.allblue_status_t { return control.open(5, unsafe.Pointer(&opts), interactive, &ch) }
 	case model.UdpEndpoint:
 		opts := C.allblue_udp_endpoint_t{
 			struct_size:       C.sizeof_allblue_udp_endpoint_t,
@@ -107,7 +107,7 @@ func openNet(ep model.Endpoint, timeout uint32) (*Channel, error) {
 			multicast_group:   a.get(e.MulticastGroup),
 			bind:              a.binding(e.Bind),
 		}
-		run = func() C.allblue_status_t { return C.allblue_open_udp(&opts, &ch) }
+		run = func() C.allblue_status_t { return control.open(6, unsafe.Pointer(&opts), interactive, &ch) }
 	default:
 		return nil, model.ErrInvalidArg
 	}

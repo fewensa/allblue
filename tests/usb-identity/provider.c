@@ -10,6 +10,22 @@ static const char *ids[] = {
     "USB\\VID_1209&PID_0001&MI_01\\7&BBB&0&0001"
 };
 static atomic_bool unplugged;
+static atomic_bool grants[2];
+
+static const char *device_id(size_t i) {
+    return getenv("USB_FIXTURE_ACCESS") ? (i == 0 ? "attachment-a" : "attachment-b") : ids[i];
+}
+
+int fixture_index(const allblue_usb_open_opts_t *ep) {
+    if (!ep || !ep->device_id || ep->vid != 0x1209 || ep->pid != 1 || ep->interface_number != (getenv("USB_FIXTURE_ACCESS") ? -1 : 1))
+        return -1;
+    for (size_t i = 0; i < 2; i++)
+        if (!strcmp(ep->device_id, device_id(i)) && (i || !atomic_load(&unplugged))) return (int)i;
+    return -1;
+}
+int fixture_granted(int i) { return atomic_load(&grants[i]); }
+void fixture_grant(int i) { atomic_store(&grants[i], 1); }
+const char *fixture_id(int i) { return device_id((size_t)i); }
 
 allblue_status_t allblue_devices(int32_t transport, allblue_device_filter_fn filter, void *ctx,
                                  allblue_device_t **out, size_t *count) {
@@ -18,9 +34,14 @@ allblue_status_t allblue_devices(int32_t transport, allblue_device_filter_fn fil
     if (!*out) return ALLBLUE_ERR_IO;
     *count = 0;
     for (size_t i = atomic_load(&unplugged) ? 1 : 0; i < 2; i++) {
-        allblue_device_t row = { .struct_size = sizeof(row), .id = ids[i],
+        allblue_device_t row = { .struct_size = sizeof(row), .id = device_id(i),
             .vid = 0x1209, .pid = 1, .serial_number = getenv("USB_FIXTURE_SERIAL"),
             .transport = ALLBLUE_TRANSPORT_USB, .interface_number = 1 };
+        if (getenv("USB_FIXTURE_ACCESS")) {
+            row.interface_number = -1;
+            row.path = i ? "/dev/bus/usb/001/005" : "/dev/bus/usb/001/004";
+            row.serial_number = atomic_load(&grants[i]) ? "duplicate" : NULL;
+        }
         if (!filter || filter(&row, ctx)) (*out)[(*count)++] = row;
     }
     return ALLBLUE_OK;
@@ -49,10 +70,11 @@ static void destroy(void *ptr) {
 }
 
 allblue_status_t allblue_open_usb(const allblue_usb_open_opts_t *ep, allblue_channel_t **out) {
-    if (!ep || !ep->device_id || ep->vid != 0x1209 || ep->pid != 1 || ep->interface_number != 1)
+    if (!ep || !ep->device_id || ep->vid != 0x1209 || ep->pid != 1 || ep->interface_number != (getenv("USB_FIXTURE_ACCESS") ? -1 : 1))
         return ALLBLUE_ERR_INVALID_ARG;
-    int index = strcmp(ep->device_id, ids[0]) == 0 ? 0 : strcmp(ep->device_id, ids[1]) == 0 ? 1 : -1;
-    if (index < 0 || (index == 0 && atomic_load(&unplugged))) return ALLBLUE_ERR_NOT_FOUND;
+    int index = fixture_index(ep);
+    if (index < 0) return ALLBLUE_ERR_NOT_FOUND;
+    if (getenv("USB_FIXTURE_ACCESS") && !fixture_granted(index)) return ALLBLUE_ERR_PERMISSION;
     Unit *unit = calloc(1, sizeof(*unit));
     if (!unit) return ALLBLUE_ERR_IO;
     unit->receipt = (uint8_t)('A' + index);

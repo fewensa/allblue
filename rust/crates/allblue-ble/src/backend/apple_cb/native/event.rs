@@ -21,7 +21,7 @@ pub enum Event {
     Resetting,
     Advertisement(Peripheral),
     Connected(Result<()>),
-    Disconnected,
+    Disconnected(Option<allblue_core::Error>),
     Services(Result<Vec<Service>>),
     Subscription(Result<()>),
     Rssi(Result<i16>),

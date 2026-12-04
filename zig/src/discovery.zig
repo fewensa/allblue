@@ -28,6 +28,14 @@ pub const ALLBlue = struct {
     pub const open = Endpoint.open;
     pub const discoverNet = @import("net_discovery.zig").discoverNet;
 
+    pub fn openWithOptions(endpoint: Endpoint, options: @import("open_options.zig").OpenOptions) errors.Error!@import("channel.zig").Channel {
+        var request = endpoint;
+        switch (request) {
+            inline else => |*ep| ep.open_options = options,
+        }
+        return request.open();
+    }
+
     pub fn devices(a: Allocator, transport: Transport, filter: ?Filter) (Allocator.Error || errors.Error)![]ALLBlueDevice {
         var list: [*c]c.allblue_device_t = null;
         var count: usize = 0;
