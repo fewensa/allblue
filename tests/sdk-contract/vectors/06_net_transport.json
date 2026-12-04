@@ -1,6 +1,12 @@
 {
   "suite": "net_transport",
   "cases": [
+    {"id": "access_ready_noninteractive_reconnect", "requires_capability": "peer_access", "steps": [
+      {"op":"open_access_tcp","peer":"echo"},
+      {"op":"assert_access_unsupported"},
+      {"op":"assert_write","hex":"414243","status":0},
+      {"op":"assert_read_exact","length":3,"timeout_ms":3000,"expect_hex":"414243"}
+    ]},
     {"id": "tcp_bound_binary_echo", "requires_capability": "native_net", "steps": [
       {"op":"open_tcp","peer":"echo"},
       {"op":"assert_write","hex":"001bff0d0a","status":0},

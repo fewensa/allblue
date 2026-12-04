@@ -196,19 +196,8 @@ class NativeChannel implements ALLBlueChannel {
         long token = handle.inspect(CoreNative::prepareWrite, () -> 0L);
         NativeResource ticket = token == 0 ? null : new NativeResource(token, ignored -> {}, CoreNative::freePrepared,
                 error -> ALLBlueException.fromStatus(error.code, error.getMessage()));
-        CompletableFuture<T> result = new CompletableFuture<>();
-        try {
-            executor.execute(() -> {
-                try {
-                    if (!result.isCancelled()) result.complete(ticket == null ? operation.apply(0) : ticket.use(operation));
-                } catch (Throwable failure) { result.completeExceptionally(failure); }
-                finally { if (ticket != null) ticket.close(); }
-            });
-        } catch (RuntimeException | Error rejected) {
-            if (ticket != null) ticket.close();
-            throw rejected;
-        }
-        return result;
+        return ticket == null ? CompletableFuture.supplyAsync(() -> operation.apply(0), executor)
+                : ticket.submitAndClose(executor, operation);
     }
 
     @Override public CompletableFuture<WriteReport> writeReportAsync(byte[] data, WriteMode mode, Runnable onSubmitted,

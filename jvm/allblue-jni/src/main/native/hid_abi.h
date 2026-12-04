@@ -20,6 +20,11 @@ typedef struct {
     allblue_hid_status_t (*close)(allblue_hid_device_t *dev);
     void (*free)(allblue_hid_device_t *dev);
     allblue_hid_status_t (*write_output_report)(allblue_hid_device_t *dev, uint8_t report_id, const uint8_t *payload, size_t len, size_t *out_written);
+    allblue_hid_status_t (*prepare_output_write)(const allblue_hid_device_t *, allblue_hid_prepared_write_t **);
+    allblue_hid_status_t (*prepared_output_write_report)(const allblue_hid_prepared_write_t *, uint8_t,
+            const uint8_t *, size_t, allblue_hid_submitted_fn, void *, allblue_hid_write_report_t *);
+    void (*prepared_write_free)(allblue_hid_prepared_write_t *);
+    allblue_hid_status_t (*cancel_writes)(const allblue_hid_device_t *);
     allblue_hid_status_t (*read_input_report)(allblue_hid_device_t *dev, uint8_t *out_report_id, uint8_t *buf, size_t cap, int64_t timeout_ms, size_t *out_len);
     allblue_hid_status_t (*send_feature_report)(allblue_hid_device_t *dev, uint8_t report_id, const uint8_t *payload, size_t len);
     allblue_hid_status_t (*get_feature_report)(allblue_hid_device_t *dev, uint8_t report_id, uint8_t *buf, size_t cap, size_t *out_len);

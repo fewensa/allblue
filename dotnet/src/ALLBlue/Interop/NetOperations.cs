@@ -18,7 +18,7 @@ internal sealed unsafe partial class OpenChannel
         Security = config.Security, Passphrase = Text(config.Passphrase), Timeout = TimeoutMs(config.Timeout)
     };
 
-    private nint OpenTcp(TcpEndpoint endpoint, OpenControl control, bool interactive, CancellationToken ct)
+    private T WithTcp<T>(TcpEndpoint endpoint, EndpointCall<T> apply)
     {
         var bind = Binding(endpoint.Bind);
         var wifi = endpoint.Wifi is null ? default : Hotspot(endpoint.Wifi);
@@ -29,10 +29,10 @@ internal sealed unsafe partial class OpenChannel
             ReadCapacity = endpoint.ReadBufferCapacity, OverflowPolicy = (nuint)endpoint.OverflowPolicy,
             Retries = keep?.Retries ?? 0, Receive = endpoint.ReceiveBufferSize, Send = endpoint.SendBufferSize,
             Bind = endpoint.Bind == null ? null : &bind, Wifi = endpoint.Wifi is null ? null : &wifi };
-        return control.Open(5, &options, interactive, ct);
+        return apply(5, &options);
     }
 
-    private nint OpenUdp(UdpEndpoint endpoint, OpenControl control, bool interactive, CancellationToken ct)
+    private T WithUdp<T>(UdpEndpoint endpoint, EndpointCall<T> apply)
     {
         var bind = Binding(endpoint.Bind);
         var wifi = endpoint.Wifi is null ? default : Hotspot(endpoint.Wifi);
@@ -40,7 +40,7 @@ internal sealed unsafe partial class OpenChannel
             Port = endpoint.RemotePort, LocalPort = endpoint.LocalPort, MaxDatagram = endpoint.MaxDatagramSize,
             Broadcast = (byte)(endpoint.Broadcast ? 1 : 0), Group = Utf8(endpoint.MulticastGroup),
             Bind = endpoint.Bind == null ? null : &bind, Wifi = endpoint.Wifi is null ? null : &wifi };
-        return control.Open(6, &options, interactive, ct);
+        return apply(6, &options);
     }
 
     internal SafeDiscovererHandle DiscoverNet(NetDiscoveryOptions request, NetEvents events)

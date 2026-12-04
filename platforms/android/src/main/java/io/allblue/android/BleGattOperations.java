@@ -10,7 +10,7 @@ final class BleGattOperations {
         READ_RSSI
     }
 
-    static final class GattOp {
+    static class GattOp {
         final OpKind kind;
         final String serviceUuid;
         final String charUuid;
@@ -25,6 +25,27 @@ final class BleGattOperations {
             this.charUuid = charUuid;
             this.writeType = writeType;
             this.payload = payload;
+        }
+    }
+
+    static GattOp writeOp(String service, String characteristic, boolean response, byte[] payload) {
+        int type = response ? android.bluetooth.BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                : android.bluetooth.BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
+        return new GattOp(OpKind.WRITE_CHAR, service, characteristic, type, payload.clone());
+    }
+
+    static int send(BleGattTransport gatt, GattOp op, int sdkInt, Object queueLock) {
+        try {
+            if (sdkInt < ALLBlueAndroidHost.API_ANDROID_13_TIRAMISU) {
+                synchronized (queueLock) {
+                    return gatt.writeCharacteristic(op.serviceUuid, op.charUuid, op.writeType, op.payload, sdkInt);
+                }
+            }
+            return gatt.writeCharacteristic(op.serviceUuid, op.charUuid, op.writeType, op.payload, sdkInt);
+        } catch (SecurityException denied) {
+            return ALLBlueBleBridge.ERR_PERMISSION;
+        } catch (RuntimeException failed) {
+            return ALLBlueBleBridge.ERR_IO;
         }
     }
 

@@ -13,6 +13,7 @@
 -keep class io.allblue.android.ALLBlueUsbBridge { *; }
 -keep class io.allblue.android.ALLBlueUsbBridge$* { *; }
 -keep class io.allblue.android.BleGattSession { *; }
+-keep class io.allblue.android.BleGattTrackedWrite { *; }
 -keep class io.allblue.android.BleGattTransport { *; }
 -keep class io.allblue.android.BleGattTransport$* { *; }
 -keep class io.allblue.android.ClassicRfcommTransport { *; }

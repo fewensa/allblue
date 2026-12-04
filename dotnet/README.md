@@ -370,3 +370,21 @@ finally
 ```
 
 Declare the MFi protocol in `UISupportedExternalAccessoryProtocols` on the host. A direct RFCOMM listener uses the endpoint's separate `RfcommChannel` option.
+
+### Check and request access
+
+```csharp
+var request = AccessRequest.Open(endpoint);
+using var passive = await ALLBlue.AccessStatusAsync(request, ct: ct);
+ShowStatus(passive.Status);
+
+// In the user's Authorize action.
+using var prepared = await ALLBlue.RequestAccessAsync(request, ct: ct);
+if (prepared is { Status: AccessStatus.Ready, Endpoint: { } target })
+{
+    await using var channel = await ALLBlue.OpenAsync(target, new OpenOptions(Interactive: false), ct);
+    await channel.WriteAsync(payload, ct);
+}
+```
+
+Use `AccessRequest.Discover(transport)` to authorize scanning separately or `AccessRequest.Select(template)` to let a capable host select a device. For `AccessStatus.RequiresOperation`, call the intended open or `DiscoverAsync(transport, interactive: true)` from the user's action.

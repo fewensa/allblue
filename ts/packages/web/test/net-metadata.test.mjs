@@ -17,3 +17,9 @@ test("browser hotspot TCP and UDP report missing raw socket and network selectio
     await assert.rejects(ALLBlue.open({ transport: "net", ...endpoint, wifi }, { interactive: true }), UnsupportedError);
   }
 });
+
+test("the browser reports raw network discovery and interfaces as unsupported", async () => {
+  await assert.rejects(ALLBlue.net.interfaces(), UnsupportedError);
+  const reader = ALLBlue.discover({ net: { udpProbes: [] } }).getReader();
+  await assert.rejects(reader.read(), UnsupportedError);
+});
