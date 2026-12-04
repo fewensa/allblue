@@ -118,6 +118,8 @@ typedef struct allblue_discover_watcher allblue_discover_watcher;
 
 typedef struct allblue_discoverer allblue_discoverer;
 
+typedef struct allblue_prepared_write allblue_prepared_write;
+
 typedef struct allblue_watcher allblue_watcher;
 
 typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
@@ -153,6 +155,8 @@ typedef struct allblue_write_report_t {
   size_t unsubmitted_bytes;
   uint8_t observes_submission;
 } allblue_write_report_t;
+
+typedef struct allblue_prepared_write allblue_prepared_write_t;
 
 // Owned by the custom driver after on_bind_sink. Release once with allblue_custom_sink_free.
 typedef struct allblue_custom_sink {
@@ -496,6 +500,16 @@ allblue_status_t allblue_channel_write_report(allblue_channel_t *ch, const uint8
 // including operational failure or cancellation. Copy any diagnostic on this thread.
 // A submitted callback runs at most once during this call, after full payload submission.
 allblue_status_t allblue_channel_write_report_v2(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
+// Admit a write synchronously before scheduling it on a worker. The caller owns
+// the ticket until allblue_prepared_write_free and may discard it without execution.
+allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *ch, allblue_prepared_write_t **out);
+
+// Execute the admitted write once. The result layout and callback contract match
+// allblue_channel_write_report_v2. Free the ticket after execution.
+allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *prepared, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
+void allblue_prepared_write_free(allblue_prepared_write_t *ticket);
 
 allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *ch);
 
