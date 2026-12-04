@@ -719,6 +719,11 @@ allblue_status_t allblue_channel_prepare_write(const allblue_channel_t *ch, allb
 // allblue_channel_write_report_v2. Free the ticket after execution.
 allblue_status_t allblue_prepared_write_report(const allblue_prepared_write_t *prepared, const uint8_t *data, size_t len, int32_t write_mode, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
 
+// Execute a prepared channel ticket on a characteristic in the selected BLE service.
+// response is -1 for automatic, 0 for without response, or 1 for with response.
+// Initialize out->struct_size and free the one-use ticket after the call.
+allblue_status_t allblue_ble_prepared_write_report(const allblue_prepared_write_t *prepared, const char *characteristic, int32_t response, int32_t write_mode, const uint8_t *data, size_t len, allblue_write_submitted_fn submitted, void *user_data, struct allblue_write_report_t *out);
+
 void allblue_prepared_write_free(allblue_prepared_write_t *ticket);
 
 allblue_status_t allblue_channel_cancel_writes(allblue_channel_t *ch);
