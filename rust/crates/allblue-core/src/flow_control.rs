@@ -95,6 +95,11 @@ impl FlowGate {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn wake_writes(&self) {
+        let _inner = self.lock();
+        self.changed.notify_all();
+    }
+
     pub fn set_write_ready(&self, ready: bool) {
         self.lock().ready = ready;
         self.changed.notify_all();
@@ -153,7 +158,7 @@ impl FlowGate {
     /// Waits for OS readiness and, for credit-based modes, reserves one credit.
     /// Pass a resolved mode. The permit carries the MTU at reservation time.
     pub fn reserve(&self, mode: WriteMode, timeout: Option<Duration>) -> Result<WritePermit<'_>> {
-        self.reserve_write(mode, timeout, false, None)
+        self.reserve_write(mode, timeout, false, None, None)
     }
 
     pub(crate) fn reserve_write(
@@ -162,12 +167,16 @@ impl FlowGate {
         timeout: Option<Duration>,
         fallback: bool,
         control: Option<&WriteControl>,
+        cancellation: Option<&crate::WriteCancellation>,
     ) -> Result<WritePermit<'_>> {
         let started = Instant::now();
         let mut inner = self.lock();
         loop {
             if inner.disconnected {
                 return Err(Error::disconnected());
+            }
+            if let Some(cancellation) = cancellation {
+                cancellation.check()?;
             }
             if let Some(control) = control {
                 control.check()?;
@@ -263,7 +272,10 @@ impl WritePermit<'_> {
         self.finish(driver.write_packet(packet))
     }
     pub(crate) fn finish(mut self, result: Result<usize>) -> Result<usize> {
-        self.committed = result.as_ref().err().is_none_or(|e| e.delivery_unknown());
+        self.committed = result
+            .as_ref()
+            .err()
+            .is_none_or(|e| e.delivery_unknown() || e.bytes_written() != 0);
         result
     }
 }

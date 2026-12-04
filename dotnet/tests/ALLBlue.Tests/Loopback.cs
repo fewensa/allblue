@@ -47,6 +47,7 @@ internal sealed unsafe class Loopback : IDisposable
         lock (sinkGate)
         fixed (byte* p = data) Native.PushFlowControl(sink, p, (nuint)data.Length);
     }
+    internal void Disconnect(DisconnectKind kind) => Errors.Check(Native.DisconnectSink(sink, kind));
     internal void State(ConnectionState state) => Native.NotifyState(sink, state);
     public void Dispose() => Channel.Dispose();
 }

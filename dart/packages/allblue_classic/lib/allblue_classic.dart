@@ -4,6 +4,10 @@ library;
 export 'package:allblue_core/allblue_core.dart'
     show
         ALLBlueChannel,
+        ChannelDisconnectReason,
+        DisconnectKind,
+        DisconnectReason,
+        DisconnectReasonSource,
         ALLBlueDevice,
         ALLBlueEndpoint,
         ALLBlueException,

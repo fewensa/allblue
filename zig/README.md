@@ -289,6 +289,18 @@ pub fn runHidDemo(allocator: std.mem.Allocator) !void {
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
 
+Use the same channel in the state callback to inspect its first terminal cause.
+The channel retains this reason after close.
+
+```zig
+fn onState(channel: *allblue.Channel, state: allblue.ConnectionState) void {
+    if (state == .disconnected) {
+        const reason = channel.disconnectReason() catch return;
+        if (reason) |detail| std.log.info("Disconnected: {s}", .{@tagName(detail.kind)});
+    }
+}
+```
+
 A BLE snapshot owns its advertisement records until `freeDevices`. In live
 discovery callbacks, clone the device to retain the records after return.
 
