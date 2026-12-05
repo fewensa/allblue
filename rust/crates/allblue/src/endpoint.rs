@@ -96,7 +96,10 @@ pub trait ALLBlueDeviceExt {
 }
 impl ALLBlueDeviceExt for ALLBlueDevice {
     fn to_endpoint(&self) -> Result<Endpoint> {
-        if self.transport != Transport::All {
+        // A standalone Android picker can return USB serial devices without desktop discovery.
+        let android_serial = cfg!(all(target_os = "android", feature = "serial"))
+            && self.transport == Transport::Serial;
+        if self.transport != Transport::All && !android_serial {
             crate::check_transport(self.transport)?;
         }
         match self.transport {
