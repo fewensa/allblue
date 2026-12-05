@@ -19,9 +19,14 @@ def main():
     env = dict(os.environ, ALLBLUE_LIB_DIR=str(libdir))
     if windows:
         env["PATH"] = str(libdir) + os.pathsep + env["PATH"]
-    sdk = None
+    macos_linkage = []
     if sys.platform == "darwin":
         sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
+        machine = os.uname().machine
+        arch = "aarch64" if machine == "arm64" else machine
+        # An explicit host target uses Zig 0.14.1's bundled libSystem stub. The
+        # macOS 26.5 SDK advertises arm64e, which Zig does not match to arm64.
+        macos_linkage = ["-target", f"{arch}-macos", "--sysroot", sdk]
 
     for suite, assembly, test_filter, module, zig_test, zig_root in (
         ("channel", "ALLBlue.Tests", "CustomEndpointTests", "allblue", "custom", "root"),
@@ -39,9 +44,9 @@ def main():
 
         if windows:
             linkage = ["-target", "x86_64-windows-msvc", str(native / "lib" / f"{module}.dll.lib")]
-        elif sdk is not None:
-            # Zig looks up libSystem in the SDK and rebases absolute -L paths under it.
-            linkage = ["--sysroot", sdk, str(libdir / f"lib{module}.dylib"), "-rpath", str(libdir)]
+        elif macos_linkage:
+            # Zig rebases absolute -L paths under the sysroot.
+            linkage = [*macos_linkage, str(libdir / f"lib{module}.dylib"), "-rpath", str(libdir)]
         else:
             linkage = [f"-L{libdir}", f"-l{module}", "-rpath", str(libdir)]
         subprocess.run(["zig", "test", "-lc", "-j2", *linkage, "--dep", module,
