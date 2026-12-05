@@ -93,7 +93,7 @@ For Android HID, `io.allblue:allblue-hid-android:0.2.1` brings in the Java HID A
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        mavenCentral()
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         maven {
             url = uri("https://raw.githubusercontent.com/fewensa/allblue/maven-repo")
             content { includeGroup("io.allblue") }
@@ -106,7 +106,7 @@ dependencyResolutionManagement {
 // settings.gradle
 dependencyResolutionManagement {
     repositories {
-        mavenCentral()
+        maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2') }
         maven {
             url = uri('https://raw.githubusercontent.com/fewensa/allblue/maven-repo')
             content { includeGroup 'io.allblue' }
@@ -125,6 +125,17 @@ dependencyResolutionManagement {
 </repositories>
 ```
 
+For Maven builds, add this mirror under the existing `<mirrors>` element in `~/.m2/settings.xml`.
+It also covers Maven plugins from Central.
+
+```xml
+<mirror>
+  <id>google-central-mirror</id>
+  <mirrorOf>central</mirrorOf>
+  <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+</mirror>
+```
+
 ### 1. Primary Repository — GitHub Packages Maven
 
 For the `0.2.0` release, use a GitHub username and a token with package read access. Configure `https://maven.pkg.github.com/fewensa/allblue` in `settings.gradle.kts` (or `pom.xml`):
@@ -133,8 +144,8 @@ For the `0.2.0` release, use a GitHub username and a token with package read acc
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         google()
-        mavenCentral()
         maven {
             url = uri("https://maven.pkg.github.com/fewensa/allblue")
             credentials {
@@ -169,8 +180,8 @@ When consuming without GitHub Packages credentials, resolve tagged releases (`v0
 ```kotlin
 // settings.gradle.kts
 repositories {
+    maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
     google()
-    mavenCentral()
     maven { url = uri("https://jitpack.io") }
 }
 

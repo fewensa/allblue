@@ -162,7 +162,7 @@ For Android HID, `io.allblue:allblue-hid-android:0.2.1` brings in the Java HID A
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        mavenCentral()
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         maven {
             url = uri("https://raw.githubusercontent.com/fewensa/allblue/maven-repo")
             content { includeGroup("io.allblue") }
@@ -175,7 +175,7 @@ dependencyResolutionManagement {
 // settings.gradle
 dependencyResolutionManagement {
     repositories {
-        mavenCentral()
+        maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2') }
         maven {
             url = uri('https://raw.githubusercontent.com/fewensa/allblue/maven-repo')
             content { includeGroup 'io.allblue' }
@@ -201,7 +201,7 @@ For GitHub Packages, use a GitHub username and a token with package read access.
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        mavenCentral()
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         maven {
             url = uri("https://maven.pkg.github.com/fewensa/allblue")
             credentials {
@@ -222,7 +222,7 @@ For the public JitPack build of the tag:
 // settings.gradle.kts
 dependencyResolutionManagement {
     repositories {
-        mavenCentral()
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         maven { url = uri("https://jitpack.io") }
     }
 }

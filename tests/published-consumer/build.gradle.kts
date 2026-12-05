@@ -3,11 +3,11 @@ plugins {
     kotlin("jvm") version "2.0.21"
 }
 repositories {
+    maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
     exclusiveContent {
         forRepository { maven("https://raw.githubusercontent.com/fewensa/allblue/maven-repo") }
         filter { includeGroup("io.allblue") }
     }
-    mavenCentral()
 }
 val sdkVersion = providers.environmentVariable("VERSION").get()
 dependencies {

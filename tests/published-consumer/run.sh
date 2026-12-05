@@ -129,8 +129,7 @@ EOF
     mkdir -p src/main/{java,kotlin}
     cp "$fixtures/JavaTcp.java" src/main/java/
     cp "$fixtures/Tcp.kt" src/main/kotlin/
-    cp "$fixtures/build.gradle.kts" .
-    echo 'rootProject.name = "consumer"' > settings.gradle.kts
+    cp "$fixtures/"{build,settings}.gradle.kts .
     "$fixtures/../../jvm/gradlew" --no-daemon --max-workers=2 -p "$PWD" \
       --write-locks installDist
     python3 "$fixtures/tcp_peer.py" --connections 2 -- build/install/consumer/bin/consumer
