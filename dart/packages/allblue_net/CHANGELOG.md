@@ -1,3 +1,7 @@
+## 0.2.9
+
+- Synchronize package version for the ALLBlue v0.2.9 release.
+
 ## 0.2.8
 
 - Observe a device hotspot association before opening a TCP or UDP channel.
