@@ -1,6 +1,6 @@
 {
   "name": "@allbluex/core",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "Shared ALLBlue device, transport, and channel interfaces",
   "repository": {
     "type": "git",

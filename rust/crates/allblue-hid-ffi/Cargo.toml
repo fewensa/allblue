@@ -13,7 +13,7 @@ name = "allblue_hid"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-allblue-hid = { version = "0.2.7", path = "../allblue-hid" }
+allblue-hid = { version = "0.2.8", path = "../allblue-hid" }
 futures-core = "0.3"
 
 [lints.rust]
