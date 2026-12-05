@@ -70,6 +70,27 @@ impl Drop for Pair {
     }
 }
 
+fn controller_powered(controller: &IOBluetoothHostController) -> Result<bool> {
+    let selector = objc2::sel!(powerState);
+    let class = controller.class();
+    // The SDK enum and macOS runtime can disagree on the return signedness.
+    // IOBluetooth documents 1 as on for either 32-bit integer encoding.
+    if class.verify_sel::<(), u32>(selector).is_ok() {
+        // SAFETY: the live controller's selector was verified to return u32 with no arguments.
+        let state: u32 = unsafe { msg_send![controller, powerState] };
+        Ok(state == 1)
+    } else if class.verify_sel::<(), i32>(selector).is_ok() {
+        // SAFETY: the live controller's selector was verified to return i32 with no arguments.
+        let state: i32 = unsafe { msg_send![controller, powerState] };
+        Ok(state == 1)
+    } else {
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "Unsupported Bluetooth controller powerState signature",
+        ))
+    }
+}
+
 pub(super) fn prepare(
     operation: AccessOperation,
     ep: Option<&ClassicEndpoint>,
@@ -101,7 +122,7 @@ pub(super) fn prepare(
         let Some(controller) = IOBluetoothHostController::defaultController() else {
             return Ok(AccessStatus::Unavailable);
         };
-        if controller.powerState() != BluetoothHCIPowerState::ON {
+        if !controller_powered(&controller)? {
             return Ok(AccessStatus::PoweredOff);
         }
         if operation == AccessOperation::Discover {
