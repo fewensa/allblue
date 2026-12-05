@@ -488,6 +488,8 @@ typedef struct allblue_access_request_t {
 typedef struct allblue_access_result_t allblue_access_result_t;
 allblue_status_t allblue_request_access(const allblue_access_request_t *, allblue_access_result_t **);
 allblue_status_t allblue_access_status(const allblue_access_request_t *, allblue_access_result_t **);
+uint32_t allblue_supported_transports(void);
+const char *allblue_access_result_message(const allblue_access_result_t *);
 int32_t allblue_access_result_status(const allblue_access_result_t *);
 const allblue_endpoint_t *allblue_access_result_endpoint(const allblue_access_result_t *);
 void allblue_access_result_free(allblue_access_result_t *);

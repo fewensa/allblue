@@ -114,6 +114,15 @@ flowchart LR
 
 ---
 
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. It reports the concrete transports available in the linked library on this OS.
+
+```swift
+let available = ALLBlue.supportedTransports
+let showUSB = ALLBlue.supportsTransport(.usb)
+```
+
 ## Quick Start
 
 ### Discovery, `ALLBlue.open`, and Dual-Track `watch()`

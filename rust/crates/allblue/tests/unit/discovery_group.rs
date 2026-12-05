@@ -1,8 +1,12 @@
 use super::*;
+
+const ENABLED: &[Transport] = crate::supported_transports();
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn device(kind: Transport, id: &str) -> ALLBlueDevice {
-    use crate::{BleDetail, ClassicDetail, DeviceDetail, SerialDetail, UsbDetail};
+    use crate::{
+        BleDetail, ClassicDetail, DeviceDetail, NetDetail, NetProtocol, SerialDetail, UsbDetail,
+    };
     let detail = match kind {
         Transport::Ble => DeviceDetail::Ble(BleDetail {
             rssi: -30,
@@ -24,6 +28,19 @@ fn device(kind: Transport, id: &str) -> ALLBlueDevice {
             serial_number: Some(id.into()),
             interface_number: Some(3),
             ..Default::default()
+        }),
+        Transport::Net => DeviceDetail::Net(NetDetail {
+            host: "localhost".into(),
+            port: 8080,
+            protocol: NetProtocol::Tcp,
+            interface_name: None,
+            interface_index: None,
+            network_handle: None,
+            hostname: None,
+            service_instance_name: None,
+            service_type: None,
+            txt_records: Vec::new(),
+            raw_probe_response: Vec::new(),
         }),
         _ => DeviceDetail::Serial(SerialDetail {
             path: id.into(),
@@ -50,6 +67,9 @@ impl DiscoveryBackend for CountStops {
 #[test]
 fn snapshot_filters_each_enabled_transport_and_preserves_endpoints() -> Result<()> {
     use crate::ALLBlueDeviceExt;
+    if ENABLED.is_empty() {
+        return Ok(());
+    }
     let items = snapshots(Transport::All, Some(&|d| d.id == "keep"), |t| {
         Ok(vec![device(t, "skip"), device(t, "keep")])
     })?;
@@ -75,9 +95,9 @@ fn snapshot_filters_each_enabled_transport_and_preserves_endpoints() -> Result<(
             #[cfg(feature = "serial")]
             crate::Endpoint::Serial(ep) => assert_eq!(ep.path, d.id),
             #[cfg(feature = "net")]
-            crate::Endpoint::Tcp(_) | crate::Endpoint::Udp(_) => {
-                panic!("Unexpected network endpoint")
-            }
+            crate::Endpoint::Tcp(ep) => assert_eq!(ep.port, 8080),
+            #[cfg(feature = "net")]
+            crate::Endpoint::Udp(_) => panic!("Unexpected UDP endpoint"),
             crate::Endpoint::Custom(_) => panic!("Unexpected custom endpoint"),
         }
     }
@@ -124,6 +144,9 @@ fn absent_transport_is_skipped_only_in_aggregate() -> Result<()> {
 
 #[test]
 fn active_scans_share_a_filtered_queue_and_stop_exactly_once() -> Result<()> {
+    if ENABLED.is_empty() {
+        return Ok(());
+    }
     for explicit in [false, true] {
         let stops = Arc::new(AtomicUsize::new(0));
         let mut sinks = Vec::new();
@@ -162,7 +185,7 @@ fn later_startup_failure_releases_earlier_scan() {
         Ok(Box::new(CountStops(stops.clone())))
     });
     if ENABLED.is_empty() {
-        assert!(result.is_ok());
+        assert!(matches!(result, Err(err) if err.code() == ErrorCode::Unsupported));
     } else {
         assert!(matches!(result, Err(err) if err.code() == ErrorCode::Io));
     }
@@ -172,7 +195,11 @@ fn later_startup_failure_releases_earlier_scan() {
     );
 }
 
-#[cfg(feature = "async")]
+#[cfg(all(
+    feature = "async",
+    feature = "serial",
+    any(windows, target_os = "linux", target_os = "macos")
+))]
 #[test]
 fn device_stream_wakes_on_arrival_and_terminates_on_stop() -> Result<()> {
     use futures_lite::{future, StreamExt};

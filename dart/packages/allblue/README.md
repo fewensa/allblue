@@ -111,6 +111,19 @@ Every transport resolves its physical parameters once at `ALLBlue.open(endpoint)
 
 ---
 
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. If an older native library lacks the query, the SDK returns an empty set. Browser builds inspect the available browser APIs and configured host adapters. Custom runtimes can implement `TransportCapabilitiesRuntime`.
+
+```dart
+final available = ALLBlue.supportedTransports;
+final showUsb = ALLBlue.supportsTransport(Transport.usb);
+final access = await ALLBlue.accessStatus(
+  const AccessRequest.discover(Transport.usb),
+);
+if (access.status == AccessStatus.unsupported) print(access.message);
+```
+
 ## Quick Start
 
 ```dart

@@ -82,7 +82,10 @@ impl Storage {
             Ok(())
         }
         #[cfg(not(any(target_os = "android", target_os = "linux")))]
-        Err(unsupported())
+        Err(Error::new(
+            ErrorCode::Unsupported,
+            "Android file descriptors are not supported on this OS",
+        ))
     }
     #[cfg(feature = "ble")]
     unsafe fn ble(&mut self, p: *const c_void, id: &str) -> Result<*const c_void> {
@@ -160,7 +163,7 @@ impl OwnedEndpoint {
                     storage.keep(o).cast()
                 }
                 #[cfg(all(feature = "usb", target_os = "ios"))]
-                Endpoint::Usb(_) => return Err(ios_unsupported(Transport::Usb)),
+                Endpoint::Usb(_) => return Err(unavailable_transport(Transport::Usb)),
                 #[cfg(all(feature = "usb", not(target_os = "ios")))]
                 Endpoint::Usb(e) => {
                     let mut o: allblue_usb_open_opts_t = versioned(ep.options.cast())?;
@@ -176,7 +179,7 @@ impl OwnedEndpoint {
                     storage.keep(o).cast()
                 }
                 #[cfg(all(feature = "serial", target_os = "ios"))]
-                Endpoint::Serial(_) => return Err(ios_unsupported(Transport::Serial)),
+                Endpoint::Serial(_) => return Err(unavailable_transport(Transport::Serial)),
                 #[cfg(all(feature = "serial", not(target_os = "ios")))]
                 Endpoint::Serial(e) => {
                     let mut o: allblue_serial_open_opts_t = versioned(ep.options.cast())?;

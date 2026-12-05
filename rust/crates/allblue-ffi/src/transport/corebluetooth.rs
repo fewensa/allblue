@@ -89,7 +89,7 @@ pub unsafe extern "C" fn allblue_corebluetooth_discover_with_manager(
             #[cfg(not(feature = "ble"))]
             {
                 let _ = (queue, manager, services, callback, context);
-                Err(unsupported())
+                Err(unavailable_transport(Transport::Ble))
             }
         }
     })
@@ -126,7 +126,7 @@ pub unsafe extern "C" fn allblue_corebluetooth_open(
             #[cfg(not(feature = "ble"))]
             {
                 let _ = (queue, manager, peripheral, opts);
-                Err(unsupported())
+                Err(unavailable_transport(Transport::Ble))
             }
         }
     })
@@ -151,7 +151,12 @@ pub unsafe extern "C" fn allblue_corebluetooth_handles(
                 let driver = crate::boundary::handle(channel)?
                     .core
                     .driver_as::<allblue_ble::BleChannelDriver>()
-                    .ok_or_else(unsupported)?;
+                    .ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::Unsupported,
+                            "Channel has no CoreBluetooth handles",
+                        )
+                    })?;
                 let (m, p) = driver.corebluetooth_handles()?;
                 output(manager, m)?;
                 output(peripheral, p)
@@ -159,7 +164,7 @@ pub unsafe extern "C" fn allblue_corebluetooth_handles(
             #[cfg(not(feature = "ble"))]
             {
                 let _ = channel;
-                Err(unsupported())
+                Err(unavailable_transport(Transport::Ble))
             }
         }
     })

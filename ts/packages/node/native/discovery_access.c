@@ -63,7 +63,7 @@ napi_value start_queued_discovery(napi_env env, napi_callback_info info) {
     void *ctx;
     int64_t transport;
     if (!get_args(env, info, 2, args, &ctx) ||
-        !number(env, args[0], ALLBLUE_TRANSPORT_ALL, ALLBLUE_TRANSPORT_SERIAL, &transport)) return NULL;
+        !number(env, args[0], ALLBLUE_TRANSPORT_ALL, ALLBLUE_TRANSPORT_NET, &transport)) return NULL;
     Binding *b = ctx;
     if (!b->loaded) return fail(env, "Library not loaded");
     if (!b->api.allblue_discover_watcher_open_with_access) {

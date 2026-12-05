@@ -23,6 +23,11 @@ abstract interface class ALLBlueRuntime {
   });
 }
 
+/// Synchronous capabilities of a runtime. Custom runtimes can opt in.
+abstract interface class TransportCapabilitiesRuntime {
+  Set<Transport> get supportedTransports;
+}
+
 /// Implemented by runtimes with an observable discovery lifecycle.
 abstract interface class DiscoveryStateRuntime {
   Future<bool> isDiscovering(Transport transport);

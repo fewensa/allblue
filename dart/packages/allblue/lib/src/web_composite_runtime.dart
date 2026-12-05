@@ -4,9 +4,10 @@ import 'package:allblue_ble/allblue_ble.dart' show BleWebDriver;
 import 'package:allblue_core/allblue_core.dart';
 
 /// Routes browser operations to their transport and merges discovery streams.
-final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime, ALLBlueAccessRuntime, InteractiveDiscoveryRuntime {
+final class CompositeWebRuntime implements ALLBlueRuntime, TransportCapabilitiesRuntime, DiscoveryStateRuntime, ALLBlueAccessRuntime, InteractiveDiscoveryRuntime {
   CompositeWebRuntime({
     this.access,
+    this.capabilities,
     required FutureOr<ALLBlueRuntime> Function() ble,
     required FutureOr<ALLBlueRuntime> Function() usb,
     required FutureOr<ALLBlueRuntime> Function() serial,
@@ -15,6 +16,16 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
           Transport.usb: usb,
           Transport.serial: serial
         };
+
+  final Set<Transport> Function()? capabilities;
+
+  @override
+  Set<Transport> get supportedTransports => capabilities?.call() ?? _loaders.keys.toSet();
+
+  ALLBlueUnsupportedException _unsupported(Transport transport) =>
+      ALLBlueUnsupportedException(transport == Transport.all
+          ? 'No transports are supported in this browser'
+          : "Transport '${transport.name}' is not supported in this browser");
 
   final Future<AccessResult> Function(AccessRequest request, bool interactive)? access;
 
@@ -30,6 +41,11 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
     if (request.operation == AccessOperation.localNetwork) {
       return Future.value(const AccessResult(AccessStatus.unsupported));
     }
+    final available = supportedTransports;
+    final transport = request.transport;
+    if (transport == Transport.all ? available.isEmpty : !available.contains(transport)) {
+      return Future.value(AccessResult(AccessStatus.unsupported, _unsupported(transport).message));
+    }
     final provider = access;
     if (provider != null) return provider(request, interactive);
     return Future.value(const AccessResult(AccessStatus.unknown, 'Custom driver exposes no access query'));
@@ -41,9 +57,8 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
 
   Future<ALLBlueRuntime> _driver(Transport transport) async {
     final load = _loaders[transport];
-    if (load == null) {
-      throw ALLBlueUnsupportedException(
-          'Unsupported browser transport: ${transport.name}');
+    if (load == null || !supportedTransports.contains(transport)) {
+      throw _unsupported(transport);
     }
     final pending = _drivers.putIfAbsent(transport, () => Future.sync(load));
     try {
@@ -56,7 +71,7 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
   }
 
   Iterable<Transport> _selected(Transport t) =>
-      t == Transport.all ? _loaders.keys : [t];
+      t == Transport.all ? supportedTransports : [t];
 
   Future<void> _requireDiscovery(Transport transport) async {
     if (transport != Transport.all) {
@@ -97,6 +112,7 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
     Transport transport = Transport.all,
     DeviceFilter? filter,
   }) async {
+    if (_selected(transport).isEmpty) throw _unsupported(transport);
     final snapshots = await Future.wait(_selected(transport).map((t) async {
       try {
         return await (await _driver(t)).devices(transport: t, filter: filter);
@@ -137,6 +153,7 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
     final controller = StreamController<ALLBlueDevice>();
     final subscriptions = <StreamSubscription<ALLBlueDevice>>[];
     final selected = _selected(transport);
+    if (selected.isEmpty) return Stream.error(_unsupported(transport));
     var remaining = selected.length;
     var cancelled = false;
 

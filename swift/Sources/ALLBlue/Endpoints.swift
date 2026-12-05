@@ -1,7 +1,7 @@
 import CALLBlue
 import Foundation
 
-public enum Transport: Int32, Sendable { case all, ble, classic, usb, serial, net }
+public enum Transport: Int32, Sendable, CaseIterable { case all, ble, classic, usb, serial, net }
 public enum ConnectionState: Int32, Sendable { case connecting, connected, disconnecting, disconnected }
 public enum WriteMode: Int32, Sendable { case `default`, singlePacket, chunked, ivtFf03, customFlow = 1000 }
 public enum BleProfile: Int32, Sendable { case auto, ivtFf00, fscUart, custom = 1000 }

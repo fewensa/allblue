@@ -1,5 +1,6 @@
 import { UnsupportedError, type SignalOptions, type Transport } from "@allbluex/core";
 import { host, type MiniAppApi, type MiniAppConfig } from "./host.js";
+import { supportsBleDiscovery } from "./capabilities.js";
 import { supportsLocalDiscovery } from "./net-mdns.js";
 import { readable } from "./streams.js";
 
@@ -7,8 +8,7 @@ type Source = "ble" | "net";
 type Selector = Source | "all";
 
 function supported(api: MiniAppApi, transport: Transport): asserts transport is Selector {
-  const ble = !!(api.openBluetoothAdapter && api.startBluetoothDevicesDiscovery &&
-    api.stopBluetoothDevicesDiscovery && api.onBluetoothDeviceFound);
+  const ble = supportsBleDiscovery(api);
   const net = !!(api.createTCPSocket || api.createUDPSocket || supportsLocalDiscovery(api));
   if ((transport === "all" && (ble || net)) || (transport === "ble" && ble) || (transport === "net" && net)) return;
   throw new UnsupportedError(`Mini-program host lacks ${transport} discovery`);

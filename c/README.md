@@ -125,6 +125,20 @@ flowchart LR
 
 ---
 
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. It reports the concrete transports available in the linked library on this OS. Bit zero is reserved for the aggregate selector and is clear.
+
+```c
+uint32_t available = allblue_supported_transports();
+int has_ble = (available & ALLBLUE_TRANSPORT_MASK_BLE) != 0;
+```
+
+```cpp
+auto available = allblue::supported_transports();
+bool has_ble = allblue::supports_transport(allblue::Transport::Ble);
+```
+
 ## Quick Start
 
 ### C++17 RAII (`<allblue/allblue.hpp>` & `<allblue/allblue_hid.hpp>`)

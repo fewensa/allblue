@@ -1,3 +1,4 @@
+import { supportedTransports, supportsTransport, unsupportedTransport } from "./capabilities.js";
 import { unsupportedAccessories } from "@allbluex/core";
 import { grantedDevices, prepareWebAccess, requireReady } from "./access.js";
 import { AccessRequest, openWithRetry, openCustomEndpoint, type OpenOptions, throwIfAborted } from "@allbluex/core";
@@ -24,6 +25,8 @@ import { discoverDevices, isDiscovering, watchDiscoveryState } from "./discovery
 
 async function collectDevices(options?: DeviceOptions): Promise<ALLBlueDevice[]> {
   try {
+    const transport = options?.transport ?? "all";
+    if (!supportsTransport(transport)) throw new UnsupportedError(unsupportedTransport(transport));
     return await grantedDevices(options) ?? [];
   } catch (error) {
     throw mapWebError(error, "Browser device enumeration failed");
@@ -72,6 +75,8 @@ function requestAccess(request: AccessRequest, options?: SignalOptions) {
 }
 
 export const ALLBlue = {
+  supportedTransports,
+  supportsTransport,
   classic: unsupportedAccessories("Web Bluetooth"),
   net: {
     async interfaces(): Promise<import("@allbluex/core").NetInterface[]> {

@@ -73,6 +73,7 @@ class AccessResult {
     PreparedEndpoint endpoint_;
 public:
     AccessStatus status = AccessStatus::Unknown;
+    std::optional<std::string> message;
     PreparedEndpoint endpoint() const { return endpoint_; }
 };
 }

@@ -25,6 +25,8 @@ typedef struct {
     void (*open_control_cancel)(const allblue_open_control_t *);
     void (*open_control_free)(allblue_open_control_t *);
     uint32_t (*abi_version)(void);
+    uint32_t (*supported_transports)(void);
+    const char *(*access_result_message)(const allblue_access_result_t *);
     const char * (*last_error_message)(void);
     allblue_status_t (*channel_set_custom_flow)(allblue_channel_t *ch, const struct allblue_custom_flow_t *flow);
     allblue_status_t (*channel_write)(allblue_channel_t *ch, const uint8_t *data, size_t len, int32_t write_mode);

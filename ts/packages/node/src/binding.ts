@@ -6,11 +6,12 @@ import type { RawDevice } from "./device.js";
 export const enum Op { Open, Loopback, Devices, Write, Read, Exact, TryRead, Clear, SetFlow, Close, WifiScan, WifiCurrent, WifiConnect, WifiClose, BleAdapter, BleRead, BleMtu, BleProfile, BleWatchAdapter, BleWatchMtu, Access, WriteReport }
 export const enum StreamKind { Data, State, Discover, Packet, Net, Classic }
 export type Handle = object;
-export type RawAccess = { status: number; target?: { identity?: string; protocol?: string } };
+export type RawAccess = { status: number; message?: string; target?: { identity?: string; protocol?: string } };
 export type RawPairingPrompt = { ticket: bigint; kind: number; deviceId: string; displayPin?: string; passkey?: number };
 type RawWriteReport = Omit<WriteReport, "outcome" | "confirmation"> & { outcome: number; confirmation: number };
 export interface Binding {
   load(path: string): void;
+  supportedTransports?(): number;
   run(op: Op.Open | Op.Loopback, handle: null, arg: unknown, aux: number): Promise<Handle>;
   run(op: Op.Access, handle: null, arg: object, aux: number): Promise<RawAccess>;
   run(op: Op.Devices, handle: null, arg: number, aux: number): Promise<RawDevice[]>;

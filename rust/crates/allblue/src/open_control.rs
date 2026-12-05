@@ -11,6 +11,7 @@ impl ALLBlue {
     ) -> Result<Channel> {
         control.remaining()?;
         let endpoint = endpoint.into();
+        endpoint.check_transport()?;
         #[cfg(feature = "net")]
         match endpoint {
             Endpoint::Tcp(ep) if ep.wifi.is_some() => {
@@ -114,7 +115,10 @@ pub(crate) fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = raw;
-        Err(crate::native::unsupported())
+        Err(crate::Error::new(
+            crate::ErrorCode::Unsupported,
+            "Android file descriptors are not supported on this OS",
+        ))
     }
 }
 
@@ -134,7 +138,13 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
             ALLBlue::open_endpoint(ep.into(), None)
         }),
         #[cfg(all(feature = "usb", target_os = "ios"))]
-        Endpoint::Usb(_) => return Err(crate::native::usb_unsupported_ios()),
+        Endpoint::Usb(_) => {
+            crate::check_transport(crate::Transport::Usb)?;
+            return Err(crate::Error::new(
+                crate::ErrorCode::Internal,
+                "Missing transport backend",
+            ));
+        }
         #[cfg(all(feature = "usb", not(target_os = "ios")))]
         Endpoint::Usb(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;
@@ -146,7 +156,13 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
             })
         }
         #[cfg(all(feature = "serial", target_os = "ios"))]
-        Endpoint::Serial(_) => return Err(crate::native::serial_unsupported_ios()),
+        Endpoint::Serial(_) => {
+            crate::check_transport(crate::Transport::Serial)?;
+            return Err(crate::Error::new(
+                crate::ErrorCode::Internal,
+                "Missing transport backend",
+            ));
+        }
         #[cfg(all(feature = "serial", not(target_os = "ios")))]
         Endpoint::Serial(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;

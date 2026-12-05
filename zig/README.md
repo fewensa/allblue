@@ -149,6 +149,15 @@ flowchart LR
 
 ---
 
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. It reports the concrete transports available in the linked library on this OS.
+
+```zig
+const available = allblue.supportedTransports();
+const show_usb = allblue.supportsTransport(.usb);
+```
+
 ## Quick Start
 
 ### Discovery, `Channel`, `reader()` / `writer()`, and `CustomFlowConfig`

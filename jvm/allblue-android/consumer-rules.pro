@@ -82,7 +82,10 @@
     void serviceData(byte[], byte[]);
 }
 -keep class io.allblue.jni.NativeFailure { <init>(int, byte[]); }
--keep class io.allblue.jni.AccessRecord { <init>(int, byte[], byte[]); }
+-keep class io.allblue.jni.AccessRecord {
+    <init>(int, byte[], byte[]);
+    <init>(int, byte[], byte[], byte[]);
+}
 -keep class io.allblue.jni.PairingRecord { <init>(long, int, int, byte[], byte[]); }
 
 -keep,includedescriptorclasses class io.allblue.jni.Events {

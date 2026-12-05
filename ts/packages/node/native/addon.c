@@ -60,7 +60,8 @@ char *string_copy(napi_env env, napi_value value) {
 }
 // ABI v1 gained these optional operations after the original release.
 static bool optional_symbol(const char *name) {
-    return strcmp(name, "allblue_request_access") == 0 || strcmp(name, "allblue_access_status") == 0 ||
+    return strcmp(name, "allblue_supported_transports") == 0 ||
+        strcmp(name, "allblue_request_access") == 0 || strcmp(name, "allblue_access_status") == 0 ||
         strcmp(name, "allblue_request_access_with_pairing_dialog") == 0 ||
         strcmp(name, "allblue_pairing_prompt_free") == 0 ||
         strncmp(name, "allblue_pairing_dialog_", sizeof("allblue_pairing_dialog_") - 1) == 0 ||
@@ -129,6 +130,14 @@ static napi_value load(napi_env env, napi_callback_info info) {
     napi_get_undefined(env, &result);
     return result;
 }
+static napi_value supported_transports(napi_env env, napi_callback_info info) {
+    void *ctx;
+    if (!get_args(env, info, 0, NULL, &ctx)) return NULL;
+    Binding *b = ctx;
+    return integer(env, b->loaded && b->api.allblue_supported_transports
+        ? b->api.allblue_supported_transports() : 0);
+}
+
 static const napi_type_tag channel_tag = { UINT64_C(0x24b97ac31ea26f40), UINT64_C(0xb67579b04e8bf1ea) };
 Channel *channel_arg(napi_env env, napi_value value) {
     bool match = false;
@@ -171,7 +180,7 @@ NAPI_MODULE_INIT() {
     napi_add_finalizer(env, exports, b, free_binding, NULL, NULL);
 #define METHOD(name, cb) {name, NULL, cb, NULL, NULL, NULL, napi_default, b}
     napi_property_descriptor methods[] = {
-        METHOD("load", load), METHOD("run", run_job), METHOD("inspect", inspect),
+        METHOD("supportedTransports", supported_transports), METHOD("load", load), METHOD("run", run_job), METHOD("inspect", inspect),
         METHOD("disconnectReason", disconnect_reason), METHOD("cancelWrites", cancel_writes),
         METHOD("observe", observe), METHOD("stop", stop_observing),
         METHOD("bleNext", ble_next), METHOD("bleStop", ble_stop),

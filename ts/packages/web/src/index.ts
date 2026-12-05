@@ -1,5 +1,6 @@
 export * from "@allbluex/core";
 export { ALLBlue } from "./web_entry.js";
+export { supportedTransports, supportsTransport } from "./capabilities.js";
 export { WebALLBlueChannel } from "./web_channel.js";
 export {
   WasmChannelEngine,

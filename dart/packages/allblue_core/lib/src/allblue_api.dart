@@ -23,6 +23,20 @@ abstract final class ALLBlue {
   static ALLBlueRuntime get _runtime =>
       _runtimeOverride ?? platform_runtime.createPlatformRuntime();
 
+  /// Concrete transports exposed by the active runtime.
+  static Set<Transport> get supportedTransports {
+    final runtime = _runtime;
+    return runtime is TransportCapabilitiesRuntime
+        ? Set.unmodifiable((runtime as TransportCapabilitiesRuntime)
+            .supportedTransports.where((kind) => kind != Transport.all))
+        : const {};
+  }
+
+  static bool supportsTransport(Transport transport) {
+    final available = supportedTransports;
+    return transport == Transport.all ? available.isNotEmpty : available.contains(transport);
+  }
+
   /// Registers a custom [ALLBlueRuntime] (used by Web or test backends).
   static void registerRuntime(ALLBlueRuntime? runtime) {
     _runtimeOverride = runtime;

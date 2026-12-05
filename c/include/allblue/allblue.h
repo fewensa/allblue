@@ -43,6 +43,12 @@ typedef enum allblue_transport_t {
     ALLBLUE_TRANSPORT_NET     = 5,
 } allblue_transport_t;
 
+#define ALLBLUE_TRANSPORT_MASK_BLE     (1u << 1)
+#define ALLBLUE_TRANSPORT_MASK_CLASSIC (1u << 2)
+#define ALLBLUE_TRANSPORT_MASK_USB     (1u << 3)
+#define ALLBLUE_TRANSPORT_MASK_SERIAL  (1u << 4)
+#define ALLBLUE_TRANSPORT_MASK_NET     (1u << 5)
+
 typedef enum allblue_access_operation_t {
     ALLBLUE_ACCESS_DISCOVER = 1, ALLBLUE_ACCESS_OPEN = 2, ALLBLUE_ACCESS_SELECT = 3, ALLBLUE_ACCESS_PAIR = 4,
     ALLBLUE_ACCESS_LOCAL_NETWORK = 5,
@@ -190,6 +196,9 @@ void allblue_ble_observer_cancel(const allblue_ble_observer_t *w);
 void allblue_ble_observer_free(allblue_ble_observer_t *w);
 
 uint32_t allblue_abi_version(void);
+
+// Return available concrete transports as 1u << allblue_transport_t. Bit 0 is clear.
+uint32_t allblue_supported_transports(void);
 
 const char *allblue_version_string(void);
 
@@ -380,6 +389,9 @@ allblue_status_t allblue_request_access(const struct allblue_access_request_t *r
 allblue_status_t allblue_access_status(const struct allblue_access_request_t *request, struct allblue_access_result_t **out);
 
 int32_t allblue_access_result_status(const struct allblue_access_result_t *result);
+
+// Borrow the optional diagnostic until result_free. Null when there is no message.
+const char *allblue_access_result_message(const struct allblue_access_result_t *result);
 
 // Borrow the prepared descriptor until result_free. Null when there is no ready target.
 // Callback contexts supplied in endpoint options retain their usual caller-owned lifetime.

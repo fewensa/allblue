@@ -8,18 +8,27 @@ pub struct AccessoryObserver {
     _unavailable: std::convert::Infallible,
 }
 
-#[cfg(not(feature = "classic"))]
-fn unsupported() -> allblue_core::Error {
-    allblue_core::Error::new(
-        allblue_core::ErrorCode::Unsupported,
-        "Classic feature disabled",
-    )
+fn check_accessory(platform_supported: bool) -> allblue_core::Result<()> {
+    if !platform_supported {
+        return Err(allblue_core::Error::new(
+            allblue_core::ErrorCode::Unsupported,
+            format!(
+                "Classic accessory operations are not supported on {}.",
+                std::env::consts::OS
+            ),
+        ));
+    }
+    allblue_sdk::check_transport(allblue_core::Transport::Classic)
 }
 
 /// Call off the main thread. A successful picker requires refreshing connected devices.
 #[no_mangle]
 pub extern "C" fn allblue_classic_show_accessory_picker(timeout_ms: u32) -> allblue_status_t {
     status(|| {
+        if timeout_ms == 0 {
+            return Err(invalid("Picker timeout must be positive"));
+        }
+        check_accessory(cfg!(target_os = "ios"))?;
         #[cfg(feature = "classic")]
         return allblue_classic::accessory::show_accessory_picker_with_timeout(
             std::time::Duration::from_millis(u64::from(timeout_ms)),
@@ -27,7 +36,9 @@ pub extern "C" fn allblue_classic_show_accessory_picker(timeout_ms: u32) -> allb
         #[cfg(not(feature = "classic"))]
         {
             let _ = timeout_ms;
-            Err(unsupported())
+            Err(crate::transport::unavailable_transport(
+                allblue_core::Transport::Classic,
+            ))
         }
     })
 }
@@ -42,6 +53,7 @@ pub unsafe extern "C" fn allblue_classic_watch_accessories(
         unsafe {
             output(out, ptr::null_mut())?;
         }
+        check_accessory(cfg!(target_vendor = "apple"))?;
         #[cfg(feature = "classic")]
         {
             let watch = allblue_classic::accessory::watch_accessories()?;
@@ -49,7 +61,9 @@ pub unsafe extern "C" fn allblue_classic_watch_accessories(
             unsafe { output(out, Box::into_raw(Box::new(AccessoryObserver { watch }))) }
         }
         #[cfg(not(feature = "classic"))]
-        Err(unsupported())
+        Err(crate::transport::unavailable_transport(
+            allblue_core::Transport::Classic,
+        ))
     })
 }
 

@@ -448,3 +448,11 @@ test "Local Network access outside an app host" {
     try std.testing.expectEqual(sdk.AccessStatus.unsupported, requested.status);
     try std.testing.expect(passive.endpoint == null and requested.endpoint == null);
 }
+
+test "capability mask contains only concrete transports" {
+    const mask = sdk.supportedTransports();
+    try t.expectEqual(@as(u32, 0), mask & 1);
+    try t.expect(sdk.supportsTransport(.all));
+    try t.expect(sdk.supportsTransport(.net));
+    try t.expectEqual(mask & c.ALLBLUE_TRANSPORT_MASK_USB != 0, sdk.supportsTransport(.usb));
+}

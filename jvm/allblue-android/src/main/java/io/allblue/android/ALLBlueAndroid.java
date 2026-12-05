@@ -15,6 +15,7 @@ import io.allblue.core.Transport;
 import io.allblue.core.WatchSubscription;
 import io.allblue.core.endpoint.CustomEndpoint;
 import io.allblue.core.endpoint.Endpoint;
+import io.allblue.jni.CoreNative;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -102,6 +103,15 @@ public final class ALLBlueAndroid {
         if (!result.isGranted()) {
             throw new ALLBlueException.Permission(result.getDiagnosticMessage());
         }
+    }
+
+    /** Concrete transports available in the loaded native library. */
+    public static java.util.Set<Transport> supportedTransports() {
+        return io.allblue.java.ALLBlue.supportedTransports();
+    }
+
+    public static boolean supportsTransport(Transport transport) {
+        return io.allblue.java.ALLBlue.supportsTransport(transport);
     }
 
     /** Reads the shared Android host prerequisites without triggering consent. */
@@ -364,7 +374,19 @@ public final class ALLBlueAndroid {
         }
     }
 
+    private static boolean shouldPreflight(Transport transport) {
+        if (transport == Transport.ALL || transport == Transport.NET) return false;
+        try {
+            int mask = CoreNative.supportedTransports();
+            return mask < 0 || (mask & (1 << transport.code())) != 0;
+        } catch (LinkageError legacyBridge) {
+            return true;
+        }
+    }
+
     private static void preflightOpen(Transport transport) {
+        // Android USB serial opens can target a supplied host device or descriptor.
+        if (transport != Transport.SERIAL && !shouldPreflight(transport)) return;
         switch (transport) {
             case BLE:
                 requirePermission(PermissionOperation.BLE_CONNECT);
@@ -382,6 +404,7 @@ public final class ALLBlueAndroid {
     }
 
     private static void preflightSnapshot(Transport transport) {
+        if (!shouldPreflight(transport)) return;
         switch (transport) {
             case BLE:
                 requirePermission(PermissionOperation.BLE_CONNECT);
@@ -399,6 +422,7 @@ public final class ALLBlueAndroid {
     }
 
     private static void preflightDiscover(Transport transport) {
+        if (!shouldPreflight(transport)) return;
         switch (transport) {
             case BLE:
                 requirePermission(PermissionOperation.BLE_SCAN);

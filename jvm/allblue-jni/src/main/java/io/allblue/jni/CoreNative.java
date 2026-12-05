@@ -17,6 +17,7 @@ public final class CoreNative {
     public static native void pairingFree(long dialog);
     public static native long openControlled(int transport, byte[][] text, int[] options, Events flow,
                                    int credits, int mtu, long control, boolean interactive);
+    public static native int supportedTransports();
     public static native long localNetworkAccess(long control, boolean interactive);
     public static native long discoveryAccess(int transport, long control, boolean interactive);
     public static native long endpointAccess(int transport, byte[][] text, int[] options,

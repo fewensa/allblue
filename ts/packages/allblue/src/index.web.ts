@@ -1,6 +1,8 @@
 export * from "@allbluex/core";
 export {
   ALLBlue,
+  supportedTransports,
+  supportsTransport,
   ProcessNetworkBinding,
   WebALLBlueChannel,
   WasmChannelEngine,

@@ -122,6 +122,15 @@ jobs:
           else
             cargo test --manifest-path rust/Cargo.toml --workspace --all-features
           fi
+      - name: Verify native transport capabilities across feature profiles
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --manifest-path rust/Cargo.toml -p allblue-ffi --lib transport_capabilities
+          for profile in bluetooth wireless net mobile; do
+            cargo test --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features --features "$profile" --lib transport_capabilities
+            cargo test --manifest-path rust/Cargo.toml -p allblue --no-default-features --features "$profile" --test entrypoint
+          done
+          cargo test --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features --lib transport_capabilities
       - name: Test the Windows Classic provider at the PR head
         if: runner.os == 'Windows'
         shell: bash

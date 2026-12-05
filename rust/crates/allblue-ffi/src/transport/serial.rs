@@ -26,7 +26,7 @@ fn platform_backend() -> Result<&'static dyn SerialBackend> {
         target_os = "android"
     )))]
     {
-        Err(unsupported())
+        Err(unavailable_transport(Transport::Serial))
     }
 }
 
@@ -83,7 +83,7 @@ pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHan
     #[cfg(not(any(target_os = "android", target_os = "linux")))]
     {
         if ep.android_fd.is_some() {
-            return Err(unsupported());
+            return Err(unavailable_transport(Transport::Serial));
         }
         SerialChannelDriver::open(platform_backend()?, ep).map(ChannelHandle::new)
     }

@@ -6,6 +6,7 @@ pub(super) fn discovery(
     interactive: bool,
     control: &OpenControl,
 ) -> Result<AccessStatus> {
+    crate::check_transport(t)?;
     #[cfg(all(target_os = "android", any(feature = "ble", feature = "classic")))]
     if (t == Transport::Ble && cfg!(feature = "ble"))
         || (t == Transport::Classic && cfg!(feature = "classic"))
@@ -16,12 +17,7 @@ pub(super) fn discovery(
         Transport::All => {
             let mut observed = Unsupported;
             let mut ready = false;
-            for t in [
-                Transport::Ble,
-                Transport::Classic,
-                Transport::Usb,
-                Transport::Serial,
-            ] {
+            for &t in crate::supported_transports() {
                 match discovery(t, interactive, control) {
                     Ok(Ready) if !interactive => return Ok(Ready),
                     Ok(Ready) => ready = true,
@@ -128,6 +124,7 @@ pub(super) fn endpoint(
     control: &OpenControl,
 ) -> Result<AccessStatus> {
     let budget = control.remaining()?;
+    ep.check_transport()?;
     let _ = (op, interactive, budget);
     match ep {
         Endpoint::Custom(_) => Ok(if op == AccessOperation::Select {

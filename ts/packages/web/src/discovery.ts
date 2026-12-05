@@ -7,6 +7,8 @@ import { usbDeviceToALLBlueDevice } from "./usb_web.js";
 import { getWebNavigator, mapWebError, supportsConnectionEvents, type WebBluetoothDevice, type WebNavigatorLike,
   type WebSerialPort, type WebUsbConnectionEvent, type WebUsbDevice } from "./web_types.js";
 
+import { supportedTransports, unsupportedTransport } from "./capabilities.js";
+
 const kinds: Source[] = ["ble", "usb", "serial"];
 function chooser(nav: WebNavigatorLike, k: Source) {
   return k === "ble" ? nav.bluetooth?.requestDevice : k === "usb" ? nav.usb?.requestDevice : nav.serial?.requestPort;
@@ -16,10 +18,11 @@ function advertisements(nav: WebNavigatorLike) {
   return !!prototype?.watchAdvertisements || discoveryHost(nav).hasAdvertisementProvider;
 }
 function sources(nav: WebNavigatorLike, transport: Transport, inspectGranted = false) {
-  const available = kinds.filter(k => (transport === "all" || k === transport) && (
-    chooser(nav, k) || (k === "ble" ? nav.bluetooth?.getDevices && (inspectGranted || advertisements(nav)) : supportsConnectionEvents(nav[k]))
+  const capabilities = supportedTransports();
+  const available = kinds.filter(k => capabilities.has(k) && (transport === "all" || k === transport) && (
+    inspectGranted || chooser(nav, k) || (k === "ble" ? nav.bluetooth?.getDevices && advertisements(nav) : supportsConnectionEvents(nav[k]))
   ));
-  if (!available.length) throw new UnsupportedError("Browser discovery is unavailable for " + transport);
+  if (!available.length) throw new UnsupportedError(unsupportedTransport(transport));
   return available;
 }
 export function isDiscovering(transport: Transport = "all") {
@@ -133,7 +136,6 @@ export function discoverDevices({ net, transport = net ? "net" : "all", interact
         const available = sources(nav, transport, true);
         const live = await Promise.all(available.map(start));
         if (!live.some(Boolean)) {
-          if (transport === "all") throw new UnsupportedError("Browser has no active discovery monitor");
           finish();
         }
       })().catch(finish);

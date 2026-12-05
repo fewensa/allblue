@@ -120,6 +120,11 @@ abstract final class ALLBlueWeb {
     }
     return CompositeWebRuntime(
       access: access,
+      capabilities: () => {
+        if (bleHost != null || _navigator.bluetooth != null) Transport.ble,
+        if (usbHost != null || _navigator.usb != null) Transport.usb,
+        if (serialHost != null || _navigator.serial != null) Transport.serial,
+      },
       ble: () async {
         if (bleHost == null && _navigator.bluetooth == null) {
           throw const ALLBlueUnsupportedException(
@@ -164,6 +169,16 @@ abstract final class ALLBlue {
   static void registerRuntime(ALLBlueRuntime? runtime) {
     _override = runtime;
     _install();
+  }
+
+  static Set<Transport> get supportedTransports {
+    if (!_installed) _install();
+    return core.ALLBlue.supportedTransports;
+  }
+
+  static bool supportsTransport(Transport transport) {
+    if (!_installed) _install();
+    return core.ALLBlue.supportsTransport(transport);
   }
 
   static Future<AccessResult> requestAccess(AccessRequest request) {

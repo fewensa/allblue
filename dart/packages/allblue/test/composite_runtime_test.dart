@@ -48,7 +48,15 @@ void main() {
     ALLBlueRuntime unavailable() =>
         throw const ALLBlueUnsupportedException('Unavailable');
     final runtime = CompositeWebRuntime(
+        capabilities: () => {Transport.usb},
         ble: unavailable, usb: () => driver, serial: unavailable);
+    ALLBlue.registerRuntime(runtime);
+    addTearDown(() => ALLBlue.registerRuntime(null));
+    expect(ALLBlue.supportedTransports, {Transport.usb});
+    expect(ALLBlue.supportsTransport(Transport.all), isTrue);
+    expect(ALLBlue.supportsTransport(Transport.ble), isFalse);
+    expect((await runtime.accessStatus(const AccessRequest.discover(Transport.ble))).message,
+        contains('not supported in this browser'));
     expect(await runtime.devices(), [_usb]);
     await expectLater(runtime.devices(transport: Transport.ble),
         throwsA(isA<ALLBlueUnsupportedException>()));

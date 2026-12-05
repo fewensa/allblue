@@ -2,6 +2,25 @@ import XCTest
 @testable import ALLBlue
 
 final class AccessTests: XCTestCase {
+    func testSupportedTransports() {
+        let available = ALLBlue.supportedTransports
+        XCTAssertTrue(available.contains(.net))
+        XCTAssertFalse(available.contains(.all))
+        XCTAssertEqual(ALLBlue.supportsTransport(.all), !available.isEmpty)
+        for transport in Transport.allCases where transport != .all {
+            XCTAssertEqual(ALLBlue.supportsTransport(transport), available.contains(transport))
+        }
+    }
+
+    #if os(iOS)
+    @MainActor
+    func testUnsupportedUSBMessage() async throws {
+        XCTAssertFalse(ALLBlue.supportsTransport(.usb))
+        let result = try await ALLBlue.accessStatus(.discover(.usb))
+        XCTAssertEqual(result.status, .unsupported)
+        XCTAssertEqual(result.message, "Transport 'usb' is not supported on iOS.")
+    }
+    #endif
     #if os(macOS)
     @MainActor
     func testLocalNetworkInCommandLineHost() async throws {
