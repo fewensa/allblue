@@ -4,7 +4,6 @@ import io.allblue.core.*;
 import io.allblue.jni.*;
 import java.time.Duration;
 import java.util.*;
-import java.util.function.Consumer;
 
 public final class WifiHotspot {
     private WifiHotspot() {}
@@ -69,32 +68,6 @@ public final class WifiHotspot {
                 (names, nums, data, keys, values) -> info[0] = info(names, nums)));
         NativeResource resource = new NativeResource(token, NetNative::closeSession, ignored -> {},
                 e -> ALLBlueException.fromStatus(e.code, e.getMessage()));
-        return new WifiHotspotSession() {
-            private boolean closed;
-            public WifiHotspotInfo info() { return info[0]; }
-            public synchronized WatchSubscription watchState(Consumer<WifiHotspotState> listener,
-                    Runnable onComplete, Consumer<Throwable> onError) {
-                Objects.requireNonNull(listener);
-                Objects.requireNonNull(onComplete);
-                Objects.requireNonNull(onError);
-                if (closed) {
-                    onComplete.run();
-                    return () -> {};
-                }
-                long watch = resource.use(NetNative::watchState);
-                NativeResource state = new NativeResource(watch, NetNative::cancelState, NetNative::freeState,
-                        e -> ALLBlueException.fromStatus(e.code, e.getMessage()));
-                return Discovery.start(() -> {
-                    int value = state.inspect(NetNative::nextState, () -> -1);
-                    if (value == -1) throw new ALLBlueException.Disconnected("Hotspot watch ended");
-                    return value < 0 ? null : WifiHotspotState.values()[value];
-                }, state::close, listener, onComplete, onError, state::close);
-            }
-            public synchronized void close() {
-                if (closed) return;
-                closed = true;
-                resource.close();
-            }
-        };
+        return new NativeWifiHotspotSession(info[0], resource);
     }
 }

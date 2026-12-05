@@ -80,3 +80,50 @@ test("a MiniApp that can join but cannot read connected Wi-Fi reports unsupporte
     await assert.rejects(session.watchState().getReader().read(), UnsupportedError);
   } finally { await session.close(); }
 });
+
+test("MiniApp close and abort discard unread state", {timeout: 6000}, async () => {
+  for (const action of ["close", "abort"]) {
+    const { api, read } = fixture();
+    const session = await new MiniAppWifiHotspot({ api }).connect(config);
+    try {
+      const stop = new AbortController();
+      const stream = session.watchState({ signal: stop.signal });
+      (await read()).success({ wifi: printer });
+      await new Promise(resolve => setImmediate(resolve));
+      if (action === "close") await session.close();
+      else stop.abort();
+      assert.equal((await stream.getReader().read()).done, true);
+    } finally { await session.close(); }
+  }
+});
+
+test("MiniApp transient bridge failures and hidden data stay unknown until explicit loss", {timeout: 6000}, async () => {
+  const { api, read } = fixture();
+  const session = await new MiniAppWifiHotspot({ api }).connect(config);
+  try {
+    const watch = session.watchState().getReader();
+    (await read()).fail({ errMsg: "getConnectedWifi:fail bridge closed" });
+    assert.deepEqual(await watch.read(), result("unknown"));
+    api.emit("WifiConnected", {});
+    (await read()).success({ wifi: printer });
+    assert.deepEqual(await watch.read(), result("connected"));
+    api.emit("WifiConnected", {});
+    (await read()).success({});
+    assert.deepEqual(await watch.read(), result("unknown"));
+    api.emit("WifiConnected", {});
+    (await read()).success({ connected: false });
+    assert.deepEqual(await watch.read(), result("lost"));
+    assert.equal((await watch.read()).done, true);
+  } finally { await session.close(); }
+});
+
+test("MiniApp does not establish a switch from a redacted original SSID", {timeout: 6000}, async () => {
+  const { api, read } = fixture();
+  api.connectWifi = async () => ({ wifi: { SSID: "<unknown ssid>" } });
+  const session = await new MiniAppWifiHotspot({ api }).connect(config);
+  try {
+    const watch = session.watchState().getReader();
+    (await read()).success({ wifi: printer });
+    assert.deepEqual(await watch.read(), result("unknown"));
+  } finally { await session.close(); }
+});

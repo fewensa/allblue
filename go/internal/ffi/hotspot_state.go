@@ -33,11 +33,14 @@ func (s *WifiHotspotSession) WatchState(ctx context.Context) (<-chan WifiHotspot
 		return states, nil
 	}
 	err := call(func() C.allblue_status_t { return C.allblue_wifi_session_watch_state(s.raw, &watch) })
-	s.mu.Unlock()
 	if err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
+	s.watches.Add(1)
+	s.mu.Unlock()
 	go func() {
+		defer s.watches.Done()
 		defer close(states)
 		defer C.allblue_wifi_state_free(watch)
 		done := make(chan struct{})

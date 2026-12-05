@@ -1,22 +1,22 @@
-import { UnsupportedError, type SignalOptions, type WifiHotspotState } from "@allbluex/core";
-import { addon, type Handle } from "./binding.js";
-import { stream, type Subscription } from "./stream.js";
+import { hotspotStateStream, UnsupportedError, type SignalOptions, type HotspotStateEvents } from "@allbluex/core";
+import { addon, translate, type Handle } from "./binding.js";
 
 const states = ["connected", "unknown", "lost"] as const;
 
 export class WifiStateWatches {
-  private readonly watches = new Map<Handle, Subscription<WifiHotspotState>>();
+  private readonly watches = new Map<Handle, HotspotStateEvents>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
 
   constructor(private session: Handle) {}
 
   watch({ signal }: SignalOptions = {}) {
-    return stream<WifiHotspotState>(signal, async sink => {
-      if (this.closed) { sink.finish(); return () => {}; }
+    return hotspotStateStream(signal, () => this.closed, sink => {
       const native = addon();
       if (!native.wifiWatchState) throw new UnsupportedError("Native hotspot state observation is unavailable");
-      const token = native.wifiWatchState(this.session);
+      let token: Handle;
+      try { token = native.wifiWatchState(this.session); }
+      catch (error) { throw translate(error); }
       this.watches.set(token, sink);
       this.timer ??= setTimeout(() => this.drain(), 0);
       return () => {
@@ -32,7 +32,7 @@ export class WifiStateWatches {
 
   close() {
     this.closed = true;
-    for (const sink of this.watches.values()) sink.finish();
+    for (const sink of this.watches.values()) sink.discard();
   }
 
   private drain() {
@@ -46,9 +46,9 @@ export class WifiStateWatches {
           const state = states[value];
           if (state === undefined) throw new RangeError("Invalid native hotspot state");
           sink.push(state);
-          if (sink.done) break;
+          if (!this.watches.has(token)) break;
         }
-      } catch (error) { sink.fail(error); }
+      } catch (error) { sink.fail(translate(error)); }
     }
     if (this.watches.size) this.timer ??= setTimeout(() => this.drain(), 25);
   }

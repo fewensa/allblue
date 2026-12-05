@@ -67,11 +67,12 @@ func WifiCurrent() (*model.WifiHotspotInfo, error) {
 }
 
 type WifiHotspotSession struct {
-	Info  model.WifiHotspotInfo
-	close func() error
-	mu    sync.Mutex
-	raw   *C.allblue_wifi_session_t
-	done  chan struct{}
+	Info    model.WifiHotspotInfo
+	close   func() error
+	mu      sync.Mutex
+	raw     *C.allblue_wifi_session_t
+	done    chan struct{}
+	watches sync.WaitGroup
 }
 
 func (s *WifiHotspotSession) Close() error {
@@ -153,7 +154,9 @@ func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSe
 		session.raw = nil
 		close(session.done)
 		session.mu.Unlock()
-		return closeSession()
+		err := closeSession()
+		session.watches.Wait()
+		return err
 	})
 	return session, nil
 }

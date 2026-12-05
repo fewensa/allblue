@@ -4,6 +4,7 @@ import java.util.function.Consumer;
 
 public interface WifiHotspotSession extends AutoCloseable {
     WifiHotspotInfo info();
+    default boolean isClosed() { return false; }
     /** Observe the original association until the session closes, is lost, or the watch is cancelled. */
     default WatchSubscription watchState(Consumer<WifiHotspotState> listener, Runnable onComplete,
             Consumer<Throwable> onError) {

@@ -63,8 +63,7 @@ final class WifiStateWatches {
               final state = arena<Int32>();
               while (!events.isPaused) {
                 final status = next(watch, 0, state);
-                if (status == ErrorCode.timeout.code)
-                  return; // No new state is queued.
+                if (status == ErrorCode.timeout.code) return;
                 lib.checkStatus(status);
                 if (state.value < 0) {
                   stop();
@@ -95,7 +94,7 @@ final class WifiStateWatches {
       }
     };
     events.onCancel = stop;
-    return events.stream;
+    return events.stream.where((_) => !_closed);
   }
 
   void close() {

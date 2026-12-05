@@ -69,7 +69,7 @@ export interface HostAccessPoint {
   localIp?: string;
 }
 export type WifiList = { wifiList: HostAccessPoint[] };
-export type WifiResult = { wifi?: HostAccessPoint; wifiList?: HostAccessPoint[]; errMsg?: string };
+export type WifiResult = { connected?: boolean; wifi?: HostAccessPoint; wifiList?: HostAccessPoint[]; errMsg?: string };
 export type WifiParams = {
   startWifi: object;
   stopWifi: object;

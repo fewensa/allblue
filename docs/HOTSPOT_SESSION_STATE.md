@@ -161,9 +161,11 @@ async function observePrinter(ssid: string, signal: AbortSignal) {
       console.log(item.value);
     }
   } finally {
-    await reader.cancel();
-    reader.releaseLock();
-    await session.close();
+    try { await reader.cancel(); }
+    finally {
+      reader.releaseLock();
+      await session.close();
+    }
   }
 }
 ```

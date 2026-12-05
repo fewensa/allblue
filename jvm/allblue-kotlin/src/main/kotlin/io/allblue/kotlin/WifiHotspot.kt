@@ -12,6 +12,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.takeWhile
 import java.time.Duration
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resumeWithException
@@ -50,7 +51,7 @@ object WifiHotspot {
 
 
 /** Observe an explicit hotspot session. Cancelling this flow leaves the session open. */
-fun WifiHotspotSession.watchState(): Flow<WifiHotspotState> = callbackFlow {
+fun WifiHotspotSession.watchState(): Flow<WifiHotspotState> = callbackFlow<WifiHotspotState> {
     val watch = watchState({ trySend(it) }, { close() }, { close(it) })
     awaitClose { watch.cancel() }
-}.buffer(Channel.UNLIMITED)
+}.buffer(Channel.UNLIMITED).takeWhile { !isClosed() }
