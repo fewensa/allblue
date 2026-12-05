@@ -13,9 +13,10 @@ import { retryableConnect } from "./connect-errors.js";
 import { MiniAppTcpDriver, MiniAppUdpDriver } from "./net-sockets.js";
 import { interfaces } from "./interfaces.js";
 import { discoverNet } from "./net-discovery.js";
+import { readable } from "./streams.js";
 import type { ALLBlueDevice, DeviceOptions, Endpoint, NetDevice, NetDeviceOptions, TcpEndpoint, UdpEndpoint } from "./net-types.js";
 
-import { availableTransports, unsupportedTransport } from "./capabilities.js";
+import { availableTransports, supportsBleDiscovery, unsupportedTransport } from "./capabilities.js";
 
 function namespace(config: () => MiniAppConfig) {
   function supportedTransports(): ReadonlySet<ConcreteTransport> {
@@ -69,13 +70,13 @@ function namespace(config: () => MiniAppConfig) {
     const transport = options?.transport ?? "all";
     const available = supportedTransports();
     if (!containsTransport(transport, available)) {
-      return new ReadableStream<ALLBlueDevice>({ start: sink => sink.error(new UnsupportedError(unsupportedTransport(transport))) });
+      return readable<ALLBlueDevice>(sink => sink.error(new UnsupportedError(unsupportedTransport(transport))), () => {});
     }
     const settings = config();
     const api = host(settings);
     if (options?.transport === "net") return discoverNet(api, { ...options, transport: "net" });
-    if (transport === "all" && !available.has("ble")) {
-      return new ReadableStream<ALLBlueDevice>({ start: sink => sink.close() });
+    if (transport === "all" && !supportsBleDiscovery(api)) {
+      return readable<ALLBlueDevice>(sink => sink.close(), () => {});
     }
     return discover(api, settings, options);
   }

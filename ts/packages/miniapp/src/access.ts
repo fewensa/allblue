@@ -43,7 +43,7 @@ function authorize(api: MiniAppApi, request: Exclude<AccessRequest, { operation:
   return started;
 }
 
-import { availableTransports, unsupportedTransport } from "./capabilities.js";
+import { availableTransports, supportsBleDiscovery, unsupportedTransport } from "./capabilities.js";
 
 async function prepare(api: MiniAppApi, request: AccessRequest, intent: Intent, signal?: AbortSignal): Promise<AccessResult> {
   check(signal);
@@ -54,7 +54,7 @@ async function prepare(api: MiniAppApi, request: AccessRequest, intent: Intent, 
   if (transport === "all" ? !available.size : !available.has(transport)) {
     return { status: "unsupported", message: unsupportedTransport(transport) };
   }
-  if (transport === "all" && !available.has("ble")) return { status: "ready", endpoint: undefined };
+  if (transport === "all" && !supportsBleDiscovery(api)) return { status: "ready", endpoint: undefined };
   if (request.operation === "pair" || request.operation === "select") {
     return { status: "unsupported", message: "Select a discovered BLE device in the application; MiniApp has no device chooser or Classic pairing API" };
   }

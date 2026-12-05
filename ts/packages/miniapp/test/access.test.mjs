@@ -132,3 +132,13 @@ test("MiniApp Local Network Access is unsupported without a host", async () => {
   assert.deepEqual(await ALLBlue.requestAccess(request), { status: "unsupported" });
   assert.equal((await ALLBlue.requestAccess(request, { signal: AbortSignal.abort() })).status, "cancelled");
 });
+
+test("aggregate discovery skips a BLE host that can open devices but cannot scan", async () => {
+  const sdk = createMiniAppALLBlue({ api: {
+    openBluetoothAdapter() { assert.fail("unexpected Bluetooth activation"); },
+    createBLEConnection() { assert.fail("unexpected connection"); },
+  } });
+  assert.equal(sdk.supportsTransport("ble"), true);
+  assert.equal((await sdk.accessStatus(AccessRequest.discover("all"))).status, "ready");
+  assert.equal((await sdk.discover().getReader().read()).done, true);
+});
