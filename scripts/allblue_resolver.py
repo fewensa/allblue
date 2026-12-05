@@ -87,9 +87,11 @@ def release_targets(pkg, split=True):
 
 
 def asset_name(pkg, version, target):
-    if not VERSION.fullmatch(version) or target not in release_targets(pkg):
+    # Existing SDK callers probe each legacy suffix, including HID Wasm.
+    suffixes = SUFFIXES if pkg == "allblue-hid" else release_targets(pkg)
+    if not VERSION.fullmatch(version) or target not in suffixes:
         raise ValueError(f"Invalid asset: {pkg} {version} {target}")
-    return f"{pkg}-v{version}-{release_targets(pkg)[target]}"
+    return f"{pkg}-v{version}-{suffixes[target]}"
 
 
 def layout(pkg, target):
