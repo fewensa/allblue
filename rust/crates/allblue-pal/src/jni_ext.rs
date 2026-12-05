@@ -82,6 +82,10 @@ impl JavaVmSlot {
         Ok(())
     }
 
+    pub(crate) fn is_registered(&self) -> bool {
+        self.0.get().is_some()
+    }
+
     pub fn attach(&self) -> Result<AttachGuard<'_>> {
         let registered = self
             .0

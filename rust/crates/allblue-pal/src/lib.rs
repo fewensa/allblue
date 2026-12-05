@@ -5,6 +5,8 @@
 pub mod android_access;
 #[cfg(target_os = "macos")]
 pub mod apple;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub mod apple_local_network;
 #[cfg(all(target_os = "linux", feature = "dbus"))]
 pub mod bluez;
 mod error;

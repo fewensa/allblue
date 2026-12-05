@@ -119,3 +119,11 @@ test("aborted and expired permission queries can be retried", async () => {
   ac.abort();
   assert.equal((await sdk.accessStatus(scan, { signal: ac.signal })).status, "cancelled");
 });
+
+
+test("MiniApp Local Network Access is unsupported without a host", async () => {
+  const request = AccessRequest.localNetwork();
+  assert.deepEqual(await ALLBlue.accessStatus(request), { status: "unsupported" });
+  assert.deepEqual(await ALLBlue.requestAccess(request), { status: "unsupported" });
+  assert.equal((await ALLBlue.requestAccess(request, { signal: AbortSignal.abort() })).status, "cancelled");
+});

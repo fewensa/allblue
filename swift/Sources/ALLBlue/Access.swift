@@ -8,6 +8,7 @@ public enum AccessStatus: Int32, Sendable {
 
 public enum AccessRequest: Sendable {
     case discover(Transport)
+    case localNetwork
     case open(ALLBlueEndpoint)
     case select(ALLBlueEndpoint)
     case pair(ALLBlueEndpoint)
@@ -60,6 +61,7 @@ private func evaluate(_ request: AccessRequest, _ interactive: Bool, _ control: 
     let endpoint: ALLBlueEndpoint?
     switch request {
     case .discover(let transport): raw.operation = 1; raw.transport = transport.rawValue; endpoint = nil
+    case .localNetwork: raw.operation = 5; endpoint = nil
     case .open(let target): raw.operation = 2; endpoint = target
     case .select(let target): raw.operation = 3; endpoint = target
     case .pair(let target), .scopedPair(let target, _): raw.operation = 4; endpoint = target

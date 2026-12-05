@@ -45,6 +45,7 @@ typedef enum allblue_transport_t {
 
 typedef enum allblue_access_operation_t {
     ALLBLUE_ACCESS_DISCOVER = 1, ALLBLUE_ACCESS_OPEN = 2, ALLBLUE_ACCESS_SELECT = 3, ALLBLUE_ACCESS_PAIR = 4,
+    ALLBLUE_ACCESS_LOCAL_NETWORK = 5,
 } allblue_access_operation_t;
 typedef enum allblue_access_state_t {
     ALLBLUE_ACCESS_READY = 0, ALLBLUE_ACCESS_PERMISSION_NEEDED = 1, ALLBLUE_ACCESS_SELECTION_NEEDED = 2,

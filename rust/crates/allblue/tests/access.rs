@@ -33,3 +33,22 @@ fn removed_exact_serial_target_cannot_be_substituted() -> Result<()> {
         .is_none());
     Ok(())
 }
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[test]
+fn local_network_is_targetless_and_unsupported_outside_an_app_host() -> Result<()> {
+    assert_eq!(allblue::AccessOperation::LocalNetwork as i32, 5);
+    for result in [
+        ALLBlue::access_status(AccessRequest::local_network())?,
+        ALLBlue::request_access(AccessRequest::local_network())?,
+    ] {
+        assert_eq!(result.status, AccessStatus::Unsupported);
+        assert!(result.endpoint.is_none());
+    }
+    let control = OpenControl::new(None)?;
+    control.cancel();
+    let result = ALLBlue::access_with_control(AccessRequest::local_network(), true, &control)?;
+    assert_eq!(result.status, AccessStatus::Cancelled);
+    assert!(result.endpoint.is_none());
+    Ok(())
+}

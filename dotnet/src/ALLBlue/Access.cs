@@ -10,7 +10,7 @@ public enum AccessStatus
     RequiresOperation, Unknown, Cancelled, Timeout, MissingConfiguration, Unavailable
 }
 
-public enum AccessOperation { Discover = 1, Open, Select, Pair }
+public enum AccessOperation { Discover = 1, Open, Select, Pair, LocalNetwork = 5 }
 
 public sealed class AccessRequest
 {
@@ -24,6 +24,10 @@ public sealed class AccessRequest
 
     public static AccessRequest Discover(Transport transport = Transport.All)
         => new(AccessOperation.Discover, transport, null);
+
+    /// <summary>Check or request host Local Network access without a device target.</summary>
+    public static AccessRequest LocalNetwork()
+        => new(AccessOperation.LocalNetwork, Transport.All, null);
 
     public static AccessRequest Open(Endpoint endpoint) => Target(AccessOperation.Open, endpoint);
     public static AccessRequest Select(Endpoint template) => Target(AccessOperation.Select, template);

@@ -2,6 +2,18 @@ import XCTest
 @testable import ALLBlue
 
 final class AccessTests: XCTestCase {
+    #if os(macOS)
+    @MainActor
+    func testLocalNetworkInCommandLineHost() async throws {
+        let passive = try await ALLBlue.accessStatus(.localNetwork)
+        let requested = try await ALLBlue.requestAccess(.localNetwork)
+        for result in [passive, requested] {
+            XCTAssertEqual(result.status, .unsupported)
+            XCTAssertNil(result.endpoint)
+        }
+    }
+    #endif
+
     @MainActor
     func testReadinessAndExactEndpoint() async throws {
         let endpoint = TcpEndpoint(host: "127.0.0.1", port: 9)

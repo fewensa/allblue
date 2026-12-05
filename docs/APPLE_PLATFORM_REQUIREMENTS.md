@@ -27,6 +27,8 @@ join with its cancellation handle returns `Cancelled`.
 
 ## Bonjour and Local Network access
 
+Use the [ALLBlue Local Network Access API](LOCAL_NETWORK_ACCESS.md) for an optional foreground onboarding action on supported Apple app hosts.
+
 On iOS, pass the declared service types (for example `_pdl-datastream._tcp`) in
 the existing net discovery options and enable interactive access when the user
 chooses Scan. ALLBlue uses

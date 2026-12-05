@@ -21,6 +21,12 @@ extension type _Error._(JSObject _) implements JSObject {
 external JSPromise<JSObject> _reject(JSObject error);
 
 void main() {
+  test('Local Network selector is unsupported in browsers', () async {
+    const request = AccessRequest.localNetwork();
+    expect((await ALLBlue.accessStatus(request)).status, AccessStatus.unsupported);
+    expect((await ALLBlue.requestAccess(request)).status, AccessStatus.unsupported);
+  });
+
   late JSObject usb;
   setUp(() {
     final prior = _descriptor(_navigator, 'usb');

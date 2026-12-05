@@ -41,6 +41,7 @@ class AccessRequest {
         : operation_(operation), transport_(transport), endpoint_(std::move(ep)), challenge_(std::move(handler)) {}
 public:
     static AccessRequest discover(Transport t) { return {ALLBLUE_ACCESS_DISCOVER, t, {}}; }
+    static AccessRequest local_network() { return {ALLBLUE_ACCESS_LOCAL_NETWORK, Transport::All, std::nullopt}; }
     static AccessRequest open(Endpoint ep) { return {ALLBLUE_ACCESS_OPEN, Transport::All, std::move(ep)}; }
     static AccessRequest select(Endpoint ep) { return {ALLBLUE_ACCESS_SELECT, Transport::All, std::move(ep)}; }
     static AccessRequest pair(ClassicEndpoint ep, PairingHandler handler = {}) {

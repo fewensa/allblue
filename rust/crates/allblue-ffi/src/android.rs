@@ -28,9 +28,9 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _reserved: *mut c_void
             // SAFETY: GetEnv succeeded and the wrapper stays within this call.
             unsafe { allblue_pal::jni_ext::Env::from_raw(raw.cast()) }
         };
-        #[cfg(any(feature = "ble", feature = "classic"))]
+        #[cfg(any(feature = "ble", feature = "classic", feature = "net"))]
         allblue_pal::android_access::register(&env)
-            .map_err(|_| invalid("Could not register Android Bluetooth access host"))?;
+            .map_err(|_| invalid("Could not register Android access host"))?;
         #[cfg(feature = "ble")]
         {
             allblue_ble::backend::android_jni::register_java_vm(&env)?;

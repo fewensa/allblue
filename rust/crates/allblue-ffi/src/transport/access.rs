@@ -52,7 +52,7 @@ mod pairing;
 pub struct allblue_access_request_t {
     pub struct_size: u32,
     pub operation: i32,
-    /// Discovery transport selector. Ignored for target-bearing operations.
+    /// Used only by the Discover operation.
     pub transport: i32,
     pub endpoint: *const allblue_endpoint_t,
     pub control: *const allblue_open_control_t,
@@ -140,6 +140,7 @@ unsafe fn evaluate(
         let mut input = None;
         let request = match req.operation {
             1 => AccessRequest::discover(selector(req.transport)?),
+            5 => AccessRequest::local_network(),
             2..=4 => {
                 let ep = versioned(req.endpoint)?;
                 let (target, _parsers) = parse(ep.kind, ep.options)?;

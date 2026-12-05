@@ -437,3 +437,14 @@ test "MFi fixture selects and opens the exact accessory" {
 test {
     _ = @import("pairing.zig");
 }
+
+
+test "Local Network access outside an app host" {
+    const passive = try sdk.ALLBlue.accessStatus(.local_network);
+    defer passive.deinit();
+    const requested = try sdk.ALLBlue.requestAccess(.local_network);
+    defer requested.deinit();
+    try std.testing.expectEqual(sdk.AccessStatus.unsupported, passive.status);
+    try std.testing.expectEqual(sdk.AccessStatus.unsupported, requested.status);
+    try std.testing.expect(passive.endpoint == null and requested.endpoint == null);
+}

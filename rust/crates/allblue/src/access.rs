@@ -4,13 +4,17 @@ use crate::{
 pub use allblue_core::{AccessOperation, AccessStatus};
 use std::time::Duration;
 
-#[cfg(all(target_os = "android", any(feature = "ble", feature = "classic")))]
+#[cfg(all(
+    target_os = "android",
+    any(feature = "ble", feature = "classic", feature = "net")
+))]
 mod android;
 mod host;
 
 /// The requested operation owns its endpoint, including one-shot custom driver factories.
 pub enum AccessRequest {
     Discover(Transport),
+    LocalNetwork,
     Open(Endpoint),
     Select(Endpoint),
     #[cfg(feature = "classic")]
@@ -25,6 +29,10 @@ pub enum AccessRequest {
 impl AccessRequest {
     pub fn discover(transport: Transport) -> Self {
         Self::Discover(transport)
+    }
+    /// Request the host application’s Local Network access without a device target.
+    pub fn local_network() -> Self {
+        Self::LocalNetwork
     }
     pub fn open(endpoint: impl Into<Endpoint>) -> Self {
         Self::Open(endpoint.into())
@@ -166,6 +174,7 @@ fn prepare(
         control.remaining()?;
         let (op, endpoint) = match request {
             AccessRequest::Discover(t) => return host::discovery(t, interactive, control),
+            AccessRequest::LocalNetwork => return host::local_network(interactive, control),
             AccessRequest::Open(ep) => (AccessOperation::Open, ep),
             AccessRequest::Select(ep) => (AccessOperation::Select, ep),
             #[cfg(feature = "classic")]

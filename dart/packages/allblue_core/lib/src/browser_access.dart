@@ -233,6 +233,9 @@ final class BrowserAccess implements ALLBlueAccessRuntime {
       _prepare(request, false);
 
   Future<AccessResult> _prepare(AccessRequest request, bool interactive) async {
+    if (request.operation == AccessOperation.localNetwork) {
+      return const AccessResult(AccessStatus.unsupported);
+    }
     if (!_secure) {
       return const AccessResult(
           AccessStatus.missingConfiguration, 'Secure context required');

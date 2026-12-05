@@ -37,6 +37,37 @@ pub(crate) fn index(name: &str) -> io::Result<u32> {
     }
 }
 
+#[cfg(target_os = "android")]
+pub(crate) fn require_android_lan(
+    peer: Option<IpAddr>,
+    bind: Option<&NetworkBinding>,
+) -> io::Result<()> {
+    let peer = peer.map(|ip| ip.to_canonical());
+    let address = peer.map_or_else(String::new, |ip| ip.to_string());
+    let network = bind.and_then(|binding| binding.android_network_handle);
+    // Interface-only binding need not use the default network's route. Only
+    // check intrinsically local destinations in that case.
+    if network.is_none()
+        && bind.is_some()
+        && peer.is_some_and(|ip| match ip {
+            IpAddr::V4(ip) => !ip.is_link_local() && !ip.is_multicast() && !ip.is_broadcast(),
+            IpAddr::V6(ip) => !ip.is_unicast_link_local() && !ip.is_multicast(),
+        })
+    {
+        return Ok(());
+    }
+    let allowed =
+        allblue_pal::android_access::permits_lan(&address, network).map_err(io::Error::other)?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Android Local Network permission required",
+        ))
+    }
+}
+
 pub(crate) fn socket(
     addr: SocketAddr,
     kind: Type,
@@ -53,6 +84,8 @@ pub(crate) fn bound_socket(
     port: Option<u16>,
     reuse: bool,
 ) -> io::Result<Socket> {
+    #[cfg(target_os = "android")]
+    require_android_lan(Some(addr.ip()), bind)?;
     let s = Socket::new(Domain::for_address(addr), kind, None)?;
     if reuse {
         s.set_reuse_address(true)?;
@@ -208,6 +241,8 @@ pub(crate) fn tcp(ep: &TcpEndpoint) -> io::Result<Socket> {
 }
 
 pub(crate) fn group(s: &Socket, ip: IpAddr, bind: Option<&NetworkBinding>) -> io::Result<()> {
+    #[cfg(target_os = "android")]
+    require_android_lan(Some(ip), bind)?;
     match ip {
         IpAddr::V4(group) => {
             let local = match bind.and_then(|b| b.local_ip) {

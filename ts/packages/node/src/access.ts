@@ -6,7 +6,7 @@ import { addon, nativeCall, Op, type RawAccess } from "./binding.js";
 import { nativeEndpoint } from "./endpoint.js";
 import { pairingAccess } from "./pairing.js";
 
-const operations = { discover: 1, open: 2, select: 3, pair: 4 } as const;
+const operations = { discover: 1, open: 2, select: 3, pair: 4, localNetwork: 5 } as const;
 const statuses: readonly AccessStatus[] = [
   "ready", "permissionNeeded", "selectionNeeded", "pairingNeeded", "poweredOff",
   "denied", "unsupported", "requiresOperation", "unknown", "cancelled", "timeout",
@@ -54,7 +54,7 @@ export function nativeAccess(load: () => Promise<void>) {
       throwIfAborted(signal);
       const args = request.operation === "discover"
         ? { transport: transports[request.transport] }
-        : { target: nativeEndpoint(request.endpoint) };
+        : request.operation === "localNetwork" ? {} : { target: nativeEndpoint(request.endpoint) };
       const job = { ...args, operation, openControl, interactive };
       const raw = managedPair
         ? await pairingAccess(api, job, managedPair, signal)
@@ -62,7 +62,7 @@ export function nativeAccess(load: () => Promise<void>) {
       throwIfAborted(signal);
       const status = statuses[raw.status] ?? "unknown";
       if (status !== "ready") return { status };
-      if (request.operation === "discover") return { status, endpoint: undefined };
+      if (request.operation === "discover" || request.operation === "localNetwork") return { status, endpoint: undefined };
       if (!raw.target) throw new InternalError("Missing prepared access endpoint");
       return { status, endpoint: preparedEndpoint(request.endpoint, raw.target) };
     } catch (error) {

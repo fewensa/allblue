@@ -8,7 +8,7 @@ import java.util.Objects;
 /** Selects the operation and exact target whose host prerequisites must be evaluated. */
 public final class AccessRequest {
     public enum Operation {
-        DISCOVER(1), OPEN(2), SELECT(3), PAIR(4);
+        DISCOVER(1), OPEN(2), SELECT(3), PAIR(4), LOCAL_NETWORK(5);
         private final int code;
         Operation(int code) { this.code = code; }
         public int code() { return code; }
@@ -39,6 +39,11 @@ public final class AccessRequest {
 
     public static AccessRequest discover(Transport transport) {
         return new AccessRequest(Operation.DISCOVER, Objects.requireNonNull(transport), null);
+    }
+
+    /** Check or request host Local Network access without a device target. */
+    public static AccessRequest localNetwork() {
+        return new AccessRequest(Operation.LOCAL_NETWORK, Transport.ALL, null);
     }
 
     public static AccessRequest open(Endpoint endpoint) { return target(Operation.OPEN, endpoint); }

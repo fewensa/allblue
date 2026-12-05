@@ -9,6 +9,16 @@ namespace AllBlue.Tests;
 public class AccessTests
 {
     [Fact]
+    public async Task LocalNetworkAccessOutsideAnAppHost()
+    {
+        var request = AccessRequest.LocalNetwork();
+        using var passive = await ALLBlue.AccessStatusAsync(request);
+        using var requested = await ALLBlue.RequestAccessAsync(request);
+        Assert.Equal(new AccessResult(AccessStatus.Unsupported), passive);
+        Assert.Equal(new AccessResult(AccessStatus.Unsupported), requested);
+    }
+
+    [Fact]
     public async Task ReadinessAndExactNoninteractiveOpen()
     {
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(4));

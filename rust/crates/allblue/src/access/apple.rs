@@ -1,5 +1,9 @@
 use objc2_foundation::{NSBundle, NSString};
 
+#[cfg(all(feature = "net", any(target_os = "ios", target_os = "macos")))]
+#[path = "apple/local_network.rs"]
+pub(super) mod local_network;
+
 pub(super) fn has_usage(key: &str) -> bool {
     NSBundle::mainBundle()
         .objectForInfoDictionaryKey(&NSString::from_str(key))

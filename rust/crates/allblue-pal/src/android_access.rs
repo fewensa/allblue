@@ -11,8 +11,33 @@ pub fn register(env: &Env) -> Result<(), PalError> {
             (c"begin", c"(IILjava/lang/String;Z)I"),
             (c"poll", c"(II)I"),
             (c"release", c"(I)V"),
+            (c"lanAllowed", c"(Ljava/lang/String;J)I"),
         ],
     )
+}
+
+pub fn is_registered() -> bool {
+    HOST.is_registered()
+}
+
+/// An empty numeric address denotes an operation already known to use the LAN.
+pub fn permits_lan(address: &str, network: Option<u64>) -> Result<bool, PalError> {
+    if !is_registered() {
+        return Ok(true);
+    }
+    let env = HOST.attach()?;
+    let args = [
+        env.string_arg(address)?,
+        jvalue {
+            j: network.unwrap_or(0) as i64,
+        },
+    ];
+    // SAFETY: index three is the registered (String,long)->int method.
+    match unsafe { env.invoke(3, &args, Return::Int) }? {
+        Reply::Int(0) => Ok(false),
+        Reply::Int(1) => Ok(true),
+        _ => Err(PalError::new("Invalid Android LAN permission response")),
+    }
 }
 
 pub enum Response {
@@ -37,7 +62,7 @@ pub fn begin(
     match unsafe { env.invoke(0, &args, Return::Int) }? {
         Reply::Int(n) if n < 0 => Ok(Response::Done(-1 - n)),
         Reply::Int(n) if n > 0 => Ok(Response::Waiting(Ticket(n))),
-        _ => Err(PalError::new("Invalid Bluetooth permission response")),
+        _ => Err(PalError::new("Invalid Android access response")),
     }
 }
 impl Ticket {
@@ -47,7 +72,7 @@ impl Ticket {
         match unsafe { env.invoke(1, &[jvalue { i: self.0 }, jvalue { i: ms }], Return::Int) }? {
             Reply::Int(-1) => Ok(None),
             Reply::Int(status) => Ok(Some(status)),
-            _ => Err(PalError::new("Invalid Bluetooth permission poll response")),
+            _ => Err(PalError::new("Invalid Android access poll response")),
         }
     }
 }

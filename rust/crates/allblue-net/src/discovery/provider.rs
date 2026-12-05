@@ -210,6 +210,23 @@ impl NetDiscoveryProvider {
             scan.complete();
             return Ok(Box::new(session));
         }
+        #[cfg(target_os = "android")]
+        {
+            if !cfg.mdns_service_types.is_empty() {
+                crate::socket_sys::require_android_lan(
+                    cfg.mdns_destination.map(|addr| addr.ip()),
+                    cfg.bind.as_ref(),
+                )
+                .map_err(error)?;
+            }
+            if cfg
+                .udp_probes
+                .iter()
+                .any(|probe| probe.target.needs_multicast_reception())
+            {
+                crate::socket_sys::require_android_lan(None, cfg.bind.as_ref()).map_err(error)?;
+            }
+        }
         // An unbound system Bonjour browse lets mDNSResponder select interfaces as
         // they appear, including when a user grants Local Network access mid-browse.
         let system_selects_links = cfg!(target_os = "ios")
