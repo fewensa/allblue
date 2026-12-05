@@ -21,7 +21,7 @@ expect_used = "deny"
 libusb = ["dep:rusb"]
 
 [dependencies]
-allblue-core = { version = "0.2.6", path = "../allblue-core" }
+allblue-core = { version = "0.2.7", path = "../allblue-core" }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
 async-channel = "2"
@@ -31,7 +31,7 @@ nusb = "0.1.14"
 rusb = { version = "0.9", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-allblue-pal = { version = "0.2.6", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.7", path = "../allblue-pal" }
 windows-sys = { version = "0.59", features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_Usb",
@@ -42,4 +42,4 @@ windows-sys = { version = "0.59", features = [
 
 [target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
 libc = "0.2"
-allblue-pal = { version = "0.2.6", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.7", path = "../allblue-pal" }

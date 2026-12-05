@@ -9,7 +9,7 @@ repository.workspace = true
 readme = "README.md"
 
 [dependencies]
-allblue-core = { version = "0.2.6", path = "../allblue-core" }
+allblue-core = { version = "0.2.7", path = "../allblue-core" }
 socket2 = { version = "0.6", features = ["all"] }
 
 [target.'cfg(unix)'.dependencies]
@@ -19,7 +19,7 @@ libc = "0.2"
 windows-sys = { version = "0.59", features = ["Win32_Networking_WinSock", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_WiFi"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-allblue-pal = { version = "0.2.6", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.7", path = "../allblue-pal" }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = "0.6"

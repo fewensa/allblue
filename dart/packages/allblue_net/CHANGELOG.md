@@ -1,3 +1,7 @@
+## 0.2.7
+
+- Synchronize package versions for the ALLBlue 0.2.7 release.
+
 ## 0.2.6
 
 - Keep watch-only Dart TCP channels draining with a bounded read-buffer tail, and expose connected TCP address snapshots.

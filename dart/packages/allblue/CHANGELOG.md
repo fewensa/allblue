@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+
+- Synchronize package versions for the ALLBlue 0.2.7 release.
+
 ## 0.2.6
 
 - Open selected endpoints with the 0.2.6 core and transport packages. The release includes BLE observations, TCP address snapshots and discovery activity.
