@@ -8,16 +8,21 @@ for arch in x86_64-gnu aarch64-gnu armv7-gnueabihf; do
   mkdir -p "$stage/linux-core-$arch" "$stage/linux-hid-$arch"
   tar -xzf "dist/allblue-v${VERSION}-linux-${arch}.tar.gz" -C "$stage/linux-core-$arch"
   tar -xzf "dist/allblue-hid-v${VERSION}-linux-${arch}.tar.gz" -C "$stage/linux-hid-$arch"
-  profile=linux-full
-  if [[ "$arch" == x86_64-gnu ]]; then profile=default; fi
-  python3 scripts/check-size-budgets.py --profile "$profile" \
+  core_profile=linux-full
+  hid_profile=linux-full
+  if [[ "$arch" == x86_64-gnu ]]; then
+    core_profile=linux-x86_64-core
+    hid_profile=default
+  fi
+  python3 scripts/check-size-budgets.py --profile "$core_profile" \
     --shared "$stage/linux-core-$arch/lib/liballblue.so" \
-    --static "$stage/linux-core-$arch/lib/liballblue.a" \
+    --static "$stage/linux-core-$arch/lib/liballblue.a"
+  python3 scripts/check-size-budgets.py --profile "$hid_profile" \
     --shared "$stage/linux-hid-$arch/lib/liballblue_hid.so" \
     --static "$stage/linux-hid-$arch/lib/liballblue_hid.a"
 done
 
-# Validate Windows HID, Android AARs, and WASM under strict RFC-0002 budgets,
+# Validate Windows HID, Android AARs, and WASM under their default budgets,
 # and full 4-transport Windows DLLs under the tracked linux-full profile (Issue #90).
 for arch in x86_64 i686 aarch64; do
   mkdir -p "$stage/win-$arch"

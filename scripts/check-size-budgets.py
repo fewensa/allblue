@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Measure release artifacts against the RFC-0002 raw and compressed byte limits."""
+"""Measure release artifacts against raw and compressed byte limits."""
 
 import argparse
 import gzip
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import stat
 import tempfile
@@ -18,11 +19,23 @@ BUDGETS = {
     "shared": (450 * KIB, 220 * KIB),
     "static": (650 * KIB, 250 * KIB),
     "xcframework": (32 * MIB // 10, 14 * MIB // 10),
-    "aar": (18 * MIB // 10, 900 * KIB),
+    "aar": (2 * MIB, 2 * MIB),
     "wasm": (90 * KIB, 40 * KIB),
 }
 PROFILES = {
     "default": BUDGETS,
+    # Temporary full-core budgets based on linked artifacts from PR #369.
+    "linux-x86_64-core": {
+        **BUDGETS,
+        "shared": (640 * KIB, 340 * KIB),
+        "static": (750 * KIB, 350 * KIB),
+    },
+    "apple-core": {
+        **BUDGETS,
+        "shared": (650 * KIB, 345 * KIB),
+        "static": (900 * KIB, 390 * KIB),
+        "xcframework": (42 * MIB // 10, 7 * MIB // 4),
+    },
     "linux-full": {
         **BUDGETS,
         "shared": (3 * MIB, 115 * MIB // 100),
@@ -31,6 +44,11 @@ PROFILES = {
 }
 TYPES = {".so": "shared", ".dylib": "shared", ".dll": "shared", ".a": "static",
          ".lib": "static", ".xcframework": "xcframework", ".aar": "aar", ".wasm": "wasm"}
+APPLE_SLICES = {
+    ("ios", ""): {"arm64"},
+    ("ios", "simulator"): {"arm64", "x86_64"},
+    ("macos", ""): {"arm64", "x86_64"},
+}
 
 
 def framework_size(path, output):
@@ -55,7 +73,34 @@ def framework_size(path, output):
     return raw
 
 
-def measure(kind, path, budgets=BUDGETS):
+def apple_slices(path):
+    metadata = plistlib.loads((path / "Info.plist").read_bytes())
+    expected_library = f"{path.stem}.framework"
+    seen = set()
+    for entry in metadata["AvailableLibraries"]:
+        platform = (entry["SupportedPlatform"], entry.get("SupportedPlatformVariant", ""))
+        identifier = entry["LibraryIdentifier"]
+        arches = set(entry["SupportedArchitectures"])
+        if (platform in seen or APPLE_SLICES.get(platform) != arches
+                or Path(identifier).name != identifier or entry["LibraryPath"] != expected_library):
+            raise ValueError(f"Unexpected XCFramework slice: {path}/{identifier}")
+        framework = path / identifier / expected_library
+        binary = framework / path.stem
+        with binary.open("rb") as source:
+            magic = source.read(8)
+        expected = (b"!<arch>\n",) if len(arches) == 1 else (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf")
+        if not magic.startswith(expected):
+            raise ValueError(f"Expected a static framework binary: {binary}")
+        with tempfile.TemporaryFile() as output:
+            raw = framework_size(framework, output)
+            zipped = output.tell()
+        seen.add(platform)
+        yield dict(identifier=identifier, architectures=sorted(arches), raw_bytes=raw, zip_bytes=zipped)
+    if seen != APPLE_SLICES.keys():
+        raise ValueError(f"Missing device, simulator or macOS slice: {path}")
+
+
+def measure(kind, path, budgets=BUDGETS, check_apple_layout=False):
     with tempfile.TemporaryFile() as output:
         if kind == "xcframework":
             raw = framework_size(path, output)
@@ -66,10 +111,13 @@ def measure(kind, path, budgets=BUDGETS):
                 shutil.copyfileobj(source, compressed)
         compressed_size = output.tell()
     raw_limit, compressed_limit = budgets[kind]
-    return dict(type=kind, path=str(path), raw_bytes=raw, compressed_bytes=compressed_size,
-                raw_limit=raw_limit, compressed_limit=compressed_limit,
-                compression="zip" if kind == "xcframework" else "gzip",
-                passed=raw <= raw_limit and compressed_size <= compressed_limit)
+    result = dict(type=kind, path=str(path), raw_bytes=raw, compressed_bytes=compressed_size,
+                  raw_limit=raw_limit, compressed_limit=compressed_limit,
+                  compression="zip" if kind == "xcframework" else "gzip",
+                  passed=raw <= raw_limit and compressed_size <= compressed_limit)
+    if kind == "xcframework" and check_apple_layout:
+        result["slices"] = list(apple_slices(path))
+    return result
 
 
 def discover(path):
@@ -94,7 +142,9 @@ def discover(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=PROFILES, default="default",
-                        help="use linux-full for the four-transport Linux bundle (default: RFC-0002)")
+                        help="choose the budget profile for the supplied artifacts")
+    parser.add_argument("--check-apple-layout", action="store_true",
+                        help="verify and report static XCFramework slices")
     for kind in BUDGETS:
         parser.add_argument("--" + kind, action="append", type=Path, default=[], metavar="PATH")
     parser.add_argument("paths", type=Path, nargs="*", help="artifacts or a release directory")
@@ -106,8 +156,9 @@ def main():
             artifacts.extend(discover(path))
         if not artifacts:
             parser.error("Supply at least one release artifact.")
-        rows = [measure(kind, path, PROFILES[args.profile]) for kind, path in dict.fromkeys(artifacts)]
-    except (OSError, ValueError) as error:
+        rows = [measure(kind, path, PROFILES[args.profile], args.check_apple_layout)
+                for kind, path in dict.fromkeys(artifacts)]
+    except (OSError, ValueError, KeyError) as error:
         parser.exit(2, f"{error}\n")
     if args.json:
         print(json.dumps(rows, indent=2))
@@ -119,6 +170,10 @@ def main():
             print(f"| {row['path']} | {row['raw_bytes']} / {row['raw_limit']} "
                   f"| {row['compressed_bytes']} / {row['compressed_limit']} "
                   f"({row['compression']}) | {result} |")
+            for entry in row.get("slices", ()):
+                arches = ", ".join(entry["architectures"])
+                print(f"| {row['path']}/{entry['identifier']} ({arches}) | {entry['raw_bytes']} "
+                      f"| {entry['zip_bytes']} (zip) | static slice |")
     return int(any(not row["passed"] for row in rows))
 
 

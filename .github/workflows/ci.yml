@@ -49,6 +49,7 @@ jobs:
         run: |
           python3 scripts/check-sdk-surface.py
           python3 scripts/test-sdk-contract-gate.py
+          python3 scripts/test-size-budgets.py
           python3 scripts/compile-contract-vectors.py --output "$RUNNER_TEMP/contract-vectors"
       - name: Check Rust formatting
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
@@ -204,9 +205,10 @@ jobs:
           python3 scripts/check-size-budgets.py \
             --shared "$core_out/liballblue.so" \
             --static "$core_out/liballblue.slim.a"
-          python3 scripts/check-size-budgets.py \
+          python3 scripts/check-size-budgets.py --profile linux-x86_64-core \
             --shared "$out/liballblue.so" \
-            --static "$out/liballblue.slim.a" \
+            --static "$out/liballblue.slim.a"
+          python3 scripts/check-size-budgets.py \
             --shared "$out/liballblue_hid.so" \
             --static "$out/liballblue_hid.slim.a"
           cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p allblue-wasm --profile release-ffi
@@ -279,45 +281,14 @@ jobs:
           set -euo pipefail
           version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
           ./scripts/build-xcframework.sh --validate-layout
-          rm -rf stage-xcf dist
-          ./scripts/build-xcframework.sh --out-dir stage-xcf
-          mkdir -p dist
-          budgets=()
-          for pkg in allblue allblue-hid; do
-            stem=${pkg//-/_}
-            module=ALLBlue
-            if [ "$pkg" = "allblue-hid" ]; then module=ALLBlueHid; fi
-            arm_dir="rust/target/aarch64-apple-darwin/release-ffi"
-            x64_dir="rust/target/x86_64-apple-darwin/release-ffi"
-            ./scripts/slim-staticlib.sh --crate "$pkg" --target aarch64-apple-darwin \
-              --input "$arm_dir/lib${stem}.a" --output "$arm_dir/lib${stem}.slim.a"
-            ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
-              --input "$x64_dir/lib${stem}.a" --output "$x64_dir/lib${stem}.slim.a"
-            budgets+=(--xcframework "stage-xcf/${module}.xcframework" \
-              --shared "$arm_dir/lib${stem}.dylib" --shared "$x64_dir/lib${stem}.dylib" \
-              --static "$arm_dir/lib${stem}.slim.a" --static "$x64_dir/lib${stem}.slim.a")
-            (cd stage-xcf && zip -9rqy "../dist/${pkg}-v${version}-apple-universal.xcframework.zip" "${module}.xcframework")
-            stage=$(mktemp -d)
-            mkdir -p "$stage/lib" "$stage/include/allblue"
-            xcrun lipo -create "$arm_dir/lib${stem}.dylib" "$x64_dir/lib${stem}.dylib" \
-              -output "$stage/lib/lib${stem}.dylib"
-            xcrun install_name_tool -id "@rpath/lib${stem}.dylib" "$stage/lib/lib${stem}.dylib"
-            codesign --force --sign - "$stage/lib/lib${stem}.dylib"
-            xcrun lipo -create "$arm_dir/lib${stem}.slim.a" "$x64_dir/lib${stem}.slim.a" \
-              -output "$stage/lib/lib${stem}.a"
-            xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64
-            xcrun lipo "$stage/lib/lib${stem}.a" -verify_arch arm64 x86_64
-            python3 scripts/public_headers.py stage "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
-            tar -C "$stage" -czf "dist/${pkg}-v${version}-macos-universal.tar.gz" lib include
-            rm -rf "$stage"
-          done
+          VERSION="$version" bash scripts/release/build-apple.sh
           CARGO_TARGET_DIR="$PWD/rust/target-core-only" \
             ./scripts/build-slim-ffi.sh aarch64-apple-darwin --no-default-features allblue-ffi
           core_arm="rust/target-core-only/aarch64-apple-darwin/release-ffi"
           ./scripts/slim-staticlib.sh --crate allblue --target aarch64-apple-darwin \
             --input "$core_arm/liballblue.a" --output "$core_arm/liballblue.slim.a"
-          budgets+=(--shared "$core_arm/liballblue.dylib" --static "$core_arm/liballblue.slim.a")
-          python3 scripts/check-size-budgets.py "${budgets[@]}"
+          python3 scripts/check-size-budgets.py \
+            --shared "$core_arm/liballblue.dylib" --static "$core_arm/liballblue.slim.a"
           python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v7
