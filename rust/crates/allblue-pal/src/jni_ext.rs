@@ -82,6 +82,7 @@ impl JavaVmSlot {
         Ok(())
     }
 
+    #[cfg(target_os = "android")]
     pub(crate) fn is_registered(&self) -> bool {
         self.0.get().is_some()
     }

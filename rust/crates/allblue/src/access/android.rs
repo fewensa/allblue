@@ -4,7 +4,7 @@ use std::time::Instant;
 
 #[cfg(feature = "net")]
 pub(super) fn local_network(interactive: bool, control: &OpenControl) -> Result<AccessStatus> {
-    if !allblue_pal::android_access::is_registered() {
+    if !allblue_pal::android_access::is_local_network_registered() {
         return Ok(AccessStatus::Unsupported);
     }
     access(

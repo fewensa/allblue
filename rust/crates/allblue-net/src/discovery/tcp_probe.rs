@@ -56,8 +56,14 @@ pub(super) fn start(
                                     .and_then(|s| {
                                         s.connect_timeout(&addr.into(), Duration::from_millis(500))
                                     });
-                            if probe.is_ok() {
-                                scan.emit(detail(addr, NetProtocol::Tcp, &link.binding));
+                            match probe {
+                                Ok(()) => scan.emit(detail(addr, NetProtocol::Tcp, &link.binding)),
+                                #[cfg(target_os = "android")]
+                                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                                    scan.fail(e);
+                                    return;
+                                }
+                                Err(_) => {}
                             }
                         }
                     }

@@ -107,6 +107,12 @@ impl Scan {
             self.sink.complete();
         }
     }
+    pub(super) fn fail(&self, cause: std::io::Error) {
+        if self.stop() {
+            self.sink.report_error(error(cause));
+        }
+    }
+
     pub(super) fn source_done(&self) {
         if self.sources.fetch_sub(1, Ordering::AcqRel) == 1 {
             self.complete();
@@ -286,9 +292,7 @@ impl NetDiscoveryProvider {
                             .try_for_each(|p| p.step(&scan))
                             .and_then(|()| dns.iter_mut().try_for_each(|m| m.step(&scan)));
                         if let Err(e) = result {
-                            if scan.stop() {
-                                scan.sink.report_error(error(e));
-                            }
+                            scan.fail(e);
                             return;
                         }
                         if scan.udp_running() {

@@ -2,6 +2,7 @@
 use crate::jni_ext::{sys::jvalue, Env, JavaVmSlot, Reply, Return};
 use crate::PalError;
 static HOST: JavaVmSlot = JavaVmSlot::new();
+static NETWORK: JavaVmSlot = JavaVmSlot::new();
 
 pub fn register(env: &Env) -> Result<(), PalError> {
     HOST.install(
@@ -11,18 +12,26 @@ pub fn register(env: &Env) -> Result<(), PalError> {
             (c"begin", c"(IILjava/lang/String;Z)I"),
             (c"poll", c"(II)I"),
             (c"release", c"(I)V"),
-            (c"lanAllowed", c"(Ljava/lang/String;J)I"),
         ],
     )
 }
 
-pub fn is_registered() -> bool {
-    HOST.is_registered()
+pub fn register_local_network(env: &Env) -> Result<(), PalError> {
+    register(env)?;
+    NETWORK.install(
+        env,
+        c"io/allblue/android/ALLBlueBluetoothAccess",
+        &[(c"lanAllowed", c"(Ljava/lang/String;J)I")],
+    )
+}
+
+pub fn is_local_network_registered() -> bool {
+    NETWORK.is_registered()
 }
 
 /// An empty numeric address denotes an operation already known to use the LAN.
 pub fn permits_lan(address: &str, network: Option<u64>) -> Result<bool, PalError> {
-    if !is_registered() {
+    if !is_local_network_registered() {
         return Ok(true);
     }
     let env = HOST.attach()?;
@@ -32,8 +41,8 @@ pub fn permits_lan(address: &str, network: Option<u64>) -> Result<bool, PalError
             j: network.unwrap_or(0) as i64,
         },
     ];
-    // SAFETY: index three is the registered (String,long)->int method.
-    match unsafe { env.invoke(3, &args, Return::Int) }? {
+    // SAFETY: index zero is the registered (String,long)->int method.
+    match unsafe { env.invoke(0, &args, Return::Int) }? {
         Reply::Int(0) => Ok(false),
         Reply::Int(1) => Ok(true),
         _ => Err(PalError::new("Invalid Android LAN permission response")),

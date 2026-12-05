@@ -28,7 +28,7 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _reserved: *mut c_void
             // SAFETY: GetEnv succeeded and the wrapper stays within this call.
             unsafe { allblue_pal::jni_ext::Env::from_raw(raw.cast()) }
         };
-        #[cfg(any(feature = "ble", feature = "classic", feature = "net"))]
+        #[cfg(any(feature = "ble", feature = "classic"))]
         allblue_pal::android_access::register(&env)
             .map_err(|_| invalid("Could not register Android access host"))?;
         #[cfg(feature = "ble")]
@@ -47,7 +47,11 @@ pub unsafe extern "system" fn JNI_OnLoad(vm: *mut JavaVM, _reserved: *mut c_void
         #[cfg(all(feature = "serial", not(feature = "usb")))]
         allblue_serial::backend::android_usb_serial::register_host(&env)?;
         #[cfg(feature = "net")]
-        allblue_net::hotspot::android::register(&env)?;
+        {
+            allblue_net::hotspot::android::register(&env)?;
+            // Older Android hosts keep their transport access behavior.
+            let _ = allblue_pal::android_access::register_local_network(&env);
+        }
         Ok(JNI_VERSION_1_6)
     })
 }
