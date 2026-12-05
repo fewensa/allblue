@@ -141,6 +141,13 @@ def publish_crate(pkg, version):
             return
 
 
+def require_no_dart_warnings(pkg, output):
+    summaries = re.findall(r"(?m)^ *(?:(?:MSG :|\|) )?(Package has (\d+) warnings?(?: and \d+ hints?)?\.)$", output)
+    require(len(summaries) == 1, f"{pkg} dry-run did not report a unique warning count")
+    summary, warnings = summaries[0]
+    require(int(warnings) == 0, f"{pkg} dry-run reported warnings: {summary}")
+
+
 def stage_dart_archive(path, pkg, version):
     # Pub lists the exact archive inputs in verbose dry-run output, including its ignore rules.
     tool = "flutter" if pkg == "allblue_flutter" else "dart"
@@ -163,7 +170,7 @@ def stage_dart_archive(path, pkg, version):
                        if line.startswith(("ERR ", "MSG ", "    | * ", "version solving failed"))]
         raise RuntimeError(f"{pkg} publish dry-run failed: " + "\n".join(diagnostics[-20:]))
     if pkg == "allblue_net":
-        require("Package has 0 warnings." in result.stdout, f"{pkg} dry-run reported warnings")
+        require_no_dart_warnings(pkg, result.stdout)
     print(f"Verified pub publish dry-run for {pkg}", flush=True)
     lines = iter(result.stdout.splitlines())
     require(any("Creating .tar.gz stream containing:" in line for line in lines), f"No pub archive list: {pkg}")
