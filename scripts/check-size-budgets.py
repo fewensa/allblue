@@ -151,10 +151,19 @@ def discover(path):
 
 
 def check_split_sizes(dist, version):
-    from allblue_resolver import PROFILE_PACKAGES, asset_name, release_targets
+    from allblue_resolver import PROFILE_PACKAGES, asset_name
 
-    release = [("allblue", "android-arm"), ("allblue", "android-arm64"), ("allblue", "ios-xcframework")]
-    release += [(pkg, target) for pkg in PROFILE_PACKAGES for target in release_targets(pkg)]
+    # Limits leave headroom above the measured release rehearsal for each profile.
+    limits = {
+        "allblue": {"android-arm": 65, "android-arm64": 47, "ios-xcframework": 63},
+        "allblue-wireless": {"android-universal": 92, "android-arm": 60, "android-arm64": 45,
+                             "apple-xcframework": 98, "ios-xcframework": 62},
+        "allblue-bluetooth": {"android-universal": 75, "android-arm": 51, "android-arm64": 41,
+                              "apple-xcframework": 76, "ios-xcframework": 48},
+        "allblue-net": {"android-universal": 77, "android-arm": 52, "android-arm64": 41,
+                        "apple-xcframework": 63, "ios-xcframework": 41},
+    }
+    release = [(pkg, target) for pkg in ("allblue", *PROFILE_PACKAGES) for target in limits[pkg]]
     print("| Archive | Bytes | Full universal bytes | Limit |")
     print("| --- | ---: | ---: | ---: |")
     for pkg, target in release:
@@ -163,16 +172,7 @@ def check_split_sizes(dist, version):
         baseline_target = "android-universal" if android else "apple-xcframework"
         baseline = (dist / asset_name("allblue", version, baseline_target)).stat().st_size
         size = (dist / name).stat().st_size
-        # AARs carry the same classes.jar in each ABI variant. Allow its fixed
-        # overhead in addition to the reduced payload budget.
-        percent = {
-            "android-universal": 99,
-            "android-arm": 80,
-            "android-arm64": 65,
-            "apple-xcframework": 99,
-            "ios-xcframework": 80,
-        }[target]
-        limit = baseline * percent // 100
+        limit = baseline * limits[pkg][target] // 100
         print(f"| {name} | {size} | {baseline} | {limit} |")
         if size > limit:
             raise ValueError(f"{name} exceeds its split archive budget: {size} > {limit}")

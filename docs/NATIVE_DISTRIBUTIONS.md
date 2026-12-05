@@ -29,17 +29,26 @@ adds the following names for each profile. Replace `<package>` with
 `allblue`, `allblue-wireless`, `allblue-bluetooth`, or `allblue-net`.
 Use the release version for `<version>`.
 
-| Archive suffix | Slices | Maximum download size relative to full universal |
-| --- | --- | ---: |
-| `android-universal.aar` | arm64-v8a, armeabi-v7a, x86_64, x86 | 99% for grouped profiles |
-| `android-arm.aar` | arm64-v8a, armeabi-v7a | 80% |
-| `android-arm64.aar` | arm64-v8a | 65% |
-| `apple-universal.xcframework.zip` | iOS device, iOS Simulator, macOS | 99% for grouped profiles |
-| `ios.xcframework.zip` | iOS device and iOS Simulator | 80% |
+| Archive suffix | Slices |
+| --- | --- |
+| `android-universal.aar` | arm64-v8a, armeabi-v7a, x86_64, x86 |
+| `android-arm.aar` | arm64-v8a, armeabi-v7a |
+| `android-arm64.aar` | arm64-v8a |
+| `apple-universal.xcframework.zip` | iOS device, iOS Simulator, macOS |
+| `ios.xcframework.zip` | iOS device and iOS Simulator |
+
+Measured archive downloads from the release rehearsal after #379 and #380, in bytes.
+
+| Profile | Android universal | Android ARM | Android ARM64 | Apple universal | iOS only |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full | 1,466,341 | 868,364 | 607,914 | 1,606,146 | 887,404 |
+| Wireless | 1,249,519 | 765,126 | 553,708 | 1,477,380 | 877,499 |
+| Bluetooth | 979,928 | 636,356 | 486,413 | 1,101,730 | 648,929 |
+| Net | 1,008,564 | 651,959 | 493,911 | 887,109 | 538,616 |
 
 A filename looks like `allblue-wireless-v<version>-android-arm64.aar`.
-Release builds enforce these limits against that release's own full universal
-archive. For actual download bytes and SHA-256 values, read the
+Release builds enforce profile- and target-specific size budgets relative to
+the same release's full universal archive. For actual download bytes and SHA-256 values, read the
 `size_bytes` and `sha256` fields in the release's `manifest.json`.
 `SHA256SUMS.txt` also covers each archive. The byte counts describe downloads.
 Installed app size depends on the linker and which slices the app ships.
