@@ -49,14 +49,14 @@ final class WebHidDiscovery {
       [Object? error, StackTrace? stack]) async {
     if (!identical(_monitor, scan)) return;
     _monitor = null;
-    final sub = scan.source;
+    final wasStarted = scan.source != null;
     try {
-      await sub?.cancel();
+      await scan.cancel();
     } finally {
-      if (sub != null && --_started == 0) _changes.add(false);
+      if (wasStarted && --_started == 0) _changes.add(false);
       for (final client in scan.clients) {
         if (error != null) client.addError(error, stack);
-        client.close();
+        unawaited(client.close());
       }
     }
   }
@@ -65,4 +65,6 @@ final class WebHidDiscovery {
 final class _HidScan {
   final clients = <MultiStreamController<ALLBlueHidInfo>>{};
   StreamSubscription<ALLBlueHidInfo>? source;
+
+  Future<void>? cancel() => source?.cancel();
 }
