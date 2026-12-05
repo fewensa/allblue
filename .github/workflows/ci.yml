@@ -87,7 +87,7 @@ jobs:
         shell: bash
         run: |
           jvm/gradlew --no-daemon --max-workers=2 -PallbluePublishing \
-            -p tests/sdk-contract/runners/jvm installDist --dry-run --info
+            -p tests/sdk-contract/runners/jvm help --info
       - name: Install Linux native development dependencies
         if: matrix.os == 'ubuntu-24.04'
         run: |
