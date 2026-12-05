@@ -149,6 +149,8 @@ Every ecosystem lives at the repository root as a first-class citizen:
 
 ---
 
+See [Transport capabilities](docs/transport-capabilities.md) for native build profiles and synchronous SDK queries.
+
 ## Quick-Start Examples
 
 ### JVM (Java / Kotlin)

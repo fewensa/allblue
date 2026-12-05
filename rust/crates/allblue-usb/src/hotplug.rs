@@ -1,4 +1,5 @@
 use allblue_core::{ALLBlueDevice, Error, ErrorCode, Result};
+#[cfg(any(target_os = "android", test))]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Arc, Mutex,
@@ -19,30 +20,44 @@ pub struct UsbHotplugEvent {
     pub device: ALLBlueDevice,
 }
 
+#[cfg(any(target_os = "android", test))]
 struct Events {
-    #[cfg(any(target_os = "android", test))]
     sender: mpsc::SyncSender<Result<UsbHotplugEvent>>,
     overflow: AtomicBool,
 }
+#[cfg(any(target_os = "android", test))]
 pub struct UsbHotplugWatcher {
     events: Arc<Events>,
     receiver: Mutex<mpsc::Receiver<Result<UsbHotplugEvent>>>,
 }
 
+// Only Android can create a watcher. On other platforms its API type remains
+// available, without instantiating the unreachable receive queue.
+#[cfg(not(any(target_os = "android", test)))]
+pub struct UsbHotplugWatcher(std::convert::Infallible);
+
 impl UsbHotplugWatcher {
     /// Wait up to the supplied timeout. Zero checks the queue immediately.
     pub fn next_timeout(&self, timeout: Duration) -> Result<Option<UsbHotplugEvent>> {
-        let rx = self.receiver.lock().unwrap_or_else(|e| e.into_inner());
-        if self.events.overflow.load(Ordering::Acquire) {
-            return Err(Error::new(
-                ErrorCode::Busy,
-                "USB hotplug queue overflowed; resubscribe and refresh devices",
-            ));
+        #[cfg(not(any(target_os = "android", test)))]
+        {
+            let _ = timeout;
+            match self.0 {}
         }
-        match rx.recv_timeout(timeout) {
-            Ok(event) => event.map(Some),
-            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::disconnected()),
+        #[cfg(any(target_os = "android", test))]
+        {
+            let rx = self.receiver.lock().unwrap_or_else(|e| e.into_inner());
+            if self.events.overflow.load(Ordering::Acquire) {
+                return Err(Error::new(
+                    ErrorCode::Busy,
+                    "USB hotplug queue overflowed; resubscribe and refresh devices",
+                ));
+            }
+            match rx.recv_timeout(timeout) {
+                Ok(event) => event.map(Some),
+                Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+                Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::disconnected()),
+            }
         }
     }
 }

@@ -46,13 +46,17 @@ fn endpoint_conversions() {
     feature = "ble",
     feature = "classic",
     feature = "usb",
-    feature = "serial"
+    feature = "serial",
+    feature = "net"
 )))]
 #[test]
-fn an_empty_build_finishes_discovery() -> allblue::Result<()> {
-    assert!(AllBlue::devices(Transport::All, None)?.is_empty());
-    assert!(AllBlue::discover(Transport::All, None)?.next().is_none());
-    Ok(())
+fn an_empty_build_rejects_all_discovery() {
+    assert!(
+        matches!(AllBlue::devices(Transport::All, None), Err(e) if e.code() == ErrorCode::Unsupported)
+    );
+    assert!(
+        matches!(AllBlue::discover(Transport::All, None), Err(e) if e.code() == ErrorCode::Unsupported)
+    );
 }
 
 #[cfg(all(feature = "serial", target_os = "linux"))]
@@ -66,12 +70,60 @@ fn native_snapshot_and_monitor_accept_filters() -> allblue::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(
+    target_os = "linux",
+    any(
+        feature = "ble",
+        feature = "classic",
+        feature = "usb",
+        feature = "serial",
+        feature = "net"
+    )
+))]
 #[test]
 fn aggregate_snapshot_and_live_discovery_on_linux() -> allblue::Result<()> {
     assert!(ALLBlue::devices(Transport::All, Some(&|_| false))?.is_empty());
     let mut scans = ALLBlue::discover(Transport::All, Some(DeviceFilter::new(|_| false)))?;
     scans.stop();
     assert!(scans.next().is_none());
+    Ok(())
+}
+
+#[cfg(all(
+    feature = "serial",
+    any(
+        windows,
+        target_os = "linux",
+        target_os = "macos",
+        target_os = "android"
+    )
+))]
+#[test]
+fn standalone_usb_serial_device_converts_to_host_endpoint() -> allblue::Result<()> {
+    use allblue::{ALLBlueDevice, ALLBlueDeviceExt, DeviceDetail, Endpoint, SerialDetail};
+
+    let path = "usb-serial:printer/1/0";
+    let device = ALLBlueDevice {
+        id: path.into(),
+        name: None,
+        transport: Transport::Serial,
+        detail: DeviceDetail::Serial(SerialDetail {
+            path: path.into(),
+            vid: Some(0x0403),
+            pid: Some(0x6001),
+            serial_number: None,
+        }),
+    };
+    #[cfg(target_os = "android")]
+    assert!(!allblue::supports_transport(Transport::Serial));
+    let Endpoint::Serial(endpoint) = device.to_endpoint()? else {
+        return Err(allblue::Error::new(
+            ErrorCode::Internal,
+            "Expected serial endpoint",
+        ));
+    };
+    assert_eq!(endpoint.path, path);
+    assert_eq!(endpoint.vid, Some(0x0403));
+    assert_eq!(endpoint.pid, Some(0x6001));
     Ok(())
 }

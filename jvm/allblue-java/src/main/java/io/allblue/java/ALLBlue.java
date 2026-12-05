@@ -12,6 +12,25 @@ import java.util.function.*;
 public final class ALLBlue {
     private ALLBlue() {}
 
+    /** Concrete transports available in the loaded native library. */
+    public static Set<Transport> supportedTransports() {
+        int mask = Desktop.call(() -> {
+            try { return CoreNative.supportedTransports(); }
+            catch (UnsatisfiedLinkError legacyBridge) { return -1; }
+        });
+        if (mask < 0) return Collections.emptySet();
+        Set<Transport> available = EnumSet.noneOf(Transport.class);
+        for (Transport kind : Transport.values()) {
+            if (kind != Transport.ALL && (mask & (1 << kind.code())) != 0) available.add(kind);
+        }
+        return Collections.unmodifiableSet(available);
+    }
+
+    public static boolean supportsTransport(Transport transport) {
+        Set<Transport> available = supportedTransports();
+        return transport == Transport.ALL ? !available.isEmpty() : available.contains(transport);
+    }
+
     /** Reads host readiness without requesting permission or starting a chooser. */
     public static AccessResult accessStatus(AccessRequest request) {
         return AccessOperation.run(request, false, 0);

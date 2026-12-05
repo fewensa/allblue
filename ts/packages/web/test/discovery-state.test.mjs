@@ -22,6 +22,9 @@ for (const transport of ["usb", "serial"]) {
     const api = monitor({ [chooser]() { prompts++; assert.fail("unexpected chooser"); } });
     host(t, { [transport]: api });
 
+    assert.deepEqual(ALLBlue.supportedTransports(), new Set([transport]));
+    assert.equal(ALLBlue.supportsTransport("all"), true);
+    assert.equal(ALLBlue.supportsTransport("classic"), false);
     const request = AccessRequest.discover(transport);
     const status = await ALLBlue.accessStatus(request);
     const authorization = await ALLBlue.requestAccess(request);
@@ -61,7 +64,7 @@ for (const transport of ["usb", "serial"]) {
     const request = AccessRequest.discover(transport);
     assert.equal((await ALLBlue.accessStatus(request)).status, "unsupported");
     assert.equal((await ALLBlue.requestAccess(request)).status, "unsupported");
-    assert.deepEqual(await ALLBlue.devices({ transport }), []);
+    await assert.rejects(ALLBlue.devices({ transport }), UnsupportedError);
     await assert.rejects(ALLBlue.discover({ transport }).getReader().read(), UnsupportedError);
   });
 }

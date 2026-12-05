@@ -111,6 +111,12 @@ pub extern "C" fn allblue_wifi_scan(
     ctx: *mut c_void,
 ) -> allblue_status_t {
     status(|| {
+        if cfg!(target_os = "ios") {
+            return Err(allblue_core::Error::new(
+                allblue_core::ErrorCode::Unsupported,
+                "Wi-Fi access-point scans are not supported on iOS.",
+            ));
+        }
         #[cfg(feature = "net")]
         {
             let cb = callback.ok_or_else(|| invalid("Missing access point callback"))?;

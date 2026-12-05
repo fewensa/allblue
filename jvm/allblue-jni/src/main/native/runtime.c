@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include <stddef.h>
 #ifdef _WIN32
 #include <windows.h>
 typedef HMODULE library_handle;
@@ -141,11 +142,151 @@ static int find_symbol(library_handle lib, const char *name, void *dest, size_t 
     return 1;
 }
 
-static int symbol(JNIEnv *env, library_handle lib, const char *name, void *dest, size_t size) {
-    if (find_symbol(lib, name, dest, size)) return 1;
-    raise_java(env, "java/lang/UnsatisfiedLinkError", name);
-    return 0;
+typedef struct {
+    uint16_t offset;
+    uint16_t size;
+} symbol_field;
+
+_Static_assert(sizeof(core_api) <= UINT16_MAX && sizeof(hid_api) <= UINT16_MAX,
+               "Symbol table offsets must fit uint16_t");
+
+static int bind_symbols(JNIEnv *env, library_handle lib, void *api,
+                        const char *names, const symbol_field *fields,
+                        size_t count, int required) {
+    unsigned char *fields_base = api;
+    for (size_t i = 0; i < count; ++i) {
+        if (!find_symbol(lib, names, fields_base + fields[i].offset, fields[i].size) && required) {
+            raise_java(env, "java/lang/UnsatisfiedLinkError", names);
+            return 0;
+        }
+        names += strlen(names) + 1;
+    }
+    return 1;
 }
+
+#define OPTIONAL_HID_SYMBOLS(X) \
+    X(is_discovering) \
+    X(watch_discovery_state) \
+    X(discovery_state_next) \
+    X(discovery_state_stop) \
+    X(discovery_state_free) \
+    X(open_control_new) \
+    X(open_control_cancel) \
+    X(open_control_free) \
+    X(open_with_control) \
+    X(open_android_fd) \
+    X(open_android_fd_with_control) \
+    X(discover_status) \
+    X(prepare_output_write) \
+    X(prepared_output_write_report) \
+    X(prepared_write_free) \
+    X(cancel_writes)
+
+#define OPTIONAL_CORE_SYMBOLS(X) \
+    X(channel_watch_packets) \
+    X(open_custom_v2) \
+    X(custom_sink_disconnect) \
+    X(device_usb_interfaces) \
+    X(classic_show_accessory_picker) \
+    X(classic_watch_accessories) \
+    X(classic_accessory_next) \
+    X(classic_accessory_stop) \
+    X(classic_accessory_free) \
+    X(usb_watch_hotplug) \
+    X(usb_hotplug_next) \
+    X(usb_hotplug_close) \
+    X(open_with_options) \
+    X(discover_watcher_open_with_access) \
+    X(request_access) \
+    X(request_access_with_pairing_dialog) \
+    X(pairing_dialog_new) \
+    X(pairing_dialog_take) \
+    X(pairing_dialog_reply) \
+    X(pairing_prompt_free) \
+    X(pairing_dialog_cancel) \
+    X(pairing_dialog_free) \
+    X(access_status) \
+    X(supported_transports) \
+    X(access_result_status) \
+    X(access_result_message) \
+    X(access_result_endpoint) \
+    X(access_result_free) \
+    X(open_control_new) \
+    X(open_control_remaining) \
+    X(open_control_cancel) \
+    X(open_control_free) \
+    X(open_tcp) \
+    X(open_udp) \
+    X(discover_net) \
+    X(net_interfaces) \
+    X(net_accept_udp) \
+    X(discover_net_with_access) \
+    X(channel_watch_packet_details) \
+    X(channel_terminal_error) \
+    X(channel_write_report_v2) \
+    X(channel_cancel_writes) \
+    X(channel_prepare_write) \
+    X(prepared_write_report) \
+    X(prepared_write_free) \
+    X(channel_disconnect_reason) \
+    X(channel_disconnect_diagnostic) \
+    X(ble_write_characteristic) \
+    X(ble_prepared_write_report) \
+    X(is_discovering) \
+    X(watch_discovery_state) \
+    X(discovery_state_next) \
+    X(discovery_state_stop) \
+    X(discovery_state_free) \
+    X(ble_adapter_state) \
+    X(ble_mtu) \
+    X(ble_profile_info) \
+    X(ble_read_characteristic) \
+    X(ble_watch_adapter_state) \
+    X(ble_watch_mtu) \
+    X(ble_adapter_state_next) \
+    X(ble_mtu_next) \
+    X(ble_observer_cancel) \
+    X(ble_observer_free) \
+    X(discover_classic) \
+    X(device_ble_advertisement) \
+    X(device_ble_service_data) \
+    X(device_ble_manufacturer_record) \
+    X(net_service_instance_name) \
+    X(channel_net_info) \
+    X(wifi_cancellation_new) \
+    X(wifi_cancel) \
+    X(wifi_cancellation_free) \
+    X(wifi_access_point_radio) \
+    X(wifi_info_radio) \
+    X(wifi_scan) \
+    X(wifi_current) \
+    X(wifi_connect) \
+    X(wifi_session_close) \
+    X(wifi_session_watch_state) \
+    X(wifi_state_next) \
+    X(wifi_state_cancel) \
+    X(wifi_state_free) \
+    X(process_network_acquire) \
+    X(process_network_acquire_wifi) \
+    X(process_network_release) \
+    X(process_network_free)
+
+#define HID_NAME(n) "allblue_hid_" #n "\0"
+#define CORE_NAME(n) "allblue_" #n "\0"
+#define HID_FIELD(n) {offsetof(hid_api, n), sizeof(((hid_api *)0)->n)},
+#define CORE_FIELD(n) {offsetof(core_api, n), sizeof(((core_api *)0)->n)},
+
+static const char hid_required_names[] = HID_SYMBOLS(HID_NAME);
+static const char hid_optional_names[] = OPTIONAL_HID_SYMBOLS(HID_NAME);
+static const char core_required_names[] = CORE_SYMBOLS(CORE_NAME);
+static const char core_optional_names[] = OPTIONAL_CORE_SYMBOLS(CORE_NAME);
+static const symbol_field hid_required[] = {HID_SYMBOLS(HID_FIELD)};
+static const symbol_field hid_optional[] = {OPTIONAL_HID_SYMBOLS(HID_FIELD)};
+static const symbol_field core_required[] = {CORE_SYMBOLS(CORE_FIELD)};
+static const symbol_field core_optional[] = {OPTIONAL_CORE_SYMBOLS(CORE_FIELD)};
+
+#define BIND_GROUP(which, required) \
+    bind_symbols(env, lib, &api, which##_names, which, sizeof(which) / sizeof(which[0]), required)
 
 JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
         JNIEnv *env, jclass type, jbyteArray path, jboolean is_hid) {
@@ -159,125 +300,18 @@ JNIEXPORT void JNICALL Java_io_allblue_jni_NativeLibraryLoader_bind(
     }
     if (is_hid) {
         hid_api api = {0};
-#define GET_HID(n) if (!symbol(env, lib, "allblue_hid_" #n, &api.n, sizeof(api.n))) goto failed;
-        HID_SYMBOLS(GET_HID)
-#define OPTIONAL_HID(n) find_symbol(lib, "allblue_hid_" #n, &api.n, sizeof(api.n))
-        OPTIONAL_HID(is_discovering);
-        OPTIONAL_HID(watch_discovery_state);
-        OPTIONAL_HID(discovery_state_next);
-        OPTIONAL_HID(discovery_state_stop);
-        OPTIONAL_HID(discovery_state_free);
-        OPTIONAL_HID(open_control_new);
-        OPTIONAL_HID(open_control_cancel);
-        OPTIONAL_HID(open_control_free);
-        OPTIONAL_HID(open_with_control);
-        OPTIONAL_HID(open_android_fd);
-        OPTIONAL_HID(open_android_fd_with_control);
-        OPTIONAL_HID(discover_status);
-        OPTIONAL_HID(prepare_output_write);
-        OPTIONAL_HID(prepared_output_write_report);
-        OPTIONAL_HID(prepared_write_free);
-        OPTIONAL_HID(cancel_writes);
-#undef OPTIONAL_HID
+        if (!BIND_GROUP(hid_required, 1)) goto failed;
+        BIND_GROUP(hid_optional, 0);
         hid = api;
     } else {
         core_api api = {0};
-#define GET_CORE(n) if (!symbol(env, lib, "allblue_" #n, &api.n, sizeof(api.n))) goto failed;
-        CORE_SYMBOLS(GET_CORE)
+        if (!BIND_GROUP(core_required, 1)) goto failed;
         if (api.abi_version() != ALLBLUE_ABI_VERSION) {
             raise_java(env, "java/lang/UnsatisfiedLinkError", "Unsupported ALLBlue ABI");
             goto failed;
         }
-        // Older ABI v1 releases still support the original byte-stream methods.
-        find_symbol(lib, "allblue_channel_watch_packets", &api.channel_watch_packets, sizeof(api.channel_watch_packets));
-        // Network entry points were added to ABI v1. Older libraries can still open other transports.
-#define OPTIONAL(n) find_symbol(lib, "allblue_" #n, &api.n, sizeof(api.n))
-        OPTIONAL(open_custom_v2);
-        OPTIONAL(custom_sink_disconnect);
-        OPTIONAL(device_usb_interfaces);
-        OPTIONAL(classic_show_accessory_picker);
-    OPTIONAL(classic_watch_accessories);
-    OPTIONAL(classic_accessory_next);
-    OPTIONAL(classic_accessory_stop);
-    OPTIONAL(classic_accessory_free);
-    OPTIONAL(usb_watch_hotplug);
-        OPTIONAL(usb_hotplug_next);
-        OPTIONAL(usb_hotplug_close);
-        OPTIONAL(open_with_options);
-        OPTIONAL(discover_watcher_open_with_access);
-        OPTIONAL(request_access);
-        OPTIONAL(request_access_with_pairing_dialog);
-        OPTIONAL(pairing_dialog_new);
-        OPTIONAL(pairing_dialog_take);
-        OPTIONAL(pairing_dialog_reply);
-        OPTIONAL(pairing_prompt_free);
-        OPTIONAL(pairing_dialog_cancel);
-        OPTIONAL(pairing_dialog_free);
-        OPTIONAL(access_status);
-        OPTIONAL(access_result_status);
-        OPTIONAL(access_result_endpoint);
-        OPTIONAL(access_result_free);
-        OPTIONAL(open_control_new);
-        OPTIONAL(open_control_remaining);
-        OPTIONAL(open_control_cancel);
-        OPTIONAL(open_control_free);
-        OPTIONAL(open_tcp);
-        OPTIONAL(open_udp);
-        OPTIONAL(discover_net);
-        OPTIONAL(net_interfaces);
-        OPTIONAL(net_accept_udp);
-        OPTIONAL(discover_net_with_access);
-        OPTIONAL(channel_watch_packet_details);
-        OPTIONAL(channel_terminal_error);
-        OPTIONAL(channel_write_report_v2);
-        OPTIONAL(channel_cancel_writes);
-        OPTIONAL(channel_prepare_write);
-        OPTIONAL(prepared_write_report);
-        OPTIONAL(prepared_write_free);
-        OPTIONAL(channel_disconnect_reason);
-        OPTIONAL(channel_disconnect_diagnostic);
-        OPTIONAL(ble_write_characteristic);
-        OPTIONAL(ble_prepared_write_report);
-        OPTIONAL(is_discovering);
-        OPTIONAL(watch_discovery_state);
-        OPTIONAL(discovery_state_next);
-        OPTIONAL(discovery_state_stop);
-        OPTIONAL(discovery_state_free);
-
-        OPTIONAL(ble_adapter_state);
-        OPTIONAL(ble_mtu);
-        OPTIONAL(ble_profile_info);
-        OPTIONAL(ble_read_characteristic);
-        OPTIONAL(ble_watch_adapter_state);
-        OPTIONAL(ble_watch_mtu);
-        OPTIONAL(ble_adapter_state_next);
-        OPTIONAL(ble_mtu_next);
-        OPTIONAL(ble_observer_cancel);
-        OPTIONAL(ble_observer_free);
-        OPTIONAL(discover_classic);
-        OPTIONAL(device_ble_advertisement);
-        OPTIONAL(device_ble_service_data);
-        OPTIONAL(device_ble_manufacturer_record);
-        OPTIONAL(net_service_instance_name);
-        OPTIONAL(channel_net_info);
-        OPTIONAL(wifi_cancellation_new);
-        OPTIONAL(wifi_cancel);
-        OPTIONAL(wifi_cancellation_free);
-        OPTIONAL(wifi_access_point_radio);
-        OPTIONAL(wifi_info_radio);
-        OPTIONAL(wifi_scan);
-        OPTIONAL(wifi_current);
-        OPTIONAL(wifi_connect);
-        OPTIONAL(wifi_session_close);
-        OPTIONAL(wifi_session_watch_state);
-        OPTIONAL(wifi_state_next);
-        OPTIONAL(wifi_state_cancel);
-        OPTIONAL(wifi_state_free);
-        OPTIONAL(process_network_acquire);
-        OPTIONAL(process_network_acquire_wifi);
-        OPTIONAL(process_network_release);
-        OPTIONAL(process_network_free);
-#undef OPTIONAL
+        // Older ABI v1 releases retain the original byte-stream methods.
+        BIND_GROUP(core_optional, 0);
         core = api;
     }
     return;
@@ -288,3 +322,5 @@ failed:
     dlclose(lib);
 #endif
 }
+
+#undef BIND_GROUP

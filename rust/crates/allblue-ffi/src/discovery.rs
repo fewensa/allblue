@@ -185,9 +185,7 @@ unsafe fn discover(
             Some(cached) => {
                 let request =
                     allblue_sdk::AccessRequest::discover(allblue_core::Transport::Classic);
-                allblue_sdk::ALLBlue::access_status(request)?
-                    .status
-                    .require(false)?;
+                allblue_sdk::ALLBlue::access_status(request)?.require(false)?;
                 transport::start_classic(receiver.clone(), cached)
             }
             None => transport::start_with_access(

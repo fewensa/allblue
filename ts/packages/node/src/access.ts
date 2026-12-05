@@ -61,7 +61,7 @@ export function nativeAccess(load: () => Promise<void>) {
         : await nativeCall(() => api.run(Op.Access, null, job, 0));
       throwIfAborted(signal);
       const status = statuses[raw.status] ?? "unknown";
-      if (status !== "ready") return { status };
+      if (status !== "ready") return { status, ...(raw.message && { message: raw.message }) };
       if (request.operation === "discover" || request.operation === "localNetwork") return { status, endpoint: undefined };
       if (!raw.target) throw new InternalError("Missing prepared access endpoint");
       return { status, endpoint: preparedEndpoint(request.endpoint, raw.target) };

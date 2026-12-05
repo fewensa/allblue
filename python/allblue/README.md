@@ -146,6 +146,17 @@ Hardware Endpoint (BLE | Classic | USB | Serial | Net)
 
 ---
 
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. If an older native library lacks the query, the SDK returns an empty set.
+
+```python
+from allblue import Transport, supported_transports, supports_transport
+
+available = supported_transports()
+show_usb = supports_transport(Transport.USB)
+```
+
 ## Quick Start
 
 ### Synchronous Context Manager (`allblue.open`)

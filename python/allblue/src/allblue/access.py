@@ -75,6 +75,7 @@ class AccessResult:
     status: AccessStatus
     endpoint: Endpoint | None = None
     _descriptor: BinaryIO | None = field(default=None, repr=False, compare=False)
+    message: str | None = None
 
     def close(self) -> None:
         """Release any owned descriptor after opening the prepared endpoint."""
@@ -159,7 +160,9 @@ def _evaluate(request: AccessRequest, interactive: bool, control: _OpenControl |
             if request.endpoint is None or target.kind != kind or not target.options:
                 raise InternalError("Invalid native access endpoint")
             endpoint, descriptor = _resolve(request.endpoint, target.options)
-        return AccessResult(status, endpoint, descriptor)
+        get_message = getattr(lib, "allblue_access_result_message", None)
+        message = _text(get_message(out[0])) if get_message is not None else None
+        return AccessResult(status, endpoint, descriptor, message)
     finally:
         lib.allblue_access_result_free(out[0])
 

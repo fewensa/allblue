@@ -55,8 +55,12 @@ for pkg in allblue allblue-hid; do
   done
 
   extra=()
-  if [[ "$pkg" == allblue ]]; then extra=(-I "$PWD/scripts/release/android-sdk.gradle"); fi
-  gradle "${extra[@]}" --max-workers=2 -p platforms/android -PallblueArtifact="$pkg" clean assembleRelease --no-daemon
+  tasks=(clean assembleRelease)
+  if [[ "$pkg" == allblue ]]; then
+    extra=(-I "$PWD/scripts/release/android-sdk.gradle")
+    tasks+=(verifyConsumerRules)
+  fi
+  gradle "${extra[@]}" --max-workers=2 -p platforms/android -PallblueArtifact="$pkg" "${tasks[@]}" --no-daemon
   aar="dist/${pkg}-v${VERSION}-android-universal.aar"
   cp platforms/android/build/outputs/aar/*-release.aar "$aar"
   aar_entries=$(unzip -l "$aar")

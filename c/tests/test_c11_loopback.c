@@ -16,6 +16,9 @@ static void flow(const uint8_t *p, size_t n, int32_t *credits, int32_t *mtu, voi
     *mtu = 8;
 }
 static void discovery(void) {
+    uint32_t mask = allblue_supported_transports();
+    assert(mask == (ALLBLUE_TRANSPORT_MASK_BLE | ALLBLUE_TRANSPORT_MASK_CLASSIC |
+                    ALLBLUE_TRANSPORT_MASK_USB | ALLBLUE_TRANSPORT_MASK_SERIAL | ALLBLUE_TRANSPORT_MASK_NET));
     allblue_device_t *list = NULL;
     size_t count = 0;
     assert(allblue_devices(ALLBLUE_TRANSPORT_ALL, NULL, NULL, &list, &count) == ALLBLUE_OK);

@@ -145,7 +145,21 @@ def _open(endpoint: Endpoint, control: _OpenControl, interactive: bool) -> Chann
     return channel_cls(control.open(wire_kind, opts, interactive), flow_pins)
 
 
+def supported_transports() -> frozenset[Transport]:
+    """Return concrete transports available in the loaded native library."""
+    query = getattr(native(), "allblue_supported_transports", None)
+    mask = query() if query is not None else 0
+    return frozenset(t for t in Transport if t != Transport.ALL and mask & (1 << t))
+
+
+def supports_transport(transport: Transport) -> bool:
+    transports = supported_transports()
+    return bool(transports) if transport == Transport.ALL else transport in transports
+
+
 class ALLBlue:
+    supported_transports = staticmethod(supported_transports)
+    supports_transport = staticmethod(supports_transport)
     ble = ble
     access_status = staticmethod(access_status)
     access_status_async = staticmethod(access_status_async)

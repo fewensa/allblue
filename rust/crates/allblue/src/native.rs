@@ -2,13 +2,6 @@ use crate::{ALLBlueDevice, Error, ErrorCode, Result, Transport};
 use allblue_core::{DiscoveryBackend, DiscoverySink};
 use std::sync::Arc;
 
-pub(crate) fn unsupported() -> Error {
-    Error::new(
-        ErrorCode::Unsupported,
-        "Transport unavailable in this build or on this platform",
-    )
-}
-
 #[cfg(feature = "ble")]
 fn ble() -> Result<Box<dyn allblue_ble::BleBackend>> {
     #[cfg(any(
@@ -27,7 +20,10 @@ fn ble() -> Result<Box<dyn allblue_ble::BleBackend>> {
         target_os = "android"
     )))]
     {
-        Err(unsupported())
+        crate::check_transport(Transport::Ble).and(Err(Error::new(
+            ErrorCode::Internal,
+            "Missing transport backend",
+        )))
     }
 }
 
@@ -48,7 +44,10 @@ fn classic() -> Result<Box<dyn allblue_classic::ClassicBackend>> {
         target_os = "android"
     )))]
     {
-        Err(unsupported())
+        crate::check_transport(Transport::Classic).and(Err(Error::new(
+            ErrorCode::Internal,
+            "Missing transport backend",
+        )))
     }
 }
 
@@ -80,7 +79,10 @@ fn usb() -> Result<&'static dyn allblue_usb::UsbTransportBackend> {
         target_os = "android"
     )))]
     {
-        Err(unsupported())
+        crate::check_transport(Transport::Usb).and(Err(Error::new(
+            ErrorCode::Internal,
+            "Missing transport backend",
+        )))
     }
 }
 
@@ -105,7 +107,10 @@ fn serial() -> Result<&'static dyn allblue_serial::SerialBackend> {
         target_os = "android"
     )))]
     {
-        Err(unsupported())
+        crate::check_transport(Transport::Serial).and(Err(Error::new(
+            ErrorCode::Internal,
+            "Missing transport backend",
+        )))
     }
 }
 
@@ -128,6 +133,7 @@ pub(crate) fn open_serial(ep: allblue_serial::SerialEndpoint) -> Result<allblue_
 }
 
 pub(crate) fn snapshot(kind: Transport) -> Result<Vec<ALLBlueDevice>> {
+    crate::check_transport(kind)?;
     match kind {
         #[cfg(feature = "ble")]
         Transport::Ble => allblue_ble::devices(ble()?.as_ref(), None),
@@ -137,7 +143,10 @@ pub(crate) fn snapshot(kind: Transport) -> Result<Vec<ALLBlueDevice>> {
         Transport::Usb => usb()?.devices(),
         #[cfg(feature = "serial")]
         Transport::Serial => serial()?.list_ports(),
-        _ => Err(unsupported()),
+        // Network discovery needs explicit probe or service options.
+        #[cfg(feature = "net")]
+        Transport::Net => Ok(Vec::new()),
+        _ => Err(Error::new(ErrorCode::Internal, "Missing snapshot backend")),
     }
 }
 
@@ -169,6 +178,11 @@ pub(crate) fn scan(
     kind: Transport,
     sink: Arc<dyn DiscoverySink>,
 ) -> Result<Box<dyn DiscoveryBackend>> {
+    crate::check_transport(kind)?;
+    #[cfg(feature = "net")]
+    if kind == Transport::Net {
+        return crate::net::NetDiscoveryProvider::start(Default::default(), sink);
+    }
     static SCANS: std::sync::LazyLock<allblue_core::DiscoverySessions> =
         std::sync::LazyLock::new(Default::default);
     SCANS.subscribe(kind, true, sink, move |sink| start_scan(kind, sink))
@@ -191,7 +205,7 @@ fn start_scan(kind: Transport, sink: Arc<dyn DiscoverySink>) -> Result<Box<dyn D
         Transport::Serial => serial()?.watch_ports(sink),
         _ => {
             let _ = sink;
-            Err(unsupported())
+            Err(Error::new(ErrorCode::Internal, "Missing discovery backend"))
         }
     }
 }

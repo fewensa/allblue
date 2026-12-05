@@ -3,7 +3,7 @@ use crate::{abi::*, boundary::*, net_abi::*};
 #[cfg(feature = "net")]
 use allblue_core::Result;
 #[cfg(not(feature = "net"))]
-use allblue_core::{Error, ErrorCode};
+use allblue_core::{Error, Transport};
 #[cfg(feature = "net")]
 use std::ffi::{c_char, CStr};
 use std::{ffi::c_void, ptr};
@@ -33,7 +33,7 @@ pub(crate) unsafe fn required(p: *const c_char) -> Result<String> {
 }
 #[cfg(not(feature = "net"))]
 pub(crate) fn unavailable() -> Error {
-    Error::new(ErrorCode::Unsupported, "Network backend disabled")
+    crate::transport::unavailable_transport(Transport::Net)
 }
 
 #[cfg(feature = "net")]
@@ -219,7 +219,6 @@ unsafe fn discover_net(
                         interactive,
                         &control,
                     )?
-                    .status
                     .require(interactive)?;
                     control.remaining()?;
                     Some(control)

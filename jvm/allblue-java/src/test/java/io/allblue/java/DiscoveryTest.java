@@ -8,6 +8,14 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DiscoveryTest {
+    @Test void supportedTransportsMatchesDiscovery() {
+        java.util.Set<Transport> available = ALLBlue.supportedTransports();
+        assertTrue(available.contains(Transport.NET));
+        assertFalse(available.contains(Transport.ALL));
+        assertEquals(!available.isEmpty(), ALLBlue.supportsTransport(Transport.ALL));
+        for (Transport kind : available) assertTrue(ALLBlue.supportsTransport(kind));
+    }
+
     @Test void discoveredUsbEndpointPreservesId() {
         ALLBlueDevice device = new ALLBlueDevice("usb:port-2", null, Transport.USB, new UsbDetail(1, 2, 0, null));
         assertEquals(device.id(), ((UsbEndpoint)device.toEndpoint()).deviceId());

@@ -135,6 +135,15 @@ Hardware Endpoint (ble.Endpoint | classic.Endpoint | usb.Endpoint | serial.Endpo
 
 ---
 
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. It reports the concrete transports available in the linked library on this OS.
+
+```go
+available := allblue.SupportedTransports()
+showUSB := allblue.SupportsTransport(allblue.TransportUsb)
+```
+
 ## Quick Start
 
 ### Discovery, `Open`, `bufio.Reader`, and Deadlines

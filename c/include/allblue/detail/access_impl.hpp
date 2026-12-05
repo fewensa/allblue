@@ -61,6 +61,7 @@ inline Result<AccessResult> ALLBlue::access(const AccessRequest& input, bool int
             if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
             result.endpoint_.receipt_.reset(raw, allblue_access_result_free);
             result.status = static_cast<AccessStatus>(allblue_access_result_status(raw));
+            result.message = detail::optional_string(allblue_access_result_message(raw));
             return {};
         };
         std::unique_ptr<detail::FlowBox> flow;

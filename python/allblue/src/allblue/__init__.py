@@ -59,6 +59,8 @@ from .client import (
     discover_async,
     open,
     open_async,
+    supported_transports,
+    supports_transport,
 )
 from .endpoints import (
     ALLBlueDevice,
@@ -233,6 +235,8 @@ __all__ = [
     "OpenRetry",
     "is_discovering",
     "watch_discovery_state",
+    "supported_transports",
+    "supports_transport",
     "open",
     "open_async",
 ]

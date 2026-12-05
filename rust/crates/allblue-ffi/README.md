@@ -168,3 +168,12 @@ int query_printer(void) {
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
 
 See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md) for Cargo feature selection, archive sizes, and the transport query.
+
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. It reports the concrete transports available in the linked library on this OS. Build with `--no-default-features --features wireless` for BLE, Classic, and network.
+
+```c
+uint32_t available = allblue_supported_transports();
+int has_usb = (available & ALLBLUE_TRANSPORT_MASK_USB) != 0;
+```

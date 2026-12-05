@@ -101,8 +101,16 @@ pub unsafe extern "C" fn allblue_open_control_free(control: *mut allblue_open_co
 }
 
 pub(super) unsafe fn parse(kind: i32, opts: *const c_void) -> Result<(Endpoint, Parsers)> {
-    let _ = opts; // Feature-disabled targets still validate the selector.
-                  // SAFETY: caller supplies the versioned structure matching kind and its borrowed fields.
+    let transport = match kind {
+        1..=5 => selector(kind)?,
+        6 => Transport::Net,
+        _ => return Err(invalid("Unknown endpoint kind")),
+    };
+    if !(cfg!(all(target_os = "android", feature = "serial")) && transport == Transport::Serial) {
+        allblue_sdk::check_transport(transport)?;
+    }
+    let _ = opts;
+    // SAFETY: caller supplies the versioned structure matching kind and its borrowed fields.
     #[allow(unused_unsafe, unused_variables, unreachable_code)]
     unsafe {
         let endpoint: Endpoint = match kind {
@@ -138,7 +146,7 @@ pub(super) unsafe fn parse(kind: i32, opts: *const c_void) -> Result<(Endpoint, 
             #[cfg(feature = "net")]
             6 => crate::net::options::udp_endpoint(versioned(opts.cast())?)?.into(),
             #[allow(unreachable_patterns)]
-            1..=6 => return Err(unsupported()),
+            1..=6 => return Err(unavailable_transport(transport)),
             _ => return Err(invalid("Unknown endpoint kind")),
         };
         Ok((endpoint, Parsers::default()))

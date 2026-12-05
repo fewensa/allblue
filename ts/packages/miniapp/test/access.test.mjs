@@ -18,6 +18,9 @@ for (const namespace of ["wx", "uni", "Taro"]) {
       globalThis.wx = f.api;
       t.after(() => { delete globalThis.wx; });
     }
+    assert.deepEqual(sdk.supportedTransports(), new Set(["ble"]));
+    assert.equal(sdk.supportsTransport("all"), true);
+    assert.equal(sdk.supportsTransport("usb"), false);
     assert.equal((await sdk.accessStatus(scan)).status, "permissionNeeded");
     await sdk.devices();
     assert.equal(f.named("openBluetoothAdapter").length, 0);
@@ -61,7 +64,9 @@ test("observed denial, radio off, unsupported transports and missing host primit
   f.api.getAppAuthorizeSetting = () => ({ bluetoothAuthorized: "denied" });
   assert.equal((await sdk.requestAccess(scan)).status, "denied");
   for (const transport of ["usb", "serial", "classic"]) {
-    assert.equal((await sdk.accessStatus(AccessRequest.discover(transport))).status, "unsupported");
+    const result = await sdk.accessStatus(AccessRequest.discover(transport));
+    assert.equal(result.status, "unsupported");
+    assert.match(result.message, /not supported in this MiniApp host/);
   }
   assert.equal((await sdk.requestAccess(AccessRequest.select(endpoint))).status, "unsupported");
   assert.equal((await sdk.requestAccess(AccessRequest.pair({ transport: "classic", deviceId: "scanner" }))).status, "unsupported");
@@ -126,4 +131,14 @@ test("MiniApp Local Network Access is unsupported without a host", async () => {
   assert.deepEqual(await ALLBlue.accessStatus(request), { status: "unsupported" });
   assert.deepEqual(await ALLBlue.requestAccess(request), { status: "unsupported" });
   assert.equal((await ALLBlue.requestAccess(request, { signal: AbortSignal.abort() })).status, "cancelled");
+});
+
+test("aggregate discovery skips a BLE host that can open devices but cannot scan", async () => {
+  const sdk = createMiniAppALLBlue({ api: {
+    openBluetoothAdapter() { assert.fail("unexpected Bluetooth activation"); },
+    createBLEConnection() { assert.fail("unexpected connection"); },
+  } });
+  assert.equal(sdk.supportsTransport("ble"), true);
+  assert.equal((await sdk.accessStatus(AccessRequest.discover("all"))).status, "ready");
+  assert.equal((await sdk.discover().getReader().read()).done, true);
 });

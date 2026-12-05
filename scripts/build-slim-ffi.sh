@@ -16,6 +16,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 toolchain=nightly-2026-10-13
 rustup toolchain install "$toolchain" --profile minimal --component rust-src
 
+# Keep derived Debug formatting available to runtime diagnostics in dependencies.
+# With -Zfmt-debug=none, a formatted derived enum prints an empty value.
 export RUSTFLAGS="${RUSTFLAGS:-} -Zunstable-options -Cpanic=immediate-abort -Cforce-unwind-tables=no -Zlocation-detail=none -Zdefault-visibility=hidden"
 case "$target" in
     *-linux-android*)

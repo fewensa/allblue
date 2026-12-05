@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using AllBlue.Endpoints;
 using AllBlue.Interop;
@@ -6,6 +7,24 @@ namespace AllBlue;
 
 public static partial class ALLBlue
 {
+    /// <summary>Concrete transports available in the loaded native library.</summary>
+    public static IReadOnlySet<Transport> SupportedTransports
+    {
+        get
+        {
+            uint mask = Native.SupportedTransportMask();
+            return Enum.GetValues<Transport>()
+                .Where(kind => kind != Transport.All && (mask & (1u << (int)kind)) != 0)
+                .ToFrozenSet();
+        }
+    }
+
+    public static bool SupportsTransport(Transport transport)
+    {
+        var available = SupportedTransports;
+        return transport == Transport.All ? available.Count != 0 : available.Contains(transport);
+    }
+
     public static ALLBlueChannel Open(Endpoint endpoint) => Open(endpoint, retry: null);
 
     public static ALLBlueChannel Open(Endpoint endpoint, OpenRetry? retry = null, bool interactive = false,

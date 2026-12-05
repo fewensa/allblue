@@ -38,6 +38,12 @@ jlong CORE(localNetworkAccess)(JNIEnv *env, jclass type, jlong control, jboolean
     return access(env, ALLBLUE_ACCESS_LOCAL_NETWORK, 0, NULL, control, interactive);
 }
 
+jint CORE(supportedTransports)(JNIEnv *env, jclass type) {
+    (void)env;
+    (void)type;
+    return core.supported_transports ? (jint)core.supported_transports() : -1;
+}
+
 jobject CORE(consumeAccess)(JNIEnv *env, jclass type, jlong token, jint expected_kind) {
     allblue_access_result_t *result = HANDLE(allblue_access_result_t, token);
     if (!result) {
@@ -68,13 +74,16 @@ jobject CORE(consumeAccess)(JNIEnv *env, jclass type, jlong token, jint expected
 
     jclass cls = (*env)->FindClass(env, "io/allblue/jni/AccessRecord");
     if (!cls) goto done;
-    jmethodID ctor = (*env)->GetMethodID(env, cls, "<init>", "(I[B[B)V");
+    jmethodID ctor = (*env)->GetMethodID(env, cls, "<init>", "(I[B[B[B)V");
     if (!ctor) goto done;
     jbyteArray id_bytes = identity ? bytes(env, identity, strlen(identity)) : NULL;
     if ((*env)->ExceptionCheck(env)) goto done;
     jbyteArray protocol_bytes = protocol ? bytes(env, protocol, strlen(protocol)) : NULL;
+    if ((*env)->ExceptionCheck(env)) goto done;
+    const char *message = core.access_result_message ? core.access_result_message(result) : NULL;
+    jbyteArray message_bytes = message ? bytes(env, message, strlen(message)) : NULL;
     if (!(*env)->ExceptionCheck(env))
-        value = (*env)->NewObject(env, cls, ctor, status, id_bytes, protocol_bytes);
+        value = (*env)->NewObject(env, cls, ctor, status, id_bytes, protocol_bytes, message_bytes);
 done:
     core.access_result_free(result);
     return value;

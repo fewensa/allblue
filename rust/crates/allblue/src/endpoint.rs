@@ -20,6 +20,27 @@ pub enum Endpoint {
     Custom(DriverFactory),
 }
 
+impl Endpoint {
+    pub(crate) fn check_transport(&self) -> Result<()> {
+        match self {
+            #[cfg(feature = "ble")]
+            Self::Ble(_) => crate::check_transport(Transport::Ble),
+            #[cfg(feature = "classic")]
+            Self::Classic(_) => crate::check_transport(Transport::Classic),
+            #[cfg(feature = "usb")]
+            Self::Usb(_) => crate::check_transport(Transport::Usb),
+            // Android supports explicit tty and USB serial opens without desktop discovery.
+            #[cfg(all(feature = "serial", target_os = "android"))]
+            Self::Serial(_) => Ok(()),
+            #[cfg(all(feature = "serial", not(target_os = "android")))]
+            Self::Serial(_) => crate::check_transport(Transport::Serial),
+            #[cfg(feature = "net")]
+            Self::Tcp(_) | Self::Udp(_) => crate::check_transport(Transport::Net),
+            Self::Custom(_) => Ok(()),
+        }
+    }
+}
+
 #[cfg(feature = "ble")]
 impl From<crate::ble::BleEndpoint> for Endpoint {
     fn from(ep: crate::ble::BleEndpoint) -> Self {
@@ -75,6 +96,12 @@ pub trait ALLBlueDeviceExt {
 }
 impl ALLBlueDeviceExt for ALLBlueDevice {
     fn to_endpoint(&self) -> Result<Endpoint> {
+        // A standalone Android picker can return USB serial devices without desktop discovery.
+        let android_serial = cfg!(all(target_os = "android", feature = "serial"))
+            && self.transport == Transport::Serial;
+        if self.transport != Transport::All && !android_serial {
+            crate::check_transport(self.transport)?;
+        }
         match self.transport {
             #[cfg(feature = "ble")]
             Transport::Ble => allblue_ble::BleDeviceExt::to_endpoint(self).map(Into::into),
@@ -110,7 +137,7 @@ impl ALLBlueDeviceExt for ALLBlueDevice {
                 "A device requires a concrete transport",
             )),
             #[allow(unreachable_patterns)]
-            _ => Err(crate::native::unsupported()),
+            _ => Err(Error::new(ErrorCode::Internal, "Missing transport backend")),
         }
     }
 }

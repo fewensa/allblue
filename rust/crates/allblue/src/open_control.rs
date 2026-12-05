@@ -11,6 +11,7 @@ impl ALLBlue {
     ) -> Result<Channel> {
         control.remaining()?;
         let endpoint = endpoint.into();
+        endpoint.check_transport()?;
         #[cfg(feature = "net")]
         match endpoint {
             Endpoint::Tcp(ep) if ep.wifi.is_some() => {
@@ -94,7 +95,10 @@ fn limit(timeout: Duration, budget: Option<Duration>) -> Duration {
     budget.map_or(timeout, |remaining| remaining.min(timeout))
 }
 
-#[cfg(any(feature = "usb", feature = "serial"))]
+#[cfg(all(
+    any(feature = "usb", feature = "serial"),
+    any(not(target_os = "ios"), feature = "async")
+))]
 pub(crate) fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
     let Some(raw) = *fd else { return Ok(None) };
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -111,7 +115,10 @@ pub(crate) fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = raw;
-        Err(crate::native::unsupported())
+        Err(crate::Error::new(
+            crate::ErrorCode::Unsupported,
+            "Android file descriptors are not supported on this OS",
+        ))
     }
 }
 
@@ -130,7 +137,15 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
             ep.connect_timeout = limit(ep.connect_timeout, budget);
             ALLBlue::open_endpoint(ep.into(), None)
         }),
-        #[cfg(feature = "usb")]
+        #[cfg(all(feature = "usb", target_os = "ios"))]
+        Endpoint::Usb(_) => {
+            crate::check_transport(crate::Transport::Usb)?;
+            return Err(crate::Error::new(
+                crate::ErrorCode::Internal,
+                "Missing transport backend",
+            ));
+        }
+        #[cfg(all(feature = "usb", not(target_os = "ios")))]
         Endpoint::Usb(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;
             Box::new(move |budget| {
@@ -140,7 +155,15 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
                 ALLBlue::open_endpoint(ep.into(), None)
             })
         }
-        #[cfg(feature = "serial")]
+        #[cfg(all(feature = "serial", target_os = "ios"))]
+        Endpoint::Serial(_) => {
+            crate::check_transport(crate::Transport::Serial)?;
+            return Err(crate::Error::new(
+                crate::ErrorCode::Internal,
+                "Missing transport backend",
+            ));
+        }
+        #[cfg(all(feature = "serial", not(target_os = "ios")))]
         Endpoint::Serial(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;
             Box::new(move |_| {

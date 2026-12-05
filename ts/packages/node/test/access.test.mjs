@@ -53,3 +53,20 @@ test("Node routes targetless Local Network Access through the native addon", { s
   assert.deepEqual(await ALLBlue.accessStatus(request), { status: "unsupported" });
   assert.deepEqual(await ALLBlue.requestAccess(request), { status: "unsupported" });
 });
+
+
+test("Node queries the loaded transport mask synchronously", { skip: fixture }, async () => {
+  const available = ALLBlue.supportedTransports();
+  assert.ok(available instanceof Set);
+  assert.equal(available.has("all"), false);
+  assert.equal(ALLBlue.supportsTransport("all"), available.size !== 0);
+  for (const transport of available) assert.equal(ALLBlue.supportsTransport(transport), true);
+  const expected = process.env.ALLBLUE_TEST_TRANSPORTS;
+  if (expected !== undefined) assert.deepEqual([...available], expected.split(",").filter(Boolean));
+  if (expected === "ble,classic,net") {
+    const result = await ALLBlue.accessStatus(AccessRequest.discover("usb"));
+    assert.equal(result.status, "unsupported");
+    assert.match(result.message, /not included in this ALLBlue build \(available: ble, classic, net\)/);
+    assert.ok((await ALLBlue.devices()).every(row => available.has(row.transport)));
+  }
+});

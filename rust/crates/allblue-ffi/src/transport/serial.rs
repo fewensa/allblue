@@ -1,18 +1,23 @@
 use super::options::{capacity, string};
 use super::*;
-use allblue_serial::{
-    DataBits, Parity, SerialBackend, SerialChannelDriver, SerialEndpoint, SerialFlowControl,
-    StopBits,
-};
+use allblue_serial::{DataBits, Parity, SerialEndpoint, SerialFlowControl, StopBits};
 
+#[cfg(not(target_os = "ios"))]
+use allblue_serial::{SerialBackend, SerialChannelDriver};
+
+#[cfg(not(target_os = "ios"))]
 fn platform_backend() -> Result<&'static dyn SerialBackend> {
     #[cfg(windows)]
     {
         Ok(&allblue_serial::backend::WindowsComBackend)
     }
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         Ok(&allblue_serial::backend::UnixTermiosBackend)
+    }
+    #[cfg(target_os = "android")]
+    {
+        Ok(&allblue_serial::backend::AndroidUsbSerialBackend)
     }
     #[cfg(not(any(
         windows,
@@ -21,10 +26,11 @@ fn platform_backend() -> Result<&'static dyn SerialBackend> {
         target_os = "android"
     )))]
     {
-        Err(unsupported())
+        Err(unavailable_transport(Transport::Serial))
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 pub(super) const HOOKS: Hooks = Hooks {
     snapshot: || allblue_serial::devices(None),
     start: |sink| platform_backend()?.watch_ports(sink),
@@ -67,6 +73,7 @@ pub(super) unsafe fn endpoint(opts: allblue_serial_open_opts_t) -> Result<Serial
     Ok(ep)
 }
 
+#[cfg(not(target_os = "ios"))]
 pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHandle> {
     // SAFETY: the caller keeps option pointers live through parsing.
     let ep = unsafe { endpoint(opts)? };
@@ -76,7 +83,7 @@ pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHan
     #[cfg(not(any(target_os = "android", target_os = "linux")))]
     {
         if ep.android_fd.is_some() {
-            return Err(unsupported());
+            return Err(unavailable_transport(Transport::Serial));
         }
         SerialChannelDriver::open(platform_backend()?, ep).map(ChannelHandle::new)
     }

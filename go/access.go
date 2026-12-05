@@ -68,6 +68,7 @@ func PairAccessRequest(endpoint classic.Endpoint) AccessRequest {
 }
 
 type AccessResult struct {
+	Message    string
 	Status     AccessState
 	Endpoint   Endpoint
 	descriptor *os.File
@@ -129,7 +130,7 @@ func evaluateAccess(ctx context.Context, request AccessRequest, interactive bool
 	if target, ok := outcome.Endpoint.(model.ClassicOptions); ok {
 		outcome.Endpoint = classic.Endpoint(target)
 	}
-	result := AccessResult{Status: AccessState(outcome.State), Endpoint: outcome.Endpoint, descriptor: outcome.Descriptor}
+	result := AccessResult{Status: AccessState(outcome.State), Message: outcome.Message, Endpoint: outcome.Endpoint, descriptor: outcome.Descriptor}
 	if state := accessContextState(ctx); state != AccessReady {
 		_ = result.Close()
 		return AccessResult{Status: state}, nil

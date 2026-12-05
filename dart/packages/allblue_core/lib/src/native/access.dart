@@ -30,7 +30,7 @@ final class _AccessRequest extends Struct {
 
 final class _AccessResult extends Opaque {}
 
-typedef _Outcome = ({AccessStatus status, String? identity, String? protocol});
+typedef _Outcome = ({AccessStatus status, String? identity, String? protocol, String? message});
 
 Future<AccessResult> nativeAccess(
   AccessRequest request, {
@@ -48,6 +48,7 @@ Future<AccessResult> nativeAccess(
               : AccessStatus.unsupported,
           identity: null,
           protocol: null,
+          message: null,
         ),
       BleEndpoint() => await _bleAccess(endpoint, call),
       ClassicEndpoint() => await withNativeClassic(endpoint, call.target),
@@ -63,10 +64,10 @@ Future<AccessResult> nativeAccess(
     outcome = interactive && handler != null
         ? await withNativePairingDialog(request.pairingTimeout, handler, run)
         : await run(0);
-  } on ALLBlueUnsupportedException {
-    return const AccessResult(AccessStatus.unsupported);
+  } on ALLBlueUnsupportedException catch (error) {
+    return AccessResult(AccessStatus.unsupported, error.message);
   }
-  if (outcome.status != AccessStatus.ready) return AccessResult(outcome.status);
+  if (outcome.status != AccessStatus.ready) return AccessResult(outcome.status, outcome.message);
   return AccessResult.ready(_preparedEndpoint(endpoint, outcome));
 }
 
@@ -111,7 +112,7 @@ final class _AccessCall {
     final symbol =
         interactive ? 'allblue_request_access' : 'allblue_access_status';
     if (!dll.providesSymbol(symbol)) {
-      return (status: AccessStatus.unsupported, identity: null, protocol: null);
+      return (status: AccessStatus.unsupported, identity: null, protocol: null, message: null);
     }
 
     final status = dll.lookupFunction<Int32 Function(Pointer<_AccessResult>),
@@ -148,8 +149,13 @@ final class _AccessCall {
         final state = code >= 0 && code < AccessStatus.values.length
             ? AccessStatus.values[code]
             : AccessStatus.unknown;
+        const messageSymbol = 'allblue_access_result_message';
+        final message = dll.providesSymbol(messageSymbol)
+            ? _text(dll.lookupFunction<Pointer<Utf8> Function(Pointer<_AccessResult>),
+                Pointer<Utf8> Function(Pointer<_AccessResult>)>(messageSymbol)(result))
+            : null;
         if (state != AccessStatus.ready || kind == 0) {
-          return (status: state, identity: null, protocol: null);
+          return (status: state, identity: null, protocol: null, message: message);
         }
         final endpoint = prepared(result);
         if (endpoint == nullptr ||
@@ -170,7 +176,7 @@ final class _AccessCall {
         final protocol = kind == 2
             ? _text(resolved.cast<AllblueClassicOpenOpts>().ref.mfiProtocol)
             : null;
-        return (status: state, identity: identity, protocol: protocol);
+        return (status: state, identity: identity, protocol: protocol, message: message);
       } finally {
         free(result);
       }

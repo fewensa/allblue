@@ -152,6 +152,17 @@ When `Transport::All` is passed to `devices` or `discover`, `allblue` queries ev
 Implement `CustomDriver` on your byte driver. Open it with `ALLBlue::open(CustomEndpoint::new(driver.clone()))`.
 Use the supplied `InboundSink` for received bytes, complete datagrams, or a witnessed terminal event. Remove that attachment's sink in `detach`. A borrowed close leaves the external connection available. Set `with_ownership(DriverOwnership::Transferred)` to close it on detach, including a failed attach. Ownership starts when attach is attempted.
 
+## Transport Capabilities
+
+The default includes all concrete transport features. Disable default features and select `bluetooth` (BLE and Classic), `wireless` (Bluetooth and network), or `mobile` (Bluetooth, network, and USB) for a smaller build.
+
+```rust
+use allblue::{supported_transports, supports_transport, Transport};
+
+let available = supported_transports();
+let show_usb = supports_transport(Transport::Usb);
+```
+
 ## Usage Examples
 
 ### Snapshot Discovery, `to_endpoint()`, and Broadcast-Tee

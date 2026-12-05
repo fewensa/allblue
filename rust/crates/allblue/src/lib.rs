@@ -60,3 +60,8 @@ pub type ALLBlueChannel = Channel;
 /// Public name for an asynchronous byte-stream channel.
 #[cfg(feature = "async")]
 pub type AsyncALLBlueChannel = AsyncChannel;
+
+mod transport_capabilities;
+pub use transport_capabilities::{
+    check_transport, supported_transports, supports_transport, TRANSPORT_MASK,
+};

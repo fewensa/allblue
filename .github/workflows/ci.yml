@@ -122,6 +122,15 @@ jobs:
           else
             cargo test --manifest-path rust/Cargo.toml --workspace --all-features
           fi
+      - name: Verify native transport capabilities across feature profiles
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --manifest-path rust/Cargo.toml -p allblue-ffi --lib transport_capabilities
+          for profile in bluetooth wireless net mobile; do
+            cargo test --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features --features "$profile" --lib transport_capabilities
+            cargo test --manifest-path rust/Cargo.toml -p allblue --no-default-features --features "$profile" --test entrypoint
+          done
+          cargo test --manifest-path rust/Cargo.toml -p allblue-ffi --no-default-features --lib transport_capabilities
       - name: Test the Windows Classic provider at the PR head
         if: runner.os == 'Windows'
         shell: bash
@@ -159,6 +168,11 @@ jobs:
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           gradle --max-workers=4 -p platforms/android test --no-daemon
+      - name: Verify packaged Android JNI keep rules with R8
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          gradle --max-workers=2 -I "$PWD/scripts/release/android-sdk.gradle" -p platforms/android \
+            -PallblueArtifact=allblue assembleRelease verifyConsumerRules --no-daemon
 
   native-build-and-size-gate:
     name: Native Build & Size Gate (${{ matrix.os }})

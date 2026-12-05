@@ -50,6 +50,7 @@ public sealed class AccessRequest
 
 public sealed record AccessResult(AccessStatus Status, Endpoint? Endpoint = null) : IDisposable
 {
+    public string? Message { get; init; }
     internal SafeFileHandle? Descriptor { get; init; }
 
     /// <summary>Release any owned descriptor after opening the prepared endpoint.</summary>

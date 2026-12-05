@@ -107,6 +107,15 @@ Hardware Endpoint (BLE | Classic | USB | Serial | Net)
 
 ---
 
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. If an older native library lacks the query, the SDK returns an empty set.
+
+```csharp
+IReadOnlySet<Transport> available = ALLBlue.SupportedTransports;
+bool showUsb = ALLBlue.SupportsTransport(Transport.Usb);
+```
+
 ## Quick Start
 
 ### Async Discovery, `OpenAsync`, and Dual-Track `WatchAsync`

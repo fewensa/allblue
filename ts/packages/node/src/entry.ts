@@ -12,11 +12,32 @@ import { type NativeEndpoint } from "./endpoint.js";
 import { networkDiscovery } from "./network-discovery.js";
 import { stream } from "./stream.js";
 import { toDevice, type RawDevice } from "./device.js";
-import { resolveLibrary } from "./resolver.js";
+import { resolveLibrary, resolveLocalLibrary } from "./resolver.js";
+import { supportedTransports as decodeTransports, supportsTransport as containsTransport, type Transport } from "@allbluex/core";
 
 let loaded: Promise<void> | undefined;
+let ready = false;
+function bind(path: string) {
+  addon().load(path);
+  ready = true;
+}
+
+export function supportedTransports() {
+  if (!ready) {
+    const path = resolveLocalLibrary();
+    if (!path) return decodeTransports();
+    bind(path);
+    loaded ??= Promise.resolve();
+  }
+  return decodeTransports(addon().supportedTransports?.() ?? 0);
+}
+
+export function supportsTransport(kind: Transport) {
+  return containsTransport(kind, supportedTransports());
+}
+
 export function load() {
-  return loaded ??= resolveLibrary().then(path => addon().load(path)).catch(error => {
+  return loaded ??= resolveLibrary().then(bind).catch(error => {
     loaded = undefined;
     throw error;
   });
@@ -36,10 +57,14 @@ function open(endpoint: NativeEndpoint | CustomEndpoint, options?: OpenOptions) 
 export const ALLBlue: Omit<ALLBlueNamespace<NodeALLBlueChannel, NativeEndpoint>, "open"> &
   ReturnType<typeof discoveryState> & ReturnType<typeof nativeAccess> & {
     open: typeof open;
+    supportedTransports: typeof supportedTransports;
+    supportsTransport: typeof supportsTransport;
     ble: typeof ble;
     classic: ClassicAccessories;
     net: { interfaces(): Promise<NetInterface[]> };
   } = {
+  supportedTransports,
+  supportsTransport,
   ...discoveryState(load),
   ...nativeAccess(load),
   classic: classicAccessories(load),

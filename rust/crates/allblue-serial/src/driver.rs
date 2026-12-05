@@ -300,13 +300,18 @@ pub(crate) fn pal_error(err: allblue_pal::PalError) -> Error {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "linux"))]
+#[cfg(target_os = "android")]
 pub fn serial_backend(endpoint: &SerialEndpoint) -> &'static dyn SerialBackend {
-    #[cfg(target_os = "android")]
-    let host = crate::backend::android_usb_serial::is_host_endpoint(endpoint);
-    #[cfg(target_os = "linux")]
-    let host = endpoint.android_fd.is_some();
-    if host {
+    if crate::backend::android_usb_serial::is_host_endpoint(endpoint) {
+        &crate::backend::AndroidUsbSerialBackend
+    } else {
+        &crate::backend::UnixTermiosBackend
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn serial_backend(endpoint: &SerialEndpoint) -> &'static dyn SerialBackend {
+    if endpoint.android_fd.is_some() {
         &crate::backend::AndroidUsbSerialBackend
     } else {
         &crate::backend::UnixTermiosBackend

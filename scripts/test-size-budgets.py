@@ -30,27 +30,30 @@ class SizeBudgets(unittest.TestCase):
 
     def test_scoped_shared_and_static_limits(self):
         for profile, suffix, shared_limit, static_limit in (
-            ("linux-x86_64-core", ".so", (640, 340), (750, 350)),
+            ("linux-x86_64-core", ".so", (565, 295), (670, 308)),
             ("apple-core", ".dylib", (650, 345), (900, 390)),
         ):
             shared = self.root / ("liballblue" + suffix)
             static = self.root / "liballblue.a"
-            shared.write_bytes(random.Random(369).randbytes(300 * KIB) + bytes(280 * KIB))
-            static.write_bytes(random.Random(369).randbytes(310 * KIB) + bytes(370 * KIB))
+            shared.write_bytes(bytes(shared_limit[0] * KIB))
+            static.write_bytes(bytes(static_limit[0] * KIB))
             rows = self.check("--profile", profile, shared, static)
             for row, limits in zip(rows, (shared_limit, static_limit)):
                 self.assertEqual((row["raw_limit"], row["compressed_limit"]),
                                  tuple(limit * KIB for limit in limits))
+                self.assertTrue(row["passed"])
+            shared.write_bytes(random.Random(369).randbytes(shared_limit[0] * KIB))
+            static.write_bytes(random.Random(369).randbytes(static_limit[0] * KIB))
             self.assertTrue(all(not row["passed"] for row in self.check(shared, static, status=1)))
 
     def test_aar_limit_applies_to_both_packages_in_every_profile(self):
         for package in ("allblue", "allblue-hid"):
             aar = self.root / (package + ".aar")
-            aar.write_bytes(bytes(2 * MIB))
+            aar.write_bytes(bytes(1460 * KIB))
             for profile in ("default", "linux-full", "linux-x86_64-core", "apple-core"):
                 row, = self.check("--profile", profile, aar)
-                self.assertEqual((row["raw_limit"], row["compressed_limit"]), (2 * MIB, 2 * MIB))
-            aar.write_bytes(random.Random(369).randbytes(2 * MIB))
+                self.assertEqual((row["raw_limit"], row["compressed_limit"]), (1460 * KIB, 1460 * KIB))
+            aar.write_bytes(random.Random(369).randbytes(1460 * KIB))
             row, = self.check(aar, status=1)
             self.assertEqual(row["raw_bytes"], row["raw_limit"])
             self.assertGreater(row["compressed_bytes"], row["compressed_limit"])
@@ -76,7 +79,7 @@ class SizeBudgets(unittest.TestCase):
         plist = framework / "Info.plist"
         plist.write_bytes(plistlib.dumps(dict(AvailableLibraries=libraries)))
         row, = self.check("--profile", "apple-core", "--check-apple-layout", framework)
-        self.assertEqual((row["raw_limit"], row["compressed_limit"]), (42 * MIB // 10, 7 * MIB // 4))
+        self.assertEqual((row["raw_limit"], row["compressed_limit"]), (38 * MIB // 10, 157 * MIB // 100))
         self.assertEqual([entry["identifier"] for entry in row["slices"]],
                          [entry["LibraryIdentifier"] for entry in libraries])
         self.assertTrue(all(entry["zip_bytes"] > entry["raw_bytes"] for entry in row["slices"]))
