@@ -206,7 +206,9 @@ static int bind_symbols(JNIEnv *env, library_handle lib, void *api,
     X(pairing_dialog_cancel) \
     X(pairing_dialog_free) \
     X(access_status) \
+    X(supported_transports) \
     X(access_result_status) \
+    X(access_result_message) \
     X(access_result_endpoint) \
     X(access_result_free) \
     X(open_control_new) \

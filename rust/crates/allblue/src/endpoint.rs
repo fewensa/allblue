@@ -20,6 +20,32 @@ pub enum Endpoint {
     Custom(DriverFactory),
 }
 
+impl Endpoint {
+    pub(crate) fn check_transport(&self) -> Result<()> {
+        let kind = match self {
+            #[cfg(feature = "ble")]
+            Self::Ble(_) => Transport::Ble,
+            #[cfg(feature = "classic")]
+            Self::Classic(_) => Transport::Classic,
+            #[cfg(feature = "usb")]
+            Self::Usb(_) => Transport::Usb,
+            #[cfg(all(feature = "serial", target_os = "android"))]
+            Self::Serial(ep)
+                if ep.android_fd.is_some()
+                    || allblue_serial::backend::android_usb_serial::is_host_endpoint(ep) =>
+            {
+                return Ok(())
+            }
+            #[cfg(feature = "serial")]
+            Self::Serial(_) => Transport::Serial,
+            #[cfg(feature = "net")]
+            Self::Tcp(_) | Self::Udp(_) => Transport::Net,
+            Self::Custom(_) => return Ok(()),
+        };
+        crate::check_transport(kind)
+    }
+}
+
 #[cfg(feature = "ble")]
 impl From<crate::ble::BleEndpoint> for Endpoint {
     fn from(ep: crate::ble::BleEndpoint) -> Self {
@@ -75,6 +101,9 @@ pub trait ALLBlueDeviceExt {
 }
 impl ALLBlueDeviceExt for ALLBlueDevice {
     fn to_endpoint(&self) -> Result<Endpoint> {
+        if self.transport != Transport::All {
+            crate::check_transport(self.transport)?;
+        }
         match self.transport {
             #[cfg(feature = "ble")]
             Transport::Ble => allblue_ble::BleDeviceExt::to_endpoint(self).map(Into::into),
@@ -110,7 +139,7 @@ impl ALLBlueDeviceExt for ALLBlueDevice {
                 "A device requires a concrete transport",
             )),
             #[allow(unreachable_patterns)]
-            _ => Err(crate::native::unsupported()),
+            _ => Err(Error::new(ErrorCode::Internal, "Missing transport backend")),
         }
     }
 }

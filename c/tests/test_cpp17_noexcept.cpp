@@ -11,6 +11,12 @@ using namespace std::chrono_literals;
 #include "ble_fixture.hpp"
 
 int main() {
+    const auto available = supported_transports();
+    assert(supports_transport(Transport::All) == !available.empty());
+    assert(!supports_transport(static_cast<Transport>(-1)));
+    for (auto kind : available) {
+        assert(kind != Transport::All && ALLBlue::supports_transport(kind));
+    }
     auto invalid_picker = classic::show_accessory_picker_nothrow(0ms);
     assert(!invalid_picker.ok() && invalid_picker.error().status == Status::InvalidArg);
 #if !defined(__APPLE__)

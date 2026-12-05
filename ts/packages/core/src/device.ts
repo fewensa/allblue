@@ -2,6 +2,22 @@ import type { Endpoint } from "./endpoints.js";
 
 export const transports = { all: 0, ble: 1, classic: 2, usb: 3, serial: 4, net: 5 } as const;
 export type Transport = keyof typeof transports;
+export type ConcreteTransport = Exclude<Transport, "all">;
+
+/** Decode a transport mask. Runtime packages query the mask or host capabilities. */
+export function supportedTransports(mask = 0): ReadonlySet<ConcreteTransport> {
+  const available = new Set<ConcreteTransport>();
+  for (const kind of Object.keys(transports) as Transport[]) {
+    if (kind !== "all" && (mask & (1 << transports[kind]))) available.add(kind);
+  }
+  return available;
+}
+
+export function supportsTransport(
+  transport: Transport, available: ReadonlySet<ConcreteTransport> = supportedTransports(),
+): boolean {
+  return transport === "all" ? available.size > 0 : available.has(transport);
+}
 export type BleAdapterState = "on" | "off" | "unauthorized" | "unsupported" | "unknown";
 export type DeviceDetail =
   | import("./net.js").NetDetail

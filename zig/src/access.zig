@@ -46,12 +46,14 @@ pub const AccessResult = struct {
     endpoint: ?endpoint.Endpoint = null,
     identity: ?[:0]const u8 = null,
     mfi_protocol: ?[:0]const u8 = null,
+    message: ?[:0]const u8 = null,
     descriptor: ?i32 = null,
     allocator: Allocator,
 
     pub fn deinit(self: AccessResult) void {
         if (self.identity) |value| self.allocator.free(value);
         if (self.mfi_protocol) |value| self.allocator.free(value);
+        if (self.message) |value| self.allocator.free(value);
         if (builtin.os.tag == .linux) {
             if (self.descriptor) |fd| std.posix.close(fd);
         }
@@ -173,6 +175,7 @@ fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) A
 
     var result: AccessResult = .{ .status = @enumFromInt(c.allblue_access_result_status(handle)), .allocator = options.allocator };
     errdefer result.deinit();
+    result.message = try result.copyString(c.allblue_access_result_message(handle));
     if (result.status == .ready) {
         const prepared = c.allblue_access_result_endpoint(handle);
         if (prepared != null) {

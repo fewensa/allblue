@@ -7,9 +7,11 @@ import { bleChooserOptions, listWebBleDevices } from "./ble_web.js";
 import { serialPortId, listWebSerialDevices } from "./serial_web.js";
 import { usbDeviceId, listWebUsbDevices } from "./usb_web.js";
 import {
-  getWebNavigator, mapWebError, raceAbort, supportsConnectionEvents,
+  getWebNavigator, mapWebError, raceAbort,
   type WebBluetoothDevice, type WebSerialPort, type WebUsbDevice,
 } from "./web_types.js";
+
+import { supportsTransport, unsupportedTransport } from "./capabilities.js";
 
 type Intent = "status" | "request" | "interactiveOpen" | "passiveOpen";
 
@@ -143,14 +145,13 @@ export async function prepareWebAccess(request: AccessRequest, intent: Intent, o
     if (globalThis.isSecureContext === false) {
       return { status: "missingConfiguration", message: "Browser hardware access requires a secure context" };
     }
+    const kind = request.operation === "discover" ? request.transport : request.endpoint.transport;
+    if (!supportsTransport(kind)) return { status: "unsupported", message: unsupportedTransport(kind) };
     if (request.operation === "pair") return { status: "unsupported" };
     if (request.operation === "discover") {
       const { transport } = request;
-      const { usb, serial } = getWebNavigator();
-      const live = ((transport === "all" || transport === "usb") && supportsConnectionEvents(usb))
-        || ((transport === "all" || transport === "serial") && supportsConnectionEvents(serial));
-      const devices = await grantedDevices({ transport, ...options });
-      return devices !== undefined || live ? { status: "ready", endpoint: undefined } : { status: "unsupported" };
+      await grantedDevices({ transport, ...options });
+      return { status: "ready", endpoint: undefined };
     }
     const select = request.operation === "select" || (intent === "interactiveOpen" && template(request.endpoint));
     return await resolveTarget(request.endpoint, select, intent, signal);

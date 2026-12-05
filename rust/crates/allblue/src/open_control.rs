@@ -134,7 +134,13 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
             ALLBlue::open_endpoint(ep.into(), None)
         }),
         #[cfg(all(feature = "usb", target_os = "ios"))]
-        Endpoint::Usb(_) => return Err(crate::native::usb_unsupported_ios()),
+        Endpoint::Usb(_) => {
+            crate::check_transport(crate::Transport::Usb)?;
+            return Err(crate::Error::new(
+                crate::ErrorCode::Internal,
+                "Missing transport backend",
+            ));
+        }
         #[cfg(all(feature = "usb", not(target_os = "ios")))]
         Endpoint::Usb(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;
@@ -146,7 +152,13 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
             })
         }
         #[cfg(all(feature = "serial", target_os = "ios"))]
-        Endpoint::Serial(_) => return Err(crate::native::serial_unsupported_ios()),
+        Endpoint::Serial(_) => {
+            crate::check_transport(crate::Transport::Serial)?;
+            return Err(crate::Error::new(
+                crate::ErrorCode::Internal,
+                "Missing transport backend",
+            ));
+        }
         #[cfg(all(feature = "serial", not(target_os = "ios")))]
         Endpoint::Serial(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;

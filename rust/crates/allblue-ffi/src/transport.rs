@@ -10,20 +10,10 @@ use allblue_core::{
 pub(crate) use open_control::{allblue_open_control_t, clone_control};
 use std::sync::Arc;
 
-fn unsupported() -> Error {
-    Error::new(ErrorCode::Unsupported, "Transport backend unavailable")
-}
-
-#[cfg(target_os = "ios")]
-fn ios_unsupported(transport: Transport) -> Error {
-    Error::new(
-        ErrorCode::Unsupported,
-        match transport {
-            Transport::Usb => "USB transport is unsupported on iOS",
-            Transport::Serial => "Serial transport is unsupported on iOS",
-            _ => "Transport backend unavailable",
-        },
-    )
+pub(crate) fn unavailable_transport(kind: Transport) -> Error {
+    allblue_sdk::check_transport(kind)
+        .err()
+        .unwrap_or_else(|| Error::new(ErrorCode::Unsupported, "Transport operation unsupported"))
 }
 
 pub(crate) fn selector(value: i32) -> Result<Transport> {
@@ -79,6 +69,7 @@ mod serial;
 mod usb;
 
 fn hooks(transport: Transport) -> Result<Hooks> {
+    allblue_sdk::check_transport(transport)?;
     match transport {
         #[cfg(all(
             feature = "ble",
@@ -104,9 +95,12 @@ fn hooks(transport: Transport) -> Result<Hooks> {
         Transport::Usb => Ok(usb::HOOKS),
         #[cfg(all(feature = "serial", not(target_os = "ios")))]
         Transport::Serial => Ok(serial::HOOKS),
-        #[cfg(target_os = "ios")]
-        Transport::Usb | Transport::Serial => Err(ios_unsupported(transport)),
-        _ => Err(unsupported()),
+        #[cfg(feature = "net")]
+        Transport::Net => Ok(Hooks {
+            snapshot: || Ok(Vec::new()),
+            start: |sink| allblue_sdk::net::NetDiscoveryProvider::start(Default::default(), sink),
+        }),
+        _ => Err(Error::new(ErrorCode::Internal, "Missing discovery backend")),
     }
 }
 
@@ -140,12 +134,8 @@ fn visit(transport: Transport, mut f: impl FnMut(Transport, Hooks) -> Result<()>
     if transport != Transport::All {
         return f(transport, hooks(transport)?);
     }
-    for t in [
-        Transport::Ble,
-        Transport::Classic,
-        Transport::Usb,
-        Transport::Serial,
-    ] {
+    allblue_sdk::check_transport(transport)?;
+    for &t in allblue_sdk::supported_transports() {
         match hooks(t).and_then(|h| f(t, h)) {
             Err(e) if unavailable(t, &e) => {}
             other => other?,
@@ -190,19 +180,17 @@ pub(crate) fn start_with_access_control(
     control.remaining()?;
     let mut sessions = Sessions(Vec::new());
     if let Err(e) = visit(t, |transport, h| {
-        let state = allblue_sdk::ALLBlue::access_with_control(
+        let access = allblue_sdk::ALLBlue::access_with_control(
             allblue_sdk::AccessRequest::discover(transport),
             interactive,
             control,
-        )?
-        .status;
+        )?;
         if t == Transport::All
-            && state != allblue_core::AccessStatus::Ready
-            && !(interactive && state == allblue_core::AccessStatus::RequiresOperation)
+            && (transport == Transport::Net || access.require(interactive).is_err())
         {
-            return Err(unsupported());
+            return Ok(());
         }
-        state.require(interactive)?;
+        access.require(interactive)?;
         control.remaining()?;
         let destination: Arc<dyn DiscoverySink> = if t == Transport::All {
             Arc::new(TransportSink {
@@ -226,6 +214,7 @@ pub(crate) fn start_with_access_control(
 }
 
 unsafe fn open<T: Versioned>(
+    kind: Transport,
     opts: *const T,
     out: *mut *mut allblue_channel_t,
     backend: Option<unsafe fn(T) -> Result<ChannelHandle>>,
@@ -234,8 +223,12 @@ unsafe fn open<T: Versioned>(
         // SAFETY: private helper forwards the external call's writable output and versioned options.
         unsafe {
             output(out, std::ptr::null_mut())?;
+            if !(cfg!(all(target_os = "android", feature = "serial")) && kind == Transport::Serial)
+            {
+                allblue_sdk::check_transport(kind)?;
+            }
             let options = versioned(opts)?;
-            let ch = backend.ok_or_else(unsupported)?(options)?;
+            let ch = backend.ok_or_else(|| unavailable_transport(kind))?(options)?;
             output(out, Box::into_raw(Box::new(ch)))
         }
     })
@@ -266,7 +259,7 @@ pub unsafe extern "C" fn allblue_open_ble(
     )))]
     let backend = None;
     // SAFETY: the caller supplies versioned options and writable channel storage.
-    unsafe { open(opts, out_ch, backend) }
+    unsafe { open(Transport::Ble, opts, out_ch, backend) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn allblue_open_classic(
@@ -294,7 +287,7 @@ pub unsafe extern "C" fn allblue_open_classic(
     )))]
     let backend = None;
     // SAFETY: the caller supplies versioned options and writable channel storage.
-    unsafe { open(opts, out_ch, backend) }
+    unsafe { open(Transport::Classic, opts, out_ch, backend) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn allblue_open_usb(
@@ -303,12 +296,10 @@ pub unsafe extern "C" fn allblue_open_usb(
 ) -> allblue_status_t {
     #[cfg(all(feature = "usb", not(target_os = "ios")))]
     let backend = Some(usb::open as unsafe fn(_) -> _);
-    #[cfg(all(not(feature = "usb"), not(target_os = "ios")))]
+    #[cfg(not(all(feature = "usb", not(target_os = "ios"))))]
     let backend = None;
-    #[cfg(target_os = "ios")]
-    let backend = Some((|_| Err(ios_unsupported(Transport::Usb))) as unsafe fn(_) -> _);
     // SAFETY: the caller supplies versioned options and writable channel storage.
-    unsafe { open(opts, out_ch, backend) }
+    unsafe { open(Transport::Usb, opts, out_ch, backend) }
 }
 #[no_mangle]
 pub unsafe extern "C" fn allblue_open_serial(
@@ -317,13 +308,15 @@ pub unsafe extern "C" fn allblue_open_serial(
 ) -> allblue_status_t {
     #[cfg(all(feature = "serial", not(target_os = "ios")))]
     let backend = Some(serial::open as unsafe fn(_) -> _);
-    #[cfg(all(not(feature = "serial"), not(target_os = "ios")))]
+    #[cfg(not(all(feature = "serial", not(target_os = "ios"))))]
     let backend = None;
-    #[cfg(target_os = "ios")]
-    let backend = Some((|_| Err(ios_unsupported(Transport::Serial))) as unsafe fn(_) -> _);
     // SAFETY: the caller supplies versioned options and writable channel storage.
-    unsafe { open(opts, out_ch, backend) }
+    unsafe { open(Transport::Serial, opts, out_ch, backend) }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/transport_capabilities.rs"]
+mod transport_capabilities;
 
 #[cfg(all(test, feature = "ble", feature = "serial", target_os = "linux"))]
 #[path = "../tests/unit/partial_discovery.rs"]
@@ -375,7 +368,7 @@ pub unsafe extern "C" fn allblue_ble_write_characteristic(
         #[cfg(not(feature = "ble"))]
         {
             let _ = (ch, characteristic, response, write_mode, data, len);
-            Err(unsupported())
+            Err(unavailable_transport(Transport::Ble))
         }
     })
 }
@@ -410,5 +403,5 @@ pub(crate) fn start_classic(
     _: Arc<dyn DiscoverySink>,
     _: bool,
 ) -> Result<Box<dyn DiscoveryBackend>> {
-    Err(unsupported())
+    Err(unavailable_transport(Transport::Classic))
 }

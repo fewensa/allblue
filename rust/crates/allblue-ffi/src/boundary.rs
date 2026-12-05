@@ -63,6 +63,12 @@ pub extern "C" fn allblue_abi_version() -> u32 {
     guard(0, || Ok(1))
 }
 
+/// Return available concrete transports as 1u << allblue_transport_t. Bit 0 is clear.
+#[no_mangle]
+pub extern "C" fn allblue_supported_transports() -> u32 {
+    allblue_sdk::TRANSPORT_MASK
+}
+
 #[no_mangle]
 pub extern "C" fn allblue_version_string() -> *const c_char {
     guard(std::ptr::null(), || {

@@ -7,6 +7,16 @@ namespace AllBlue.Tests;
 
 public class NetTests
 {
+    [Fact]
+    public void SupportedTransportsContainsConcreteTransports()
+    {
+        var available = ALLBlue.SupportedTransports;
+        Assert.Contains(Transport.Net, available);
+        Assert.DoesNotContain(Transport.All, available);
+        Assert.Equal(available.Count > 0, ALLBlue.SupportsTransport(Transport.All));
+        Assert.All(available, transport => Assert.True(ALLBlue.SupportsTransport(transport)));
+    }
+
     private static readonly IPAddress Local = IPAddress.Parse("127.0.0.1");
     private static ushort Port(IPEndPoint endpoint) => checked((ushort)endpoint.Port);
     private static CancellationTokenSource Deadline() => new(TimeSpan.FromSeconds(5));

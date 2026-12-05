@@ -11,17 +11,6 @@ impl DeviceFilter {
     }
 }
 
-const ENABLED: &[Transport] = &[
-    #[cfg(feature = "ble")]
-    Transport::Ble,
-    #[cfg(feature = "classic")]
-    Transport::Classic,
-    #[cfg(feature = "usb")]
-    Transport::Usb,
-    #[cfg(feature = "serial")]
-    Transport::Serial,
-];
-
 fn unavailable(kind: Transport, err: &Error) -> bool {
     if matches!(err.code(), ErrorCode::Unsupported | ErrorCode::NotFound) {
         return true;
@@ -44,11 +33,12 @@ fn visit<T>(
     mut operation: impl FnMut(Transport) -> Result<T>,
     mut accept: impl FnMut(T),
 ) -> Result<()> {
+    crate::check_transport(kind)?;
     if kind != Transport::All {
         accept(operation(kind)?);
         return Ok(());
     }
-    for &source in ENABLED {
+    for &source in crate::supported_transports() {
         match operation(source) {
             Ok(value) => accept(value),
             Err(err) if unavailable(source, &err) => continue,
@@ -173,19 +163,20 @@ pub(crate) fn request_with_access(
 ) -> Result<DeviceWatcher> {
     match request {
         DiscoveryRequest::Transport(t) => watch(t, filter, |source, sink| {
-            let state = crate::ALLBlue::access_with_control(
+            let access = crate::ALLBlue::access_with_control(
                 crate::AccessRequest::discover(source),
                 interactive,
                 &crate::OpenControl::new(None)?,
-            )?
-            .status;
+            )?;
             if t == Transport::All
-                && state != crate::AccessStatus::Ready
-                && !(interactive && state == crate::AccessStatus::RequiresOperation)
+                && (source == Transport::Net || access.require(interactive).is_err())
             {
-                return Err(native::unsupported());
+                return Err(Error::new(
+                    ErrorCode::Unsupported,
+                    "No active discovery source",
+                ));
             }
-            state.require(interactive)?;
+            access.require(interactive)?;
             native::scan(source, sink)
         }),
         #[cfg(feature = "net")]
@@ -195,7 +186,6 @@ pub(crate) fn request_with_access(
                 interactive,
                 &crate::OpenControl::new(None)?,
             )?
-            .status
             .require(interactive)?;
             crate::net::NetDiscoveryProvider::start_filtered(
                 cfg.clone(),

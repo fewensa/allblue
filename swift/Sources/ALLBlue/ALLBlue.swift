@@ -1,6 +1,17 @@
 import Foundation
 
 public enum ALLBlue {
+    /// Concrete transports available in the linked native library.
+    public static var supportedTransports: Set<Transport> {
+        let mask = allblue_supported_transports()
+        return Set(Transport.allCases.filter { $0 != .all && mask & (1 << $0.rawValue) != 0 })
+    }
+
+    public static func supportsTransport(_ transport: Transport) -> Bool {
+        let available = supportedTransports
+        return transport == .all ? !available.isEmpty : available.contains(transport)
+    }
+
     public static func open(_ endpoint: ALLBlueEndpoint, retry: OpenRetry? = nil,
                             interactive: Bool = false) async throws -> ALLBlueChannel {
         try Task.checkCancellation()

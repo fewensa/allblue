@@ -83,6 +83,17 @@ npm install @allbluex/hid
 
 ---
 
+## Transport Capabilities
+
+Web and MiniApp inspect their host APIs without requesting permission. Node queries the loaded native library synchronously. Await `loadNative()` first if Node has no local library or verified cache yet. Older native libraries report an empty set.
+
+```typescript
+import { supportedTransports, supportsTransport } from "allbluex";
+
+const available = supportedTransports();
+const showUsb = supportsTransport("usb");
+```
+
 ## Quick Start
 
 ### 1. Byte-Stream I/O (`allbluex` — Node.js & Browser)

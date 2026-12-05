@@ -24,6 +24,11 @@ import kotlinx.coroutines.withContext
  * Global 3-method Kotlin Coroutines and Flow entrypoint for ALLBlue transports.
  */
 object ALLBlue {
+    fun supportedTransports(): Set<Transport> = io.allblue.java.ALLBlue.supportedTransports()
+
+    fun supportsTransport(transport: Transport): Boolean =
+        io.allblue.java.ALLBlue.supportsTransport(transport)
+
 
     internal interface Backend {
         fun open(endpoint: Endpoint): ALLBlueChannel

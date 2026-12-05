@@ -18,6 +18,9 @@ for (const namespace of ["wx", "uni", "Taro"]) {
       globalThis.wx = f.api;
       t.after(() => { delete globalThis.wx; });
     }
+    assert.deepEqual(sdk.supportedTransports(), new Set(["ble"]));
+    assert.equal(sdk.supportsTransport("all"), true);
+    assert.equal(sdk.supportsTransport("usb"), false);
     assert.equal((await sdk.accessStatus(scan)).status, "permissionNeeded");
     await sdk.devices();
     assert.equal(f.named("openBluetoothAdapter").length, 0);
@@ -61,7 +64,9 @@ test("observed denial, radio off, unsupported transports and missing host primit
   f.api.getAppAuthorizeSetting = () => ({ bluetoothAuthorized: "denied" });
   assert.equal((await sdk.requestAccess(scan)).status, "denied");
   for (const transport of ["usb", "serial", "classic"]) {
-    assert.equal((await sdk.accessStatus(AccessRequest.discover(transport))).status, "unsupported");
+    const result = await sdk.accessStatus(AccessRequest.discover(transport));
+    assert.equal(result.status, "unsupported");
+    assert.match(result.message, /not supported in this MiniApp host/);
   }
   assert.equal((await sdk.requestAccess(AccessRequest.select(endpoint))).status, "unsupported");
   assert.equal((await sdk.requestAccess(AccessRequest.pair({ transport: "classic", deviceId: "scanner" }))).status, "unsupported");

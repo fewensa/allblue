@@ -60,6 +60,8 @@ napi_value access_value(napi_env env, Job *job) {
     napi_value result;
     napi_create_object(env, &result);
     napi_set_named_property(env, result, "status", integer(env, status));
+    if (job->api.allblue_access_result_message)
+        set_text(env, result, "message", job->api.allblue_access_result_message(job->access_result));
     if (status != ALLBLUE_ACCESS_READY || targetless(job->access_operation)) return result;
     const allblue_endpoint_t *prepared = job->api.allblue_access_result_endpoint(job->access_result);
     if (!prepared || prepared->kind != job_endpoint(job).kind || !prepared->options) return NULL;

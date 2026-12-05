@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream, readFileSync, statSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -90,6 +90,34 @@ async function download(url: string, path: string) {
     } finally { clearTimeout(timer); cancel.abort(); }
   }
 }
+function cacheRoot(env: NodeJS.ProcessEnv) {
+  return resolve(env.ALLBLUE_CACHE_DIR ?? (windows ? join(env.LOCALAPPDATA ?? homedir(), "allblue/cache")
+    : join(homedir(), process.platform === "darwin" ? "Library/Caches/allblue" : ".cache/allblue")));
+}
+
+function cachePackage(cache: string, target: string) {
+  return join(cache, "v" + version, "allblue", target);
+}
+
+/** Resolve an override or verified cache without downloading or building. */
+export function resolveLocalLibrary(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env.ALLBLUE_LIB_DIR) {
+    for (const file of [name, legacyLibName]) {
+      const path = resolve(env.ALLBLUE_LIB_DIR, file);
+      if (statSync(path, { throwIfNoEntry: false })?.isFile()) return path;
+    }
+    return undefined;
+  }
+  if (/^(1|true)$/i.test(env.ALLBLUE_BUILD_FROM_SOURCE ?? "")) return undefined;
+  const dir = cachePackage(cacheRoot(env), host());
+  const path = join(dir, member);
+  try {
+    const expected = readFileSync(join(dir, ".complete"), "ascii").trim();
+    if (createHash("sha256").update(readFileSync(path)).digest("hex") === expected) return path;
+  } catch { /* The async resolver can populate a cache miss. */ }
+  return undefined;
+}
+
 export async function resolveLibrary(env: NodeJS.ProcessEnv = process.env,
   pins: Readonly<Record<string, string>> = nativeHashes): Promise<string> {
   if (env.ALLBLUE_LIB_DIR) {
@@ -100,10 +128,9 @@ export async function resolveLibrary(env: NodeJS.ProcessEnv = process.env,
     throw new Error("Missing " + name + " in ALLBLUE_LIB_DIR");
   }
   const target = host();
-  const cache = resolve(env.ALLBLUE_CACHE_DIR ?? (windows ? join(env.LOCALAPPDATA ?? homedir(), "allblue/cache")
-    : join(homedir(), process.platform === "darwin" ? "Library/Caches/allblue" : ".cache/allblue")));
+  const cache = cacheRoot(env);
   if (/^(1|true)$/i.test(env.ALLBLUE_BUILD_FROM_SOURCE ?? "")) return build(cache, target, env);
-  const dest = join(cache, "v" + version, "allblue", target);
+  const dest = cachePackage(cache, target);
   const primary = join(dest, member);
   if (await verified(dest)) return primary;
   return locked(join(cache, `v${version}-allblue-${target}.lock`), async () => {

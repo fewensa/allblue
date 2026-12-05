@@ -210,6 +210,17 @@ flowchart LR
 
 ---
 
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. If an older native library lacks the query, the SDK returns an empty set. Kotlin exposes the same methods on `io.allblue.kotlin.ALLBlue`. The Android facade delegates to the same native query.
+
+```java
+Set<Transport> available = ALLBlue.supportedTransports();
+boolean showUsb = ALLBlue.supportsTransport(Transport.USB);
+AccessResult access = ALLBlue.accessStatus(AccessRequest.discover(Transport.USB));
+if (access.status() == AccessStatus.UNSUPPORTED) System.out.println(access.message());
+```
+
 ## Quick Start
 
 ### Java 8 (`io.allblue.java.ALLBlue` & Zero-Copy Direct `ByteBuffer`)

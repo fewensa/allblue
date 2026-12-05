@@ -117,10 +117,29 @@ inline ALLBlueDevice device_from_native(const allblue_device_t& raw) {
 }
 }
 
+/// Concrete transports compiled into the linked ALLBlue library for this OS.
+inline std::vector<Transport> supported_transports() {
+    const auto mask = allblue_supported_transports();
+    std::vector<Transport> result;
+    for (auto kind : {Transport::Ble, Transport::Classic, Transport::Usb, Transport::Serial, Transport::Net}) {
+        if (mask & (1u << static_cast<int32_t>(kind))) result.push_back(kind);
+    }
+    return result;
+}
+
+inline bool supports_transport(Transport kind) noexcept {
+    const auto mask = allblue_supported_transports();
+    const auto code = static_cast<int32_t>(kind);
+    if (kind == Transport::All) return mask != 0;
+    return code >= ALLBLUE_TRANSPORT_BLE && code <= ALLBLUE_TRANSPORT_NET && (mask & (1u << code));
+}
+
 class ALLBlue {
     using Callbacks = detail::DiscoveryCallbacks<ALLBlueDevice, allblue_device_t, detail::device_from_native>;
     static Result<AccessResult> access(const AccessRequest&, bool, const OpenControl*) noexcept;
 public:
+    static std::vector<Transport> supported_transports() { return allblue::supported_transports(); }
+    static bool supports_transport(Transport kind) noexcept { return allblue::supports_transport(kind); }
     static Result<AccessResult> request_access_nothrow(const AccessRequest& request, const OpenControl* control = nullptr) noexcept {
         return access(request, true, control);
     }

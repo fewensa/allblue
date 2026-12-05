@@ -18,6 +18,16 @@ pub unsafe extern "C" fn allblue_usb_watch_hotplug(
         unsafe {
             output(out, ptr::null_mut())?;
         }
+        if !cfg!(target_os = "android") {
+            return Err(allblue_core::Error::new(
+                allblue_core::ErrorCode::Unsupported,
+                format!(
+                    "Android USB hotplug is not supported on {}.",
+                    std::env::consts::OS
+                ),
+            ));
+        }
+        allblue_sdk::check_transport(allblue_core::Transport::Usb)?;
         #[cfg(feature = "usb")]
         {
             let watcher = allblue_usb::watch_hotplug()?;
@@ -25,9 +35,8 @@ pub unsafe extern "C" fn allblue_usb_watch_hotplug(
             unsafe { output(out, Box::into_raw(Box::new(UsbHotplugHandle { watcher }))) }
         }
         #[cfg(not(feature = "usb"))]
-        Err(allblue_core::Error::new(
-            allblue_core::ErrorCode::Unsupported,
-            "USB not enabled",
+        Err(crate::transport::unavailable_transport(
+            allblue_core::Transport::Usb,
         ))
     })
 }

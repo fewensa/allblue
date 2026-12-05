@@ -6,7 +6,7 @@ use super::{
 use crate::boundary::{guard, handle};
 use allblue_core::{AccessStatus, OpenControl};
 use allblue_sdk::{ALLBlue, AccessRequest, Endpoint};
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void, CString};
 use std::ptr;
 
 mod owned;
@@ -77,6 +77,7 @@ unsafe impl Versioned for allblue_access_request_t {
 pub struct allblue_access_result_t {
     state: AccessStatus,
     target: Option<OwnedEndpoint>,
+    message: Option<CString>,
 }
 
 /// Authorize the exact target once and open it under the same retry/deadline control.
@@ -99,7 +100,7 @@ pub unsafe extern "C" fn allblue_open_with_options(
             };
             scope.remaining()?;
             let ep = versioned(endpoint)?;
-            let (target, parsers) = parse_open(ep.kind, ep.options)?;
+            let (target, parsers) = parse(ep.kind, ep.options)?;
             match ALLBlue::open_with_access_control(target, interactive, &scope) {
                 Ok(ch) => output(
                     out_ch,
@@ -134,6 +135,7 @@ unsafe fn evaluate(
                 Box::into_raw(Box::new(allblue_access_result_t {
                     state,
                     target: None,
+                    message: None,
                 })),
             );
         }
@@ -143,7 +145,22 @@ unsafe fn evaluate(
             5 => AccessRequest::local_network(),
             2..=4 => {
                 let ep = versioned(req.endpoint)?;
-                let (target, _parsers) = parse(ep.kind, ep.options)?;
+                if req.operation == 4 && ep.kind != Transport::Classic as i32 {
+                    return Err(invalid("Pairing requires a Classic endpoint"));
+                }
+                let (target, _parsers) = match parse(ep.kind, ep.options) {
+                    Err(error) if error.code() == ErrorCode::Unsupported => {
+                        return output(
+                            out,
+                            Box::into_raw(Box::new(allblue_access_result_t {
+                                state: AccessStatus::Unsupported,
+                                target: None,
+                                message: CString::new(error.message()).ok(),
+                            })),
+                        );
+                    }
+                    parsed => parsed?,
+                };
                 input = Some(ep);
                 match (req.operation, target) {
                     (2, target) => AccessRequest::open(target),
@@ -171,6 +188,9 @@ unsafe fn evaluate(
             Box::into_raw(Box::new(allblue_access_result_t {
                 state: result.status,
                 target,
+                message: result
+                    .message
+                    .and_then(|message| CString::new(message).ok()),
             })),
         )
     }
@@ -204,6 +224,21 @@ pub unsafe extern "C" fn allblue_access_result_status(
     guard(AccessStatus::Unknown as i32, || {
         // SAFETY: the foreign caller retains this result through the access.
         Ok(unsafe { handle(result) }?.state as i32)
+    })
+}
+
+/// Borrow the optional diagnostic until result_free. Null when there is no message.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_access_result_message(
+    result: *const allblue_access_result_t,
+) -> *const c_char {
+    guard(ptr::null(), || {
+        // SAFETY: the foreign caller retains this result through the access.
+        let result = unsafe { handle(result)? };
+        Ok(result
+            .message
+            .as_ref()
+            .map_or(ptr::null(), |message| message.as_ptr()))
     })
 }
 

@@ -57,6 +57,20 @@ pub struct AccessResult {
     pub status: AccessStatus,
     /// Owned target, present for successful endpoint requests.
     pub endpoint: Option<Endpoint>,
+    /// A diagnostic supplied by the backend or transport availability check.
+    pub message: Option<String>,
+}
+
+impl AccessResult {
+    #[doc(hidden)]
+    pub fn require(&self, interactive: bool) -> Result<()> {
+        self.status
+            .require(interactive)
+            .map_err(|error| match &self.message {
+                Some(message) => Error::new(error.code(), message.clone()),
+                None => error,
+            })
+    }
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -80,11 +94,11 @@ impl ALLBlue {
         interactive: bool,
         control: &OpenControl,
     ) -> Result<AccessResult> {
-        let (status, target) = prepare(request, interactive, control)?;
-        Ok(AccessResult {
-            status,
-            endpoint: target.filter(|_| status == AccessStatus::Ready),
-        })
+        let mut result = prepare(request, interactive, control)?;
+        if result.status != AccessStatus::Ready {
+            result.endpoint = None;
+        }
+        Ok(result)
     }
 
     pub fn open_with_options(
@@ -168,19 +182,23 @@ fn prepare(
     request: AccessRequest,
     interactive: bool,
     control: &OpenControl,
-) -> Result<(AccessStatus, Option<Endpoint>)> {
+) -> Result<AccessResult> {
     let mut target = None;
     let state = (|| {
         control.remaining()?;
         let (op, endpoint) = match request {
             AccessRequest::Discover(t) => return host::discovery(t, interactive, control),
-            AccessRequest::LocalNetwork => return host::local_network(interactive, control),
+            AccessRequest::LocalNetwork => {
+                crate::check_transport(Transport::Net)?;
+                return host::local_network(interactive, control);
+            }
             AccessRequest::Open(ep) => (AccessOperation::Open, ep),
             AccessRequest::Select(ep) => (AccessOperation::Select, ep),
             #[cfg(feature = "classic")]
             AccessRequest::Pair(ep) => (AccessOperation::Pair, ep.into()),
             #[cfg(feature = "classic")]
             AccessRequest::PairWithHandler(mut ep, handler) => {
+                crate::check_transport(Transport::Classic)?;
                 let state = host::classic(
                     &mut ep,
                     AccessOperation::Pair,
@@ -198,11 +216,19 @@ fn prepare(
         Ok(status)
     })()
     .and_then(|status| control.remaining().map(|_| status));
-    let state = match state {
-        Ok(status) => status,
-        Err(error) => AccessStatus::from_host_error(error, interactive)?,
+    let (status, message) = match state {
+        Ok(status) => (status, None),
+        Err(error) => {
+            let message =
+                (error.code() == ErrorCode::Unsupported).then(|| error.message().to_owned());
+            (AccessStatus::from_host_error(error, interactive)?, message)
+        }
     };
-    Ok((state, target))
+    Ok(AccessResult {
+        status,
+        endpoint: target,
+        message,
+    })
 }
 
 pub(crate) fn prepare_open(
@@ -210,7 +236,9 @@ pub(crate) fn prepare_open(
     interactive: bool,
     control: &OpenControl,
 ) -> Result<Endpoint> {
-    let (state, target) = prepare(AccessRequest::Open(endpoint), interactive, control)?;
-    state.require(interactive)?;
-    target.ok_or_else(|| Error::new(ErrorCode::Internal, "Missing prepared endpoint"))
+    let result = prepare(AccessRequest::Open(endpoint), interactive, control)?;
+    result.require(interactive)?;
+    result
+        .endpoint
+        .ok_or_else(|| Error::new(ErrorCode::Internal, "Missing prepared endpoint"))
 }

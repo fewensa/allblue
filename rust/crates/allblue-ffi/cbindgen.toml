@@ -49,6 +49,12 @@ typedef enum allblue_transport_t {
     ALLBLUE_TRANSPORT_NET     = 5,
 } allblue_transport_t;
 
+#define ALLBLUE_TRANSPORT_MASK_BLE     (1u << 1)
+#define ALLBLUE_TRANSPORT_MASK_CLASSIC (1u << 2)
+#define ALLBLUE_TRANSPORT_MASK_USB     (1u << 3)
+#define ALLBLUE_TRANSPORT_MASK_SERIAL  (1u << 4)
+#define ALLBLUE_TRANSPORT_MASK_NET     (1u << 5)
+
 typedef enum allblue_access_operation_t {
     ALLBLUE_ACCESS_DISCOVER = 1, ALLBLUE_ACCESS_OPEN = 2, ALLBLUE_ACCESS_SELECT = 3, ALLBLUE_ACCESS_PAIR = 4,
     ALLBLUE_ACCESS_LOCAL_NETWORK = 5,

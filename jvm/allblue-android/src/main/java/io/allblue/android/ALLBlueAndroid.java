@@ -104,6 +104,15 @@ public final class ALLBlueAndroid {
         }
     }
 
+    /** Concrete transports available in the loaded native library. */
+    public static java.util.Set<Transport> supportedTransports() {
+        return io.allblue.java.ALLBlue.supportedTransports();
+    }
+
+    public static boolean supportsTransport(Transport transport) {
+        return io.allblue.java.ALLBlue.supportsTransport(transport);
+    }
+
     /** Reads the shared Android host prerequisites without triggering consent. */
     public static AccessResult accessStatus(AccessRequest request) {
         if (!accessHostReady(request)) return new AccessResult(AccessStatus.MISSING_CONFIGURATION, null);

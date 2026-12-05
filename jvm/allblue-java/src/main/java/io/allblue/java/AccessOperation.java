@@ -43,7 +43,8 @@ final class AccessOperation {
                 int kind = endpoint == null ? 0 : endpoint instanceof UdpEndpoint ? 6 : endpoint.transport().code();
                 AccessRecord nativeResult = CoreNative.consumeAccess(receipt, kind);
                 AccessStatus status = AccessStatus.fromCode(nativeResult.status);
-                return new AccessResult(status, status == AccessStatus.READY ? resolved(endpoint, nativeResult) : null);
+                return new AccessResult(status, status == AccessStatus.READY ? resolved(endpoint, nativeResult) : null,
+                        nativeResult.message == null ? null : new String(nativeResult.message, java.nio.charset.StandardCharsets.UTF_8));
             });
         } catch (ALLBlueException.Unsupported failure) {
             return new AccessResult(AccessStatus.UNSUPPORTED, null);

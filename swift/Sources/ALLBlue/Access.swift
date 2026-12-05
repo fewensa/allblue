@@ -22,6 +22,13 @@ public enum AccessRequest: Sendable {
 public struct AccessResult: Sendable {
     public let status: AccessStatus
     public let endpoint: ALLBlueEndpoint?
+    public let message: String?
+
+    init(status: AccessStatus, endpoint: ALLBlueEndpoint?, message: String? = nil) {
+        self.status = status
+        self.endpoint = endpoint
+        self.message = message
+    }
 }
 
 extension ALLBlue {
@@ -91,13 +98,14 @@ private func evaluate(_ request: AccessRequest, _ interactive: Bool, _ control: 
         }
         defer { allblue_access_result_free(output) }
         let status = AccessStatus(rawValue: allblue_access_result_status(output)) ?? .unknown
+        let message = allblue_access_result_message(output).map { String(cString: $0) }
         guard status == .ready, let target = allblue_access_result_endpoint(output) else {
-            return AccessResult(status: status, endpoint: nil)
+            return AccessResult(status: status, endpoint: nil, message: message)
         }
         guard let endpoint, target.pointee.kind == kind?.rawValue, let typed = target.pointee.options else {
             throw ALLBlueError(code: .internalError, message: "Invalid native access endpoint")
         }
-        return AccessResult(status: status, endpoint: resolve(endpoint, typed))
+        return AccessResult(status: status, endpoint: resolve(endpoint, typed), message: message)
     }
 
     guard let endpoint else { return try run(nil, nil) }

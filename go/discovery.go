@@ -23,6 +23,27 @@ const (
 	TransportNet               = model.Net
 )
 
+// SupportedTransports returns the concrete transports in the linked ALLBlue library.
+func SupportedTransports() []Transport {
+	mask := ffi.SupportedTransportMask()
+	result := make([]Transport, 0, 5)
+	for transport := TransportBle; transport <= TransportNet; transport++ {
+		if mask&(1<<transport) != 0 {
+			result = append(result, transport)
+		}
+	}
+	return result
+}
+
+// SupportsTransport reports transport support without requesting host permissions.
+func SupportsTransport(transport Transport) bool {
+	mask := ffi.SupportedTransportMask()
+	if transport == TransportAll {
+		return mask != 0
+	}
+	return transport >= TransportBle && transport <= TransportNet && mask&(1<<transport) != 0
+}
+
 type Endpoint = model.Endpoint
 type ALLBlueDevice ffi.Device
 type Device = ALLBlueDevice

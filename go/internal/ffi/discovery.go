@@ -112,3 +112,5 @@ func DiscoverClassic(cached bool, emit func(Device), complete func()) (func(), e
 	}
 	return func() { C.allblue_discover_stop(p); h.Delete() }, nil
 }
+
+func SupportedTransportMask() uint32 { return uint32(C.allblue_supported_transports()) }

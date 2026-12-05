@@ -37,6 +37,7 @@ impl ALLBlue {
         control: &crate::OpenControl,
         retry: bool,
     ) -> Result<Channel> {
+        endpoint.check_transport()?;
         #[cfg(feature = "net")]
         match endpoint {
             Endpoint::Tcp(ep) if ep.wifi.is_some() => {

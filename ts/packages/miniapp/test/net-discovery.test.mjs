@@ -141,3 +141,11 @@ test("cancel before delayed start allocates no socket, and unsupported binding s
   await assert.rejects(bound.read(), UnsupportedError);
   assert.equal(udp.length, 0);
 });
+
+test("net-only host skips BLE during aggregate discovery", async () => {
+  const sdk = createMiniAppALLBlue({ api: { createTCPSocket() { assert.fail("unexpected socket"); } } });
+  assert.deepEqual(sdk.supportedTransports(), new Set(["net"]));
+  assert.equal(sdk.supportsTransport("all"), true);
+  assert.deepEqual(await sdk.devices(), []);
+  assert.equal((await sdk.discover().getReader().read()).done, true);
+});

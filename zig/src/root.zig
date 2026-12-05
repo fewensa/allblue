@@ -2,6 +2,9 @@ pub const c = @import("c.zig").abi;
 pub const Error = @import("error.zig").Error;
 pub const lastErrorMessage = @import("error.zig").lastErrorMessage;
 pub const Transport = @import("types.zig").Transport;
+
+pub const supportedTransports = @import("transport_capabilities.zig").supportedTransports;
+pub const supportsTransport = @import("transport_capabilities.zig").supportsTransport;
 pub const ConnectionState = @import("types.zig").ConnectionState;
 pub const WriteMode = @import("types.zig").WriteMode;
 pub const BleProfile = @import("types.zig").BleProfile;

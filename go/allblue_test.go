@@ -40,3 +40,15 @@ func TestEmptyConfigUninstallsCustomFlow(t *testing.T) {
 		t.Fatal("cleared parser received another packet")
 	}
 }
+
+func TestSupportedTransports(t *testing.T) {
+	available := SupportedTransports()
+	if len(available) == 0 || !SupportsTransport(TransportAll) || !SupportsTransport(TransportNet) {
+		t.Fatalf("full build returned %v", available)
+	}
+	for _, kind := range available {
+		if kind == TransportAll || !SupportsTransport(kind) {
+			t.Errorf("unexpected transport %v", kind)
+		}
+	}
+}

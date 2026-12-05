@@ -72,3 +72,24 @@ def test_local_network_access_outside_an_app_host():
     request = allblue.AccessRequest.local_network()
     assert allblue.access_status(request) == allblue.AccessResult(allblue.AccessStatus.UNSUPPORTED)
     assert asyncio.run(allblue.request_access_async(request)) == allblue.AccessResult(allblue.AccessStatus.UNSUPPORTED)
+
+
+def test_supported_transports_for_a_previous_binary(monkeypatch):
+    from allblue import client
+
+    monkeypatch.setattr(client, "native", object)
+    assert allblue.supported_transports() == frozenset()
+    assert not allblue.supports_transport(allblue.Transport.ALL)
+
+
+def test_supported_transports_follows_the_loaded_mask(monkeypatch):
+    from allblue import client
+
+    class WirelessBinary:
+        def allblue_supported_transports(self):
+            return 0b100110
+
+    monkeypatch.setattr(client, "native", WirelessBinary)
+    assert allblue.supported_transports() == {allblue.Transport.BLE, allblue.Transport.CLASSIC, allblue.Transport.NET}
+    assert allblue.supports_transport(allblue.Transport.ALL)
+    assert not allblue.supports_transport(allblue.Transport.USB)

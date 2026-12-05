@@ -35,3 +35,12 @@ The plugin manifest declares Bluetooth, BLE, USB host and Wi-Fi hardware as opti
 For a network endpoint and a complete request/reply example, see [allblue_net](https://pub.dev/packages/allblue_net).
 
 The core and HID Native Assets hooks bundle the platform libraries on desktop and Apple platforms.
+
+## Transport Capabilities
+
+The query is synchronous and does not prompt for permissions. If an older native library lacks the query, the SDK returns an empty set. Use it in `Widget.build` to decide which device actions to show.
+
+```dart
+final available = ALLBlue.supportedTransports;
+final showBle = ALLBlue.supportsTransport(Transport.ble);
+```

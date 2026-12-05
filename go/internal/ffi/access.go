@@ -50,6 +50,7 @@ import (
 )
 
 type AccessOutcome struct {
+	Message    string
 	State      int32
 	Endpoint   model.Endpoint
 	Descriptor *os.File
@@ -90,7 +91,7 @@ func EvaluateAccess(operation int32, transport model.Transport, ep model.Endpoin
 	defer C.allblue_access_result_free(raw)
 	state := int32(C.allblue_access_result_status(raw))
 	if state != 0 {
-		return AccessOutcome{State: state}, nil
+		return AccessOutcome{State: state, Message: C.GoString(C.allblue_access_result_message(raw))}, nil
 	}
 	target := C.allblue_access_result_endpoint(raw)
 	if target == nil {

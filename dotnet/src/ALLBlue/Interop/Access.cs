@@ -66,7 +66,8 @@ internal static unsafe class AccessInterop
             var value = Native.AccessResultStatus(raw);
             var status = Enum.IsDefined(value) ? value : AccessStatus.Unknown;
             var target = Native.AccessResultEndpoint(raw);
-            if (status != AccessStatus.Ready || target == null) return new(status);
+            var message = Native.ReadAccessResultMessage(raw);
+            if (status != AccessStatus.Ready || target == null) return new(status) { Message = message };
             if (request.Endpoint is null || target->Kind != kind || target->Options == null)
                 throw new InvalidDataException("Invalid native access endpoint.");
             return Resolve(status, request.Endpoint, target->Options);
@@ -130,6 +131,26 @@ internal static unsafe class AccessInterop
 
 internal static unsafe partial class Native
 {
+    [LibraryImport("allblue", EntryPoint = "allblue_supported_transports")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial uint SupportedTransports();
+
+    internal static uint SupportedTransportMask()
+    {
+        try { return SupportedTransports(); }
+        catch (EntryPointNotFoundException) { return 0; }
+    }
+
+    [LibraryImport("allblue", EntryPoint = "allblue_access_result_message")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    private static partial nint AccessResultMessage(nint result);
+
+    internal static string? ReadAccessResultMessage(nint result)
+    {
+        try { return Marshal.PtrToStringUTF8(AccessResultMessage(result)); }
+        catch (EntryPointNotFoundException) { return null; }
+    }
+
     [LibraryImport("libc", EntryPoint = "fcntl", SetLastError = true)]
     internal static partial int DuplicateAccessDescriptor(int fd, int command, int start);
 

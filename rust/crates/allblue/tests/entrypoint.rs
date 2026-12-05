@@ -46,13 +46,17 @@ fn endpoint_conversions() {
     feature = "ble",
     feature = "classic",
     feature = "usb",
-    feature = "serial"
+    feature = "serial",
+    feature = "net"
 )))]
 #[test]
-fn an_empty_build_finishes_discovery() -> allblue::Result<()> {
-    assert!(AllBlue::devices(Transport::All, None)?.is_empty());
-    assert!(AllBlue::discover(Transport::All, None)?.next().is_none());
-    Ok(())
+fn an_empty_build_rejects_all_discovery() {
+    assert!(
+        matches!(AllBlue::devices(Transport::All, None), Err(e) if e.code() == ErrorCode::Unsupported)
+    );
+    assert!(
+        matches!(AllBlue::discover(Transport::All, None), Err(e) if e.code() == ErrorCode::Unsupported)
+    );
 }
 
 #[cfg(all(feature = "serial", target_os = "linux"))]
@@ -66,7 +70,16 @@ fn native_snapshot_and_monitor_accept_filters() -> allblue::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(
+    target_os = "linux",
+    any(
+        feature = "ble",
+        feature = "classic",
+        feature = "usb",
+        feature = "serial",
+        feature = "net"
+    )
+))]
 #[test]
 fn aggregate_snapshot_and_live_discovery_on_linux() -> allblue::Result<()> {
     assert!(ALLBlue::devices(Transport::All, Some(&|_| false))?.is_empty());

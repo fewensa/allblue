@@ -10,6 +10,21 @@ pub enum Transport {
     Net = 5,
 }
 
+impl Transport {
+    pub const CONCRETE: [Self; 5] = [Self::Ble, Self::Classic, Self::Usb, Self::Serial, Self::Net];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Ble => "ble",
+            Self::Classic => "classic",
+            Self::Usb => "usb",
+            Self::Serial => "serial",
+            Self::Net => "net",
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct BleDetail {
     /// Address reported by the OS. An opaque platform ID is never an address.

@@ -3,17 +3,9 @@ use crate::{boundary::*, transport::selector};
 use allblue_core::{DiscoveryStateWatcher, Result, Transport};
 use std::ptr;
 
-const CAPABILITIES: allblue_core::DiscoveryCapabilities = allblue_core::DiscoveryCapabilities {
-    ble: cfg!(feature = "ble"),
-    classic: cfg!(feature = "classic"),
-    usb: cfg!(feature = "usb"),
-    serial: cfg!(feature = "serial"),
-    net: cfg!(feature = "net"),
-};
-
 fn checked(value: i32) -> Result<Transport> {
     let kind = selector(value)?;
-    CAPABILITIES.check(kind)?;
+    allblue_sdk::check_transport(kind)?;
     Ok(kind)
 }
 

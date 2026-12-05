@@ -1,3 +1,5 @@
+import 'dart:ffi';
+
 import '../access.dart';
 import '../channel.dart';
 import '../custom_channel.dart';
@@ -23,11 +25,24 @@ ALLBlueRuntime createPlatformRuntime() => const NativeALLBlueRuntime();
 final class NativeALLBlueRuntime
     implements
         ALLBlueRuntime,
+        TransportCapabilitiesRuntime,
         ALLBlueAccessRuntime,
         InteractiveDiscoveryRuntime,
         DiscoveryStateRuntime,
         OpenOptionsRuntime {
   const NativeALLBlueRuntime();
+
+  @override
+  Set<Transport> get supportedTransports {
+    final library = AllblueNativeLibrary.instance.library;
+    const symbol = 'allblue_supported_transports';
+    if (!library.providesSymbol(symbol)) return const {};
+    final mask = library.lookupFunction<Uint32 Function(), int Function()>(symbol)();
+    return {
+      for (final kind in Transport.values)
+        if (kind != Transport.all && (mask & (1 << kind.code)) != 0) kind,
+    };
+  }
 
   @override
   Future<AccessResult> requestAccess(AccessRequest request) =>
