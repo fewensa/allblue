@@ -77,10 +77,6 @@ pub(super) unsafe fn endpoint(opts: allblue_serial_open_opts_t) -> Result<Serial
 pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHandle> {
     // SAFETY: the caller keeps option pointers live through parsing.
     let ep = unsafe { endpoint(opts)? };
-    #[cfg(target_os = "android")]
-    if !allblue_serial::backend::android_usb_serial::is_host_endpoint(&ep) {
-        allblue_sdk::check_transport(Transport::Serial)?;
-    }
     #[cfg(any(target_os = "android", target_os = "linux"))]
     return SerialChannelDriver::open(allblue_serial::backend::serial_backend(&ep), ep)
         .map(ChannelHandle::new);

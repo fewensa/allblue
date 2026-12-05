@@ -11,8 +11,8 @@ The default native build includes all transport features. Use
 `--no-default-features --features mobile` for Bluetooth, network, and USB.
 The same groups are available on the `allblue` and `allblue-ffi` crates.
 iOS supports BLE, Classic, and network. Android's transport mask excludes
-desktop serial discovery. An explicit Android USB serial endpoint still uses
-the Android USB host or a descriptor when that backend is included.
+desktop serial discovery. When the serial backend is included, explicit Android
+tty paths, USB serial host IDs, and supplied descriptors can still be opened.
 
 An aggregate selector is supported when the capability set is nonempty.
 `devices(all)` and `discover(all)` skip missing transports. Supply network

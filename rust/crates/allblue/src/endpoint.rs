@@ -29,14 +29,10 @@ impl Endpoint {
             Self::Classic(_) => crate::check_transport(Transport::Classic),
             #[cfg(feature = "usb")]
             Self::Usb(_) => crate::check_transport(Transport::Usb),
+            // Android supports explicit tty and USB serial opens without desktop discovery.
             #[cfg(all(feature = "serial", target_os = "android"))]
-            Self::Serial(ep)
-                if ep.android_fd.is_some()
-                    || allblue_serial::backend::android_usb_serial::is_host_endpoint(ep) =>
-            {
-                Ok(())
-            }
-            #[cfg(feature = "serial")]
+            Self::Serial(_) => Ok(()),
+            #[cfg(all(feature = "serial", not(target_os = "android")))]
             Self::Serial(_) => crate::check_transport(Transport::Serial),
             #[cfg(feature = "net")]
             Self::Tcp(_) | Self::Udp(_) => crate::check_transport(Transport::Net),

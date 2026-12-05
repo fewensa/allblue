@@ -119,7 +119,7 @@ fn transport_capabilities_explicitly_missing_transports_return_diagnostics() {
             );
             check_message(&CStr::from_ptr(allblue_last_error_message()).to_string_lossy());
 
-            // Android can open an explicit USB serial endpoint with a descriptor or host ID.
+            // Android can open explicit tty and USB serial endpoints.
             if !(cfg!(all(target_os = "android", feature = "serial")) && kind == Transport::Serial)
             {
                 let mut channel = ptr::null_mut();
