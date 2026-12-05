@@ -53,6 +53,8 @@ adapt the network usage and entitlement examples under `platforms/apple`.
 
 For discovery, populate `NetDiscoveryConfig` with the probes your device understands. A UDP probe specifies the payload, destination, port, repeat interval and optional response port. For DNS-SD, supply service types advertised by the device. Supply known host/port pairs as TCP candidates to check reachability.
 
+[Observe an explicit hotspot session](../../../docs/HOTSPOT_SESSION_STATE.md) to track the selected association before opening a channel.
+
 A hotspot session reports its binding even when the OS cannot report a gateway. Pass the session binding to the TCP or UDP endpoint and close the channel before releasing the session.
 
 ### Connected TCP addresses

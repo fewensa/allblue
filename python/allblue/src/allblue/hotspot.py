@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import ctypes as C
+from threading import Lock
 from typing import Any
 from weakref import finalize
 
 from . import _net_abi as abi
 from .channel import _milliseconds
+from .hotspot_state import WifiHotspotStateWatch
 from .errors import ALLBlueCancelledError, UnsupportedError, cancellable, check
 from .net import _binding, _decode, _uint, native_wifi
 from .net_types import WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiSecurity
@@ -44,10 +46,18 @@ def _info(p: Any) -> WifiHotspotInfo:
 class WifiHotspotSession:
     def __init__(self, handle: C.c_void_p, info: WifiHotspotInfo) -> None:
         self.info = info
+        self._handle = handle
+        self._lock = Lock()
         self._release = finalize(self, abi.library().allblue_wifi_session_close, handle)
 
+    def watch_state(self) -> WifiHotspotStateWatch:
+        """Iterate observed states in a with or async with block."""
+        with self._lock:
+            return WifiHotspotStateWatch(self._handle.value if self._release.alive else None)
+
     def close(self) -> None:
-        check(self._release() or 0)
+        with self._lock:
+            check(self._release() or 0)
 
     def __enter__(self) -> WifiHotspotSession:
         return self

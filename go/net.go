@@ -42,6 +42,13 @@ type WifiAccessPoint = model.WifiAccessPoint
 type WifiHotspotConfig = model.WifiHotspotConfig
 type WifiHotspotInfo = model.WifiHotspotInfo
 type WifiHotspotSession = ffi.WifiHotspotSession
+type WifiHotspotState = ffi.WifiHotspotState
+
+const (
+	WifiHotspotConnected = ffi.WifiHotspotConnected
+	WifiHotspotUnknown   = ffi.WifiHotspotUnknown
+	WifiHotspotLost      = ffi.WifiHotspotLost
+)
 
 const (
 	TCP                     = model.TCP

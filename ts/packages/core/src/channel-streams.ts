@@ -7,9 +7,10 @@ interface Push<T> {
 type Start<T> = (sink: Push<T>) => void;
 
 // Older JSCore hosts use the reader/writer subset needed for byte streams.
-export function readable<T>(start: Start<T>, cancel: () => void | Promise<void>, capacity = 1): ReadableStream<T> {
+export function readable<T>(start: Start<T>, cancel: () => void | Promise<void>, capacity = 1,
+  pull?: (sink: Push<T>) => void | Promise<void>): ReadableStream<T> {
   if (typeof globalThis.ReadableStream === "function") {
-    return new ReadableStream<T>({ start, cancel }, { highWaterMark: capacity });
+    return new ReadableStream<T>(pull ? { start, cancel, pull } : { start, cancel }, { highWaterMark: capacity });
   }
   const queue: T[] = [];
   type Result = ReadableStreamReadResult<T>;
@@ -18,6 +19,17 @@ export function readable<T>(start: Start<T>, cancel: () => void | Promise<void>,
   let failed = false;
   let failure: unknown;
   let locked = false;
+  let pulling = false;
+  function requestPull() {
+    if (!pull || pulling || ended || !pending.length) return;
+    pulling = true;
+    Promise.resolve().then(() => {
+      if (!ended && pending.length) return pull(sink);
+    }).then(() => {
+      pulling = false;
+      requestPull();
+    }, error => sink.error(error));
+  }
   const done: Result = { done: true, value: undefined };
   const sink: Push<T> = {
     get desiredSize() { return capacity - queue.length; },
@@ -57,7 +69,10 @@ export function readable<T>(start: Start<T>, cancel: () => void | Promise<void>,
           if (failed) throw failure;
           if (queue.length) return { done: false, value: queue.shift()! };
           if (ended) return done;
-          return new Promise((resolve, reject) => pending.push({ resolve, reject }));
+          return new Promise((resolve, reject) => {
+            pending.push({ resolve, reject });
+            requestPull();
+          });
         },
         cancel: stop,
         releaseLock() {

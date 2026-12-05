@@ -74,6 +74,10 @@ public final class NetNative {
     public static native void cancel(long cancellation);
     public static native void freeCancellation(long cancellation);
     public static native void closeSession(long session);
+    public static native long watchState(long session);
+    public static native int nextState(long watch);
+    public static native void cancelState(long watch);
+    public static native void freeState(long watch);
     public static native long processAcquire(byte[] name, long index, byte[] localIp, long handle);
     public static native long processAcquireWifi(byte[] ssid, boolean prefix, byte[] passphrase, int security,
         boolean persistent, long timeout, boolean interactive);

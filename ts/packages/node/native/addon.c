@@ -187,6 +187,8 @@ NAPI_MODULE_INIT() {
         METHOD("discoveryCurrent", discovery_current), METHOD("discoveryObserve", discovery_observe),
         METHOD("discoveryStop", discovery_stop),
         METHOD("wifiToken", wifi_token), METHOD("wifiCancel", wifi_cancel),
+        METHOD("wifiWatchState", wifi_watch_state), METHOD("wifiStateNext", wifi_state_next),
+        METHOD("wifiStateStop", wifi_state_stop),
         METHOD("lock", lock_file),
     };
     napi_define_properties(env, exports, sizeof(methods)/sizeof(*methods), methods);

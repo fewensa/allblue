@@ -1,3 +1,4 @@
+import type { SignalOptions } from "./channel.js";
 import type { ReadOptions } from "./channel.js";
 import type { CustomFlowConfig } from "./flow.js";
 
@@ -147,8 +148,11 @@ export interface WifiHotspotConfig extends ReadOptions {
   passphrase?: string;
   partialInfo?: boolean;
 }
+export type WifiHotspotState = "connected" | "unknown" | "lost";
+
 export interface WifiHotspotSession {
   readonly info: WifiHotspotInfo;
+  watchState(options?: SignalOptions): ReadableStream<WifiHotspotState>;
   close(): Promise<void>;
 }
 

@@ -68,9 +68,6 @@ public final class WifiHotspot {
                 (names, nums, data, keys, values) -> info[0] = info(names, nums)));
         NativeResource resource = new NativeResource(token, NetNative::closeSession, ignored -> {},
                 e -> ALLBlueException.fromStatus(e.code, e.getMessage()));
-        return new WifiHotspotSession() {
-            public WifiHotspotInfo info() { return info[0]; }
-            public void close() { resource.close(); }
-        };
+        return new NativeWifiHotspotSession(info[0], resource);
     }
 }

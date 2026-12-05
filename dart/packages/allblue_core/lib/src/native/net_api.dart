@@ -8,6 +8,7 @@ import '../net.dart';
 import 'library_loader.dart';
 import 'net_open.dart';
 import 'net_structs.dart';
+import 'wifi_state.dart';
 
 export 'classic_discovery.dart' show discoverClassic;
 export 'net_discovery.dart' show discoverNet, nativeNetInterfaces;
@@ -196,7 +197,7 @@ void _release(int address) {
 }
 
 final class _Session implements WifiHotspotSession {
-  _Session(this.info, this.address) {
+  _Session(this.info, this.address) : _watches = WifiStateWatches() {
     _finalizer.attach(this, address, detach: this);
   }
   static final _finalizer = Finalizer<int>((address) {
@@ -207,9 +208,15 @@ final class _Session implements WifiHotspotSession {
   @override
   final WifiHotspotInfo info;
   final int address;
+  final WifiStateWatches _watches;
   Future<void>? _closing;
+
+  @override
+  Stream<WifiHotspotState> watchState() => _watches.watch(() => address);
+
   @override
   Future<void> close() {
+    _watches.close();
     _finalizer.detach(this);
     return _closing ??= _close(address);
   }

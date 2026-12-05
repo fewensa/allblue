@@ -4,6 +4,7 @@ import { invoke, netError } from "./host-call.js";
 import type { HostAccessPoint, MiniAppWifiApi, WifiList, WifiParams, WifiResult } from "./net-host.js";
 import type { WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession } from "./net-types.js";
 import { size } from "./ring.js";
+import { HotspotStateWatches } from "./hotspot-state.js";
 import { bounded, check } from "./wait.js";
 
 export function call<K extends keyof WifiParams>(api: MiniAppWifiApi, key: K, params: WifiParams[K]) {
@@ -150,7 +151,12 @@ export class MiniAppWifiHotspot {
       }), signal, deadline);
       const network = result?.wifi ? info(result.wifi) : await bounded(() => current(api, partialInfo), signal, deadline);
       if (!network) throw new DisconnectedError("No connected Wi-Fi network");
-      return { info: network, close: radio.release };
+      const watches = new HotspotStateWatches(api, network, partialInfo);
+      return {
+        info: network,
+        watchState: options => watches.watch(options),
+        close: () => { watches.close(); return radio.release(); },
+      };
     } catch (error) { await release(radio, signal, deadline); throw error; }
   }
 }

@@ -26,6 +26,38 @@ struct WifiHotspotInfo {
 };
 
 
+enum class WifiHotspotState {
+    Connected = ALLBLUE_WIFI_HOTSPOT_CONNECTED,
+    Unknown = ALLBLUE_WIFI_HOTSPOT_UNKNOWN,
+    Lost = ALLBLUE_WIFI_HOTSPOT_LOST,
+};
+
+class WifiHotspotStateWatch {
+    struct Free {
+        void operator()(allblue_wifi_state_watch_t* p) const noexcept { allblue_wifi_state_free(p); }
+    };
+    std::unique_ptr<allblue_wifi_state_watch_t, Free> watch_;
+
+public:
+    explicit WifiHotspotStateWatch(allblue_wifi_state_watch_t* watch) noexcept : watch_(watch) {}
+    void cancel() const noexcept { allblue_wifi_state_cancel(watch_.get()); }
+
+    Result<std::optional<WifiHotspotState>> next_nothrow(uint32_t timeout_ms = UINT32_MAX) const noexcept {
+        return detail::attempt([&]() -> Result<std::optional<WifiHotspotState>> {
+            int32_t state = -1;
+            auto status = allblue_wifi_state_next(watch_.get(), timeout_ms, &state);
+            if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+            if (state < 0) return std::optional<WifiHotspotState>();
+            return std::optional<WifiHotspotState>(static_cast<WifiHotspotState>(state));
+        });
+    }
+#ifdef ALLBLUE_HAS_EXCEPTIONS
+    std::optional<WifiHotspotState> next(uint32_t timeout_ms = UINT32_MAX) const {
+        return next_nothrow(timeout_ms).unwrap();
+    }
+#endif
+};
+
 class WifiHotspotSession {
     friend class WifiHotspot;
     struct Close {
@@ -37,11 +69,20 @@ class WifiHotspotSession {
         : handle_(p), info_(std::move(info)) {}
 public:
     const WifiHotspotInfo& info() const noexcept { return info_; }
+    Result<WifiHotspotStateWatch> watch_state_nothrow() const noexcept {
+        return detail::attempt([&]() -> Result<WifiHotspotStateWatch> {
+            allblue_wifi_state_watch_t* watch = nullptr;
+            auto status = allblue_wifi_session_watch_state(handle_.get(), &watch);
+            if (status != ALLBLUE_OK) return detail::failure(status, allblue_last_error_message());
+            return WifiHotspotStateWatch(watch);
+        });
+    }
     Result<void> close_nothrow() noexcept {
         return detail::checked(allblue_wifi_session_close(handle_.release()));
     }
 #ifdef ALLBLUE_HAS_EXCEPTIONS
     void close() { close_nothrow().unwrap(); }
+    WifiHotspotStateWatch watch_state() const { return watch_state_nothrow().unwrap(); }
 #endif
 };
 

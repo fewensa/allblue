@@ -273,7 +273,10 @@ pub(super) fn borrow(pattern: &SsidMatch) -> Result<Option<WifiHotspotSession>> 
     }
     session(&v).map(Some)
 }
-pub(super) fn selected(info: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
+pub(super) fn selected(
+    info: &WifiHotspotInfo,
+    _: &WifiJoinCancellation,
+) -> Result<Option<WifiHotspotInfo>> {
     let handle = info
         .binding
         .android_network_handle
@@ -345,7 +348,7 @@ fn session(v: &[String]) -> Result<WifiHotspotSession> {
     };
     let mut session = WifiHotspotSession::new(info, release);
     session.framework_session = Some(id);
-    session.observer = Some(Box::new(move || {
+    session.set_observer(Box::new(move |_| {
         let env = RADIO.attach().map_err(err)?;
         // SAFETY: sessionDetailed takes the integer request ID returned above.
         observed(rows(

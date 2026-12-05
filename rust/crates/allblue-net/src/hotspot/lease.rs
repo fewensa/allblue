@@ -36,19 +36,21 @@ impl Association {
             && self.request.join_once == cfg.join_once
     }
     fn observe(&self, session: &WifiHotspotSession, ticket: u64) -> bool {
-        let result = session.observe().and_then(|current| match current {
-            Some(info)
-                if info.ssid.is_empty()
-                    || (session.info().bssid.is_some() && info.bssid.is_none()) =>
-            {
-                Err(Error::new(
-                    ErrorCode::Permission,
-                    "Wi-Fi identity is hidden",
-                ))
-            }
-            Some(info) if same_network(session.info(), &info) => Ok(info),
-            _ => Err(Error::disconnected()),
-        });
+        let result = session
+            .observe(&self.stop)
+            .and_then(|current| match current {
+                Some(info)
+                    if info.ssid.is_empty()
+                        || (session.info().bssid.is_some() && info.bssid.is_none()) =>
+                {
+                    Err(Error::new(
+                        ErrorCode::Permission,
+                        "Wi-Fi identity is hidden",
+                    ))
+                }
+                Some(info) if same_network(session.info(), &info) => Ok(info),
+                _ => Err(Error::disconnected()),
+            });
         let mut state = self.lock();
         state.lost = result
             .as_ref()

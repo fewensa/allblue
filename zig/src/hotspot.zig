@@ -84,10 +84,38 @@ const InfoResult = struct {
         };
     }
 };
+pub const WifiHotspotState = enum(i32) { connected = 0, unknown = 1, lost = 2 };
+
+pub const WifiHotspotStateWatch = struct {
+    raw: *c.allblue_wifi_state_watch_t,
+
+    pub fn next(self: WifiHotspotStateWatch, timeout_ms: u32) errors.Error!?WifiHotspotState {
+        var state: i32 = -1;
+        try errors.check(c.allblue_wifi_state_next(self.raw, timeout_ms, &state));
+        if (state < 0) return null;
+        return @enumFromInt(state);
+    }
+
+    pub fn cancel(self: WifiHotspotStateWatch) void {
+        c.allblue_wifi_state_cancel(self.raw);
+    }
+
+    /// Release after all concurrent next and cancel calls have returned.
+    pub fn deinit(self: WifiHotspotStateWatch) void {
+        c.allblue_wifi_state_free(self.raw);
+    }
+};
+
 pub const WifiHotspotSession = struct {
     a: Allocator,
     raw: ?*c.allblue_wifi_session_t,
     info: WifiHotspotInfo,
+    pub fn watchState(self: *const WifiHotspotSession) errors.Error!WifiHotspotStateWatch {
+        var watch: ?*c.allblue_wifi_state_watch_t = null;
+        try errors.check(c.allblue_wifi_session_watch_state(self.raw, &watch));
+        return .{ .raw = watch.? };
+    }
+
     pub fn close(self: *WifiHotspotSession) errors.Error!void {
         const raw = self.raw orelse return;
         self.raw = null;

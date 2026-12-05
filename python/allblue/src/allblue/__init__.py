@@ -27,6 +27,7 @@ from .net_types import (
     WifiHotspotConfig,
     WifiHotspotInfo,
 )
+from .hotspot_state import WifiHotspotState, WifiHotspotStateWatch
 from .hotspot import WifiConnectToken
 from .hotspot import (
     WifiHotspot,
@@ -158,6 +159,8 @@ __all__ = [
     "WifiHotspotInfo",
     "WifiHotspot",
     "WifiHotspotSession",
+    "WifiHotspotState",
+    "WifiHotspotStateWatch",
     "AsyncWifiHotspot",
     "open_tcp",
     "open_udp",

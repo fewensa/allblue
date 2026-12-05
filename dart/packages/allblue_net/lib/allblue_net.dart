@@ -39,6 +39,7 @@ export 'package:allblue_core/allblue_core.dart'
         WifiHotspotConfig,
         WifiHotspotInfo,
         WifiHotspotSession,
+        WifiHotspotState,
         WifiHotspot;
 
 export 'src/net_transport.dart';

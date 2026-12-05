@@ -33,6 +33,13 @@ type WifiHotspotConfig = allblue.WifiHotspotConfig
 type WifiHotspotInfo = allblue.WifiHotspotInfo
 type WifiHotspot = allblue.WifiHotspot
 type WifiHotspotSession = allblue.WifiHotspotSession
+type WifiHotspotState = allblue.WifiHotspotState
+
+const (
+	WifiHotspotConnected = allblue.WifiHotspotConnected
+	WifiHotspotUnknown   = allblue.WifiHotspotUnknown
+	WifiHotspotLost      = allblue.WifiHotspotLost
+)
 
 const (
 	InterfaceUnknown        = model.InterfaceUnknown
