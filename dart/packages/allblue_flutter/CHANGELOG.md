@@ -1,3 +1,7 @@
+## 0.2.8
+
+- Support the Local Network runtime permission on Android 17 for API 37 and newer targets.
+
 ## 0.2.7
 
 - Synchronize package versions for the ALLBlue 0.2.7 release.

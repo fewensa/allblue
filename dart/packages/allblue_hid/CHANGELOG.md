@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- Synchronize this package with ALLBlue 0.2.8.
+
 ## 0.2.7
 
 - Synchronize package versions for the ALLBlue 0.2.7 release.
