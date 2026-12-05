@@ -19,7 +19,8 @@ foreach ($entry in $targets) {
     Copy-Item "$out/${stem}.dll" "$stage/bin/${stem}.dll"
     Copy-Item "$out/${stem}.dll.lib" "$stage/lib/${stem}.dll.lib"
     Copy-Item "$out/${stem}.lib" "$stage/lib/${stem}_static.lib"
-    Copy-Item "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+    python scripts/public_headers.py stage "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     $archive = "dist/${pkg}-v$($env:VERSION)-windows-$($entry.arch).zip"
     python -c "import pathlib, zipfile; root = pathlib.Path(r'$stage'); z = zipfile.ZipFile(r'$archive', 'w', zipfile.ZIP_DEFLATED); [z.write(p, p.relative_to(root).as_posix()) for p in sorted(root.rglob('*')) if p.is_file()]; z.close()"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

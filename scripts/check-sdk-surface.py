@@ -22,7 +22,7 @@ SOURCES = {
     "c": ([C+"allblue.h"], [C+"allblue.h"], [C+"allblue_hid.h"]),
     "cpp": ([C+"detail/discovery.hpp"], [C+"detail/channel.hpp"], [C+"detail/hid_device.hpp"]),
     "dart": ([DART+"allblue_api.dart"], [DART+"channel.dart"], ["dart/packages/allblue_hid/lib/src/hid_device.dart"]),
-    "go": (["go/open.go", "go/discovery.go"], ["go/channel.go"], ["go/hid/device.go"]),
+    "go": (["go/open.go", "go/discovery.go"], ["go/channel.go"], ["go/hid/open.go", "go/hid/device.go"]),
     "python": ([PY+"client.py"], [PY+"channel.py"], ["python/allblue-hid/src/allblue_hid/device.py"]),
     "ts-node": ([TS+"node/src/entry.ts"], [TS+"node/src/channel.ts"], [TS+"hid/src/node_hid_device.ts"]),
     "ts-web": ([TS+"web/src/web_entry.ts"], [TS+"web/src/web_channel.ts"], [TS+"hid/src/web_hid_device.ts"]),
@@ -69,7 +69,7 @@ def available(sdk, group, name, text):
         "go": rf"^func (?:\(\w+ \*(?:Channel|Device)\) )?{upper}\(",
         "swift": rf"^    public (?:static )?(?:func|var) {name}[( :]",
         "dart": rf"^  (?:static )?[\w<(][\w<>, ?()]*\s(?:get )?{name}[;(]",
-        "dotnet": rf"^    public [^;=\n]*?\s{upper}(?:Async)?[ (]",
+        "dotnet": rf"^    public [^;=\n]*?\s{upper}(?:Async)?(?=\s*(?:\(|{{|=>))",
         "jvm": rf"^    (?:@Override )?(?:public |static |default )*[\w<>.\[\], ?]+ {name}\(",
     }
     if sdk == "dotnet" and name == "close" and group == "channel":
@@ -87,6 +87,8 @@ def available(sdk, group, name, text):
             anchor = f"export class {cls} "
             indent = 2
         scope = text.partition(anchor)[2].split("\n}", 1)[0]
+        if group == "root" and re.search(rf"^ {{{indent}}}{name},?$", scope, re.M):
+            return True  # A shorthand property exports the function under its declared name.
         return re.search(rf"^ {{{indent}}}(?:static )?(?:async )?(?:get )?{name}[( :]", scope, re.M)
     return re.search(patterns[sdk], text, re.M)
 

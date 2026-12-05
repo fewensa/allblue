@@ -1,3 +1,4 @@
+#![allow(clippy::unwrap_used)] // Test fixtures fail immediately on unexpected thread, socket or channel errors.
 use allblue_core::{Error, ErrorCode, OpenControl, OpenRetry, Result};
 use std::sync::{
     atomic::{AtomicU32, Ordering},

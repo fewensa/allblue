@@ -1,5 +1,8 @@
 package io.allblue.android;
 
+import static io.allblue.android.BleGattOperations.charKey;
+import static io.allblue.android.BleGattOperations.normalizeUuid;
+
 import android.bluetooth.BluetoothGattCallback;
 import android.bluetooth.BluetoothGattCharacteristic;
 import android.bluetooth.BluetoothProfile;
@@ -14,7 +17,6 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -588,13 +590,5 @@ final class BleGattSession {
         if (shouldNotify) {
             callbacks.onWriteReady(connHandle);
         }
-    }
-
-    private static String normalizeUuid(String uuid) {
-        return uuid.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private static String charKey(String serviceUuid, String charUuid) {
-        return serviceUuid + "/" + charUuid;
     }
 }

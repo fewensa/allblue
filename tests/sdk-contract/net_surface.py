@@ -5,7 +5,7 @@ import re
 FILES = {
     "rust": ["rust/crates/allblue-net/src/config.rs", "rust/crates/allblue-net/src/hotspot/types.rs",
              "rust/crates/allblue-core/src/device.rs"],
-    "c": ["c/include/allblue/allblue.h"],
+    "c": ["c/include/allblue/allblue.h", "c/include/allblue/detail/abi_types.h"],
     "cpp": ["c/include/allblue/detail/" + name + ".hpp" for name in ("net_endpoint", "net_discovery", "wifi_hotspot")],
     "go": ["go/net/endpoint.go"],
     "python": ["python/allblue/src/allblue/" + name + ".py" for name in ("net_types", "hotspot")],

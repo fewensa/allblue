@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.6
+
+- Expose shared discovery activity for overlapping WebHID watchers.
+
 ## 0.2.5
 
 - Synchronize package versions for ALLBlue 0.2.5.

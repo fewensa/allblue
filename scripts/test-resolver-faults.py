@@ -23,9 +23,10 @@ from unittest.mock import patch
 import zipfile
 
 import allblue_resolver as resolver
+from public_headers import standalone
 
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 PKG = "allblue"
 TARGET = resolver.host_target()
 ASSET = resolver.asset_name(PKG, VERSION, TARGET)
@@ -86,8 +87,9 @@ def build_archive(archive):
     output = resolver.build_ffi(target_dir, offline=True)
     layout, _ = resolver.layout(PKG, TARGET)
     shared = Path(layout["shared_lib"])
-    files = {layout["shared_lib"]: output / shared.name,
-             "include/allblue/allblue.h": root / "c/include/allblue/allblue.h"}
+    header = archive.with_name("allblue.h")
+    standalone(root / "c/include/allblue/allblue.h", header)
+    files = {layout["shared_lib"]: output / shared.name, "include/allblue/allblue.h": header}
     if os.name == "nt":
         files[layout["static_lib"]] = output / "allblue.lib"
         files[layout["import_lib"]] = output / "allblue.dll.lib"
@@ -352,7 +354,7 @@ def manifests(dist):
     metadata = json.loads(first)
     assert metadata["schema_version"] == metadata["abi_version"] == 1
     assert metadata["published_at"] == "2026-12-01T00:00:00Z"
-    assert metadata["tag"] == "v0.2.5"
+    assert metadata["tag"] == "v0.2.6"
     assert len(expected) == 19
     actual = {}
     for package in metadata["packages"].values():

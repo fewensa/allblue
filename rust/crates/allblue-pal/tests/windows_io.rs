@@ -119,7 +119,7 @@ fn output_cutoff_cancels_only_its_overlapped_write() -> TestResult {
         &mut || cancelled.store(true, Ordering::Release),
     );
     assert_eq!(
-        first.unwrap_err().os_code,
+        first.err().and_then(|error| error.os_code),
         Some(ERROR_OPERATION_ABORTED as i32)
     );
     thread::scope(|scope| -> TestResult {

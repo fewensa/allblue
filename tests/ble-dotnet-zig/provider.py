@@ -1,7 +1,7 @@
-"""Private BlueZ D-Bus provider for the .NET and Zig public SDK tests."""
+"""Private BlueZ D-Bus provider for the .NET, Zig and JVM public SDK tests."""
+import argparse
 import asyncio
 import os
-import sys
 import time
 
 from dbus_next import Message, MessageType, Variant
@@ -77,12 +77,18 @@ class Peer:
 
 
 async def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--paced-ivt-only", action="store_true", help="require no fff6 writes")
+    parser.add_argument("consumer", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if not args.consumer:
+        parser.error("a consumer command is required")
     bus = await MessageBus().connect()
     await bus.request_name("org.bluez")
     peer = Peer(bus)
     bus.add_message_handler(peer.handle)
     env = dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=os.environ["DBUS_SESSION_BUS_ADDRESS"])
-    proc = await asyncio.create_subprocess_exec(*sys.argv[1:], env=env)
+    proc = await asyncio.create_subprocess_exec(*args.consumer, env=env)
     try:
         code = await asyncio.wait_for(proc.wait(), 30)
     finally:
@@ -100,6 +106,10 @@ async def main():
     assert [len(frame) for frame in ivt[:3]] == [11, 11, 3], ivt
     assert b"".join(ivt[:3]) == bytes(range(25)), ivt
     assert len(ivt[3]) == 11 and b"".join(ivt[3:]) == bytes(range(128, 153)), ivt
+    if args.paced_ivt_only:
+        assert not peer.targeted, peer.targeted
+        print("Private BlueZ provider verified long read, paced chunks and IVT delivery")
+        return
     prefix = peer.targeted[:-2]
     assert prefix and all(mode == "command" and data and set(data) == {0x5A} for mode, data in prefix), prefix
     received = sum(len(data) for _, data in prefix)

@@ -49,6 +49,7 @@ jobs:
         run: |
           python3 scripts/check-sdk-surface.py
           python3 scripts/test-sdk-contract-gate.py
+          python3 scripts/test-size-budgets.py
           python3 scripts/compile-contract-vectors.py --output "$RUNNER_TEMP/contract-vectors"
       - name: Check Rust formatting
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
@@ -97,6 +98,18 @@ jobs:
           workspaces: "rust -> target"
       - name: Run Clippy
         run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --all-features -- -D warnings
+      - name: Prepare the private Linux BLE simulator for SDK clients
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --manifest-path rust/Cargo.toml -p allblue-hwsim --example ble_sdk_fixture
+          cp rust/target/debug/examples/ble_sdk_fixture "$RUNNER_TEMP/ble_sdk_fixture"
+          strip "$RUNNER_TEMP/ble_sdk_fixture"
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'Linux'
+        with:
+          name: linux-ble-sdk-fixture
+          path: ${{ runner.temp }}/ble_sdk_fixture
+          if-no-files-found: error
       - name: Run workspace unit tests
         shell: bash
         env:
@@ -192,9 +205,10 @@ jobs:
           python3 scripts/check-size-budgets.py \
             --shared "$core_out/liballblue.so" \
             --static "$core_out/liballblue.slim.a"
-          python3 scripts/check-size-budgets.py \
+          python3 scripts/check-size-budgets.py --profile linux-x86_64-core \
             --shared "$out/liballblue.so" \
-            --static "$out/liballblue.slim.a" \
+            --static "$out/liballblue.slim.a"
+          python3 scripts/check-size-budgets.py \
             --shared "$out/liballblue_hid.so" \
             --static "$out/liballblue_hid.slim.a"
           cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown -p allblue-wasm --profile release-ffi
@@ -209,7 +223,7 @@ jobs:
             mkdir -p "$stage/lib" "$stage/include/allblue"
             cp "$out/lib${stem}.so" "$stage/lib/lib${stem}.so"
             cp "$out/lib${stem}.slim.a" "$stage/lib/lib${stem}.a"
-            cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+            python3 scripts/public_headers.py stage "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
             tar -C "$stage" -czf "dist/${pkg}-v${version}-linux-x86_64-gnu.tar.gz" lib include
             rm -rf "$stage"
           done
@@ -250,7 +264,8 @@ jobs:
             Copy-Item "$out/${stem}.dll" "$stage/bin/${stem}.dll"
             Copy-Item "$out/${stem}.dll.lib" "$stage/lib/${stem}.dll.lib"
             Copy-Item "$out/${stem}.lib" "$stage/lib/${stem}_static.lib"
-            Copy-Item "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+            python scripts/public_headers.py stage "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             $archive = "dist/${pkg}-v${version}-windows-x86_64.zip"
             python -c "import pathlib, zipfile; root = pathlib.Path(r'$stage'); z = zipfile.ZipFile(r'$archive', 'w', zipfile.ZIP_DEFLATED); [z.write(p, p.relative_to(root).as_posix()) for p in sorted(root.rglob('*')) if p.is_file()]; z.close()"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -266,45 +281,14 @@ jobs:
           set -euo pipefail
           version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
           ./scripts/build-xcframework.sh --validate-layout
-          rm -rf stage-xcf dist
-          ./scripts/build-xcframework.sh --out-dir stage-xcf
-          mkdir -p dist
-          budgets=()
-          for pkg in allblue allblue-hid; do
-            stem=${pkg//-/_}
-            module=ALLBlue
-            if [ "$pkg" = "allblue-hid" ]; then module=ALLBlueHid; fi
-            arm_dir="rust/target/aarch64-apple-darwin/release-ffi"
-            x64_dir="rust/target/x86_64-apple-darwin/release-ffi"
-            ./scripts/slim-staticlib.sh --crate "$pkg" --target aarch64-apple-darwin \
-              --input "$arm_dir/lib${stem}.a" --output "$arm_dir/lib${stem}.slim.a"
-            ./scripts/slim-staticlib.sh --crate "$pkg" --target x86_64-apple-darwin \
-              --input "$x64_dir/lib${stem}.a" --output "$x64_dir/lib${stem}.slim.a"
-            budgets+=(--xcframework "stage-xcf/${module}.xcframework" \
-              --shared "$arm_dir/lib${stem}.dylib" --shared "$x64_dir/lib${stem}.dylib" \
-              --static "$arm_dir/lib${stem}.slim.a" --static "$x64_dir/lib${stem}.slim.a")
-            (cd stage-xcf && zip -9rqy "../dist/${pkg}-v${version}-apple-universal.xcframework.zip" "${module}.xcframework")
-            stage=$(mktemp -d)
-            mkdir -p "$stage/lib" "$stage/include/allblue"
-            xcrun lipo -create "$arm_dir/lib${stem}.dylib" "$x64_dir/lib${stem}.dylib" \
-              -output "$stage/lib/lib${stem}.dylib"
-            xcrun install_name_tool -id "@rpath/lib${stem}.dylib" "$stage/lib/lib${stem}.dylib"
-            codesign --force --sign - "$stage/lib/lib${stem}.dylib"
-            xcrun lipo -create "$arm_dir/lib${stem}.slim.a" "$x64_dir/lib${stem}.slim.a" \
-              -output "$stage/lib/lib${stem}.a"
-            xcrun lipo "$stage/lib/lib${stem}.dylib" -verify_arch arm64 x86_64
-            xcrun lipo "$stage/lib/lib${stem}.a" -verify_arch arm64 x86_64
-            cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
-            tar -C "$stage" -czf "dist/${pkg}-v${version}-macos-universal.tar.gz" lib include
-            rm -rf "$stage"
-          done
+          VERSION="$version" bash scripts/release/build-apple.sh
           CARGO_TARGET_DIR="$PWD/rust/target-core-only" \
             ./scripts/build-slim-ffi.sh aarch64-apple-darwin --no-default-features allblue-ffi
           core_arm="rust/target-core-only/aarch64-apple-darwin/release-ffi"
           ./scripts/slim-staticlib.sh --crate allblue --target aarch64-apple-darwin \
             --input "$core_arm/liballblue.a" --output "$core_arm/liballblue.slim.a"
-          budgets+=(--shared "$core_arm/liballblue.dylib" --static "$core_arm/liballblue.slim.a")
-          python3 scripts/check-size-budgets.py "${budgets[@]}"
+          python3 scripts/check-size-budgets.py \
+            --shared "$core_arm/liballblue.dylib" --static "$core_arm/liballblue.slim.a"
           python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
           (cd dist && shasum -a 256 -c SHA256SUMS.txt)
       - uses: actions/upload-artifact@v7
@@ -312,6 +296,37 @@ jobs:
           name: ${{ matrix.artifact }}
           path: dist/
           retention-days: 7
+
+  desktop-custom-drivers:
+    name: Custom drivers (${{ matrix.os }})
+    needs: [native-build-and-size-gate]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            artifact: dist-macos-universal
+          - os: windows-latest
+            artifact: dist-windows-x86_64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+      - uses: ./.github/actions/setup-zig
+      - name: Exercise packaged channel and HID drivers
+        run: python tests/vhil-polyglot/ci/desktop-custom.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: custom-endpoints-${{ runner.os }}
+          path: results/*.trx
+          if-no-files-found: error
 
   resolver-failure-injection:
     name: Resolver Failure Injection
@@ -387,7 +402,7 @@ jobs:
 
   sdk-loopback-matrix:
     name: SDK Loopback (${{ matrix.lang }})
-    needs: [native-build-and-size-gate]
+    needs: [native-build-and-size-gate, rust-core-matrix]
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -480,6 +495,40 @@ jobs:
         env:
           SDK_LANE: ${{ matrix.lang }}
         run: bash tests/vhil-polyglot/ci/sdk-lane.sh
+      - uses: actions/download-artifact@v8
+        if: contains(fromJSON('["c_cpp", "go", "python", "ts", "swift"]'), matrix.lang)
+        with:
+          name: linux-ble-sdk-fixture
+          path: ${{ runner.temp }}/ble-simulator
+      - name: Exercise public BLE clients on the Linux simulator
+        if: contains(fromJSON('["c_cpp", "go", "python", "ts", "swift"]'), matrix.lang)
+        env:
+          SDK_LANE: ${{ matrix.lang }}
+        run: |
+          fixture="$RUNNER_TEMP/ble-simulator/ble_sdk_fixture"
+          chmod +x "$fixture"
+          case "$SDK_LANE" in
+            c_cpp)
+              for linkage in shared static; do
+                "$fixture" ctest --test-dir "build-c-$linkage" --output-on-failure
+              done ;;
+            go) (cd go && GOEXPERIMENT=cgocheck2 "$fixture" go test -race -v -count=1 -run '^TestBluez' .) ;;
+            python) "$fixture" .venv-py/bin/pytest -q python/allblue/tests/test_ble.py ;;
+            ts) "$fixture" node --test ts/packages/node/test/ble.test.mjs ;;
+            swift) "$fixture" swift test --package-path swift --skip-build --filter BleTests ;;
+          esac
+      - name: Exercise the BLE SDK against a private BlueZ service
+        if: matrix.lang == 'dotnet' || matrix.lang == 'zig' || matrix.lang == 'jvm'
+        env:
+          SDK_LANE: ${{ matrix.lang }}
+          PYTHON: /usr/bin/python3
+        run: |
+          sudo apt-get install -y --no-install-recommends dbus-daemon python3-dbus-next
+          if [[ $SDK_LANE == jvm ]]; then
+            bash tests/sdk-contract/runners/jvm/run-bluez.sh
+          else
+            bash tests/ble-dotnet-zig/run.sh "$SDK_LANE"
+          fi
 
   vhil-web-android:
     name: vHIL Web & Android (${{ matrix.suite }})

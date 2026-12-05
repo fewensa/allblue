@@ -16,11 +16,9 @@ use std::time::{Duration, Instant};
 fn shared_hotspot_routes_tcp_udp_and_reports_loss() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(dir) = std::env::var_os("ALLBLUE_HOTSPOT_FIXTURE") {
         // Emulate a host runtime that consumes ordinary subprocess exit statuses.
-        // SAFETY: this test is running in its own fixture process.
-        assert_ne!(
-            unsafe { libc::signal(libc::SIGCHLD, libc::SIG_IGN) },
-            libc::SIG_ERR
-        );
+        // SAFETY: SIG_IGN is valid for SIGCHLD. Only this fixture process changes it.
+        let previous = unsafe { libc::signal(libc::SIGCHLD, libc::SIG_IGN) };
+        assert_ne!(previous, libc::SIG_ERR);
         return exercise(Path::new(&dir));
     }
     let dir = std::env::temp_dir().join(format!("allblue-hotspot-{}", std::process::id()));

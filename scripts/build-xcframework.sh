@@ -49,7 +49,7 @@ bundle() {
     resources="$base"
     if [[ "$platform" == MacOSX ]]; then resources="$base/Resources"; fi
     mkdir -p "$base/Headers" "$base/Modules" "$resources"
-    cp "$header" "$base/Headers/$stem.h"
+    python3 "$root/scripts/public_headers.py" stage "$header" "$base/Headers/$stem.h"
     cp "$assets/$module.modulemap" "$base/Modules/module.modulemap"
     cp "$assets/PrivacyInfo.xcprivacy" "$resources/"
     local minimum_key=MinimumOSVersion minimum=$IPHONEOS_DEPLOYMENT_TARGET

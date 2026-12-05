@@ -5,115 +5,16 @@ use crate::{
 };
 use crate::{TrackedPacketWriter, WriteCancellation, WriteCapabilities, WriteReport};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, Weak};
-use std::thread::{self, ThreadId};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-#[derive(Clone)]
-pub struct ChannelConfig {
-    pub ring_capacity: usize,
-    pub overflow_policy: OverflowPolicy,
-    pub write_mode: WriteMode,
-    pub override_chunk_size: Option<usize>,
-    pub ivt_fallback_on_credit_timeout: bool,
-    pub ivt_initial_credits: u32,
-    pub ivt_initial_mtu: Option<usize>,
-    pub custom_flow: Option<CustomFlowConfig>,
-    pub inter_chunk_delay: Duration,
-    pub write_stall_timeout: Option<Duration>,
-}
+mod config;
+mod inbound;
+mod write_gate;
 
-impl ChannelConfig {
-    pub fn with_ivt_fallback_on_credit_timeout(mut self, enabled: bool) -> Self {
-        self.ivt_fallback_on_credit_timeout = enabled;
-        self
-    }
-}
-
-impl Default for ChannelConfig {
-    fn default() -> Self {
-        Self {
-            ring_capacity: crate::DEFAULT_RING_CAPACITY,
-            overflow_policy: OverflowPolicy::TransportDefault,
-            write_mode: WriteMode::Chunked,
-            override_chunk_size: None,
-            ivt_fallback_on_credit_timeout: false,
-            ivt_initial_credits: 0,
-            ivt_initial_mtu: None,
-            custom_flow: None,
-            inter_chunk_delay: Duration::ZERO,
-            write_stall_timeout: None,
-        }
-    }
-}
-
-// Ownership spans one message. The mutex only protects admission, so a driver
-// can synchronously publish a callback which writes on the same thread.
-#[derive(Default)]
-struct WriteGate {
-    owner: Mutex<Option<ThreadId>>,
-    changed: Condvar,
-}
-
-struct WriteTurn<'a>(Option<&'a WriteGate>);
-
-impl Drop for WriteTurn<'_> {
-    fn drop(&mut self) {
-        if let Some(gate) = self.0 {
-            *gate.owner.lock().unwrap_or_else(PoisonError::into_inner) = None;
-            gate.changed.notify_all();
-        }
-    }
-}
-
-impl WriteGate {
-    fn enter(
-        &self,
-        state: &AtomicStateCell,
-        control: Option<&WriteControl>,
-        cancellation: &WriteCancellation,
-    ) -> Result<WriteTurn<'_>> {
-        let id = thread::current().id();
-        let mut owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
-        loop {
-            if matches!(
-                state.load(),
-                ConnectionState::Disconnecting | ConnectionState::Disconnected
-            ) {
-                return Err(Error::disconnected());
-            }
-            cancellation.check()?;
-            if let Some(control) = control {
-                control.check()?;
-            }
-            match *owner {
-                Some(active) if active == id => return Ok(WriteTurn(None)),
-                None => {
-                    *owner = Some(id);
-                    return Ok(WriteTurn(Some(self)));
-                }
-                _ => {
-                    owner = if let Some(control) = control {
-                        self.changed
-                            .wait_timeout(owner, control.wait_slice())
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .0
-                    } else {
-                        self.changed
-                            .wait(owner)
-                            .unwrap_or_else(PoisonError::into_inner)
-                    };
-                }
-            }
-        }
-    }
-
-    fn wake(&self) {
-        // Pair the state transition with the check-and-wait in enter.
-        let _owner = self.owner.lock().unwrap_or_else(PoisonError::into_inner);
-        self.changed.notify_all();
-    }
-}
+pub use config::ChannelConfig;
+use inbound::WeakChannelSink;
+use write_gate::WriteGate;
 
 struct Terminal {
     reason: DisconnectReason,
@@ -366,92 +267,6 @@ impl ChannelShared {
                     .wait_between_chunks(self.config.inter_chunk_delay, control, cancellation)
                     .map_err(|e| e.with_bytes_written(written))?;
             }
-        }
-    }
-}
-
-struct WeakChannelSink(Weak<ChannelShared>);
-
-impl InboundSink for WeakChannelSink {
-    fn push_data(&self, bytes: &[u8]) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.push_packet(bytes, Default::default());
-        }
-    }
-    fn push_packet(&self, bytes: &[u8], source: crate::PacketSource) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.push_packet(
-                bytes,
-                crate::PacketMetadata {
-                    source: Some(source),
-                    ..Default::default()
-                },
-            );
-        }
-    }
-    fn push_datagram(&self, bytes: &[u8], remote: std::net::SocketAddr) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.push_packet(
-                bytes,
-                crate::PacketMetadata {
-                    remote: Some(remote),
-                    ..Default::default()
-                },
-            );
-        }
-    }
-    fn push_flow_control(&self, bytes: &[u8]) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.flow.on_flow_frame(bytes);
-            shared.hub.publish_packet(
-                bytes,
-                crate::PacketMetadata {
-                    kind: crate::PacketKind::FlowControl,
-                    ..Default::default()
-                },
-            );
-        }
-    }
-    fn push_flow_packet(&self, bytes: &[u8], source: crate::PacketSource) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.flow.on_flow_frame(bytes);
-            shared.hub.publish_packet(
-                bytes,
-                crate::PacketMetadata {
-                    kind: crate::PacketKind::FlowControl,
-                    source: Some(source),
-                    remote: None,
-                },
-            );
-        }
-    }
-    fn notify_write_ready(&self) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.flow.set_write_ready(true);
-        }
-    }
-    fn notify_state_changed(&self, state: ConnectionState) {
-        if let Some(shared) = self.0.upgrade() {
-            shared.set_state(state);
-        }
-    }
-    fn report_error(&self, err: Error) {
-        if matches!(
-            err.code(),
-            ErrorCode::Io | ErrorCode::Disconnected | ErrorCode::Internal
-        ) {
-            self.disconnect(DisconnectReason::from_error(err));
-        }
-    }
-    fn report_terminal_error(&self, err: Error) {
-        if let Some(shared) = self.0.upgrade() {
-            let _ = shared.disconnect(DisconnectReason::from_error(err.clone()), Some(err));
-        }
-    }
-
-    fn disconnect(&self, reason: DisconnectReason) {
-        if let Some(shared) = self.0.upgrade() {
-            let _ = shared.disconnect(reason, None);
         }
     }
 }

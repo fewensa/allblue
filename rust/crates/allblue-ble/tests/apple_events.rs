@@ -1,4 +1,6 @@
-use allblue_ble::{Advertisement, BleDetail, NotificationHandler, ScanSink, Uuid, WritePropertyMode};
+use allblue_ble::{
+    Advertisement, BleDetail, NotificationHandler, ScanSink, Uuid, WritePropertyMode,
+};
 use allblue_core::{Error, ErrorCode};
 use std::sync::{atomic::Ordering, mpsc, Arc};
 use std::time::{Duration, Instant};

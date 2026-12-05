@@ -95,11 +95,10 @@ fn existing_gatt_connection_supplies_the_public_typed_channel() -> Result<()> {
     vendor.att.store(77, Ordering::Release);
     assert_eq!(changes.next(Duration::from_secs(2))?.effective_payload, 74);
     ch.close()?;
-    assert_eq!(ble.mtu().unwrap_err().code(), ErrorCode::Disconnected);
+    assert!(matches!(ble.mtu(), Err(error) if error.code() == ErrorCode::Disconnected));
     changes.cancel();
-    assert_eq!(
-        changes.next(Duration::ZERO).unwrap_err().code(),
-        ErrorCode::Cancelled
+    assert!(
+        matches!(changes.next(Duration::ZERO), Err(error) if error.code() == ErrorCode::Cancelled)
     );
     assert_eq!(vendor.closed.load(Ordering::Relaxed), 0);
     Ok(())

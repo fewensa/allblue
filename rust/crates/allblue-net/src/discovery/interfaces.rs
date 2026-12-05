@@ -36,6 +36,16 @@ impl Interface {
                 .is_none_or(|ip| self.binding.local_ip == Some(ip))
     }
 }
+
+/// One row per IPv4 address on an up interface, including loopback.
+pub fn interfaces() -> allblue_core::Result<Vec<Interface>> {
+    Ok(active()
+        .map_err(crate::socket_sys::error)?
+        .into_iter()
+        .filter(|link| link.binding.local_ip.is_some_and(|ip| ip.is_ipv4()))
+        .collect())
+}
+
 #[cfg(not(target_os = "android"))]
 pub(crate) fn selected(b: &NetworkBinding, v4: bool) -> io::Result<Interface> {
     active()?

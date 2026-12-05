@@ -8,6 +8,7 @@ import struct
 import sys
 import tarfile
 import tempfile
+import tomllib
 import unittest
 from xml.etree import ElementTree as ET
 
@@ -45,6 +46,19 @@ class Packaging(unittest.TestCase):
             ranks = {name: index for index, wave in enumerate(waves) for name in wave}
             self.assertTrue(all(ranks[name] < ranks[net] for name in earlier))
             self.assertTrue(all(ranks[net] < ranks[name] for name in later))
+
+    def test_internal_crate_pins_and_publication_waves(self):
+        ranks = {name: index for index, wave in enumerate(catalog.CRATES) for name in wave}
+        version = tomllib.loads((ROOT / "rust/Cargo.toml").read_text())["workspace"]["package"]["version"]
+        for crate, rank in ranks.items():
+            manifest = tomllib.loads((ROOT / "rust/crates" / crate / "Cargo.toml").read_text())
+            for table in (manifest, *manifest.get("target", {}).values()):
+                for alias, spec in table.get("dependencies", {}).items():
+                    if isinstance(spec, dict) and "path" in spec:
+                        dependency = spec.get("package", alias)
+                        with self.subTest(crate=crate, dependency=dependency):
+                            self.assertEqual(spec["version"], version)
+                            self.assertLess(ranks[dependency], rank)
 
     def test_jni_platforms(self):
         files = {"io/allblue/jni/" + path: native_header(platform) for path, platform in inspect.JNI_TARGETS.items()}

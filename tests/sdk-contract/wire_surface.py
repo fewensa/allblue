@@ -71,7 +71,7 @@ def audit_wire(root, wire):
         abi(base+"allblue_hid.h", ("HidBusType", "Status"), "ALLBLUE_HID_")
     abi("python/allblue-hid/src/allblue_hid/_cdefs.py", ("HidBusType", "Status"), "ALLBLUE_HID_")
 
-    for group, header in [("Transport", "discovery"), ("ConnectionState", "watch"), ("BleProfile", "endpoint")]:
+    for group, header in [("Transport", "access"), ("ConnectionState", "watch"), ("BleProfile", "endpoint")]:
         enum("c/include/allblue/detail/"+header+".hpp", group)
     for group, header in [("Status", "error"), ("WriteMode", "flow")]:
         path = "c/include/allblue/detail/"+header+".hpp"
@@ -149,7 +149,7 @@ def audit_wire(root, wire):
 
     # Go uses iota and aliases imported from the shared model.
     for path, group, prefix in [("go/channel.go","WriteMode","Write"), ("go/channel.go","ConnectionState","State"),
-                                ("go/ble/endpoint.go","BleProfile","Profile")]:
+                                ("go/internal/model/ble.go","BleProfile","Profile")]:
         text = read(path)
         values = {}
         for body in re.findall(r"const \(\s*(.*?)\n\)", text, re.S):
@@ -158,6 +158,10 @@ def audit_wire(root, wire):
                 if match:
                     name, value = match.groups()
                     values[key(name)] = index if value in (None, "iota") else int(value)
+        if group == "BleProfile":
+            path = "go/ble/endpoint.go"
+            aliases = re.findall(r"^\s*Profile(\w+)\s*=\s*model\.Profile(\w+)\s*$", read(path), re.M)
+            values = {key(public): values[key(model)] for public, model in aliases if key(model) in values}
         check(path, group, values)
     path = "go/internal/model/errors.go"
     value = wire["Status"]["Cancelled"]

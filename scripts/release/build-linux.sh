@@ -27,7 +27,7 @@ build_target() {
     mkdir -p "$stage/lib" "$stage/include/allblue"
     cp "$out/lib${stem}.so" "$stage/lib/lib${stem}.so"
     cp "$out/lib${stem}.slim.a" "$stage/lib/lib${stem}.a"
-    cp "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
+    python3 scripts/public_headers.py stage "c/include/allblue/${stem}.h" "$stage/include/allblue/${stem}.h"
     tar -C "$stage" -czf "dist/${pkg}-v${VERSION}-linux-${arch}.tar.gz" lib include
     rm -rf "$stage"
   done

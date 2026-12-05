@@ -40,7 +40,14 @@
 | **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ | — | ✅ |
 | **HID** *(Standalone `allblue-hid` / WebHID)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
 
-MiniApp network discovery supports UDP probes and TCP candidates. MiniApp Wi-Fi scans require an Android host. Browser hardware access depends on the APIs exposed by the browser.
+MiniApp network discovery supports UDP probes, TCP candidates, and DNS-SD when the host exposes service discovery. MiniApp Wi-Fi scans require an Android host. Browser hardware access depends on the APIs exposed by the browser. [MiniApp host capabilities](ts/packages/miniapp/README.md#browse-dns-sd-services-on-the-host)
+
+| Caller operation | Platform or transport behavior |
+| --- | --- |
+| Reopen a discovered device | Pass the selected record to the SDK’s endpoint conversion. CoreBluetooth supplies a peripheral UUID, WinRT BLE supplies an address, and BlueZ uses its reported address or object path. Android USB grants belong to one attachment. Windows USB uses the exact PnP instance or interface ID returned by its backend. Rediscover after a detach or driver change. [Windows USB selection](rust/crates/allblue-usb/README.md#selecting-a-discovered-windows-device) |
+| Open a network endpoint | TCP is a byte stream. UDP packet watchers preserve datagram boundaries and the sender. Native discovery identifies candidates by protocol, host and port. On iOS, declare LAN usage and the Bonjour service types the host browses. Some multicast and broadcast operations also require Apple’s signed multicast entitlement. [Network endpoints](rust/crates/allblue-net/README.md) · [Apple host configuration](docs/APPLE_PLATFORM_REQUIREMENTS.md) |
+| Receive continuously | On a native TCP or Classic stream with blocking overflow, a watch-only caller can keep receiving beyond the pull-buffer capacity. The pull buffer retains a bounded tail. Starting pull reads activates independent backpressure. Clearing that buffer leaves watcher queues intact. The Dart Socket path has its own queue and overflow contract. [Watcher delivery](docs/ABI_AND_API_STABILITY.md#watcher-delivery) · [Dart Socket](dart/packages/allblue_net/README.md#ownership-and-io-contract) |
+| Observe a write | The report identifies the confirmed prefix, bytes with uncertain delivery, and the known unsent suffix. Native TCP and UDP confirm OS acceptance. A peer application can confirm processing with a protocol reply. Caller cancellation uses status `-11`. [Write completion and cancellation](docs/ABI_AND_API_STABILITY.md#write-completion-and-cancellation) |
 
 ---
 

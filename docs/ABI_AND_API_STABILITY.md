@@ -55,6 +55,23 @@ may unwatch or close reentrantly. Keep its context live until active calls retur
 The primary TCP and Classic pull reader retains its bounded,
 lossless backpressure.
 
+## Write completion and cancellation
+
+A write report records success, failure or cancellation, plus the confirmation level the
+driver can observe. The confirmed byte count is a prefix. A driver may also report how
+many bytes it submitted with uncertain delivery. If that count is unavailable, preserve
+the unknown value. The unsubmitted count identifies the suffix known to be unsent.
+Check the confirmation level before deciding whether to retry a partial write.
+
+The native TCP and UDP drivers report OS acceptance. Peer acknowledgement requires a
+driver that can observe it. Applications that need proof a device processed a command
+must use the device protocol. Where submission is observable, the submission callback
+can signal that milestone before the final report.
+
+`cancelWrites()` applies to writes already active or queued on the channel at its cutoff.
+Later writes can proceed on the same connection. Cancellation keeps its public status
+`-11` alongside the partial byte counts. A timeout uses `-4` and a disconnect uses `-5`.
+
 ## SDK evolution and 1.0
 
 Deprecate APIs first, using Rust `#[deprecated]`, a C/C++ `ALLBLUE_DEPRECATED` annotation

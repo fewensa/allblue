@@ -86,7 +86,7 @@ void main() {
           tracked
               ? HidWriteConfirmation.osAccepted
               : HidWriteConfirmation.driverAccepted);
-      expect(callbacks, tracked ? [7, 0] : []);
+      expect(callbacks, tracked ? [7, 0] : <int>[]);
       await device.close();
       expect((await device.writeReport(0, Uint8List(1))).error,
           isA<ALLBlueHidDisconnectedException>());

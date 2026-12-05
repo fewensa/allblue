@@ -56,6 +56,24 @@ def test_hotspot_ownership_and_async_facade(monkeypatch):
     assert closed == [123]
 
 
+def test_missing_association_info_closes_handle_and_preserves_error(monkeypatch):
+    closed = []
+
+    class Radio:
+        def allblue_wifi_connect(self, opts, callback, ctx, out):
+            C.cast(out, C.POINTER(C.c_void_p))[0] = 123
+            return 0
+
+        def allblue_wifi_session_close(self, handle):
+            closed.append(handle.value)
+            return 0
+
+    monkeypatch.setattr(abi, "library", Radio)
+    with pytest.raises(IndexError):
+        ab.WifiHotspot.connect(ab.WifiHotspotConfig("test"))
+    assert closed == [123]
+
+
 def test_async_task_cancellation_signals_native_join(monkeypatch):
     from threading import Event
 

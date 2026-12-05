@@ -1,3 +1,4 @@
+import { waitForEvent, wakeWaiters } from "./channel-waiters.js";
 import { throwIfAborted, abortError, abortable, SerialWrites, WriteProgress } from "@allbluex/core";
 import {
   DisconnectedError,
@@ -18,43 +19,13 @@ import {
   type WriteOptions,
   type WriteReport,
   type WriteReportOptions,
-  type WriteConfirmation,
   UnsupportedError,
 } from "@allbluex/core";
 import { PacketStreams } from "./packet_streams.js";
 import { WasmChannelEngine, loadWasmRuntime, type WasmRuntime } from "./wasm_engine.js";
 
-export interface WebTransportCallbacks {
-  onData(bytes: Uint8Array, source?: Omit<Packet, "data">): void;
-  onFlowControl(bytes: Uint8Array): void;
-  onWriteReady(ready: boolean): void;
-  onMaxPacketSize(size: number): void;
-  onDisconnected(reason?: DisconnectReason): void;
-  onReadError(error: Error): void;
-}
-
-export interface WebTransportAdapter {
-  readonly writeTiming?: { interChunkDelayMs?: number; writeStallTimeoutMs?: number; ivtFallbackOnCreditTimeout?: boolean };
-  readonly initialMaxPacketSize: number;
-  readonly defaultWriteMode: WriteMode;
-  readonly overrideChunkSize?: number | undefined;
-  start(callbacks: WebTransportCallbacks): Promise<void>;
-  readonly pullMode?: boolean;
-  requestRead?(length: number, onEmpty?: () => void): void;
-  readonly writeConfirmation?: WriteConfirmation;
-  prepareWrite?(options: WriteOptions, signal: AbortSignal): Promise<WebPacketWriter>;
-  sendPacket(slice: Uint8Array, lifetime?: AbortSignal, beforeSubmit?: AbortSignal): Promise<number | void>;
-  close(): Promise<void>;
-}
-
-export interface WebPacketWriter {
-  confirmation: WriteConfirmation;
-  sendPacket(slice: Uint8Array, lifetime?: AbortSignal, beforeSubmit?: AbortSignal): Promise<number | void>;
-}
-
-export class PartialPacketWriteError extends IoError {
-  constructor(message: string, readonly confirmedBytes: number) { super(message); }
-}
+import { PartialPacketWriteError, type WebPacketWriter, type WebTransportAdapter } from "./channel-adapter.js";
+export { PartialPacketWriteError, type WebPacketWriter, type WebTransportAdapter, type WebTransportCallbacks } from "./channel-adapter.js";
 
 interface WatcherRegistration {
   pump(): void;
@@ -126,7 +97,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
         onMaxPacketSize: size => channel.handleMaxPacketSize(size),
         onReadError: error => {
           channel.readError = error;
-          channel.notifyReadWaiters();
+          wakeWaiters(channel.readWaiters);
         },
         onDisconnected: reason => channel.handleDisconnected(reason),
       });
@@ -157,14 +128,14 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     if (this.engine.isFreed || this.currentState === "disconnected") return;
     this.packets.push(bytes, source);
     if (bytes.byteLength === 0) {
-      this.notifyReadWaiters();
+      wakeWaiters(this.readWaiters);
       return;
     }
     this.engine.pushInboundData(bytes);
     for (const watcher of this.watchers) {
       watcher.pump();
     }
-    this.notifyReadWaiters();
+    wakeWaiters(this.readWaiters);
   }
 
   private handleFlowControl(packet: Uint8Array): void {
@@ -189,7 +160,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       }
       this.engine.applyCustomFlowDelta(creditDelta, newMtu);
     }
-    this.notifyWriteWaiters();
+    wakeWaiters(this.writeWaiters);
   }
 
   private handleWriteReady(ready: boolean): void {
@@ -198,7 +169,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     }
     this.engine.setWriteReady(ready);
     if (ready) {
-      this.notifyWriteWaiters();
+      wakeWaiters(this.writeWaiters);
     }
   }
 
@@ -208,7 +179,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     }
     this.currentMaxPacketSize = size;
     this.engine.setMaxPacketSize(size);
-    this.notifyWriteWaiters();
+    wakeWaiters(this.writeWaiters);
   }
 
   private handleDisconnected(reason: DisconnectReason = { kind: "unknown" }): void {
@@ -226,66 +197,14 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       watcher.closeOnDisconnect();
     }
     this.emitState("disconnected");
-    this.notifyReadWaiters();
-    this.notifyWriteWaiters();
+    wakeWaiters(this.readWaiters);
+    wakeWaiters(this.writeWaiters);
   }
 
   private emitState(state: ConnectionState): void {
     for (const listener of this.stateListeners) {
       listener(state);
     }
-  }
-
-  private notifyReadWaiters(): void {
-    const waiters = Array.from(this.readWaiters);
-    this.readWaiters.clear();
-    for (const wake of waiters) {
-      wake();
-    }
-  }
-
-  private notifyWriteWaiters(): void {
-    const waiters = Array.from(this.writeWaiters);
-    this.writeWaiters.clear();
-    for (const wake of waiters) {
-      wake();
-    }
-  }
-
-  private waitForEvent(
-    bucket: Set<() => void>,
-    signal?: AbortSignal,
-    timeoutMs?: number,
-  ): Promise<"event" | "timeout"> {
-    if (signal?.aborted) {
-      return Promise.reject(abortError(signal));
-    }
-    return new Promise<"event" | "timeout">((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const cleanup = () => {
-        bucket.delete(onEvent);
-        if (timer !== undefined) {
-          clearTimeout(timer);
-        }
-        signal?.removeEventListener("abort", onAbort);
-      };
-      const onEvent = () => {
-        cleanup();
-        resolve("event");
-      };
-      const onAbort = () => {
-        cleanup();
-        reject(abortError(signal));
-      };
-      bucket.add(onEvent);
-      signal?.addEventListener("abort", onAbort, { once: true });
-      if (timeoutMs !== undefined) {
-        timer = setTimeout(() => {
-          cleanup();
-          resolve("timeout");
-        }, Math.max(0, timeoutMs));
-      }
-    });
   }
 
   write(data: Uint8Array, options: WriteOptions = {}): Promise<void> {
@@ -352,7 +271,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
           mode = "chunked";
           modeCode = writeModes.chunked;
           deadline = Date.now() + stallMs;
-        } else await this.waitForEvent(this.writeWaiters, signal, Number.isFinite(remaining) ? remaining : undefined);
+        } else await waitForEvent(this.writeWaiters, signal, Number.isFinite(remaining) ? remaining : undefined);
         continue;
       }
       const slice = data.subarray(step.start, step.end);
@@ -376,7 +295,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       if (offset < data.byteLength && timing?.interChunkDelayMs) {
         const due = Date.now() + timing.interChunkDelayMs;
         while (this.currentState === "connected" && Date.now() < due) {
-          await this.waitForEvent(this.writeWaiters, signal, due - Date.now());
+          await waitForEvent(this.writeWaiters, signal, due - Date.now());
         }
       }
       deadline = Date.now() + stallMs;
@@ -403,7 +322,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
         throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
       }
       this.requestRead(maxBytes, () => { receivedEmpty = true; });
-      const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
+      const outcome = await waitForEvent(this.readWaiters, signal, remaining);
       if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
         throw new TimeoutError(`Read timed out after ${timeoutMs} ms`);
       }
@@ -437,7 +356,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
         throw new TimeoutError(`readExact(${length}) timed out after ${timeoutMs} ms`);
       }
       this.requestRead(length - filled);
-      const outcome = await this.waitForEvent(this.readWaiters, signal, remaining);
+      const outcome = await waitForEvent(this.readWaiters, signal, remaining);
       if (outcome === "timeout" && this.engine.bufferedLen() === 0) {
         throw new TimeoutError(`readExact(${length}) timed out after ${timeoutMs} ms`);
       }
@@ -615,7 +534,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
     if (flow === null) {
       this.engine.clearCustomFlow();
       this.customFlow = undefined;
-      this.notifyWriteWaiters();
+      wakeWaiters(this.writeWaiters);
       return;
     }
     if (!Number.isSafeInteger(flow.initialCredits) || flow.initialCredits < 0) {
@@ -634,7 +553,7 @@ export class WebALLBlueChannel implements ALLBlueChannel {
       this.engine.setMaxPacketSize(initialMtu);
     }
     this.engine.configureCustomFlow(flow.initialCredits, initialMtu);
-    this.notifyWriteWaiters();
+    wakeWaiters(this.writeWaiters);
   }
 
   close(): Promise<void> {

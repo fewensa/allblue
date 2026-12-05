@@ -13,7 +13,7 @@ extern "C" void c11_classic(void);
 
 static unsigned id(const char* key) { return std::stoul(std::getenv(key)); }
 
-static ClassicEndpoint classic() {
+static ClassicEndpoint classic_endpoint() {
     ClassicEndpoint endpoint(std::getenv("VHIL_SPP_ADDR"));
     endpoint.secure(false);
     if (std::getenv("VHIL_RFCOMM_CHANNEL")) endpoint.rfcomm_channel(id("VHIL_RFCOMM_CHANNEL"));
@@ -34,7 +34,7 @@ static void bus(const std::string& kind) {
         return;
     }
     auto ch = kind == "ble" ? ALLBlue::open(BleEndpoint(std::getenv("VHIL_BLE_ADDR"))) :
-        kind == "spp" ? ALLBlue::open(classic()) :
+        kind == "spp" ? ALLBlue::open(classic_endpoint()) :
         ALLBlue::open(UsbEndpoint(id("VHIL_USB_VID"), id("VHIL_USB_PID")));
     const std::vector<uint8_t> data{0, 83, 255};
     ch.write(data.data(), data.size(), kind == "ble" ? WriteMode::IvtFf03 : WriteMode::Default);

@@ -23,6 +23,8 @@ if "ts-node" in sys.argv[2:]:
                here / "native.c", "-L", lib, "-lcontract_peer", f"-Wl,-rpath,{lib}", "-o", addon]
     if sys.platform == "darwin":
         command += ["-undefined", "dynamic_lookup"]
+    elif sys.platform.startswith("linux"):
+        command.append("-ldl")
     subprocess.run(command, check=True)
     suffix = ".dylib" if sys.platform == "darwin" else ".so"
     for name in ("allblue", "allblue_hid"):

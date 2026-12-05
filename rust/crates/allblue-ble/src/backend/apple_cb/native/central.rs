@@ -427,40 +427,6 @@ impl Drop for Central {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::{
-        sync::mpsc,
-        time::{Duration, Instant},
-    };
-
-    #[test]
-    fn controlled_read_expires_while_apple_delegate_queue_is_held() -> Result<()> {
-        let queue = DispatchQueue::new("io.allblue.ble.test", None);
-        let (entered, waiting) = mpsc::channel();
-        let (unblock, held) = mpsc::channel();
-        let limit = Duration::from_secs(3);
-        queue.exec_async(move || {
-            let _ = entered.send(());
-            let _ = held.recv_timeout(limit);
-        });
-        assert!(waiting.recv_timeout(limit).is_ok());
-
-        let central = Central {
-            queue,
-            objects: Arc::new(Mutex::new(None)),
-        };
-        let started = Instant::now();
-        let control = BleReadControl::new(started + Duration::from_millis(250));
-        let result = central.read_with_control(0, None, &control)?.wait(limit);
-        assert!(matches!(result, Err(e) if e.code() == ErrorCode::Timeout));
-        assert!(started.elapsed() < Duration::from_millis(500));
-        assert!(unblock.send(()).is_ok());
-        Ok(())
-    }
-}
-
 /// Read class authorization before creating a manager so observation cannot prompt.
 pub(in crate::backend::apple_cb) fn passive_state() -> crate::BleAdapterState {
     use crate::BleAdapterState::*;
@@ -493,4 +459,38 @@ pub(in crate::backend::apple_cb) fn passive_state() -> crate::BleAdapterState {
         .unwrap_or(Unknown);
     manager.close();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        sync::mpsc,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn controlled_read_expires_while_apple_delegate_queue_is_held() -> Result<()> {
+        let queue = DispatchQueue::new("io.allblue.ble.test", None);
+        let (entered, waiting) = mpsc::channel();
+        let (unblock, held) = mpsc::channel();
+        let limit = Duration::from_secs(3);
+        queue.exec_async(move || {
+            let _ = entered.send(());
+            let _ = held.recv_timeout(limit);
+        });
+        assert!(waiting.recv_timeout(limit).is_ok());
+
+        let central = Central {
+            queue,
+            objects: Arc::new(Mutex::new(None)),
+        };
+        let started = Instant::now();
+        let control = BleReadControl::new(started + Duration::from_millis(250));
+        let result = central.read_with_control(0, None, &control)?.wait(limit);
+        assert!(matches!(result, Err(e) if e.code() == ErrorCode::Timeout));
+        assert!(started.elapsed() < Duration::from_millis(500));
+        assert!(unblock.send(()).is_ok());
+        Ok(())
+    }
 }

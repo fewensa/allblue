@@ -36,9 +36,10 @@ Stream<UsbHotplugEvent> watchUsbHotplug() {
         // Bound each turn so a burst still lets the listener pause or cancel.
         for (var i = 0; i < 32; i++) {
           final status = next(handle, 0, kind, device);
-          if (status != 0)
+          if (status != 0) {
             throw ALLBlueException.fromStatus(
                 status, library.lastErrorMessage());
+          }
           if (device.value == nullptr) return;
           try {
             controller.add(UsbHotplugEvent(

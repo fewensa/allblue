@@ -55,6 +55,7 @@ jobs:
       - name: Test release packaging and verification
         run: |
           python3 scripts/sync-versions.py --check
+          python3 scripts/test-size-budgets.py
           python3 scripts/test-release-packaging.py
           python3 scripts/test-release-recovery.py
           python3 scripts/test-published-release.py
