@@ -90,8 +90,10 @@ def split_payloads(dist, version):
         for pkg in ("allblue", *PROFILE_PACKAGES):
             with archive(pkg, "android-universal") as universal:
                 android_payload(universal, pkg, verify_elf=True)
-                exact(universal.namelist(), full.namelist(), f"{pkg} Android AAR members")
-                for name in universal.namelist():
+                universal_members = [name for name in universal.namelist() if not name.endswith("/")]
+                full_members = [name for name in full.namelist() if not name.endswith("/")]
+                exact(universal_members, full_members, f"{pkg} Android AAR members")
+                for name in universal_members:
                     if not name.startswith("jni/") or name.endswith("/liballblue_jni.so"):
                         require(universal.read(name) == full.read(name), f"{pkg} changes Android bindings: {name}")
                 for target in ("android-arm", "android-arm64"):
