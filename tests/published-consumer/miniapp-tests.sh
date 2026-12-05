@@ -7,6 +7,13 @@ suite=ts/packages/miniapp/test
 mkdir -p "$suite"
 cp "$source_root/$suite/"*.mjs "$suite/"
 cp "$fixtures/miniapp.mjs" "$suite/"
+# Preserve the tagged suite's relative imports. Older tags may omit these files.
+for fixture in ts/test/custom-driver.mjs ts/packages/miniapp/example/ivt-workload.mjs; do
+    if [[ -f "$source_root/$fixture" ]]; then
+        mkdir -p "$(dirname -- "$fixture")"
+        cp "$source_root/$fixture" "$fixture"
+    fi
+done
 if [[ -d "$source_root/tests/sdk-contract/fixtures" ]]; then
     mkdir -p tests/sdk-contract
     cp -R "$source_root/tests/sdk-contract/fixtures" tests/sdk-contract/
