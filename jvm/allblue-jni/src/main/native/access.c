@@ -41,7 +41,7 @@ jlong CORE(localNetworkAccess)(JNIEnv *env, jclass type, jlong control, jboolean
 jint CORE(supportedTransports)(JNIEnv *env, jclass type) {
     (void)env;
     (void)type;
-    return core.supported_transports ? (jint)core.supported_transports() : 0;
+    return core.supported_transports ? (jint)core.supported_transports() : -1;
 }
 
 jobject CORE(consumeAccess)(JNIEnv *env, jclass type, jlong token, jint expected_kind) {

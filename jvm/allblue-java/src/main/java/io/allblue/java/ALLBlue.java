@@ -16,8 +16,9 @@ public final class ALLBlue {
     public static Set<Transport> supportedTransports() {
         int mask = Desktop.call(() -> {
             try { return CoreNative.supportedTransports(); }
-            catch (UnsatisfiedLinkError legacyBridge) { return 0; }
+            catch (UnsatisfiedLinkError legacyBridge) { return -1; }
         });
+        if (mask < 0) return Collections.emptySet();
         Set<Transport> available = EnumSet.noneOf(Transport.class);
         for (Transport kind : Transport.values()) {
             if (kind != Transport.ALL && (mask & (1 << kind.code())) != 0) available.add(kind);
