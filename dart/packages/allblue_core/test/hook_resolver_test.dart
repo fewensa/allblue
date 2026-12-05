@@ -69,6 +69,69 @@ void main() {
     });
   });
 
+  test('selects the smallest pinned archive in the chosen mobile profile',
+      () async {
+    final android = NativeTargetSpec.forTarget(OS.android, Architecture.arm64)!;
+    final ios = NativeTargetSpec.forTarget(OS.iOS, Architecture.arm64)!;
+    final archives = {
+      'allblue-v0.2.8-android-universal.aar': _buildZip({
+        android.primaryRelativePath: [1]
+      }),
+      'allblue-v0.2.8-android-arm64.aar': _buildZip({
+        android.primaryRelativePath: [2]
+      }),
+      'allblue-wireless-v0.2.8-android-arm64.aar': _buildZip({
+        android.primaryRelativePath: [3]
+      }),
+      'allblue-wireless-v0.2.8-ios.xcframework.zip': _buildZip({
+        ios.primaryRelativePath: [4]
+      }),
+    };
+    final requests = <String>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    server.listen((request) {
+      final name = request.uri.pathSegments.last;
+      requests.add(name);
+      request.response.add(archives[name]!);
+      request.response.close();
+    });
+    final hashes = archives.map(
+      (name, bytes) => MapEntry(name, sha256.convert(bytes).toString()),
+    );
+    final environment = {
+      'ALLBLUE_CACHE_DIR': tempDir.path,
+      'ALLBLUE_MIRROR_URL': 'http://127.0.0.1:${server.port}',
+    };
+    Future<int> resolve(
+        NativeBinaryResolver resolver, NativeTargetSpec target) async {
+      final result =
+          await resolver.resolve(target: target, packageRoot: tempDir.uri);
+      return result.file!.readAsBytesSync().single;
+    }
+
+    final full = NativeBinaryResolver(environment: environment, hashes: hashes);
+    final wireless = NativeBinaryResolver(
+      environment: {...environment, 'ALLBLUE_NATIVE_PROFILE': 'wireless'},
+      hashes: hashes,
+    );
+    final legacy = NativeBinaryResolver(
+      environment: environment,
+      hashes: {android.assetName('0.2.8'): hashes[android.assetName('0.2.8')]!},
+    );
+    expect(await resolve(full, android), 2);
+    expect(await resolve(wireless, android), 3);
+    expect(await resolve(wireless, ios), 4);
+    expect(await resolve(legacy, android), 1);
+    expect(await resolve(full, android), 2);
+    expect(requests, [
+      archives.keys.elementAt(1),
+      archives.keys.elementAt(2),
+      archives.keys.elementAt(3),
+      archives.keys.first
+    ]);
+  });
+
   group('NativeBinaryResolver 4-step contract', () {
     final target = NativeTargetSpec.forTarget(OS.linux, Architecture.x64)!;
 

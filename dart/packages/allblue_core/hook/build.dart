@@ -12,6 +12,20 @@ void main(List<String> args) async {
     }
 
     final codeConfig = input.config.code;
+    final mergedEnv = <String, String>{...Platform.environment};
+    for (final key in const <String>[
+      'ALLBLUE_LIB_DIR',
+      'ALLBLUE_BUILD_FROM_SOURCE',
+      'ALLBLUE_OFFLINE',
+      'ALLBLUE_MIRROR_URL',
+      'ALLBLUE_CACHE_DIR',
+      'ALLBLUE_NATIVE_PROFILE',
+    ]) {
+      final defined = input.userDefines[key];
+      if (defined != null && defined.toString().isNotEmpty) {
+        mergedEnv[key] = defined.toString();
+      }
+    }
     final target = NativeTargetSpec.forTarget(
       codeConfig.targetOS,
       codeConfig.targetArchitecture,
@@ -28,20 +42,6 @@ void main(List<String> args) async {
       sources: ['src/packet_port.c', 'src/net_port.c'],
       includes: [dartBin.parent.uri.resolve('include/').toFilePath()],
     ).run(input: input, output: output);
-
-    final mergedEnv = <String, String>{...Platform.environment};
-    for (final key in const <String>[
-      'ALLBLUE_LIB_DIR',
-      'ALLBLUE_BUILD_FROM_SOURCE',
-      'ALLBLUE_OFFLINE',
-      'ALLBLUE_MIRROR_URL',
-      'ALLBLUE_CACHE_DIR',
-    ]) {
-      final defined = input.userDefines[key];
-      if (defined != null && defined.toString().isNotEmpty) {
-        mergedEnv[key] = defined.toString();
-      }
-    }
 
     final resolver = NativeBinaryResolver(environment: mergedEnv);
 
@@ -63,8 +63,9 @@ void main(List<String> args) async {
           'iphoneos' => '$arch-apple-ios13.0',
           _ => '$arch-apple-ios13.0-simulator',
         };
-        final dylib =
-            File.fromUri(input.outputDirectory.resolve(target.libraryFileName));
+        final dylib = File.fromUri(
+          input.outputDirectory.resolve(target.libraryFileName),
+        );
         await dylib.parent.create(recursive: true);
         final result = await Process.run('xcrun', [
           '--sdk',
@@ -89,9 +90,15 @@ void main(List<String> args) async {
           '-framework',
           'Security',
           if (sdk == 'macosx') ...[
-            '-framework', 'IOBluetooth', '-framework', 'CoreWLAN',
+            '-framework',
+            'IOBluetooth',
+            '-framework',
+            'CoreWLAN',
           ] else ...[
-            '-framework', 'NetworkExtension', '-framework', 'SystemConfiguration',
+            '-framework',
+            'NetworkExtension',
+            '-framework',
+            'SystemConfiguration',
           ],
           '-framework',
           'ExternalAccessory',
@@ -113,6 +120,7 @@ void main(List<String> args) async {
         ),
       );
     } on MissingHashPinException {
+      if (resolver.nativeProfile != 'full') rethrow;
       // In an unreleased workspace checkout, Dart's semi-hermetic hook runner
       // strips custom ALLBLUE_* environment variables from hook/build.dart.
       // Fall back to a locally built workspace library when present; otherwise

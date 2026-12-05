@@ -11,7 +11,19 @@ from urllib.request import Request, urlopen
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from allblue_resolver import PACKAGES, SUFFIXES, VERSION, asset_name, layout, sha256
+from allblue_resolver import (
+    ANDROID_ABIS,
+    PACKAGES,
+    PROFILE_PACKAGES,
+    PROFILE_SUFFIXES,
+    SUFFIXES,
+    VERSION,
+    asset_name,
+    dart_pins,
+    layout,
+    release_targets,
+    sha256,
+)
 
 CRATES = (
     ("allblue-open",),
@@ -41,7 +53,25 @@ DESKTOP = {
 }
 NUGET = {"allblue": "ALLBlue", "allblue-hid": "ALLBlue.Hid"}
 MAVEN = {f"allblue-{name}": "jar" for name in ("api", "jni", "java", "kotlin", "hid")}
-MAVEN.update({"allblue-android": "aar", "allblue-hid-android": "aar"})
+ANDROID_MAVEN = {
+    "allblue-android": ("allblue", "android-universal"),
+    "allblue-hid-android": ("allblue-hid", "android-universal"),
+}
+for profile in ("full", "wireless", "bluetooth", "net"):
+    package = "allblue" if profile == "full" else f"allblue-{profile}"
+    coordinate = "allblue-android" if profile == "full" else f"allblue-android-{profile}"
+    for abi in ("universal", "arm", "arm64"):
+        artifact = coordinate if abi == "universal" else f"{coordinate}-{abi}"
+        ANDROID_MAVEN[artifact] = (package, f"android-{abi}")
+MAVEN.update(dict.fromkeys(ANDROID_MAVEN, "aar"))
+LEGACY_MAVEN = tuple(artifact for artifact in MAVEN if artifact not in ANDROID_MAVEN
+                     or artifact in ("allblue-android", "allblue-hid-android"))
+
+
+def has_published_splits(version):
+    return tuple(map(int, version.split("."))) > (0, 2, 8)
+
+
 MAVEN_URL = "https://maven.pkg.github.com/fewensa/allblue"
 
 

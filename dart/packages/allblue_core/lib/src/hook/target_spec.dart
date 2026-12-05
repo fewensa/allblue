@@ -74,20 +74,39 @@ final class NativeTargetSpec {
 
   String assetName(String version) => 'allblue-v$version-$archiveSuffix';
 
+  Iterable<String> get archiveChoices sync* {
+    if (archiveSuffix == 'android-universal.aar') {
+      if (rustTriple == 'aarch64-linux-android') {
+        yield 'android-arm64.aar';
+      }
+      if (rustTriple.startsWith('armv7-') ||
+          rustTriple == 'aarch64-linux-android') {
+        yield 'android-arm.aar';
+      }
+    }
+    if (appleSdk == 'iphoneos' || appleSdk == 'iphonesimulator') {
+      yield 'ios.xcframework.zip';
+    }
+    yield archiveSuffix;
+  }
+
   /// Maps Native Assets `(os, arch)` to the canonical RFC-0003 target layout.
-  static NativeTargetSpec? forTarget(OS os, Architecture arch,
-      {IOSSdk? iosSdk}) {
+  static NativeTargetSpec? forTarget(
+    OS os,
+    Architecture arch, {
+    IOSSdk? iosSdk,
+  }) {
     if (os == OS.linux) {
       final (targetId, triple) = switch (arch) {
         Architecture.x64 => ('linux-x86_64-gnu', 'x86_64-unknown-linux-gnu'),
         Architecture.arm64 => (
-            'linux-aarch64-gnu',
-            'aarch64-unknown-linux-gnu',
-          ),
+          'linux-aarch64-gnu',
+          'aarch64-unknown-linux-gnu',
+        ),
         Architecture.arm => (
-            'linux-armv7-gnueabihf',
-            'armv7-unknown-linux-gnueabihf',
-          ),
+          'linux-armv7-gnueabihf',
+          'armv7-unknown-linux-gnueabihf',
+        ),
         _ => (null, null),
       };
       if (targetId == null || triple == null) {
@@ -155,8 +174,8 @@ final class NativeTargetSpec {
       final slice = mac
           ? 'macos-arm64_x86_64'
           : simulator
-              ? 'ios-arm64_x86_64-simulator'
-              : 'ios-arm64';
+          ? 'ios-arm64_x86_64-simulator'
+          : 'ios-arm64';
       final binary = mac ? 'Versions/A/ALLBlue' : 'ALLBlue';
       return NativeTargetSpec(
         targetId: 'apple-$slice',
@@ -165,8 +184,8 @@ final class NativeTargetSpec {
         rustTriple: mac
             ? '$cpu-apple-darwin'
             : simulator && arch == Architecture.arm64
-                ? '$cpu-apple-ios-sim'
-                : '$cpu-apple-ios',
+            ? '$cpu-apple-ios-sim'
+            : '$cpu-apple-ios',
         primaryRelativePath:
             'ALLBlue.xcframework/$slice/ALLBlue.framework/$binary',
         libraryFileName: 'liballblue.dylib',
@@ -174,8 +193,8 @@ final class NativeTargetSpec {
         appleSdk: mac
             ? 'macosx'
             : simulator
-                ? 'iphonesimulator'
-                : 'iphoneos',
+            ? 'iphonesimulator'
+            : 'iphoneos',
       );
     }
     return null;

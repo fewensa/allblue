@@ -7,7 +7,7 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from allblue_resolver import ROOT, VERSION, asset_name
+from allblue_resolver import PACKAGES, ROOT, SUFFIXES, SWIFT_BINARIES, VERSION, asset_name, manifest_targets
 
 
 # Each optional package owns its copy; the shared registries carry both packages.
@@ -36,7 +36,7 @@ def read_pins(manifest):
     if manifest["schema_version"] != 1 or not VERSION.fullmatch(version):
         raise ValueError("Unsupported manifest schema or version")
     rows = []
-    for pkg, package in manifest["packages"].items():
+    for pkg, package in manifest_targets(manifest).items():
         for target, entry in package["targets"].items():
             asset, digest = entry["asset"], entry["sha256"]
             if asset != asset_name(pkg, version, target) or not re.fullmatch("[0-9a-f]{64}", digest) or digest == "0"*64:
@@ -72,8 +72,7 @@ def render(path, rows, base):
             raise ValueError("Invalid binary target base URL")
         lines = []
         for asset, digest, pkg, target in rows:
-            if target == "apple-xcframework":
-                name = "ALLBlue" if pkg == "allblue" else "ALLBlueHid"
+            if name := SWIFT_BINARIES.get((pkg, target)):
                 lines.append(f'.binaryTarget(name: "{name}", url: "{base}/{asset}", checksum: "{digest}"),')
         template = ('// swift-tools-version: 5.9\nimport PackageDescription\n\n'
                     'let package = Package(name: "ALLBlue", targets: [\n'
@@ -113,7 +112,13 @@ def synchronize(args):
         path = args.repo_root / name
         if not (args.create_missing or (owner and (args.repo_root / owner).is_dir()) or path.is_file()):
             continue
-        selected = [row for row in rows if pkg is None or row[2] == pkg]
+        if path.suffix == ".swift":
+            selected = rows
+        elif path.suffix == ".dart" and pkg == "allblue":
+            selected = [row for row in rows if row[2] != "allblue-hid"]
+        else:
+            selected = [row for row in rows if row[2] in PACKAGES
+                        and row[3] in SUFFIXES and (pkg is None or row[2] == pkg)]
         result = render(path, selected, manifest["base_download_url"].rstrip("/")).encode()
         if path.suffix not in (".swift", ".zon") and len(result.splitlines()) >= 120:
             raise ValueError(f"Generated hash file too long: {path}")

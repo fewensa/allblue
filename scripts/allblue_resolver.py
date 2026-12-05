@@ -7,6 +7,7 @@ import ntpath
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import platform
+import plistlib
 import re
 import shutil
 import stat
@@ -25,6 +26,10 @@ ROOT = Path(__file__).resolve().parents[1]
 MIRROR = "https://github.com/fewensa/allblue/releases/download"
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 PACKAGES = ("allblue", "allblue-hid")
+# Optional native distribution profiles. These are deliberately kept separate
+# from PACKAGES so existing registry and SDK loops keep their v0.2.8 shape.
+PROFILE_PACKAGES = ("allblue-wireless", "allblue-bluetooth", "allblue-net")
+PROFILES = ("full", "wireless", "bluetooth", "net")
 SUFFIXES = {
     "apple-xcframework": "apple-universal.xcframework.zip",
     "macos-universal": "macos-universal.tar.gz",
@@ -33,22 +38,71 @@ SUFFIXES = {
     "android-universal": "android-universal.aar",
     "wasm32": "wasm32.tar.gz",
 }
+SPLIT_SUFFIXES = {
+    "android-arm": "android-arm.aar",
+    "android-arm64": "android-arm64.aar",
+    "ios-xcframework": "ios.xcframework.zip",
+}
+PROFILE_SUFFIXES = {
+    "android-universal": SUFFIXES["android-universal"],
+    "apple-xcframework": SUFFIXES["apple-xcframework"],
+    **SPLIT_SUFFIXES,
+}
+ANDROID_ABIS = {
+    "android-universal": ("arm64-v8a", "armeabi-v7a", "x86_64", "x86"),
+    "android-arm": ("arm64-v8a", "armeabi-v7a"),
+    "android-arm64": ("arm64-v8a",),
+}
+APPLE_TARGETS = ("apple-xcframework", "ios-xcframework")
+
+SWIFT_BINARIES = {
+    ("allblue", "apple-xcframework"): "ALLBlue",
+    ("allblue-hid", "apple-xcframework"): "ALLBlueHid",
+    ("allblue", "ios-xcframework"): "ALLBlueIOS",
+    **{(pkg, target): "ALLBlue" + pkg.removeprefix("allblue-").title() + suffix
+       for pkg in PROFILE_PACKAGES
+       for target, suffix in (("apple-xcframework", ""), ("ios-xcframework", "IOS"))},
+}
+
+
+def manifest_targets(doc):
+    return doc["packages"] | doc.get("profiles", {})
+
+
+def dart_pins(doc, pkg):
+    packages = manifest_targets(doc) if pkg == "allblue" else doc["packages"]
+    names = (pkg, *PROFILE_PACKAGES) if pkg == "allblue" else (pkg,)
+    return {row["asset"]: row["sha256"] for name in names
+            for row in packages.get(name, {}).get("targets", {}).values()}
+
+
+def release_targets(pkg, split=True):
+    if pkg == "allblue":
+        return {**SUFFIXES, **SPLIT_SUFFIXES} if split else SUFFIXES
+    if pkg == "allblue-hid":
+        return {key: value for key, value in SUFFIXES.items() if key != "wasm32"}
+    if pkg in PROFILE_PACKAGES:
+        return PROFILE_SUFFIXES
+    raise ValueError(f"Unknown package: {pkg}")
 
 
 def asset_name(pkg, version, target):
-    if pkg not in PACKAGES or not VERSION.fullmatch(version):
-        raise ValueError(f"Invalid package or version: {pkg} {version}")
-    return f"{pkg}-v{version}-{SUFFIXES[target]}"
+    # Existing SDK callers probe each legacy suffix, including HID Wasm.
+    suffixes = SUFFIXES if pkg == "allblue-hid" else release_targets(pkg)
+    if not VERSION.fullmatch(version) or target not in suffixes:
+        raise ValueError(f"Invalid asset: {pkg} {version} {target}")
+    return f"{pkg}-v{version}-{suffixes[target]}"
 
 
 def layout(pkg, target):
     """Return manifest path fields and the files required to exist in the archive."""
-    stem = pkg.replace("-", "_")
-    if target == "apple-xcframework":
-        bundle = "ALLBlue.xcframework" if pkg == "allblue" else "ALLBlueHid.xcframework"
+    base_pkg = "allblue" if pkg in PROFILE_PACKAGES else pkg
+    stem = base_pkg.replace("-", "_")
+    if target in APPLE_TARGETS:
+        bundle = "ALLBlue.xcframework" if base_pkg == "allblue" else "ALLBlueHid.xcframework"
         return {"xcframework": bundle}, [f"{bundle}/Info.plist"]
-    if target == "android-universal":
-        libs = [f"jni/{abi}/lib{stem}.so" for abi in ("arm64-v8a", "armeabi-v7a", "x86_64", "x86")]
+    if target in ANDROID_ABIS:
+        libs = [f"jni/{abi}/lib{stem}.so" for abi in ANDROID_ABIS[target]]
         return {"shared_libs": libs}, libs
     if target == "wasm32":
         wasm = f"lib/{stem}_wasm.wasm"
@@ -88,6 +142,7 @@ def safe_path(name):
 def inspect_archive(archive, target, pkg, destination=None):
     """Only materialize regular members. Create internal symlinks last in a private directory."""
     files, dirs, links = set(), set(), {}
+    apple_info = None
     seen = set()
     is_tar = target.startswith("linux-") or target in ("macos-universal", "wasm32")
     with (tarfile.open(archive, "r:gz") if is_tar else zipfile.ZipFile(archive)) as container:
@@ -114,6 +169,10 @@ def inspect_archive(archive, target, pkg, destination=None):
                 links[name] = safe_path(value)
             elif regular:
                 files.add(name)
+                if target == "ios-xcframework" and name.as_posix() == "ALLBlue.xcframework/Info.plist":
+                    if entry.file_size > 65536:
+                        raise ValueError("Oversized XCFramework Info.plist")
+                    apple_info = plistlib.loads(container.read(entry))
                 if destination is not None:
                     output = destination / name
                     output.parent.mkdir(parents=True, exist_ok=True)
@@ -128,8 +187,21 @@ def inspect_archive(archive, target, pkg, destination=None):
     fields, required = layout(pkg, target)
     if missing := set(map(PurePosixPath, required)) - files:
         raise ValueError(f"Missing payload in {archive.name}: {sorted(map(str, missing))}")
-    if target == "apple-xcframework" and not any(p.name == "PrivacyInfo.xcprivacy" for p in files):
+    if target in APPLE_TARGETS and not any(
+        p.name == "PrivacyInfo.xcprivacy" for p in files
+    ):
         raise ValueError(f"Missing privacy manifest in {archive.name}")
+    if target in ANDROID_ABIS:
+        actual = {name.parts[1] for name in files if len(name.parts) == 3 and name.parts[0] == "jni"}
+        if actual != set(ANDROID_ABIS[target]):
+            raise ValueError(f"Unexpected Android ABIs in {archive.name}: {sorted(actual)}")
+    if target == "ios-xcframework":
+        expected = {("ios", "", ("arm64",)), ("ios", "simulator", ("arm64", "x86_64"))}
+        entries = apple_info["AvailableLibraries"]
+        actual = {(entry["SupportedPlatform"], entry.get("SupportedPlatformVariant", ""),
+                   tuple(sorted(entry["SupportedArchitectures"]))) for entry in entries}
+        if actual != expected or len(entries) != len(expected):
+            raise ValueError(f"Unexpected iOS slices in {archive.name}")
     if destination is not None:
         for name in dirs:
             (destination / name).mkdir(parents=True, exist_ok=True)

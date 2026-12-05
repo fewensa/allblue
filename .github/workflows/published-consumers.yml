@@ -135,3 +135,40 @@ jobs:
             ${{ runner.temp }}/consumer/go.sum
             ${{ runner.temp }}/consumer/gradle.lockfile
           if-no-files-found: warn
+
+  native-profiles:
+    needs: [ble-fixture]
+    name: Published Apple full and wireless profiles
+    runs-on: macos-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with: {persist-credentials: false}
+      - name: Verify published profile checksums and runtime behavior
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-profiles"
+          PYTHONPATH=scripts:scripts/release python3 - "$RUNNER_TEMP/native-profiles" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          from allblue_resolver import MIRROR, asset_name, manifest_targets
+          from catalog import fetch, has_published_splits, require
+          from live import checked_file
+
+          version = os.environ["VERSION"]
+          if not has_published_splits(version):
+              sys.exit(0)
+          base = f"{MIRROR}/v{version}"
+          manifest = json.loads(fetch(f"{base}/manifest.json"))
+          require(manifest["version"] == version, "Wrong release manifest version")
+          for package in ("allblue", "allblue-wireless"):
+              target = "apple-xcframework"
+              name = asset_name(package, version, target)
+              row = manifest_targets(manifest)[package]["targets"][target]
+              require(row["asset"] == name, f"Unexpected asset for {package}")
+              checked_file(Path(sys.argv[1]), name, f"{base}/{name}", row["sha256"])
+          PY
+          if compgen -G "$RUNNER_TEMP/native-profiles/*.zip" >/dev/null; then
+            bash scripts/release/check-apple-profiles.sh "$RUNNER_TEMP/native-profiles" "full wireless"
+          fi

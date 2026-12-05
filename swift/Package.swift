@@ -23,10 +23,11 @@ let releaseTargets: [Target] = [
 // the package graph node a different name. The archive keeps its original name.
 func binary(_ name: String, pins: [Target]) -> Target {
     let node = name + "Native"
-    guard let pin = pins.first(where: { $0.name == name }),
-          let source = pin.url.flatMap(URL.init(string:)), let checksum = pin.checksum else {
-        // Development checkouts can use the bundles produced by build-xcframework.sh
-        // before the first release has populated the hash block.
+    let pin = pins.first(where: { $0.name == name })
+    if let path = pin?.path {
+        return .binaryTarget(name: node, path: path)
+    }
+    guard let source = pin?.url.flatMap(URL.init(string:)), let checksum = pin?.checksum else {
         return .binaryTarget(name: node, path: repoPath + "dist/" + name + ".xcframework")
     }
     let url = environment["ALLBLUE_MIRROR_URL"].flatMap(URL.init(string:)).map {
@@ -46,7 +47,6 @@ func targets(_ name: String, library: String) -> [Target] {
         settings += [.linkedFramework("CoreBluetooth", apple), .linkedFramework("ExternalAccessory", apple),
                      .linkedFramework("IOBluetooth", .when(platforms: [.macOS])), .linkedFramework("Security", apple)]
     }
-    var dependencies: [Target.Dependency] = []
     if local {
         let cargoName = library + "_ffi"
         func exists(_ stem: String) -> Bool {
@@ -57,21 +57,36 @@ func targets(_ name: String, library: String) -> [Target] {
         let stem = exists(library) || !exists(cargoName) ? library : cargoName
         settings += [.unsafeFlags(["-L", libraryDirectory, "-Xlinker", "-rpath", "-Xlinker", libraryDirectory]),
                     .linkedLibrary(stem)]
-    } else {
-        dependencies = [.target(name: name + "Native")]
     }
     let bridge = "C" + name
+    let binary: Target.Dependency = .target(name: name + "Native")
+    let bridgeDependencies: [Target.Dependency] = !local && name == "ALLBlueHid" ? [binary] : []
+    let testDependencies: [Target.Dependency] = [.target(name: name), .target(name: bridge)]
+        + (!local && name == "ALLBlue" ? [binary] : [])
     return [
-        .target(name: bridge, dependencies: dependencies, path: sdkPath + "Sources/" + bridge, linkerSettings: settings),
+        .target(name: bridge, dependencies: bridgeDependencies, path: sdkPath + "Sources/" + bridge, linkerSettings: settings),
         .target(name: name, dependencies: [.target(name: bridge)], path: sdkPath + "Sources/" + name, resources: [.copy("PrivacyInfo.xcprivacy")]),
-        .testTarget(name: name + "Tests", dependencies: [.target(name: name), .target(name: bridge)], path: sdkPath + "Tests/" + name + "Tests")
+        .testTarget(name: name + "Tests", dependencies: testDependencies, path: sdkPath + "Tests/" + name + "Tests")
     ]
+}
+
+// Each product links one native binary while sharing the same overlay module.
+let baseBinaries = ["ALLBlue", "ALLBlueHid"]
+let variants = ["ALLBlueIOS", "ALLBlueWireless", "ALLBlueWirelessIOS",
+                "ALLBlueBluetooth", "ALLBlueBluetoothIOS", "ALLBlueNet", "ALLBlueNetIOS"]
+let binaries = local ? [] : baseBinaries + variants.filter { name in
+    releaseTargets.contains(where: { $0.name == name })
+}
+let products = baseBinaries.map { name in
+    Product.library(name: name, targets: local || name == "ALLBlueHid" ? [name] : [name, name + "Native"])
+} + binaries.filter { !baseBinaries.contains($0) }.map { name in
+    Product.library(name: name, targets: ["ALLBlue", name + "Native"])
 }
 
 let package = Package(
     name: "ALLBlue",
     platforms: [.macOS(.v10_15), .iOS(.v13)],
-    products: [.library(name: "ALLBlue", targets: ["ALLBlue"]),
-               .library(name: "ALLBlueHid", targets: ["ALLBlueHid"])],
-    targets: (local ? [] : [binary("ALLBlue", pins: releaseTargets), binary("ALLBlueHid", pins: releaseTargets)]) + targets("ALLBlue", library: "allblue") + targets("ALLBlueHid", library: "allblue_hid")
+    products: products,
+    targets: binaries.map { binary($0, pins: releaseTargets) }
+        + targets("ALLBlue", library: "allblue") + targets("ALLBlueHid", library: "allblue_hid")
 )

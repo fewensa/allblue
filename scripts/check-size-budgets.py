@@ -39,6 +39,10 @@ PROFILES = {
         "static": (900 * KIB, 390 * KIB),
         "xcframework": (38 * MIB // 10, 157 * MIB // 100),
     },
+    "apple-ios": {
+        **BUDGETS,
+        "xcframework": (28 * MIB // 10, 12 * MIB // 10),
+    },
     "linux-full": {
         **BUDGETS,
         "shared": (3 * MIB, 115 * MIB // 100),
@@ -76,7 +80,10 @@ def framework_size(path, output):
     return raw
 
 
-def apple_slices(path):
+def apple_slices(path, ios_only=False):
+    expected_slices = APPLE_SLICES if not ios_only else {
+        key: arches for key, arches in APPLE_SLICES.items() if key[0] == "ios"
+    }
     metadata = plistlib.loads((path / "Info.plist").read_bytes())
     expected_library = f"{path.stem}.framework"
     seen = set()
@@ -84,7 +91,7 @@ def apple_slices(path):
         platform = (entry["SupportedPlatform"], entry.get("SupportedPlatformVariant", ""))
         identifier = entry["LibraryIdentifier"]
         arches = set(entry["SupportedArchitectures"])
-        if (platform in seen or APPLE_SLICES.get(platform) != arches
+        if (platform in seen or expected_slices.get(platform) != arches
                 or Path(identifier).name != identifier or entry["LibraryPath"] != expected_library):
             raise ValueError(f"Unexpected XCFramework slice: {path}/{identifier}")
         framework = path / identifier / expected_library
@@ -99,11 +106,12 @@ def apple_slices(path):
             zipped = output.tell()
         seen.add(platform)
         yield dict(identifier=identifier, architectures=sorted(arches), raw_bytes=raw, zip_bytes=zipped)
-    if seen != APPLE_SLICES.keys():
-        raise ValueError(f"Missing device, simulator or macOS slice: {path}")
+    if seen != expected_slices.keys():
+        expected = "device or simulator" if ios_only else "device, simulator or macOS"
+        raise ValueError(f"Missing {expected} slice: {path}")
 
 
-def measure(kind, path, budgets=BUDGETS, check_apple_layout=False):
+def measure(kind, path, budgets=BUDGETS, check_apple_layout=False, ios_only=False):
     with tempfile.TemporaryFile() as output:
         if kind == "xcframework":
             raw = framework_size(path, output)
@@ -119,7 +127,7 @@ def measure(kind, path, budgets=BUDGETS, check_apple_layout=False):
                   compression="zip" if kind == "xcframework" else "gzip",
                   passed=raw <= raw_limit and compressed_size <= compressed_limit)
     if kind == "xcframework" and check_apple_layout:
-        result["slices"] = list(apple_slices(path))
+        result["slices"] = list(apple_slices(path, ios_only))
     return result
 
 
@@ -142,24 +150,61 @@ def discover(path):
         raise ValueError(f"Unknown artifact type: {path}")
 
 
+def check_split_sizes(dist, version):
+    from allblue_resolver import PROFILE_PACKAGES, asset_name
+
+    # Limits leave headroom above the measured release rehearsal for each profile.
+    limits = {
+        "allblue": {"android-arm": 65, "android-arm64": 47, "ios-xcframework": 63},
+        "allblue-wireless": {"android-universal": 92, "android-arm": 60, "android-arm64": 45,
+                             "apple-xcframework": 98, "ios-xcframework": 62},
+        "allblue-bluetooth": {"android-universal": 75, "android-arm": 51, "android-arm64": 41,
+                              "apple-xcframework": 76, "ios-xcframework": 48},
+        "allblue-net": {"android-universal": 77, "android-arm": 52, "android-arm64": 41,
+                        "apple-xcframework": 63, "ios-xcframework": 41},
+    }
+    release = [(pkg, target) for pkg in ("allblue", *PROFILE_PACKAGES) for target in limits[pkg]]
+    print("| Archive | Bytes | Full universal bytes | Limit |")
+    print("| --- | ---: | ---: | ---: |")
+    for pkg, target in release:
+        name = asset_name(pkg, version, target)
+        android = target.startswith("android-")
+        baseline_target = "android-universal" if android else "apple-xcframework"
+        baseline = (dist / asset_name("allblue", version, baseline_target)).stat().st_size
+        size = (dist / name).stat().st_size
+        limit = baseline * limits[pkg][target] // 100
+        print(f"| {name} | {size} | {baseline} | {limit} |")
+        if size > limit:
+            raise ValueError(f"{name} exceeds its split archive budget: {size} > {limit}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=PROFILES, default="default",
                         help="choose the budget profile for the supplied artifacts")
     parser.add_argument("--check-apple-layout", action="store_true",
                         help="verify and report static XCFramework slices")
+    parser.add_argument("--ios-only", action="store_true", help="require device and simulator slices only")
     for kind in BUDGETS:
         parser.add_argument("--" + kind, action="append", type=Path, default=[], metavar="PATH")
     parser.add_argument("paths", type=Path, nargs="*", help="artifacts or a release directory")
+    parser.add_argument("--split-release", nargs=2, metavar=("DIST", "VERSION"))
     parser.add_argument("--json", action="store_true", help="print a JSON report")
     args = parser.parse_args()
+    if args.split_release:
+        directory, version = args.split_release
+        try:
+            check_split_sizes(Path(directory), version)
+        except (OSError, ValueError) as error:
+            parser.exit(2, f"{error}\n")
+        return 0
     artifacts = [(kind, path) for kind in BUDGETS for path in getattr(args, kind)]
     try:
         for path in args.paths:
             artifacts.extend(discover(path))
         if not artifacts:
             parser.error("Supply at least one release artifact.")
-        rows = [measure(kind, path, PROFILES[args.profile], args.check_apple_layout)
+        rows = [measure(kind, path, PROFILES[args.profile], args.check_apple_layout, args.ios_only)
                 for kind, path in dict.fromkeys(artifacts)]
     except (OSError, ValueError, KeyError) as error:
         parser.exit(2, f"{error}\n")

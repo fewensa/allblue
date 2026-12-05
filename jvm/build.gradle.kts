@@ -31,7 +31,7 @@ fun Project.configurePublishing() {
         publications.withType<MavenPublication>().configureEach {
             pom {
                 name.set(artifactId)
-                description.set(descriptions.getValue(artifactId))
+                description.set(descriptions[artifactId] ?: "ALLBlue Android native library ($artifactId)")
                 url.set("https://github.com/fewensa/allblue")
                 licenses { license {
                     name.set("MIT License")
@@ -50,10 +50,28 @@ fun Project.configurePublishing() {
     }
 }
 
-for ((artifact, property) in mapOf("allblue-android" to "allblueAndroidAar",
-                                  "allblue-hid-android" to "allblueHidAndroidAar")) {
+val androidAars = mutableMapOf(
+    "allblue-android" to "allblueAndroidAar",
+    "allblue-hid-android" to "allblueHidAndroidAar",
+)
+for (profile in listOf("", "-wireless", "-bluetooth", "-net")) {
+    for (abi in listOf("", "-arm", "-arm64")) {
+        if (profile.isEmpty() && abi.isEmpty()) continue
+        val artifact = "allblue-android$profile$abi"
+        androidAars[artifact] = "allblueAar-$artifact"
+    }
+}
+
+for ((artifact, property) in androidAars) {
+    val publication = when (artifact) {
+        "allblue-android" -> "android"
+        "allblue-hid-android" -> "hidAndroid"
+        else -> artifact.removePrefix("allblue-").split("-").joinToString("") {
+            it.replaceFirstChar(Char::uppercaseChar)
+        }.replaceFirstChar(Char::lowercaseChar)
+    }
     providers.gradleProperty(property).orNull?.let { path ->
-        publishing.publications.create<MavenPublication>(if (artifact == "allblue-android") "android" else "hidAndroid") {
+        publishing.publications.create<MavenPublication>(publication) {
             artifactId = artifact
             artifact(file(path))
             pom.packaging = "aar"

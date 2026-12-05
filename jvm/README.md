@@ -565,3 +565,16 @@ Java accepts a `HidOpenRetry` on `ALLBlueHidDevice.open(info, retry)` or
 and propagates coroutine cancellation to native open. Android clients can pass
 an already granted USB descriptor through the corresponding `openAndroidFd`
 methods while retaining ownership of the original descriptor.
+
+## Selecting an Android profile
+
+`io.allblue:allblue-android` remains the full four-ABI AAR. Use one AAR per app.
+For ARM64 devices and wireless transports only, use the matching release:
+
+```kotlin
+implementation("io.allblue:allblue-android-wireless-arm64:<version>")
+```
+
+The `-arm` suffix includes both ARM ABIs. The unsuffixed ABI variant also
+supports x86 emulators. See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md)
+for the full coordinate matrix and size budgets.

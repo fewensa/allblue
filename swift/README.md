@@ -432,3 +432,11 @@ if paired.status == .ready, let target = paired.endpoint {
 
 Use actor isolation for UI work. A handler task is cancelled when a prompt
 ends. Replies after the operation's deadline are discarded.
+
+## Selecting a native product
+
+Use `ALLBlue` for full iOS and macOS support or `ALLBlueIOS` for a smaller
+iOS-only download. For wireless, Bluetooth, or net binaries, select
+`ALLBlueWireless`, `ALLBlueBluetooth`, or `ALLBlueNet`, with an optional
+`IOS` suffix. Select one product per application and keep `import ALLBlue`.
+[Native distribution profiles](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md)

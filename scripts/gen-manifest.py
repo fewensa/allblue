@@ -9,7 +9,16 @@ import re
 import tarfile
 import zipfile
 
-from allblue_resolver import MIRROR, PACKAGES, SUFFIXES, VERSION, asset_name, inspect_archive, sha256
+from allblue_resolver import (
+    MIRROR,
+    PACKAGES,
+    PROFILE_PACKAGES,
+    VERSION,
+    asset_name,
+    inspect_archive,
+    release_targets,
+    sha256,
+)
 
 
 def timestamp(value):
@@ -30,22 +39,24 @@ def generate(args):
     if not re.fullmatch(r"[a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?", args.commit):
         raise ValueError("--commit must be a hexadecimal Git object ID (40 or 64 digits)")
     packages = {pkg: {"targets": {}} for pkg in PACKAGES}
+    profiles = {pkg: {"targets": {}} for pkg in PROFILE_PACKAGES}
     hashes = {}
     missing = []
-    for pkg in PACKAGES:
-        for target in SUFFIXES:
+    for pkg, info in (packages | profiles).items():
+        for target in release_targets(pkg):
+            required = args.require_splits or (pkg in PACKAGES and target in release_targets(pkg, split=False))
             asset = asset_name(pkg, args.version, target)
             path = args.dist_dir / asset
             if not path.is_file():
-                if (pkg, target) != ("allblue-hid", "wasm32"):
+                if required:
                     missing.append(asset)
                 continue
             fields = inspect_archive(path, target, pkg)
             hashes[asset] = sha256(path)
-            packages[pkg]["targets"][target] = {
+            info["targets"][target] = {
                 "asset": asset, "size_bytes": path.stat().st_size, "sha256": hashes[asset], **fields,
             }
-    if args.require_complete_matrix and missing:
+    if (args.require_complete_matrix or args.require_splits) and missing:
         raise ValueError("Incomplete release matrix. Missing: " + ", ".join(missing))
     if not hashes:
         raise ValueError(f"No matching release archives in {args.dist_dir}")
@@ -54,8 +65,11 @@ def generate(args):
     manifest = {
         "schema_version": 1, "version": args.version, "tag": tag, "commit_sha": args.commit[:40].lower(),
         "abi_version": 1, "published_at": timestamp(args.published_at),
-        "base_download_url": (args.base_url or f"{MIRROR}/{tag}").rstrip("/"), "packages": packages,
+        "base_download_url": (args.base_url or f"{MIRROR}/{tag}").rstrip("/"),
+        "packages": packages,
     }
+    if any(info["targets"] for info in profiles.values()):
+        manifest["profiles"] = {pkg: info for pkg, info in profiles.items() if info["targets"]}
     sums = "".join(f"{hashes[name]}  {name}\n" for name in sorted(hashes))
     (args.dist_dir / "SHA256SUMS.txt").write_bytes(sums.encode())
     (args.dist_dir / "manifest.json").write_bytes((json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode())
@@ -69,6 +83,7 @@ def main():
     parser.add_argument("--base-url", help="Download directory for this tag")
     parser.add_argument("--published-at")
     parser.add_argument("--require-complete-matrix", action="store_true")
+    parser.add_argument("--require-splits", action="store_true")
     try:
         generate(parser.parse_args())
     except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as exc:

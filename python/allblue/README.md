@@ -517,3 +517,5 @@ For `request_access()`, supply a regular synchronous function. Synchronous
 handlers run on a worker thread. Coroutine handlers run on the calling asyncio
 loop and are cancelled when their prompt ends. A late response cannot resume
 pairing. Host UI uses the system event loop.
+
+See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md) for Cargo feature selection, archive sizes, and the transport query.

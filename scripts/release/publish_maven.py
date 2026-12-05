@@ -6,7 +6,7 @@ import sys
 import tempfile
 from urllib.error import HTTPError
 
-from catalog import MAVEN, PACKAGES, asset_name
+from catalog import ANDROID_MAVEN, MAVEN, PACKAGES, asset_name
 from inspect_packages import desktop_jni, maven_repo, release_dist
 import live
 import publish_maven_repo as public
@@ -39,7 +39,9 @@ def missing_tasks(version, dist, cache):
                 raise
             exc.close()
             project = ":" + artifact if MAVEN[artifact] == "jar" else ""
-            publication = {"allblue-android": "Android", "allblue-hid-android": "HidAndroid"}.get(artifact, "Sdk")
+            publication = "Sdk"
+            if MAVEN[artifact] == "aar":
+                publication = "".join(part.title() for part in artifact.removeprefix("allblue-").split("-"))
             tasks.append(f"{project}:publish{publication}PublicationToGitHubPackagesRepository")
         else:
             print(f"Verified existing io.allblue:{artifact}:{version}", flush=True)
@@ -47,9 +49,13 @@ def missing_tasks(version, dist, cache):
 
 
 def publish(version, dist, staging, dry_run):
-    release_dist(dist, version)
+    release_dist(dist, version, require_splits=True)
     sync_hashes(dist / "manifest.json")
     args = gradle_args(version, aars=[dist / asset_name(pkg, version, "android-universal") for pkg in PACKAGES])
+    for artifact, (package, target) in ANDROID_MAVEN.items():
+        if target != "android-universal" or package not in PACKAGES:
+            path = (dist / asset_name(package, version, target)).resolve()
+            args.append(f"-PallblueAar-{artifact}={path}")
     resources = Path("jni-resources").resolve()
     desktop_jni({p.relative_to(resources).as_posix(): p.read_bytes()
                  for p in resources.rglob("*") if p.is_file()})

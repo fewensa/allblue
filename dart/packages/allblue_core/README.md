@@ -281,3 +281,19 @@ On iOS and macOS, the hook verifies the release XCFramework, selects the SDK sli
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
+
+## Selecting a native profile
+
+Use hook settings in the app's `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    allblue_core:
+      ALLBLUE_NATIVE_PROFILE: wireless  # full (default), wireless, bluetooth, net
+```
+
+The hook also accepts the `ALLBLUE_NATIVE_PROFILE` environment variable when
+the build tool forwards it. Android ARM and iOS use the smallest matching
+archive with a pinned checksum. The full profile remains the default.
+[Native distribution profiles](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md)

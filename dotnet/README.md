@@ -437,3 +437,5 @@ if (paired is { Status: AccessStatus.Ready, Endpoint: { } target })
 The delegate runs off the caller's thread and receives a cancellation token for
 its lifetime. Marshal UI operations to the app's dispatcher. The native
 operation stops at its deadline even if a delegate returns later.
+
+See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md) for Cargo feature selection, archive sizes, and the transport query.

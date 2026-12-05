@@ -13,8 +13,9 @@ import tarfile
 import zipfile
 from xml.etree import ElementTree
 
-from catalog import (ADDONS, DESKTOP, MAVEN, NPM, NUGET, PACKAGES, PLATFORMS, SUFFIXES,
-                     asset_name, layout, maven_path, member, require, sha256)
+from catalog import (ADDONS, ANDROID_MAVEN, DESKTOP, LEGACY_MAVEN, MAVEN, NPM, NUGET, PACKAGES,
+                     PLATFORMS, PROFILE_PACKAGES, SUFFIXES, asset_name, layout,
+                     member, maven_path, release_targets, require, sha256)
 
 
 from publish_maven_repo import checksums
@@ -25,19 +26,23 @@ def exact(actual, expected, what):
     require(actual == expected, f"{what}: missing {set(expected)-set(actual)}, extra or duplicate {set(actual)-set(expected)}")
 
 
-def assets(version):
-    return {asset_name(pkg, version, target): (pkg, target) for pkg in PACKAGES
-            for target in SUFFIXES if (pkg, target) != ("allblue-hid", "wasm32")}
+def assets(version, split=False):
+    packages = PACKAGES + PROFILE_PACKAGES if split else PACKAGES
+    return {asset_name(pkg, version, target): (pkg, target) for pkg in packages
+            for target in release_targets(pkg, split=split)}
 
 
-def release_dist(dist, version):
-    expected = assets(version)
-    exact((p.name for p in dist.iterdir()), [*expected, "manifest.json", "SHA256SUMS.txt"], "Release files")
+def release_dist(dist, version, *, require_splits=False):
     doc = json.loads((dist / "manifest.json").read_bytes())
+    split = require_splits or bool(doc.get("profiles"))
+    expected = assets(version, split)
+    exact((p.name for p in dist.iterdir()), [*expected, "manifest.json", "SHA256SUMS.txt"], "Release files")
     require((doc["schema_version"], doc["version"], doc["tag"]) == (1, version, "v" + version), "Wrong manifest")
     exact(doc["packages"], PACKAGES, "Manifest packages")
+    profiles = doc.get("profiles", {})
+    exact(profiles, PROFILE_PACKAGES if split else (), "Manifest profiles")
     sums = {}
-    for pkg, info in doc["packages"].items():
+    for pkg, info in (doc["packages"] | profiles).items():
         targets = info["targets"]
         exact(targets, (t for p, t in expected.values() if p == pkg), pkg)
         for target, row in targets.items():
@@ -77,10 +82,43 @@ def macos_linkage(archive, stem):
             require(not re.search(r"^_?rust_\w+", symbols, re.M), f"Undefined Rust symbol in {arch} {static}")
 
 
+def split_payloads(dist, version):
+    def archive(pkg, target):
+        return zipfile.ZipFile(dist / asset_name(pkg, version, target))
+
+    with archive("allblue", "android-universal") as full:
+        for pkg in ("allblue", *PROFILE_PACKAGES):
+            with archive(pkg, "android-universal") as universal:
+                android_payload(universal, pkg, verify_elf=True)
+                universal_members = [name for name in universal.namelist() if not name.endswith("/")]
+                full_members = [name for name in full.namelist() if not name.endswith("/")]
+                exact(universal_members, full_members, f"{pkg} Android AAR members")
+                for name in universal_members:
+                    if not name.startswith("jni/") or name.endswith("/liballblue_jni.so"):
+                        require(universal.read(name) == full.read(name), f"{pkg} changes Android bindings: {name}")
+                for target in ("android-arm", "android-arm64"):
+                    with archive(pkg, target) as split:
+                        android_payload(split, pkg, target)
+                        for name in split.namelist():
+                            require(split.read(name) == universal.read(name),
+                                    f"{pkg} {target} differs from universal: {name}")
+            with archive(pkg, "apple-xcframework") as universal, archive(pkg, "ios-xcframework") as ios:
+                roots = ("ALLBlue.xcframework/ios-arm64/", "ALLBlue.xcframework/ios-arm64_x86_64-simulator/")
+                names = [name for name in universal.namelist() if name.startswith(roots)]
+                require(all(any(name.startswith(root) and name.endswith("/ALLBlue") for name in names)
+                            for root in roots), f"Missing iOS framework binaries: {pkg}")
+                exact((name for name in ios.namelist() if name.startswith(roots)), names, f"{pkg} iOS members")
+                for name in names:
+                    require(ios.read(name) == universal.read(name), f"{pkg} iOS slice differs: {name}")
+
+
 def native_linkage(dist, version):
+    manifest = json.loads((dist / "manifest.json").read_bytes())
+    if manifest.get("profiles"):
+        split_payloads(dist, version)
     for pkg in PACKAGES:
         stem = pkg.replace("-", "_")
-        for target in SUFFIXES:
+        for target in release_targets(pkg, split=False):
             path = dist / asset_name(pkg, version, target)
             if target.startswith("windows-"):
                 with zipfile.ZipFile(path) as archive:
@@ -149,15 +187,25 @@ ANDROID_CLASSES = ("android/ALLBlueAndroid", "android/ALLBlueNetBridge", "androi
                    "core/ALLBlueChannel", "java/NativeChannel", "jni/CoreNative", "jni/NetNative")
 
 
-def android_payload(archive, pkg):
-    libraries = layout(pkg, "android-universal")[1]
-    if pkg == "allblue":
+def android_payload(archive, pkg, target="android-universal", *, verify_elf=False):
+    libraries = layout(pkg, target)[1]
+    if pkg != "allblue-hid":
         libraries += [n.replace("/liballblue.so", "/liballblue_jni.so") for n in libraries]
         with zipfile.ZipFile(io.BytesIO(archive.read("classes.jar"))) as classes:
             for name in ANDROID_CLASSES:
                 require("io/allblue/" + name + ".class" in classes.namelist(), f"Missing Android class: {name}")
     exact((n for n in archive.namelist() if n.startswith("jni/") and n.endswith(".so")),
           libraries, f"{pkg} Android JNI libraries")
+
+    if verify_elf:
+        machines = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62), "x86": (1, 3)}
+        for name in libraries:
+            abi = name.split("/")[1]
+            with archive.open(name) as stream:
+                header = stream.read(20)
+            elf_class, machine = machines[abi]
+            require(len(header) == 20 and header[:6] == b"\x7fELF" + bytes([elf_class, 1])
+                    and struct.unpack_from("<HH", header, 16) == (3, machine), f"Invalid {abi} ELF: {name}")
 
 
 def prebuilds(directory):
@@ -169,7 +217,7 @@ def prebuilds(directory):
 
 def package_hashes(dist, pkg):
     rows = json.loads((dist / "manifest.json").read_bytes())["packages"][pkg]["targets"]
-    return {row["asset"]: row["sha256"] for row in rows.values()}
+    return {row["asset"]: row["sha256"] for target, row in rows.items() if target in SUFFIXES}
 
 
 def maven_package(repo, artifact, version, dist):
@@ -186,7 +234,7 @@ def maven_package(repo, artifact, version, dist):
     path = repo / maven_path(artifact, version, ext)
     with zipfile.ZipFile(path) as archive:
         if ext == "aar":
-            pkg = artifact.removesuffix("-android")
+            pkg, target = ANDROID_MAVEN[artifact]
             deps = pom.findall("{*}dependencies/{*}dependency")
             if artifact == "allblue-hid-android":
                 fields = ("groupId", "artifactId", "version", "scope")
@@ -200,8 +248,8 @@ def maven_package(repo, artifact, version, dist):
                                         for n in classes.namelist()), "Duplicate HID API in Android AAR")
             else:
                 require(not deps, f"Unexpected AAR dependencies: {artifact}")
-            android_payload(archive, pkg)
-            require(sha256(path) == sha256(dist / asset_name(pkg, version, "android-universal")),
+            android_payload(archive, pkg, target)
+            require(sha256(path) == sha256(dist / asset_name(pkg, version, target)),
                     f"Wrong release AAR: {artifact}")
         else:
             require(any(n.endswith(".class") for n in archive.namelist()), f"Empty JAR: {artifact}")
@@ -217,7 +265,9 @@ def maven_package(repo, artifact, version, dist):
 
 
 def maven_repo(repo, version, dist):
-    for artifact, ext in MAVEN.items():
+    manifest = json.loads((dist / "manifest.json").read_bytes())
+    for artifact in MAVEN if manifest.get("profiles") else LEGACY_MAVEN:
+        ext = MAVEN[artifact]
         maven_package(repo, artifact, version, dist)
         payload = repo / maven_path(artifact, version, ext)
         metadata = payload.parent.parent / "maven-metadata.xml"
