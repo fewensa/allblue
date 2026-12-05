@@ -19,6 +19,9 @@ def main():
     env = dict(os.environ, ALLBLUE_LIB_DIR=str(libdir))
     if windows:
         env["PATH"] = str(libdir) + os.pathsep + env["PATH"]
+    sdk = None
+    if sys.platform == "darwin":
+        sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
 
     for suite, assembly, test_filter, module, zig_test, zig_root in (
         ("channel", "ALLBlue.Tests", "CustomEndpointTests", "allblue", "custom", "root"),
@@ -34,8 +37,13 @@ def main():
             raise RuntimeError(f"Incomplete {suite} test receipt: {counters.attrib}")
         print(f"Passed all {passed} .NET {suite} cases.", flush=True)
 
-        linkage = (["-target", "x86_64-windows-msvc", str(native / "lib" / f"{module}.dll.lib")]
-                   if windows else [f"-L{libdir}", f"-l{module}", "-rpath", str(libdir)])
+        if windows:
+            linkage = ["-target", "x86_64-windows-msvc", str(native / "lib" / f"{module}.dll.lib")]
+        elif sdk is not None:
+            # Zig looks up libSystem in the SDK and rebases absolute -L paths under it.
+            linkage = ["--sysroot", sdk, str(libdir / f"lib{module}.dylib"), "-rpath", str(libdir)]
+        else:
+            linkage = [f"-L{libdir}", f"-l{module}", "-rpath", str(libdir)]
         subprocess.run(["zig", "test", "-lc", "-j2", *linkage, "--dep", module,
                         f"-Mroot=zig/tests/{zig_test}.zig", "-I", str(native / "include"),
                         f"-M{module}=zig/src/{zig_root}.zig"], env=env, check=True)
