@@ -10,9 +10,13 @@ fn platform_backend() -> Result<&'static dyn SerialBackend> {
     {
         Ok(&allblue_serial::backend::WindowsComBackend)
     }
-    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         Ok(&allblue_serial::backend::UnixTermiosBackend)
+    }
+    #[cfg(target_os = "android")]
+    {
+        Ok(&allblue_serial::backend::AndroidUsbSerialBackend)
     }
     #[cfg(not(any(
         windows,

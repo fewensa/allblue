@@ -31,9 +31,6 @@ fn exclusive(result: rustix::io::Result<()>) -> Result<()> {
     use rustix::io::Errno;
     match result {
         Ok(()) | Err(Errno::NOTTY) => Ok(()),
-        // Android SELinux may deny exclusive mode even on an already-open PTY.
-        #[cfg(target_os = "android")]
-        Err(Errno::ACCESS | Errno::PERM) => Ok(()),
         Err(e) => Err(errno(e)),
     }
 }
@@ -44,22 +41,16 @@ fn exclusive_mode_permission_policy() {
     use rustix::io::Errno;
     assert!(exclusive(Err(Errno::NOTTY)).is_ok());
     for e in [Errno::ACCESS, Errno::PERM] {
-        assert_eq!(exclusive(Err(e)).is_ok(), cfg!(target_os = "android"));
+        assert!(exclusive(Err(e)).is_err());
     }
     assert!(exclusive(Err(Errno::BADF)).is_err());
 }
 
 impl SerialBackend for UnixTermiosBackend {
     fn list_ports(&self) -> Result<Vec<ALLBlueDevice>> {
-        #[cfg(target_os = "android")]
-        return super::AndroidUsbSerialBackend.list_ports();
-        #[cfg(not(target_os = "android"))]
         crate::discovery::native_devices()
     }
     fn watch_ports(&self, sink: Arc<dyn DiscoverySink>) -> Result<Box<dyn DiscoveryBackend>> {
-        #[cfg(target_os = "android")]
-        return super::AndroidUsbSerialBackend.watch_ports(sink);
-        #[cfg(not(target_os = "android"))]
         crate::discovery::native_scan(sink)
     }
     fn open_port(
@@ -115,7 +106,7 @@ fn configure(file: &File, e: &SerialEndpoint) -> Result<()> {
         .remove(I::IXON | I::IXOFF | I::IXANY | I::INPCK | I::IGNPAR);
     t.control_modes
         .remove(C::CSIZE | C::PARENB | C::PARODD | C::CSTOPB | C::CRTSCTS);
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(target_os = "linux")]
     t.control_modes.remove(C::CMSPAR);
     t.control_modes.insert(
         C::CLOCAL
@@ -140,7 +131,7 @@ fn configure(file: &File, e: &SerialEndpoint) -> Result<()> {
     t.special_codes[V::VSTOP] = 0x13;
     t.special_codes[V::VMIN] = 0;
     t.special_codes[V::VTIME] = 0;
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(target_os = "linux")]
     let base_rate = e.baud_rate; // TCSETS2 uses BOTHER for nonstandard speeds.
     #[cfg(target_os = "macos")]
     let base_rate = match e.baud_rate {

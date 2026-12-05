@@ -1,6 +1,15 @@
 #![forbid(unsafe_code)]
 
-use crate::{backend::LibusbBackend, UsbBackend, UsbEndpoint};
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+use crate::backend::LibusbBackend;
+#[cfg(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    windows
+))]
+use crate::UsbBackend;
+use crate::UsbEndpoint;
 use allblue_core::{
     ALLBlueDevice, Channel, DiscoveryBackend, DiscoverySink, Error, InboundSink, RawDriver, Result,
     Transport,
@@ -9,6 +18,14 @@ use std::{
     any::Any,
     sync::{Arc, Mutex},
 };
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    windows
+))]
+pub(crate) mod reply;
 
 /// A scan publishes the initial snapshot and subsequent arrivals. Each open
 /// starts inbound delivery immediately and owns its claimed interface.
@@ -57,6 +74,7 @@ pub fn open_usb(endpoint: UsbEndpoint) -> Result<Channel> {
         UsbBackend::Auto => {
             UsbChannelDriver::open(&crate::backend::android_host::AndroidUsbBackend, endpoint)
         }
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         UsbBackend::Libusb => UsbChannelDriver::open(&LibusbBackend, endpoint),
         #[cfg(any(target_os = "linux", target_os = "macos", windows))]
         UsbBackend::WinUsb => UsbChannelDriver::open(&crate::backend::NativeUsbBackend, endpoint),
@@ -71,7 +89,11 @@ pub fn open_usb(endpoint: UsbEndpoint) -> Result<Channel> {
         #[cfg(not(windows))]
         _ => Err(Error::new(
             allblue_core::ErrorCode::Unsupported,
-            "USB backend unavailable on this target",
+            if cfg!(target_os = "ios") {
+                "USB transport is unsupported on iOS"
+            } else {
+                "USB backend unavailable on this target"
+            },
         )),
     }
 }
@@ -135,12 +157,13 @@ impl RawDriver for UsbChannelDriver {
 
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(crate) mod desktop {
+    use super::reply;
     use allblue_core::{spawn_worker, DiscoveryBackend, Error, ErrorCode, Result};
     use async_channel::Receiver;
     use futures_lite::future;
     use std::{
         future::Future,
-        sync::{mpsc, Mutex},
+        sync::{mpsc::RecvTimeoutError, Mutex},
         thread,
         time::Duration,
     };
@@ -154,17 +177,11 @@ pub(crate) mod desktop {
         if timeout.is_zero() {
             return Err(Error::new(ErrorCode::Timeout, "USB open timed out"));
         }
-        let (tx, rx) = mpsc::sync_channel(1);
-        spawn_worker(
-            Some("usb-open"),
-            Box::new(move || {
-                let _ = tx.send(claim());
-            }),
-        )
-        .map_err(io_error)?;
+        let (tx, rx) = reply::channel();
+        spawn_worker(Some("usb-open"), Box::new(move || tx.send(claim()))).map_err(io_error)?;
         rx.recv_timeout(timeout).map_err(|e| match e {
-            mpsc::RecvTimeoutError::Timeout => Error::new(ErrorCode::Timeout, "USB open timed out"),
-            mpsc::RecvTimeoutError::Disconnected => {
+            RecvTimeoutError::Timeout => Error::new(ErrorCode::Timeout, "USB open timed out"),
+            RecvTimeoutError::Disconnected => {
                 Error::new(ErrorCode::Internal, "USB open worker stopped")
             }
         })?
@@ -248,10 +265,65 @@ pub(crate) mod desktop {
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos", windows)))]
 mod tests {
-    use super::desktop::{until_stopped, Worker};
-    use allblue_core::{DiscoveryBackend, Result};
+    use super::desktop::{claim_with_timeout, until_stopped, Worker};
+    use allblue_core::{DiscoveryBackend, Error, ErrorCode, Result};
     use futures_lite::future;
     use std::{sync::mpsc, time::Duration};
+
+    #[test]
+    fn immediate_claim_returns_the_worker_result() -> Result<()> {
+        assert_eq!(claim_with_timeout(Duration::from_secs(2), || Ok(42))?, 42);
+        Ok(())
+    }
+
+    #[test]
+    fn worker_exit_without_reply_preserves_the_internal_error() {
+        let result = claim_with_timeout(Duration::from_secs(2), || -> Result<()> {
+            panic!("test worker exits before sending a reply");
+        });
+        let error = result.err();
+        assert_eq!(error.as_ref().map(Error::code), Some(ErrorCode::Internal));
+        assert_eq!(
+            error.as_ref().map(Error::message),
+            Some("USB open worker stopped")
+        );
+    }
+
+    #[test]
+    fn a_timed_out_claim_drops_the_late_result_on_the_worker() {
+        struct Claim(mpsc::SyncSender<std::thread::ThreadId>);
+
+        impl Drop for Claim {
+            fn drop(&mut self) {
+                let _ = self.0.try_send(std::thread::current().id());
+            }
+        }
+
+        let (entered, entered_rx) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel();
+        let (destroyed, destroyed_rx) = mpsc::sync_channel(2);
+        let result = claim_with_timeout(Duration::from_millis(30), move || {
+            entered
+                .send(std::thread::current().id())
+                .map_err(|_| Error::disconnected())?;
+            release_rx.recv().map_err(|_| Error::disconnected())?;
+            Ok(Claim(destroyed))
+        });
+        let error = result.err();
+        assert_eq!(error.as_ref().map(Error::code), Some(ErrorCode::Timeout));
+        assert_eq!(
+            error.as_ref().map(Error::message),
+            Some("USB open timed out")
+        );
+        let worker = entered_rx.recv_timeout(Duration::from_secs(2));
+        assert!(worker.is_ok());
+        assert!(release.send(()).is_ok());
+        assert_eq!(destroyed_rx.recv_timeout(Duration::from_secs(2)), worker);
+        assert_eq!(
+            destroyed_rx.recv_timeout(Duration::from_secs(2)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
+    }
 
     #[test]
     fn closing_wakes_all_pending_native_operations() -> Result<()> {

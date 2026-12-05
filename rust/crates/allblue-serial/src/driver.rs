@@ -287,12 +287,7 @@ pub(crate) fn io_error(err: std::io::Error) -> Error {
         None => error,
     }
 }
-#[cfg(any(
-    target_os = "linux",
-    target_os = "android",
-    target_os = "macos",
-    windows
-))]
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
 pub(crate) fn pal_error(err: allblue_pal::PalError) -> Error {
     match err.os_code {
         Some(n) => io_error(std::io::Error::from_raw_os_error(n)),
@@ -300,13 +295,14 @@ pub(crate) fn pal_error(err: allblue_pal::PalError) -> Error {
     }
 }
 
-#[cfg(any(target_os = "android", target_os = "linux"))]
+#[cfg(target_os = "android")]
+pub fn serial_backend(_: &SerialEndpoint) -> &'static dyn SerialBackend {
+    &crate::backend::AndroidUsbSerialBackend
+}
+
+#[cfg(target_os = "linux")]
 pub fn serial_backend(endpoint: &SerialEndpoint) -> &'static dyn SerialBackend {
-    #[cfg(target_os = "android")]
-    let host = crate::backend::android_usb_serial::is_host_endpoint(endpoint);
-    #[cfg(target_os = "linux")]
-    let host = endpoint.android_fd.is_some();
-    if host {
+    if endpoint.android_fd.is_some() {
         &crate::backend::AndroidUsbSerialBackend
     } else {
         &crate::backend::UnixTermiosBackend

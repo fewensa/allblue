@@ -1,47 +1,72 @@
 use crate::{Error, ErrorCode, Result};
-use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
+
+struct State<T> {
+    stopped: bool,
+    values: VecDeque<Result<T>>,
+}
+
+struct Shared<T> {
+    state: Mutex<State<T>>,
+    ready: Condvar,
+    quit: Condvar,
+}
+
+impl<T> Shared<T> {
+    fn lock(&self) -> MutexGuard<'_, State<T>> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn send(&self, value: Result<T>) {
+        self.lock().values.push_back(value);
+        self.ready.notify_one();
+    }
+}
 
 /// An initial snapshot followed by changes sampled from the same observation source.
 pub struct BleObserver<T> {
     worker: Option<std::thread::JoinHandle<()>>,
-    stop: Arc<(Mutex<bool>, Condvar)>,
-    interrupt: mpsc::Sender<Result<T>>,
-    values: Mutex<mpsc::Receiver<Result<T>>>,
+    shared: Arc<Shared<T>>,
+    // Serialize next() waits so each timeout starts once it can receive an event.
+    reader: Mutex<()>,
 }
+
 impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
     pub fn new(
         interval: Duration,
         sample: impl Fn() -> Result<T> + Send + 'static,
     ) -> Result<Self> {
         let mut last = sample()?;
-        let (send, receive) = mpsc::channel();
-        let _ = send.send(Ok(last.clone()));
-        let interrupt = send.clone();
-        let stop = Arc::new((Mutex::new(false), Condvar::new()));
-        let wake = stop.clone();
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State {
+                stopped: false,
+                values: VecDeque::from([Ok(last.clone())]),
+            }),
+            ready: Condvar::new(),
+            quit: Condvar::new(),
+        });
+        let observation = shared.clone();
         let worker = crate::spawn_worker(
             Some("ble-observer"),
             Box::new(move || loop {
-                let lock = wake.0.lock().unwrap_or_else(|e| e.into_inner());
-                let (stopped, _) = wake
-                    .1
-                    .wait_timeout_while(lock, interval, |s| !*s)
+                let (state, _) = observation
+                    .quit
+                    .wait_timeout_while(observation.lock(), interval, |s| !s.stopped)
                     .unwrap_or_else(|e| e.into_inner());
-                if *stopped {
+                if state.stopped {
                     return;
                 }
-                drop(stopped);
+                drop(state);
                 match sample() {
                     Ok(value) if value != last => {
                         last = value.clone();
-                        if send.send(Ok(value)).is_err() {
-                            return;
-                        }
+                        observation.send(Ok(value));
                     }
                     Ok(_) => {}
                     Err(error) => {
-                        let _ = send.send(Err(error));
+                        observation.send(Err(error));
                         return;
                     }
                 }
@@ -50,44 +75,48 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
         .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
         Ok(Self {
             worker: Some(worker),
-            stop,
-            interrupt,
-            values: Mutex::new(receive),
+            shared,
+            reader: Mutex::new(()),
         })
     }
 
     pub fn next(&self, timeout: Duration) -> Result<T> {
-        let cancelled = || *self.stop.0.lock().unwrap_or_else(|e| e.into_inner());
-        if cancelled() {
-            return Err(Error::cancelled("BLE observation cancelled"));
+        if self.shared.lock().stopped {
+            return Err(cancelled());
         }
-        let value = self
+        let _reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut state, _) = self
+            .shared
+            .ready
+            .wait_timeout_while(self.shared.lock(), timeout, |s| {
+                !s.stopped && s.values.is_empty()
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        if state.stopped {
+            return Err(cancelled());
+        }
+        state
             .values
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .recv_timeout(timeout);
-        if cancelled() {
-            return Err(Error::cancelled("BLE observation cancelled"));
-        }
-        value.map_err(|e| match e {
-            mpsc::RecvTimeoutError::Disconnected => Error::disconnected(),
-            mpsc::RecvTimeoutError::Timeout => Error::timeout(),
-        })?
+            .pop_front()
+            .unwrap_or_else(|| Err(Error::timeout()))
     }
 }
+
+fn cancelled() -> Error {
+    Error::cancelled("BLE observation cancelled")
+}
+
 impl<T> BleObserver<T> {
     pub fn cancel(&self) {
-        let mut stopped = self.stop.0.lock().unwrap_or_else(|e| e.into_inner());
-        if *stopped {
-            return;
+        let mut state = self.shared.lock();
+        if !state.stopped {
+            state.stopped = true;
+            self.shared.ready.notify_one();
+            self.shared.quit.notify_all();
         }
-        *stopped = true;
-        let _ = self
-            .interrupt
-            .send(Err(Error::cancelled("BLE observation cancelled")));
-        self.stop.1.notify_all();
     }
 }
+
 impl<T> Drop for BleObserver<T> {
     fn drop(&mut self) {
         self.cancel();

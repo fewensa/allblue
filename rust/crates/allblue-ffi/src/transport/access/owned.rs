@@ -64,7 +64,7 @@ impl Storage {
         }
     }
 
-    #[cfg(any(feature = "usb", feature = "serial"))]
+    #[cfg(all(any(feature = "usb", feature = "serial"), not(target_os = "ios")))]
     fn retain_fd(&mut self, fd: &mut i32) -> Result<()> {
         if *fd < 0 {
             return Ok(());
@@ -159,7 +159,9 @@ impl OwnedEndpoint {
                     storage.string(&mut o.spp_uuid);
                     storage.keep(o).cast()
                 }
-                #[cfg(feature = "usb")]
+                #[cfg(all(feature = "usb", target_os = "ios"))]
+                Endpoint::Usb(_) => return Err(ios_unsupported(Transport::Usb)),
+                #[cfg(all(feature = "usb", not(target_os = "ios")))]
                 Endpoint::Usb(e) => {
                     let mut o: allblue_usb_open_opts_t = versioned(ep.options.cast())?;
                     o.struct_size = size_of_val(&o) as u32;
@@ -173,7 +175,9 @@ impl OwnedEndpoint {
                     storage.retain_fd(&mut o.android_fd)?;
                     storage.keep(o).cast()
                 }
-                #[cfg(feature = "serial")]
+                #[cfg(all(feature = "serial", target_os = "ios"))]
+                Endpoint::Serial(_) => return Err(ios_unsupported(Transport::Serial)),
+                #[cfg(all(feature = "serial", not(target_os = "ios")))]
                 Endpoint::Serial(e) => {
                     let mut o: allblue_serial_open_opts_t = versioned(ep.options.cast())?;
                     o.struct_size = size_of_val(&o) as u32;

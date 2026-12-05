@@ -360,6 +360,23 @@ impl WatchHub {
     }
 }
 
+// Share the doorbell worker across typed subscriptions.
+#[inline(never)]
+fn register_doorbell(
+    hub: &WatchHub,
+    block: bool,
+    bell: Doorbell,
+    update: Box<dyn Fn(Event<'_>) -> bool + Send + Sync>,
+) -> Result<u64> {
+    hub.worker(
+        block,
+        Box::new(move |event| {
+            update(event).then(|| packets::Frame::new(&[], PacketMetadata::default()))
+        }),
+        Box::new(move |_, _| bell()),
+    )
+}
+
 struct Subscription<T> {
     queue: Arc<Queue<T>>,
     hub: WatchHub,
@@ -384,13 +401,7 @@ impl<T: Send + 'static> Subscription<T> {
             }
         };
         let id = if let Some(bell) = bell {
-            hub.worker(
-                queue.block,
-                Box::new(move |event| {
-                    update(event).then(|| packets::Frame::new(&[], PacketMetadata::default()))
-                }),
-                Box::new(move |_, _| bell()),
-            )
+            register_doorbell(hub, queue.block, bell, Box::new(update))
         } else {
             hub.0
                 .add(

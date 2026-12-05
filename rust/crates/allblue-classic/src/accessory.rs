@@ -1,5 +1,8 @@
 //! Preparation and live attachment events for ExternalAccessory protocols.
-use allblue_core::{ALLBlueDevice, DiscoveryBackend, Error, ErrorCode, Result};
+#[cfg(any(test, target_vendor = "apple"))]
+use allblue_core::DiscoveryBackend;
+use allblue_core::{ALLBlueDevice, Error, ErrorCode, Result};
+#[cfg(any(test, target_vendor = "apple"))]
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     mpsc, Mutex,
@@ -57,6 +60,7 @@ pub fn watch_accessories() -> Result<AccessoryWatcher> {
     ))
 }
 
+#[cfg(any(test, target_vendor = "apple"))]
 pub struct AccessoryWatcher {
     observer: Box<dyn DiscoveryBackend>,
     receive: Mutex<mpsc::Receiver<Option<AccessoryEvent>>>,
@@ -64,8 +68,14 @@ pub struct AccessoryWatcher {
     stopped: AtomicBool,
 }
 
+// Only ExternalAccessory can create a watcher. Keep the public handle type on
+// other hosts without linking their unreachable queue and registration code.
+#[cfg(not(any(test, target_vendor = "apple")))]
+pub struct AccessoryWatcher(std::convert::Infallible);
+
 impl AccessoryWatcher {
     /// Returns None when stopped, or when polling an empty queue.
+    #[cfg(any(test, target_vendor = "apple"))]
     pub fn next(&self, wait: bool) -> Option<AccessoryEvent> {
         let receive = self.receive.lock().unwrap_or_else(|e| e.into_inner());
         if self.stopped.load(Ordering::Acquire) {
@@ -81,11 +91,22 @@ impl AccessoryWatcher {
             .filter(|_| !self.stopped.load(Ordering::Acquire))
     }
 
+    #[cfg(not(any(test, target_vendor = "apple")))]
+    pub fn next(&self, _wait: bool) -> Option<AccessoryEvent> {
+        match self.0 {}
+    }
+
+    #[cfg(any(test, target_vendor = "apple"))]
     pub fn stop(&self) {
         if !self.stopped.swap(true, Ordering::AcqRel) {
             let _ = self.wake.send(None);
         }
         self.observer.stop();
+    }
+
+    #[cfg(not(any(test, target_vendor = "apple")))]
+    pub fn stop(&self) {
+        match self.0 {}
     }
 }
 

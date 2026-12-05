@@ -129,14 +129,18 @@ pub(super) unsafe fn parse(kind: i32, opts: *const c_void) -> Result<(Endpoint, 
                 )
             ))]
             2 => classic::endpoint(versioned(opts.cast())?)?.into(),
-            #[cfg(feature = "usb")]
+            #[cfg(all(feature = "usb", not(target_os = "ios")))]
             3 => usb::endpoint(versioned(opts.cast())?)?.into(),
-            #[cfg(feature = "serial")]
+            #[cfg(all(feature = "serial", not(target_os = "ios")))]
             4 => serial::endpoint(versioned(opts.cast())?)?.into(),
             #[cfg(feature = "net")]
             5 => crate::net::options::tcp_endpoint(versioned(opts.cast())?)?.into(),
             #[cfg(feature = "net")]
             6 => crate::net::options::udp_endpoint(versioned(opts.cast())?)?.into(),
+            #[cfg(target_os = "ios")]
+            3 => return Err(ios_unsupported(Transport::Usb)),
+            #[cfg(target_os = "ios")]
+            4 => return Err(ios_unsupported(Transport::Serial)),
             #[allow(unreachable_patterns)]
             1..=6 => return Err(unsupported()),
             _ => return Err(invalid("Unknown endpoint kind")),

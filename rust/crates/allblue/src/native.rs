@@ -9,6 +9,22 @@ pub(crate) fn unsupported() -> Error {
     )
 }
 
+#[cfg(all(feature = "usb", target_os = "ios"))]
+pub(crate) fn usb_unsupported_ios() -> Error {
+    Error::new(
+        ErrorCode::Unsupported,
+        "USB transport is unsupported on iOS",
+    )
+}
+
+#[cfg(all(feature = "serial", target_os = "ios"))]
+pub(crate) fn serial_unsupported_ios() -> Error {
+    Error::new(
+        ErrorCode::Unsupported,
+        "Serial transport is unsupported on iOS",
+    )
+}
+
 #[cfg(feature = "ble")]
 fn ble() -> Result<Box<dyn allblue_ble::BleBackend>> {
     #[cfg(any(
@@ -73,11 +89,14 @@ fn usb() -> Result<&'static dyn allblue_usb::UsbTransportBackend> {
     {
         Ok(&allblue_usb::backend::android_host::AndroidUsbBackend)
     }
+    #[cfg(target_os = "ios")]
+    return Err(usb_unsupported_ios());
     #[cfg(not(any(
         windows,
         target_os = "linux",
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_os = "ios"
     )))]
     {
         Err(unsupported())
@@ -98,11 +117,14 @@ fn serial() -> Result<&'static dyn allblue_serial::SerialBackend> {
     {
         Ok(&allblue_serial::backend::AndroidUsbSerialBackend)
     }
+    #[cfg(target_os = "ios")]
+    return Err(serial_unsupported_ios());
     #[cfg(not(any(
         windows,
         target_os = "linux",
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_os = "ios"
     )))]
     {
         Err(unsupported())

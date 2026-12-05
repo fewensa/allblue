@@ -14,6 +14,18 @@ fn unsupported() -> Error {
     Error::new(ErrorCode::Unsupported, "Transport backend unavailable")
 }
 
+#[cfg(target_os = "ios")]
+fn ios_unsupported(transport: Transport) -> Error {
+    Error::new(
+        ErrorCode::Unsupported,
+        match transport {
+            Transport::Usb => "USB transport is unsupported on iOS",
+            Transport::Serial => "Serial transport is unsupported on iOS",
+            _ => "Transport backend unavailable",
+        },
+    )
+}
+
 pub(crate) fn selector(value: i32) -> Result<Transport> {
     match value {
         0 => Ok(Transport::All),
@@ -61,9 +73,9 @@ mod corebluetooth;
     feature = "serial"
 ))]
 mod options;
-#[cfg(feature = "serial")]
+#[cfg(all(feature = "serial", not(target_os = "ios")))]
 mod serial;
-#[cfg(feature = "usb")]
+#[cfg(all(feature = "usb", not(target_os = "ios")))]
 mod usb;
 
 fn hooks(transport: Transport) -> Result<Hooks> {
@@ -88,10 +100,12 @@ fn hooks(transport: Transport) -> Result<Hooks> {
             )
         ))]
         Transport::Classic => Ok(classic::HOOKS),
-        #[cfg(feature = "usb")]
+        #[cfg(all(feature = "usb", not(target_os = "ios")))]
         Transport::Usb => Ok(usb::HOOKS),
-        #[cfg(feature = "serial")]
+        #[cfg(all(feature = "serial", not(target_os = "ios")))]
         Transport::Serial => Ok(serial::HOOKS),
+        #[cfg(target_os = "ios")]
+        Transport::Usb | Transport::Serial => Err(ios_unsupported(transport)),
         _ => Err(unsupported()),
     }
 }
@@ -287,10 +301,12 @@ pub unsafe extern "C" fn allblue_open_usb(
     opts: *const allblue_usb_open_opts_t,
     out_ch: *mut *mut allblue_channel_t,
 ) -> allblue_status_t {
-    #[cfg(feature = "usb")]
+    #[cfg(all(feature = "usb", not(target_os = "ios")))]
     let backend = Some(usb::open as unsafe fn(_) -> _);
-    #[cfg(not(feature = "usb"))]
+    #[cfg(all(not(feature = "usb"), not(target_os = "ios")))]
     let backend = None;
+    #[cfg(target_os = "ios")]
+    let backend = Some((|_| Err(ios_unsupported(Transport::Usb))) as unsafe fn(_) -> _);
     // SAFETY: the caller supplies versioned options and writable channel storage.
     unsafe { open(opts, out_ch, backend) }
 }
@@ -299,10 +315,12 @@ pub unsafe extern "C" fn allblue_open_serial(
     opts: *const allblue_serial_open_opts_t,
     out_ch: *mut *mut allblue_channel_t,
 ) -> allblue_status_t {
-    #[cfg(feature = "serial")]
+    #[cfg(all(feature = "serial", not(target_os = "ios")))]
     let backend = Some(serial::open as unsafe fn(_) -> _);
-    #[cfg(not(feature = "serial"))]
+    #[cfg(all(not(feature = "serial"), not(target_os = "ios")))]
     let backend = None;
+    #[cfg(target_os = "ios")]
+    let backend = Some((|_| Err(ios_unsupported(Transport::Serial))) as unsafe fn(_) -> _);
     // SAFETY: the caller supplies versioned options and writable channel storage.
     unsafe { open(opts, out_ch, backend) }
 }
