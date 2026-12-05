@@ -125,6 +125,11 @@ typedef enum allblue_wifi_security_t {
     ALLBLUE_WIFI_SECURITY_WPA3_PERSONAL = 2,
     ALLBLUE_WIFI_SECURITY_UNSUPPORTED = 3,
 } allblue_wifi_security_t;
+typedef enum allblue_wifi_hotspot_state_t {
+    ALLBLUE_WIFI_HOTSPOT_CONNECTED = 0,
+    ALLBLUE_WIFI_HOTSPOT_UNKNOWN = 1,
+    ALLBLUE_WIFI_HOTSPOT_LOST = 2,
+} allblue_wifi_hotspot_state_t;
 typedef enum allblue_wifi_band_t { ALLBLUE_WIFI_BAND_UNKNOWN, ALLBLUE_WIFI_BAND_2GHZ, ALLBLUE_WIFI_BAND_5GHZ, ALLBLUE_WIFI_BAND_6GHZ } allblue_wifi_band_t;
 typedef enum allblue_overflow_policy_t { ALLBLUE_OVERFLOW_DEFAULT, ALLBLUE_OVERFLOW_BLOCK, ALLBLUE_OVERFLOW_DROP_OLDEST, ALLBLUE_OVERFLOW_DROP_NEWEST } allblue_overflow_policy_t;
 typedef enum allblue_ble_service_order_t { ALLBLUE_BLE_AUTO_ORDER, ALLBLUE_BLE_DECLARATION_ORDER } allblue_ble_service_order_t;
@@ -144,6 +149,7 @@ args = "horizontal"
 "ActivityWatcher" = "allblue_discovery_state_watcher"
 "WifiCancellation" = "allblue_wifi_cancellation_t"
 "WifiSession" = "allblue_wifi_session_t"
+"WifiStateWatch" = "allblue_wifi_state_watch_t"
 "PreparedWriteHandle" = "allblue_prepared_write"
 "ChannelHandle" = "allblue_channel"
 "WatcherHandle" = "allblue_watcher"

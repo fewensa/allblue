@@ -232,3 +232,87 @@ napi_value radio_value(napi_env env, Job *j) {
     } else napi_get_null(env, &value);
     return value;
 }
+
+typedef struct {
+    allblue_wifi_state_watch_t *raw;
+    Api api;
+} RadioStateWatch;
+static const napi_type_tag state_watch_tag = { UINT64_C(0xe82f026f219a4363), UINT64_C(0x9688c5a6d1305dfc) };
+
+static void *tagged_external(napi_env env, napi_value value, const napi_type_tag *tag) {
+    bool match = false;
+    void *result = NULL;
+    if (napi_check_object_type_tag(env, value, tag, &match) != napi_ok || !match ||
+        napi_get_value_external(env, value, &result) != napi_ok) {
+        fail(env, "Invalid hotspot handle");
+        return NULL;
+    }
+    return result;
+}
+
+static void clear_state_watch(RadioStateWatch *watch) {
+    if (!watch->raw) return;
+    watch->api.allblue_wifi_state_free(watch->raw);
+    watch->raw = NULL;
+}
+
+static void finalize_state_watch(napi_env env, void *data, void *hint) {
+    (void)env; (void)hint;
+    RadioStateWatch *watch = data;
+    clear_state_watch(watch);
+    free(watch);
+}
+
+napi_value wifi_watch_state(napi_env env, napi_callback_info info) {
+    napi_value arg, token;
+    if (!get_args(env, info, 1, &arg, NULL)) return NULL;
+    RadioSession *session = tagged_external(env, arg, &session_tag);
+    if (!session) return NULL;
+    Api *api = &session->api;
+    if (!api->allblue_wifi_session_watch_state || !api->allblue_wifi_state_next ||
+        !api->allblue_wifi_state_free) {
+        napi_throw(env, js_error(env, ALLBLUE_ERR_UNSUPPORTED, "Native hotspot state observation is unavailable"));
+        return NULL;
+    }
+    RadioStateWatch *watch = calloc(1, sizeof(*watch));
+    if (!watch) return fail(env, "Out of memory");
+    watch->api = *api;
+    int status = api->allblue_wifi_session_watch_state(session->raw, &watch->raw);
+    if (status != ALLBLUE_OK) {
+        free(watch);
+        napi_throw(env, js_error(env, status, api->allblue_last_error_message()));
+        return NULL;
+    }
+    if (napi_create_external(env, watch, finalize_state_watch, NULL, &token) != napi_ok) {
+        finalize_state_watch(env, watch, NULL);
+        return fail(env, "Cannot create hotspot watch");
+    }
+    napi_type_tag_object(env, token, &state_watch_tag);
+    return token;
+}
+
+napi_value wifi_state_next(napi_env env, napi_callback_info info) {
+    napi_value arg, result;
+    if (!get_args(env, info, 1, &arg, NULL)) return NULL;
+    RadioStateWatch *watch = tagged_external(env, arg, &state_watch_tag);
+    if (!watch) return NULL;
+    int32_t state = -1;
+    int status = watch->raw ? watch->api.allblue_wifi_state_next(watch->raw, 0, &state) : ALLBLUE_OK;
+    if (status == ALLBLUE_ERR_TIMEOUT) napi_get_undefined(env, &result);
+    else if (status != ALLBLUE_OK) {
+        napi_throw(env, js_error(env, status, watch->api.allblue_last_error_message()));
+        return NULL;
+    } else if (state < 0) napi_get_null(env, &result);
+    else result = integer(env, state);
+    return result;
+}
+
+napi_value wifi_state_stop(napi_env env, napi_callback_info info) {
+    napi_value arg, result;
+    if (!get_args(env, info, 1, &arg, NULL)) return NULL;
+    RadioStateWatch *watch = tagged_external(env, arg, &state_watch_tag);
+    if (!watch) return NULL;
+    clear_state_watch(watch);
+    napi_get_undefined(env, &result);
+    return result;
+}

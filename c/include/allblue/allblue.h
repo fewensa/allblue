@@ -119,6 +119,11 @@ typedef enum allblue_wifi_security_t {
     ALLBLUE_WIFI_SECURITY_WPA3_PERSONAL = 2,
     ALLBLUE_WIFI_SECURITY_UNSUPPORTED = 3,
 } allblue_wifi_security_t;
+typedef enum allblue_wifi_hotspot_state_t {
+    ALLBLUE_WIFI_HOTSPOT_CONNECTED = 0,
+    ALLBLUE_WIFI_HOTSPOT_UNKNOWN = 1,
+    ALLBLUE_WIFI_HOTSPOT_LOST = 2,
+} allblue_wifi_hotspot_state_t;
 typedef enum allblue_wifi_band_t { ALLBLUE_WIFI_BAND_UNKNOWN, ALLBLUE_WIFI_BAND_2GHZ, ALLBLUE_WIFI_BAND_5GHZ, ALLBLUE_WIFI_BAND_6GHZ } allblue_wifi_band_t;
 typedef enum allblue_overflow_policy_t { ALLBLUE_OVERFLOW_DEFAULT, ALLBLUE_OVERFLOW_BLOCK, ALLBLUE_OVERFLOW_DROP_OLDEST, ALLBLUE_OVERFLOW_DROP_NEWEST } allblue_overflow_policy_t;
 typedef enum allblue_ble_service_order_t { ALLBLUE_BLE_AUTO_ORDER, ALLBLUE_BLE_DECLARATION_ORDER } allblue_ble_service_order_t;
@@ -503,6 +508,18 @@ allblue_status_t allblue_wifi_connect(const struct allblue_wifi_config_t *opts, 
 
 // Consume an owned session. A null handle is accepted.
 allblue_status_t allblue_wifi_session_close(struct allblue_wifi_session_t *p);
+
+// Subscribe to new observations of this session. Keep the session live through this call.
+allblue_status_t allblue_wifi_session_watch_state(const struct allblue_wifi_session_t *session, struct allblue_wifi_state_watch_t **out);
+
+// Read a state, or -1 on completion. Zero milliseconds polls; no value yet returns TIMEOUT.
+allblue_status_t allblue_wifi_state_next(const struct allblue_wifi_state_watch_t *watch, uint32_t timeout_ms, int32_t *out_state);
+
+// End this watch and wake readers. The handle remains live through concurrent reads.
+void allblue_wifi_state_cancel(const struct allblue_wifi_state_watch_t *watch);
+
+// Free an owned watch once all its reads and cancel calls have returned.
+void allblue_wifi_state_free(struct allblue_wifi_state_watch_t *watch);
 
 #ifdef __cplusplus
 }  // extern "C"

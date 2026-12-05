@@ -15,3 +15,4 @@ export * from "./net.js";
 export * from "./open-retry.js";
 export * from "./ble-profile.js";
 export * from "./accessory.js";
+export { hotspotStateStream, type HotspotStateEvents } from "./hotspot-stream.js";

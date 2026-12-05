@@ -106,7 +106,10 @@ pub(crate) fn matching(pattern: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
     }
     Ok(None)
 }
-pub(crate) fn selected(info: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
+pub(crate) fn selected(
+    info: &WifiHotspotInfo,
+    _: &WifiJoinCancellation,
+) -> Result<Option<WifiHotspotInfo>> {
     let name = info
         .binding
         .interface_name

@@ -7,6 +7,8 @@ mod lease;
 mod linux;
 pub use lease::{acquire, acquire_with_control, association_ready, HotspotLease};
 mod types;
+mod watch;
+pub use watch::{WifiHotspotState, WifiHotspotStateWatch};
 #[cfg(windows)]
 mod windows;
 

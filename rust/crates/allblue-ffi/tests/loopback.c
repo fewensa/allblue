@@ -246,11 +246,13 @@ static void discovery(void) {
     allblue_discover_watcher_close(watcher);
 }
 void test_native(void);
+void test_wifi_state(void);
 int main(void) {
     alarm(10);
     assert(allblue_abi_version() == ALLBLUE_ABI_VERSION);
     assert(strlen(allblue_version_string()) > 0);
     test_native();
+    test_wifi_state();
     discovery();
     struct driver d = {0};
     struct {

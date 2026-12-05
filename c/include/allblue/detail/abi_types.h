@@ -25,6 +25,9 @@ typedef struct allblue_wifi_cancellation_t allblue_wifi_cancellation_t;
 // Opaque owned radio association.
 typedef struct allblue_wifi_session_t allblue_wifi_session_t;
 
+// Opaque subscription independent of the session handle's lifetime.
+typedef struct allblue_wifi_state_watch_t allblue_wifi_state_watch_t;
+
 typedef struct allblue_access_result_t allblue_access_result_t;
 
 typedef struct allblue_open_control_t allblue_open_control_t;

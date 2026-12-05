@@ -1,7 +1,7 @@
-use super::platform;
+use super::{platform, watch::Observation, WifiHotspotStateWatch};
 use crate::NetworkBinding;
 use allblue_core::{Error, ErrorCode, Result};
-use std::{net::IpAddr, time::Duration};
+use std::{net::IpAddr, sync::Arc, time::Duration};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SsidMatch {
     Exact(String),
@@ -120,11 +120,10 @@ pub struct WifiHotspotInfo {
     pub gateway_ip: Option<IpAddr>,
     pub binding: NetworkBinding,
 }
-type Observer = Box<dyn Fn() -> Result<Option<WifiHotspotInfo>> + Send>;
 pub struct WifiHotspotSession {
     #[cfg(target_os = "android")]
     pub(super) framework_session: Option<i32>,
-    pub(super) observer: Option<Observer>,
+    observation: Arc<Observation>,
     info: WifiHotspotInfo,
     release: Option<Box<dyn FnMut() -> Result<()> + Send>>,
 }
@@ -133,10 +132,14 @@ impl WifiHotspotSession {
         info: WifiHotspotInfo,
         release: impl FnMut() -> Result<()> + Send + 'static,
     ) -> Self {
+        let original = info.clone();
         Self {
+            observation: Arc::new(Observation::new(
+                info.clone(),
+                Box::new(move |cancel| platform::selected(&original, cancel)),
+            )),
             info,
             release: Some(Box::new(release)),
-            observer: None,
             #[cfg(target_os = "android")]
             framework_session: None,
         }
@@ -144,13 +147,19 @@ impl WifiHotspotSession {
     pub fn info(&self) -> &WifiHotspotInfo {
         &self.info
     }
-    pub(super) fn observe(&self) -> Result<Option<WifiHotspotInfo>> {
-        match &self.observer {
-            Some(observe) => observe(),
-            None => platform::selected(&self.info),
-        }
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn set_observer(&mut self, source: super::watch::Observer) {
+        self.observation = Arc::new(Observation::new(self.info.clone(), source));
+    }
+    pub(super) fn observe(&self, cancel: &WifiJoinCancellation) -> Result<Option<WifiHotspotInfo>> {
+        (self.observation.source)(cancel)
+    }
+    /// Observe this session's original association without opening a channel or changing routing.
+    pub fn watch_state(&self) -> Result<WifiHotspotStateWatch> {
+        self.observation.subscribe()
     }
     pub fn close(&mut self) -> Result<()> {
+        self.observation.close();
         if let Some(f) = self.release.as_mut() {
             f()?;
             self.release = None

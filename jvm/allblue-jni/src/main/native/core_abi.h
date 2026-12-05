@@ -123,6 +123,10 @@ typedef struct {
     allblue_status_t (*usb_watch_hotplug)(allblue_usb_hotplug_t **);
     allblue_status_t (*usb_hotplug_next)(const allblue_usb_hotplug_t *, uint32_t, int32_t *, allblue_device_t **);
     void (*usb_hotplug_close)(allblue_usb_hotplug_t *);
+    allblue_status_t (*wifi_session_watch_state)(const allblue_wifi_session_t *, allblue_wifi_state_watch_t **);
+    allblue_status_t (*wifi_state_next)(const allblue_wifi_state_watch_t *, uint32_t, int32_t *);
+    void (*wifi_state_cancel)(const allblue_wifi_state_watch_t *);
+    void (*wifi_state_free)(allblue_wifi_state_watch_t *);
 } core_api;
 extern core_api core;
 

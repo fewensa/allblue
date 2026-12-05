@@ -41,7 +41,7 @@ impl Radio {
             self.releases.fetch_add(1, Ordering::SeqCst);
             Ok(())
         });
-        session.observer = Some(Box::new(move || Ok(self.current.lock().unwrap().clone())));
+        session.set_observer(Box::new(move |_| Ok(self.current.lock().unwrap().clone())));
         Ok(session)
     }
     fn acquire(

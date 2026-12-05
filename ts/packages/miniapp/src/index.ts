@@ -11,6 +11,6 @@ export { DeviceUnavailableError, PermissionDeniedError } from "./host-call.js";
 export { transports } from "./net-types.js";
 export type { ALLBlueDevice, DeviceDetail, DeviceOptions, Endpoint, NetDetail, NetDevice, NetDeviceOptions,
   NetDiscoveryOptions, NetworkBinding, TcpEndpoint, Transport, UdpEndpoint, UdpProbeSpec, UdpProbeTarget, WifiAccessPoint,
-  WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession } from "./net-types.js";
+  WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession, WifiHotspotState } from "./net-types.js";
 export type { NetInterface } from "./interfaces.js";
 export { ProcessNetworkBinding } from "./process-network.js";

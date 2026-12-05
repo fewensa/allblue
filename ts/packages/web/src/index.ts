@@ -29,3 +29,4 @@ export {
   FSC_COMBINED_UUID,
 } from "./ble_web.js";
 export { ProcessNetworkBinding } from "./process-network.js";
+export { WifiHotspot } from "./hotspot.js";
