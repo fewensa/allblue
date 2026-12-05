@@ -91,9 +91,8 @@ configurePublishing()
 
 subprojects {
     repositories {
-        google()
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
-        mavenCentral()
+        google()
     }
     if (name != "allblue-android") {
         apply(plugin = "java-library")

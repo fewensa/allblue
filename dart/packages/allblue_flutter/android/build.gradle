@@ -3,8 +3,8 @@ version '0.2.9'
 
 buildscript {
     repositories {
+        maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2') }
         google()
-        mavenCentral()
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:8.7.2'

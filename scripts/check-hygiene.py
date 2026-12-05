@@ -176,6 +176,11 @@ def tracked_errors(terms):
             continue
         for error in text_errors(content, terms):
             yield f"{path}: {error}"
+        if path.name.endswith((".gradle", ".gradle.kts")) and re.search(
+            r"\b(?:mavenCentral|gradlePluginPortal)\s*\(|repo\.maven\.apache\.org|plugins\.gradle\.org",
+            without_comments(content),
+        ):
+            yield f"{path}: resolve Central artifacts through its Google mirror"
         if source:
             count = len(content.splitlines())
             if count > limits["hardLimit"]:
