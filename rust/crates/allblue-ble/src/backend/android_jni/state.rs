@@ -7,6 +7,7 @@ use crate::{
 use allblue_core::{DisconnectKind, DisconnectReason, Error, ErrorCode, InboundSink, Result};
 use std::{
     collections::HashMap,
+    fmt::Write,
     sync::{
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc, Arc, Condvar, Mutex, MutexGuard, OnceLock, Weak,
@@ -20,6 +21,15 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 pub(crate) fn disconnected() -> Error {
     Error::new(ErrorCode::Disconnected, "Bluetooth peripheral disconnected")
+}
+
+#[cold]
+#[inline(never)]
+fn callback_error(code: ErrorCode, prefix: &str, status: i32) -> Error {
+    let mut message = String::with_capacity(prefix.len() + 12);
+    message.push_str(prefix);
+    let _ = write!(message, "{status})");
+    Error::new(code, message).with_os_error(status)
 }
 
 pub(crate) fn decode_error_code(code: i32) -> ErrorCode {
@@ -227,11 +237,7 @@ impl ScanState {
 
     pub(crate) fn on_failed(&self, error_code: i32) {
         if let Some(sink) = lock(&self.sink).take() {
-            let err = Error::new(
-                ErrorCode::Io,
-                format!("Android BLE scan failed (code {error_code})"),
-            )
-            .with_os_error(error_code);
+            let err = callback_error(ErrorCode::Io, "Android BLE scan failed (code ", error_code);
             let _ = self.delivery.send(Box::new(move || sink.report_error(err)));
         }
     }
@@ -338,11 +344,11 @@ impl BleSessionState {
         let err = if status == 0 {
             disconnected()
         } else {
-            Error::new(
+            callback_error(
                 ErrorCode::Disconnected,
-                format!("BLE peripheral disconnected (status {status})"),
+                "BLE peripheral disconnected (status ",
+                status,
             )
-            .with_os_error(status)
         };
         let mut reason = DisconnectReason::new(DisconnectKind::BluetoothLinkLost);
         if status != 0 {
@@ -360,15 +366,15 @@ impl BleSessionState {
         let result = if status == 0 {
             Ok(())
         } else {
-            Err(Error::new(
+            Err(callback_error(
                 if status < 0 {
                     decode_error_code(status)
                 } else {
                     ErrorCode::Io
                 },
-                format!("GATT CCCD write failed (status {status})"),
-            )
-            .with_os_error(status))
+                "GATT CCCD write failed (status ",
+                status,
+            ))
         };
         let mut p = lock(&self.pending);
         if p.closed.is_none() {
@@ -391,15 +397,15 @@ impl BleSessionState {
         let result = if status == 0 {
             Ok(())
         } else {
-            Err(Error::new(
+            Err(callback_error(
                 if status < 0 {
                     decode_error_code(status)
                 } else {
                     ErrorCode::Io
                 },
-                format!("GATT characteristic write failed (status {status})"),
-            )
-            .with_os_error(status))
+                "GATT characteristic write failed (status ",
+                status,
+            ))
         };
         let mut p = lock(&self.pending);
         if p.closed.is_none() {
@@ -423,11 +429,11 @@ impl BleSessionState {
         let result = if status == 0 {
             Ok(rssi)
         } else {
-            Err(Error::new(
+            Err(callback_error(
                 ErrorCode::Io,
-                format!("GATT RSSI read failed (status {status})"),
-            )
-            .with_os_error(status))
+                "GATT RSSI read failed (status ",
+                status,
+            ))
         };
         let mut p = lock(&self.pending);
         if p.closed.is_none() {

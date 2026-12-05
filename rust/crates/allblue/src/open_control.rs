@@ -94,7 +94,10 @@ fn limit(timeout: Duration, budget: Option<Duration>) -> Duration {
     budget.map_or(timeout, |remaining| remaining.min(timeout))
 }
 
-#[cfg(any(feature = "usb", feature = "serial"))]
+#[cfg(all(
+    any(feature = "usb", feature = "serial"),
+    any(not(target_os = "ios"), feature = "async")
+))]
 pub(crate) fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
     let Some(raw) = *fd else { return Ok(None) };
     #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -130,7 +133,9 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
             ep.connect_timeout = limit(ep.connect_timeout, budget);
             ALLBlue::open_endpoint(ep.into(), None)
         }),
-        #[cfg(feature = "usb")]
+        #[cfg(all(feature = "usb", target_os = "ios"))]
+        Endpoint::Usb(_) => return Err(crate::native::usb_unsupported_ios()),
+        #[cfg(all(feature = "usb", not(target_os = "ios")))]
         Endpoint::Usb(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;
             Box::new(move |budget| {
@@ -140,7 +145,9 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
                 ALLBlue::open_endpoint(ep.into(), None)
             })
         }
-        #[cfg(feature = "serial")]
+        #[cfg(all(feature = "serial", target_os = "ios"))]
+        Endpoint::Serial(_) => return Err(crate::native::serial_unsupported_ios()),
+        #[cfg(all(feature = "serial", not(target_os = "ios")))]
         Endpoint::Serial(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;
             Box::new(move |_| {

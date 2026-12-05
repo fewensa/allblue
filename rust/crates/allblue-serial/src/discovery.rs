@@ -58,9 +58,13 @@ fn platform_backend() -> &'static dyn SerialBackend {
     {
         &crate::backend::WindowsComBackend
     }
-    #[cfg(unix)]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         &crate::backend::UnixTermiosBackend
+    }
+    #[cfg(target_os = "android")]
+    {
+        &crate::backend::AndroidUsbSerialBackend
     }
 }
 

@@ -1,6 +1,6 @@
 //! USB Host descriptors share their usbfs completion queue with every duplicate.
 //! The supplying host must reserve that queue for this connection until close.
-use crate::{UsbConnection, UsbEndpoint};
+use crate::{driver::reply, UsbConnection, UsbEndpoint};
 use allblue_core::{Error, ErrorCode, InboundSink, Result};
 use allblue_pal::unix::{poll_fd_interruptible, PollOutcome, WakePipe};
 use std::fs::File;
@@ -259,7 +259,7 @@ impl Device {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel::<Transfer>();
         let (incoming, delivery) = mpsc::channel::<Completion>();
-        let (ready, started) = mpsc::sync_channel(1);
+        let (ready, started) = reply::channel();
         let (signal, closing, recycle) = (wake.clone(), stop.clone(), tx.clone());
         // A buffer returns to usbfs only after delivery. A slow callback can hold at most four.
         let reader = thread::Builder::new()
@@ -283,6 +283,7 @@ impl Device {
         let worker = thread::Builder::new()
             .name("usb-fd".into())
             .spawn(move || {
+                let mut ready = Some(ready);
                 let mut queue = Queue {
                     device: &owner,
                     pending: Vec::new(),
@@ -293,7 +294,9 @@ impl Device {
                             queue.submit(Transfer::new(ep, vec![0; BUFFER], None))?;
                         }
                     }
-                    let _ = ready.send(Ok(()));
+                    if let Some(ready) = ready.take() {
+                        ready.send(Ok(()));
+                    }
                     let events = libc::POLLOUT | libc::POLLERR | libc::POLLHUP;
                     while !closing.load(Ordering::Acquire) {
                         let fd = owner.file.as_fd();
@@ -327,8 +330,7 @@ impl Device {
                 drop(queue);
                 drop(rx);
                 if let Err(e) = result {
-                    let _ = ready.try_send(Err(e.clone()));
-                    let _ = incoming.send(Err(e));
+                    report_worker_error(e, ready, &incoming);
                 }
             })
             .map_err(io_error)?;
@@ -339,7 +341,7 @@ impl Device {
             output,
             join: Mutex::new(vec![worker, reader]),
         });
-        started.recv().map_err(|_| Error::disconnected())??;
+        receive_reply(started)?;
         Ok((connection, device))
     }
 }
@@ -382,7 +384,22 @@ fn control(
         .map_err(io_error)
 }
 
-type Reply = mpsc::Sender<Result<usize>>;
+fn receive_reply<T>(reply: reply::Receiver<Result<T>>) -> Result<T> {
+    reply.recv().map_err(|_| Error::disconnected())?
+}
+
+fn report_worker_error(
+    error: Error,
+    ready: Option<reply::Sender<Result<()>>>,
+    incoming: &mpsc::Sender<Completion>,
+) {
+    if let Some(ready) = ready {
+        ready.send(Err(error.clone()));
+    }
+    let _ = incoming.send(Err(error));
+}
+
+type Reply = reply::Sender<Result<usize>>;
 struct Transfer {
     urb: Box<Urb>,
     bytes: Vec<u8>,
@@ -409,7 +426,7 @@ impl Transfer {
             count.ok_or_else(|| Error::new(ErrorCode::Io, "Invalid bulk completion length"))
         };
         if let Some(reply) = self.reply.take() {
-            let _ = reply.send(result.clone());
+            reply.send(result.clone());
             result?;
         } else {
             incoming
@@ -503,7 +520,7 @@ impl UsbConnection for Connection {
         if self.stop.load(Ordering::Acquire) {
             return Err(Error::disconnected());
         }
-        let (tx, rx) = mpsc::channel();
+        let (tx, rx) = reply::channel();
         self.tx
             .send(Transfer::new(
                 self.output,
@@ -512,7 +529,7 @@ impl UsbConnection for Connection {
             ))
             .map_err(|_| Error::disconnected())?;
         self.wake.wake().map_err(pal)?;
-        rx.recv().map_err(|_| Error::disconnected())?
+        receive_reply(rx)
     }
     fn close(&self) -> Result<()> {
         self.stop.store(true, Ordering::Release);

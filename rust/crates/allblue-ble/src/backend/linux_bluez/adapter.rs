@@ -1,7 +1,7 @@
 use super::{bus, connection::GattConnection, discovery, objects};
 use crate::{Advertisement, BleBackend, BleConnection, ScanSink};
 use allblue_core::{DiscoveryBackend, Error, ErrorCode, Result};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Linux BLE central. Each scan or link owns a separate BlueZ client session.
@@ -86,15 +86,28 @@ impl BleBackend for LinuxBluezBackend {
         let backend = self.clone();
         let id = device_id.to_owned();
         let (send, receive) = mpsc::sync_channel(1);
+        let reply = Arc::new(Mutex::new(None));
+        let pending = reply.clone();
         allblue_core::spawn_worker(
             Some("bluez-connect"),
             Box::new(move || {
-                let _ = send.send(GattConnection::open(&backend, &id, deadline));
+                // Publish before waking the caller. A caller that times out
+                // leaves the worker to drop any late connection.
+                let result = GattConnection::open(&backend, &id, deadline);
+                *pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+                let _ = send.send(());
             }),
         )
         .map_err(bus::io)?;
         receive
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .and_then(|()| {
+                reply
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+                    .ok_or(mpsc::RecvTimeoutError::Disconnected)
+            })
             .map_err(|e| match e {
                 mpsc::RecvTimeoutError::Timeout => {
                     Error::new(ErrorCode::Timeout, "Bluetooth connection timed out")

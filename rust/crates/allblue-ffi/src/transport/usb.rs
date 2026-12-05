@@ -1,6 +1,8 @@
 use super::options::{capacity, string};
 use super::*;
-use allblue_usb::{UsbBackend, UsbEndpoint, UsbTransportBackend};
+#[cfg(not(target_os = "ios"))]
+use allblue_usb::UsbTransportBackend;
+use allblue_usb::{UsbBackend, UsbEndpoint};
 use std::time::Duration;
 
 #[cfg(target_os = "android")]
@@ -9,7 +11,8 @@ use allblue_usb::backend::android_host::AndroidUsbBackend as Native;
     windows,
     target_os = "linux",
     target_os = "macos",
-    target_os = "android"
+    target_os = "android",
+    target_os = "ios"
 )))]
 use allblue_usb::backend::LibusbBackend as Native;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -17,6 +20,7 @@ use allblue_usb::backend::NativeUsbBackend as Native;
 #[cfg(windows)]
 use allblue_usb::backend::WindowsAutoBackend as Native;
 
+#[cfg(not(target_os = "ios"))]
 pub(super) const HOOKS: Hooks = Hooks {
     snapshot: || allblue_usb::devices(&Native, None),
     start: |sink| Native.start_scan(sink),
@@ -68,6 +72,7 @@ pub(super) unsafe fn endpoint(opts: allblue_usb_open_opts_t) -> Result<UsbEndpoi
     Ok(ep)
 }
 
+#[cfg(not(target_os = "ios"))]
 pub(super) unsafe fn open(opts: allblue_usb_open_opts_t) -> Result<ChannelHandle> {
     // SAFETY: the caller keeps option pointers live through parsing.
     let ep = unsafe { endpoint(opts)? };

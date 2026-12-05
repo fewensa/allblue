@@ -6,6 +6,19 @@ allprojects {
                 java.srcDir(rootProject.file("../../jvm/${module}/src/main/java"))
             }
         }
-        android.defaultConfig.consumerProguardFiles(rootProject.file('../../jvm/allblue-android/consumer-rules.pro'))
+        def consumerRules = rootProject.file('../../jvm/allblue-android/consumer-rules.pro')
+        android.defaultConfig.consumerProguardFiles(consumerRules)
+        tasks.register('verifyConsumerRules') {
+            dependsOn 'assembleRelease'
+            doLast {
+                def r8 = plugins.findPlugin('com.android.library').class.classLoader
+                    .loadClass('com.android.tools.r8.R8').protectionDomain.codeSource.location
+                exec {
+                    commandLine 'python3', rootProject.file('../../scripts/release/verify-android-consumer-rules.py'),
+                        fileTree(layout.buildDirectory.dir('outputs/aar')).matching { include '*-release.aar' }.singleFile,
+                        consumerRules, android.bootClasspath.find { it.name == 'android.jar' }, new File(r8.toURI())
+                }
+            }
+        }
     }
 }

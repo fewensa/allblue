@@ -21,7 +21,7 @@ fn completed_writes_report_only_transmitted_bytes_and_propagate_device_loss() ->
         (0, 5, Err(ErrorCode::Io)),
         (-libc::ENODEV, 0, Err(ErrorCode::Disconnected)),
     ] {
-        let (reply, written) = mpsc::channel();
+        let (reply, written) = reply::channel();
         let mut item = Transfer::new(1, vec![0; 4], Some(reply));
         item.urb.status = status;
         item.urb.actual = actual;
@@ -29,11 +29,59 @@ fn completed_writes_report_only_transmitted_bytes_and_propagate_device_loss() ->
             item.complete(&incoming).map_err(|e| e.code()),
             expected.map(|_| ())
         );
-        let result = written.recv().map_err(|_| Error::disconnected())?;
+        let result = receive_reply(written);
         assert_eq!(result.map_err(|e| e.code()), expected);
         assert!(rx.try_recv().is_err());
     }
     Ok(())
+}
+
+#[test]
+fn terminal_reply_preserves_the_supplied_error_and_distinguishes_worker_exit() {
+    let (ready, started) = reply::channel::<Result<()>>();
+    let (incoming, delivery) = mpsc::channel();
+    report_worker_error(
+        Error::new(ErrorCode::Permission, "USB startup denied"),
+        Some(ready),
+        &incoming,
+    );
+    let startup_error = receive_reply(started).err();
+    assert_eq!(
+        startup_error.as_ref().map(Error::code),
+        Some(ErrorCode::Permission)
+    );
+    assert_eq!(
+        startup_error.as_ref().map(Error::message),
+        Some("USB startup denied")
+    );
+    let delivery_error = delivery.try_recv().ok().and_then(Result::err);
+    assert_eq!(
+        delivery_error.as_ref().map(Error::code),
+        Some(ErrorCode::Permission)
+    );
+
+    let (reply, finished) = reply::channel::<Result<usize>>();
+    drop(reply);
+    let write_error = receive_reply(finished).err();
+    assert_eq!(
+        write_error.as_ref().map(Error::code),
+        Some(ErrorCode::Disconnected)
+    );
+}
+
+#[test]
+fn worker_failure_after_startup_success_remains_a_delivery_error() {
+    let (ready, started) = reply::channel::<Result<()>>();
+    ready.send(Ok(()));
+    let (incoming, delivery) = mpsc::channel();
+    report_worker_error(Error::disconnected(), None, &incoming);
+
+    assert!(receive_reply(started).is_ok());
+    let error = delivery.try_recv().ok().and_then(Result::err);
+    assert_eq!(
+        error.as_ref().map(Error::code),
+        Some(ErrorCode::Disconnected)
+    );
 }
 
 #[test]

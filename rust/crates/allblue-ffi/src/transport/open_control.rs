@@ -145,6 +145,17 @@ pub(super) unsafe fn parse(kind: i32, opts: *const c_void) -> Result<(Endpoint, 
     }
 }
 
+pub(super) unsafe fn parse_open(kind: i32, opts: *const c_void) -> Result<(Endpoint, Parsers)> {
+    #[cfg(target_os = "ios")]
+    match kind {
+        3 => return Err(ios_unsupported(Transport::Usb)),
+        4 => return Err(ios_unsupported(Transport::Serial)),
+        _ => {}
+    }
+    // SAFETY: the C caller supplies the versioned structure and its borrowed fields.
+    unsafe { parse(kind, opts) }
+}
+
 /// Open an authorized target using a control created before access preparation.
 /// typed_options points to BLE, Classic, USB, serial, TCP or UDP options for kinds 1..6.
 #[no_mangle]
@@ -160,7 +171,7 @@ pub unsafe extern "C" fn allblue_open_prepared_with_control(
             output(out, ptr::null_mut())?;
             let control = &handle(control)?.0;
             control.remaining()?;
-            let (endpoint, parsers) = parse(endpoint_kind, typed_options)?;
+            let (endpoint, parsers) = parse_open(endpoint_kind, typed_options)?;
             match ALLBlue::open_prepared_with_control(endpoint, control) {
                 Ok(ch) => output(
                     out,

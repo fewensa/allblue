@@ -1,6 +1,6 @@
 #![allow(non_camel_case_types)]
 use super::{
-    open_control::{clone_control, parse},
+    open_control::{clone_control, parse, parse_open},
     *,
 };
 use crate::boundary::{guard, handle};
@@ -99,7 +99,7 @@ pub unsafe extern "C" fn allblue_open_with_options(
             };
             scope.remaining()?;
             let ep = versioned(endpoint)?;
-            let (target, parsers) = parse(ep.kind, ep.options)?;
+            let (target, parsers) = parse_open(ep.kind, ep.options)?;
             match ALLBlue::open_with_access_control(target, interactive, &scope) {
                 Ok(ch) => output(
                     out_ch,
