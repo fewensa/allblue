@@ -256,10 +256,37 @@ fn select_windows_interface(socket: &Socket, index: u32, v4: bool) -> io::Result
     Ok(())
 }
 
+pub(crate) fn resolve_addresses(
+    host: &str,
+    port: u16,
+) -> io::Result<impl Iterator<Item = SocketAddr>> {
+    let resolve = || (host, port).to_socket_addrs();
+    #[cfg(target_os = "android")]
+    return resolve_with_lan_check(host, || require_android_lan(None, None), resolve);
+    #[cfg(not(target_os = "android"))]
+    resolve()
+}
+
+#[cfg(any(target_os = "android", test))]
+fn resolve_with_lan_check<T>(
+    host: &str,
+    check_lan: impl FnOnce() -> io::Result<()>,
+    resolve: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    if host
+        .rsplit_once('.')
+        .is_some_and(|(label, suffix)| !label.is_empty() && suffix.eq_ignore_ascii_case("local"))
+    {
+        check_lan()?;
+    }
+    resolve()
+}
+
 pub(crate) fn tcp(ep: &TcpEndpoint) -> io::Result<Socket> {
     let start = Instant::now();
     let mut last = invalid("No matching TCP address");
-    for addr in (ep.host.as_str(), ep.port).to_socket_addrs()? {
+    for addr in resolve_addresses(&ep.host, ep.port)? {
         let attempt = || {
             let s = socket(addr, Type::STREAM, ep.bind.as_ref(), None)?;
             s.set_tcp_nodelay(ep.nodelay)?;
@@ -336,7 +363,7 @@ pub(crate) fn udp(ep: &UdpEndpoint) -> io::Result<(Socket, Option<SocketAddr>)> 
         return Ok((s, None));
     }
     let mut last = invalid("No matching UDP address");
-    for addr in (ep.remote_host.as_str(), ep.remote_port).to_socket_addrs()? {
+    for addr in resolve_addresses(&ep.remote_host, ep.remote_port)? {
         let attempt = || {
             let s = socket(
                 addr,
@@ -417,6 +444,31 @@ pub(crate) fn poll(s: &Socket, read: bool, write: bool, timeout: Duration) -> io
 mod tests {
     use super::*;
     use crate::discovery::interfaces::{Interface, InterfaceKind};
+
+    #[test]
+    fn denied_local_names_do_not_reach_the_resolver() -> io::Result<()> {
+        for host in ["printer.local", "Printer.LoCaL.", "a.b.local"] {
+            let denied: io::Result<()> = resolve_with_lan_check(
+                host,
+                || Err(io::ErrorKind::PermissionDenied.into()),
+                || unreachable!("a denied host reached the resolver"),
+            );
+            assert_eq!(
+                denied.err().map(|error| error.kind()),
+                Some(io::ErrorKind::PermissionDenied)
+            );
+        }
+        let allowed = resolve_with_lan_check("printer.local.", || Ok(()), || Ok(true))?;
+        assert!(allowed);
+        for host in ["printer.example", "local.example", "local", "127.0.0.1"] {
+            assert!(resolve_with_lan_check(
+                host,
+                || unreachable!("not a .local name"),
+                || Ok(true)
+            )?);
+        }
+        Ok(())
+    }
 
     #[test]
     fn bound_lan_uses_the_selected_interface_prefix() -> Result<(), std::net::AddrParseError> {

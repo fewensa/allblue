@@ -6,7 +6,7 @@ use crate::{socket_sys, NetDiscoveryConfig, NetProtocol, NetworkBinding, UdpProb
 use socket2::Type;
 use std::{
     io,
-    net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket},
+    net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     time::{Duration, Instant},
 };
 pub(super) struct Probe {
@@ -70,7 +70,7 @@ pub(super) fn prepare(cfg: &NetDiscoveryConfig, links: &[Interface]) -> io::Resu
                     vec![SocketAddr::new(Ipv4Addr::BROADCAST.into(), spec.port)]
                 }
                 UdpProbeTarget::Multicast(host) | UdpProbeTarget::Unicast(host) => {
-                    (host.as_str(), spec.port).to_socket_addrs()?.collect()
+                    socket_sys::resolve_addresses(host, spec.port)?.collect()
                 }
             };
             let groups = if sweep {
