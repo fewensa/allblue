@@ -34,7 +34,7 @@ pub fn permits_lan(address: &str, network: Option<u64>) -> Result<bool, PalError
     if !is_local_network_registered() {
         return Ok(true);
     }
-    let env = HOST.attach()?;
+    let env = NETWORK.attach()?;
     let args = [
         env.string_arg(address)?,
         jvalue {
