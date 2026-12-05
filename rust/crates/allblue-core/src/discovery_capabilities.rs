@@ -55,34 +55,44 @@ impl DiscoveryCapabilities {
         if self.supports(kind) {
             return Ok(());
         }
-        let platform = match std::env::consts::OS {
-            "ios" => "iOS",
-            "macos" => "macOS",
-            "android" => "Android",
-            "linux" => "Linux",
-            "windows" => "Windows",
-            other => other,
-        };
-        let available: Vec<_> = Transport::CONCRETE
-            .into_iter()
-            .filter(|&item| self.supports(item))
-            .map(Transport::name)
-            .collect();
-        let name = kind.name();
-        let message = if matches!(kind, Transport::All) {
-            format!("No concrete transports are available in this ALLBlue build on {platform}.")
-        } else if !Self::target_supports(kind) {
-            format!("Transport '{name}' is not supported on {platform}.")
-        } else {
-            let available = if available.is_empty() {
-                "none".into()
-            } else {
-                available.join(", ")
-            };
-            format!(
-                "Transport '{name}' is not included in this ALLBlue build (available: {available}). Use a package that includes {name}."
-            )
-        };
-        Err(Error::new(ErrorCode::Unsupported, message))
+        Err(unsupported(kind, self.mask()))
     }
+}
+
+#[cold]
+#[inline(never)]
+fn unsupported(kind: Transport, mask: u32) -> Error {
+    let platform = match std::env::consts::OS {
+        "ios" => "iOS",
+        "macos" => "macOS",
+        "android" => "Android",
+        "linux" => "Linux",
+        "windows" => "Windows",
+        other => other,
+    };
+    let name = kind.name();
+    let message = if matches!(kind, Transport::All) {
+        format!("No concrete transports are available in this ALLBlue build on {platform}.")
+    } else if !DiscoveryCapabilities::target_supports(kind) {
+        format!("Transport '{name}' is not supported on {platform}.")
+    } else {
+        let mut available = String::new();
+        for item in Transport::CONCRETE {
+            if mask & (1 << item as u32) != 0 {
+                if !available.is_empty() {
+                    available.push_str(", ");
+                }
+                available.push_str(item.name());
+            }
+        }
+        let available = if available.is_empty() {
+            "none"
+        } else {
+            &available
+        };
+        format!(
+            "Transport '{name}' is not included in this ALLBlue build (available: {available}). Use a package that includes {name}."
+        )
+    };
+    Error::new(ErrorCode::Unsupported, message)
 }

@@ -22,27 +22,26 @@ pub enum Endpoint {
 
 impl Endpoint {
     pub(crate) fn check_transport(&self) -> Result<()> {
-        let kind = match self {
+        match self {
             #[cfg(feature = "ble")]
-            Self::Ble(_) => Transport::Ble,
+            Self::Ble(_) => crate::check_transport(Transport::Ble),
             #[cfg(feature = "classic")]
-            Self::Classic(_) => Transport::Classic,
+            Self::Classic(_) => crate::check_transport(Transport::Classic),
             #[cfg(feature = "usb")]
-            Self::Usb(_) => Transport::Usb,
+            Self::Usb(_) => crate::check_transport(Transport::Usb),
             #[cfg(all(feature = "serial", target_os = "android"))]
             Self::Serial(ep)
                 if ep.android_fd.is_some()
                     || allblue_serial::backend::android_usb_serial::is_host_endpoint(ep) =>
             {
-                return Ok(())
+                Ok(())
             }
             #[cfg(feature = "serial")]
-            Self::Serial(_) => Transport::Serial,
+            Self::Serial(_) => crate::check_transport(Transport::Serial),
             #[cfg(feature = "net")]
-            Self::Tcp(_) | Self::Udp(_) => Transport::Net,
-            Self::Custom(_) => return Ok(()),
-        };
-        crate::check_transport(kind)
+            Self::Tcp(_) | Self::Udp(_) => crate::check_transport(Transport::Net),
+            Self::Custom(_) => Ok(()),
+        }
     }
 }
 

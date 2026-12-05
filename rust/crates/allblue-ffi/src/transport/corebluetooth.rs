@@ -151,7 +151,12 @@ pub unsafe extern "C" fn allblue_corebluetooth_handles(
                 let driver = crate::boundary::handle(channel)?
                     .core
                     .driver_as::<allblue_ble::BleChannelDriver>()
-                    .ok_or_else(unsupported)?;
+                    .ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::Unsupported,
+                            "Channel has no CoreBluetooth handles",
+                        )
+                    })?;
                 let (m, p) = driver.corebluetooth_handles()?;
                 output(manager, m)?;
                 output(peripheral, p)

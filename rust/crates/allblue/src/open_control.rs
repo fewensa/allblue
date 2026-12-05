@@ -11,6 +11,7 @@ impl ALLBlue {
     ) -> Result<Channel> {
         control.remaining()?;
         let endpoint = endpoint.into();
+        endpoint.check_transport()?;
         #[cfg(feature = "net")]
         match endpoint {
             Endpoint::Tcp(ep) if ep.wifi.is_some() => {
@@ -114,7 +115,10 @@ pub(crate) fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = raw;
-        Err(crate::native::unsupported())
+        Err(crate::Error::new(
+            crate::ErrorCode::Unsupported,
+            "Android file descriptors are not supported on this OS",
+        ))
     }
 }
 
