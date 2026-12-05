@@ -1,6 +1,6 @@
 #![allow(non_camel_case_types)]
 use super::{
-    open_control::{clone_control, parse, parse_open},
+    open_control::{clone_control, parse},
     *,
 };
 use crate::boundary::{guard, handle};

@@ -71,6 +71,7 @@ import io.allblue.jni.CoreNative;
 import io.allblue.jni.Events;
 public final class Consumer extends Events {
     public static long open() { return CoreNative.loopback(); }
+    public static int transports() { return CoreNative.supportedTransports(); }
     @Override public void packet(int id, byte[] data) {}
 }
 """)
@@ -102,6 +103,8 @@ public final class Consumer extends Events {
                 raise ValueError(f"R8 changed native declarations on {name}: {native - retained}")
         for name, method in (
             (JNI + "CoreNative", ("loopback", "()J", True)),
+            (JNI + "CoreNative", ("supportedTransports", "()I", True)),
+            (JNI + "AccessRecord", ("<init>", "(I[B[B[B)V", False)),
             (JNI + "NativeLibraryLoader", ("bind", "([BZ)V", True)),
             ("Consumer", ("packet", "(I[B)V", False)),
         ):
