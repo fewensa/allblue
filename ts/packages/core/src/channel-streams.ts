@@ -23,7 +23,9 @@ export function readable<T>(start: Start<T>, cancel: () => void | Promise<void>,
   function requestPull() {
     if (!pull || pulling || ended || !pending.length) return;
     pulling = true;
-    Promise.resolve().then(() => pull(sink)).then(() => {
+    Promise.resolve().then(() => {
+      if (!ended && pending.length) return pull(sink);
+    }).then(() => {
       pulling = false;
       requestPull();
     }, error => sink.error(error));

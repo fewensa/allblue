@@ -102,12 +102,27 @@ class HotspotJoinTest {
             }
 
             try (WifiHotspotSession session = WifiHotspot.connect(config)) {
-                CompletableFuture<Void> closed = new CompletableFuture<>();
+                CompletableFuture<Void> selfClosed = new CompletableFuture<>();
+                CountDownLatch release = new CountDownLatch(1);
+                CountDownLatch completed = new CountDownLatch(1);
                 try (WatchSubscription watch = session.watchState(state -> {
                     session.close();
-                    closed.complete(null);
-                }, () -> {}, closed::completeExceptionally)) {
-                    closed.get(2, TimeUnit.SECONDS);
+                    selfClosed.complete(null);
+                    try {
+                        if (!release.await(4, TimeUnit.SECONDS)) throw new AssertionError("Callback was not released");
+                    } catch (InterruptedException error) { throw new AssertionError(error); }
+                }, completed::countDown, selfClosed::completeExceptionally)) {
+                    try {
+                        selfClosed.get(2, TimeUnit.SECONDS);
+                        CompletableFuture<Void> outsideClose = CompletableFuture.runAsync(session::close);
+                        try {
+                            outsideClose.get(150, TimeUnit.MILLISECONDS);
+                            throw new AssertionError("External close returned while the state callback was alive");
+                        } catch (TimeoutException expected) { }
+                        release.countDown();
+                        outsideClose.get(2, TimeUnit.SECONDS);
+                        if (completed.getCount() != 0) throw new AssertionError("External close did not drain completion");
+                    } finally { release.countDown(); }
                 }
             }
         }

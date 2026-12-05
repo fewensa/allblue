@@ -18,6 +18,22 @@ export interface HotspotStateEvents {
 const abandoned = typeof FinalizationRegistry === "function"
   ? new FinalizationRegistry<() => void>(release => release()) : undefined;
 
+function invalidatePullOnRelease<T>(stream: ReadableStream<T>, invalidate: () => void) {
+  const getReader = stream.getReader.bind(stream);
+  stream.getReader = ((options?: ReadableStreamGetReaderOptions) => {
+    const reader = getReader(options);
+    const release = reader.releaseLock.bind(reader);
+    let released = false;
+    reader.releaseLock = () => {
+      if (released) return;
+      release();
+      released = true;
+      invalidate();
+    };
+    return reader;
+  }) as typeof stream.getReader;
+}
+
 /** @internal Share cancellable state delivery between the Node and MiniApp hosts. */
 export function hotspotStateStream(
   signal: AbortSignal | undefined,
@@ -36,6 +52,11 @@ export function hotspotStateStream(
     disconnect = undefined;
     stop?.();
   }
+  function invalidateDemand() {
+    const done = requested;
+    requested = undefined;
+    done?.();
+  }
   function cleanup() {
     if (closed) return;
     closed = ended = true;
@@ -43,9 +64,7 @@ export function hotspotStateStream(
     stopSource();
     signal?.removeEventListener("abort", discard);
     abandoned?.unregister(events);
-    const done = requested;
-    requested = undefined;
-    done?.();
+    invalidateDemand();
   }
   function flush() {
     if (closed) return;
@@ -103,6 +122,9 @@ export function hotspotStateStream(
       flush();
     });
   });
+  // A released reader rejects its pending reads without cancelling the stream.
+  // Never send a state to its stale underlying pull.
+  invalidatePullOnRelease(output, invalidateDemand);
   if (!closed && typeof WeakRef === "function" && typeof globalThis.ReadableStream === "function") {
     abandoned?.register(output, cleanup, events);
   }

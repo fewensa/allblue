@@ -8,17 +8,22 @@ const { WifiStateWatches } = require("../build/hotspot-state.js");
 
 function fixture(t, states) {
   let sampled;
+  let consumed;
   let stops = 0;
   const drained = new Promise(resolve => { sampled = resolve; });
+  const emitted = new Promise(resolve => { consumed = resolve; });
   t.mock.method(binding, "addon", () => ({
     wifiWatchState: () => ({}),
     wifiStateNext: () => {
-      if (states.length) return states.shift();
+      if (states.length) {
+        consumed();
+        return states.shift();
+      }
       sampled();
     },
     wifiStateStop: () => { stops++; },
   }));
-  return { session: new WifiStateWatches({}), drained, stops: () => stops };
+  return { session: new WifiStateWatches({}), drained, emitted, stops: () => stops };
 }
 
 for (const action of ["close", "abort"]) {
@@ -44,3 +49,24 @@ test("Node drains a buffered confirmed loss before completing", async t => {
   assert.equal((await reader.read()).done, true);
   assert.equal(stops(), 1);
 });
+
+
+for (const action of ["close", "abort"]) {
+  test("Node " + action + " discards a state after a pending reader releases its lock", async t => {
+    const states = [];
+    const { session, emitted, stops } = fixture(t, states);
+    const abort = new AbortController();
+    const stream = session.watch({ signal: abort.signal });
+    const first = stream.getReader();
+    const abandoned = assert.rejects(first.read(), TypeError);
+    await new Promise(resolve => setImmediate(resolve));
+    first.releaseLock();
+    await abandoned;
+    states.push(0);
+    await emitted;
+    if (action === "close") session.close();
+    else abort.abort();
+    assert.equal((await stream.getReader().read()).done, true);
+    assert.equal(stops(), 1);
+  });
+}

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 
 final class NativeWifiHotspotSession implements WifiHotspotSession {
@@ -105,16 +106,35 @@ final class NativeWifiHotspotSession implements WifiHotspotSession {
                 pending = new ArrayList<>(watches);
             }
         }
-        if (pending == null) {
-            if (delivering.get() == null) drained.join();
-            return;
+        boolean fromCallback = delivering.get() != null;
+        if (pending != null) {
+            if (fromCallback) {
+                List<Watch> snapshot = pending;
+                // The worker must exit the callback before it can finish and be drained.
+                new Thread(() -> finishClose(snapshot), "allblue-hotspot-close").start();
+            } else {
+                finishClose(pending);
+            }
         }
+        if (!fromCallback) {
+            try { drained.join(); }
+            catch (CompletionException failure) {
+                if (failure.getCause() instanceof RuntimeException) throw (RuntimeException)failure.getCause();
+                if (failure.getCause() instanceof Error) throw (Error)failure.getCause();
+                throw failure;
+            }
+        }
+    }
+
+    private void finishClose(List<Watch> pending) {
         try {
-            session.close();
-        } finally {
-            try {
+            try { session.close(); }
+            finally {
                 for (Watch watch : pending) watch.task.cancel();
-            } finally { drained.complete(null); }
+            }
+            drained.complete(null);
+        } catch (RuntimeException | Error failure) {
+            drained.completeExceptionally(failure);
         }
     }
 }

@@ -127,3 +127,33 @@ test("MiniApp does not establish a switch from a redacted original SSID", {timeo
     assert.deepEqual(await watch.read(), result("unknown"));
   } finally { await session.close(); }
 });
+
+for (const action of ["close", "abort"]) {
+  for (const fallback of [false, true]) {
+    const runtime = fallback ? "fallback" : "native";
+    test("MiniApp " + runtime + " " + action + " discards state after a pending reader releases its lock",
+      {timeout: 6000}, async t => {
+        if (fallback) {
+          const native = globalThis.ReadableStream;
+          globalThis.ReadableStream = undefined;
+          t.after(() => { globalThis.ReadableStream = native; });
+        }
+        const { api, read } = fixture();
+        const session = await new MiniAppWifiHotspot({ api }).connect(config);
+        try {
+          const stop = new AbortController();
+          const stream = session.watchState({ signal: stop.signal });
+          const first = stream.getReader();
+          const abandoned = assert.rejects(first.read(), TypeError);
+          const finishRead = await read();
+          first.releaseLock();
+          await abandoned;
+          finishRead.success({ wifi: printer });
+          await new Promise(resolve => setImmediate(resolve));
+          if (action === "close") await session.close();
+          else stop.abort();
+          assert.equal((await stream.getReader().read()).done, true);
+        } finally { await session.close(); }
+      });
+  }
+}

@@ -15,12 +15,15 @@ func TestCloseDrainsHotspotStateWatches(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("requires the Linux NetworkManager fixture")
 	}
-	calls, err := os.ReadFile("../rust/crates/allblue-net/tests/fixtures/nmcli.sh")
+	fixture, err := os.ReadFile("../rust/crates/allblue-net/tests/fixtures/nmcli.sh")
+	if os.IsNotExist(err) {
+		t.Skip("requires the fixture from the ALLBlue repository")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "nmcli"), calls, 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "nmcli"), fixture, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
