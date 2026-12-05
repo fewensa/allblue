@@ -69,6 +69,9 @@ func WifiCurrent() (*model.WifiHotspotInfo, error) {
 type WifiHotspotSession struct {
 	Info  model.WifiHotspotInfo
 	close func() error
+	mu    sync.Mutex
+	raw   *C.allblue_wifi_session_t
+	done  chan struct{}
 }
 
 func (s *WifiHotspotSession) Close() error {
@@ -144,5 +147,13 @@ func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSe
 		closeSession()
 		return nil, &model.Error{Code: -10, Message: "Missing hotspot session info"}
 	}
-	return &WifiHotspotSession{Info: *info, close: closeSession}, nil
+	session := &WifiHotspotSession{Info: *info, raw: out, done: make(chan struct{})}
+	session.close = sync.OnceValue(func() error {
+		session.mu.Lock()
+		session.raw = nil
+		close(session.done)
+		session.mu.Unlock()
+		return closeSession()
+	})
+	return session, nil
 }

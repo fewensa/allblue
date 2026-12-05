@@ -74,7 +74,8 @@ fn c11_loopback() {
         .arg(crate_dir.join("../../../c/include"))
         .arg(crate_dir.join("tests/loopback.c"))
         .arg(crate_dir.join("tests/parser_drain.c"))
-        .arg(crate_dir.join("tests/native.c"));
+        .arg(crate_dir.join("tests/native.c"))
+        .arg(crate_dir.join("tests/wifi_state.c"));
         for name in features.split(',').filter(|s| !s.is_empty()) {
             cc.arg(format!("-DHAS_{}=1", name.to_ascii_uppercase()));
         }
@@ -87,9 +88,36 @@ fn c11_loopback() {
         #[cfg(target_os = "linux")]
         cc.arg("-lutil");
         run(cc.arg("-o").arg(&bin));
-        run(Command::new(&bin)
+        let mut consumer = Command::new(&bin);
+        consumer
             .env("LD_LIBRARY_PATH", &lib)
-            .env("DYLD_LIBRARY_PATH", &lib));
+            .env("DYLD_LIBRARY_PATH", &lib);
+        #[cfg(target_os = "linux")]
+        let fixture = if cfg!(feature = "net") {
+            use std::{fs, os::unix::fs::PermissionsExt};
+            let fixture = bin.with_extension(if archive { "static" } else { "shared" });
+            fs::create_dir_all(&fixture).unwrap();
+            let nmcli = fixture.join("nmcli");
+            fs::write(
+                &nmcli,
+                include_bytes!("../../allblue-net/tests/fixtures/nmcli.sh"),
+            )
+            .unwrap();
+            fs::set_permissions(nmcli, fs::Permissions::from_mode(0o700)).unwrap();
+            consumer.env("ALLBLUE_WIFI_STATE_FIXTURE", &fixture).env(
+                "PATH",
+                std::env::join_paths([fixture.as_path(), Path::new("/usr/bin"), Path::new("/bin")])
+                    .unwrap(),
+            );
+            Some(fixture)
+        } else {
+            None
+        };
+        run(&mut consumer);
+        #[cfg(target_os = "linux")]
+        if let Some(fixture) = fixture {
+            std::fs::remove_dir_all(fixture).unwrap();
+        }
     }
     std::fs::remove_file(bin).unwrap_or_else(|e| panic!("test cleanup: {e}"));
 }

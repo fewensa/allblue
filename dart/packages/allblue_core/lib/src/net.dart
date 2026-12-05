@@ -173,8 +173,13 @@ final class WifiHotspotInfo extends WifiRadioInfo {
   String? get localIp => binding.localIp;
 }
 
+enum WifiHotspotState { connected, unknown, lost }
+
 abstract interface class WifiHotspotSession {
   WifiHotspotInfo get info;
+
+  /// Observe the original association until cancellation, close, or confirmed loss.
+  Stream<WifiHotspotState> watchState();
   Future<void> close();
 }
 

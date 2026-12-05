@@ -230,3 +230,83 @@ pub unsafe extern "C" fn allblue_wifi_session_close(p: *mut WifiSession) -> allb
         Ok(())
     })
 }
+
+/// Opaque subscription independent of the session handle's lifetime.
+pub struct WifiStateWatch {
+    #[cfg(feature = "net")]
+    watch: WifiHotspotStateWatch,
+}
+
+/// Subscribe to new observations of this session. Keep the session live through this call.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_wifi_session_watch_state(
+    session: *const WifiSession,
+    out: *mut *mut WifiStateWatch,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: the caller keeps the session live and supplies writable handle storage.
+        unsafe {
+            output(out, ptr::null_mut())?;
+            #[cfg(feature = "net")]
+            {
+                let watch = handle(session)?.session.watch_state()?;
+                output(out, Box::into_raw(Box::new(WifiStateWatch { watch })))
+            }
+            #[cfg(not(feature = "net"))]
+            {
+                let _ = session;
+                Err(crate::net::unavailable())
+            }
+        }
+    })
+}
+
+/// Read a state, or -1 on completion. Zero milliseconds polls; no value yet returns TIMEOUT.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_wifi_state_next(
+    watch: *const WifiStateWatch,
+    timeout_ms: u32,
+    out_state: *mut i32,
+) -> allblue_status_t {
+    status(|| {
+        // SAFETY: the caller keeps the watch live and supplies writable state storage.
+        unsafe {
+            output(out_state, -1)?;
+            #[cfg(feature = "net")]
+            {
+                let state = handle(watch)?
+                    .watch
+                    .next(Duration::from_millis(timeout_ms.into()))?;
+                output(out_state, state.map_or(-1, |s| s as i32))
+            }
+            #[cfg(not(feature = "net"))]
+            {
+                let _ = (watch, timeout_ms);
+                Err(crate::net::unavailable())
+            }
+        }
+    })
+}
+
+/// End this watch and wake readers. The handle remains live through concurrent reads.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_wifi_state_cancel(watch: *const WifiStateWatch) {
+    #[cfg(feature = "net")]
+    guard((), || {
+        if let Some(watch) = unsafe { watch.as_ref() } {
+            watch.watch.cancel();
+        }
+        Ok(())
+    });
+    #[cfg(not(feature = "net"))]
+    let _ = watch;
+}
+
+/// Free an owned watch once all its reads and cancel calls have returned.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_wifi_state_free(watch: *mut WifiStateWatch) {
+    if !watch.is_null() {
+        // SAFETY: ownership of the original allocation is returned exactly once.
+        drop(unsafe { Box::from_raw(watch) });
+    }
+}

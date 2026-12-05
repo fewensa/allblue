@@ -367,6 +367,12 @@ void allblue_watcher_close(allblue_watcher_t *p);
 typedef struct allblue_discovery_state_watcher allblue_discovery_state_watcher_t;
 allblue_status_t allblue_is_discovering(int32_t transport, uint8_t *out);
 allblue_status_t allblue_watch_discovery_state(int32_t transport, allblue_discovery_state_watcher_t **out);
+typedef struct allblue_wifi_session_t allblue_wifi_session_t;
+typedef struct allblue_wifi_state_watch_t allblue_wifi_state_watch_t;
+allblue_status_t allblue_wifi_session_watch_state(const allblue_wifi_session_t *, allblue_wifi_state_watch_t **);
+allblue_status_t allblue_wifi_state_next(const allblue_wifi_state_watch_t *, uint32_t, int32_t *);
+void allblue_wifi_state_cancel(const allblue_wifi_state_watch_t *);
+void allblue_wifi_state_free(allblue_wifi_state_watch_t *);
 allblue_status_t allblue_discovery_state_next(const allblue_discovery_state_watcher_t *watcher, uint8_t wait, int32_t *out);
 void allblue_discovery_state_stop(const allblue_discovery_state_watcher_t *watcher);
 typedef struct allblue_ble_mtu_t {

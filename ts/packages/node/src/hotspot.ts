@@ -4,6 +4,7 @@ import { addon, nativeCall, Op } from "./binding.js";
 import { load } from "./entry.js";
 
 import { nativeWifi } from "./endpoint.js";
+import { WifiStateWatches } from "./hotspot-state.js";
 
 const pending = new Set<AbortController>();
 export const WifiHotspot = {
@@ -35,7 +36,15 @@ export const WifiHotspot = {
         token = addon().wifiToken();
         const { handle, info } = await nativeCall(() => addon().run(Op.WifiConnect, null, nativeWifi(config, token), 0));
         let closing: Promise<void> | undefined;
-        return { info, close: () => closing ??= nativeCall(() => addon().run(Op.WifiClose, null, handle, 0)) };
+        const watches = new WifiStateWatches(handle);
+        return {
+          info,
+          watchState: options => watches.watch(options),
+          close: () => {
+            watches.close();
+            return closing ??= nativeCall(() => addon().run(Op.WifiClose, null, handle, 0));
+          },
+        };
       }, () => { if (token) addon().wifiCancel(token); }, session => session.close());
     } finally { pending.delete(join); }
   },

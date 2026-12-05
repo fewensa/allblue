@@ -113,8 +113,11 @@ pub(crate) fn current() -> Result<Option<WifiHotspotInfo>> {
 pub(crate) fn matching(pattern: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
     Ok(current()?.filter(|link| pattern.matches(&link.ssid)))
 }
-pub(crate) fn selected(original: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
-    if let Some(network) = current()? {
+pub(crate) fn selected(
+    original: &WifiHotspotInfo,
+    cancel: &WifiJoinCancellation,
+) -> Result<Option<WifiHotspotInfo>> {
+    if let Some(network) = current_with(Duration::from_secs(5), Some(cancel))? {
         return Ok(Some(network));
     }
     // A nil NEHotspotNetwork can also indicate revoked location access. Only

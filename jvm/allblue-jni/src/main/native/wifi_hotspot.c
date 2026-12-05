@@ -67,3 +67,31 @@ void NET(closeSession)(JNIEnv *env, jclass type, jlong session) {
     REQUIRE_NET(env, wifi_session_close, );
     check(env, core.wifi_session_close(HANDLE(allblue_wifi_session_t, session)), 0);
 }
+
+jlong NET(watchState)(JNIEnv *env, jclass type, jlong session) {
+    if (!core.wifi_session_watch_state || !core.wifi_state_next ||
+        !core.wifi_state_cancel || !core.wifi_state_free) {
+        throw_status(env, ALLBLUE_ERR_UNSUPPORTED, "Native hotspot state observation is unavailable");
+        return 0;
+    }
+    allblue_wifi_state_watch_t *watch = NULL;
+    if (!check(env, core.wifi_session_watch_state(HANDLE(allblue_wifi_session_t, session), &watch), 0))
+        return 0;
+    return TOKEN(watch);
+}
+
+jint NET(nextState)(JNIEnv *env, jclass type, jlong token) {
+    int32_t state = -1;
+    int status = core.wifi_state_next(HANDLE(allblue_wifi_state_watch_t, token), UINT32_MAX, &state);
+    if (status == ALLBLUE_ERR_TIMEOUT) return -2;
+    check(env, status, 0);
+    return state;
+}
+
+void NET(cancelState)(JNIEnv *env, jclass type, jlong token) {
+    core.wifi_state_cancel(HANDLE(allblue_wifi_state_watch_t, token));
+}
+
+void NET(freeState)(JNIEnv *env, jclass type, jlong token) {
+    core.wifi_state_free(HANDLE(allblue_wifi_state_watch_t, token));
+}

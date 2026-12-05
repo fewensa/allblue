@@ -88,6 +88,19 @@ public final class WifiHotspotSession: @unchecked Sendable {
         self.pointer = pointer
         self.info = info
     }
+    /// Emits a new observation, then changes, until cancelled, closed or lost.
+    public func watchState() -> AsyncThrowingStream<WifiHotspotState, Error> {
+        do {
+            let handle = try lock.whileLocked { () throws -> WifiHotspotStateHandle? in
+                guard let pointer else { return nil }
+                return try WifiHotspotStateHandle(session: pointer)
+            }
+            return AsyncThrowingStream(unfolding: { try await handle?.next() })
+        } catch {
+            return AsyncThrowingStream { $0.finish(throwing: error) }
+        }
+    }
+
     public func close() throws {
         try lock.whileLocked {
             guard let pointer else { return }

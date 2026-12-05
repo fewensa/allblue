@@ -47,6 +47,9 @@ export interface Binding {
   discoveryStop(token: Handle): void;
   wifiToken(): Handle | undefined;
   wifiCancel(token: Handle): void;
+  wifiWatchState?(session: Handle): Handle;
+  wifiStateNext(token: Handle): number | null | undefined;
+  wifiStateStop(token: Handle): void;
   netInterfaces(): import("@allbluex/core").NetInterface[];
   acceptUdp(subscription: Handle): void;
   netInfo(handle: Handle): import("@allbluex/core").NetInfo;

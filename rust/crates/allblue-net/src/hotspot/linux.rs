@@ -63,7 +63,10 @@ fn access_point(row: &str) -> Option<WifiAccessPoint> {
 fn radio_row(row: &str) -> Option<(WifiRadioInfo, &str)> {
     let (bssid, tail) = row.split_at_checked(17)?;
     let (frequency, rest) = tail.strip_prefix(':')?.split_once(':')?;
-    let frequency_mhz = frequency.split_ascii_whitespace().next()?.parse().ok();
+    let frequency_mhz = frequency
+        .split_ascii_whitespace()
+        .next()
+        .and_then(|f| f.parse().ok());
     let (signal, rest) = rest.split_once(':')?;
     // NetworkManager reports signal quality in percent, not measured dBm.
     let rssi_dbm = signal
@@ -82,7 +85,23 @@ fn radio_row(row: &str) -> Option<(WifiRadioInfo, &str)> {
     ))
 }
 
-fn link_info(ssid: String, name: &str) -> Result<WifiHotspotInfo> {
+fn active_radio_row(row: &str) -> Option<(WifiRadioInfo, &str)> {
+    // NetworkManager can redact BSSID and other radio properties on an active row.
+    let (bssid, tail) = row.split_once(':')?;
+    if matches!(bssid, "" | "--") {
+        let (_, tail) = tail.split_once(':')?;
+        let (_, rest) = tail.split_once(':')?;
+        Some((WifiRadioInfo::default(), rest))
+    } else {
+        radio_row(row)
+    }
+}
+
+fn link_info(
+    ssid: String,
+    name: &str,
+    cancel: Option<&WifiJoinCancellation>,
+) -> Result<WifiHotspotInfo> {
     let mut details = types::info(
         ssid,
         NetworkBinding {
@@ -92,10 +111,11 @@ fn link_info(ssid: String, name: &str) -> Result<WifiHotspotInfo> {
     )?;
     if details.gateway_ip.is_none() {
         // A never-default profile keeps the DHCP router outside the route table.
-        let lease = nm(
+        let lease = command::nm_join(
             &["--get-values", "DHCP4.OPTION", "device", "show", name],
             Duration::from_secs(5),
             None,
+            cancel,
         )?;
         details.gateway_ip = lease.lines().find_map(|line| {
             let (key, value) = line.split_once('=')?;
@@ -108,16 +128,25 @@ fn link_info(ssid: String, name: &str) -> Result<WifiHotspotInfo> {
     Ok(details)
 }
 pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
-    find_current(|_, _| true)
+    find_current(|_, _| true, None)
 }
 pub(super) fn matching(ssid: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
-    find_current(|_, name| ssid.matches(name))
+    find_current(|_, name| ssid.matches(name), None)
 }
-pub(super) fn selected(link: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
-    find_current(|iface, _| link.binding.interface_name.as_deref() == Some(iface))
+pub(super) fn selected(
+    link: &WifiHotspotInfo,
+    cancel: &WifiJoinCancellation,
+) -> Result<Option<WifiHotspotInfo>> {
+    find_current(
+        |iface, _| link.binding.interface_name.as_deref() == Some(iface),
+        Some(cancel),
+    )
 }
-fn find_current(matches: impl Fn(&str, &str) -> bool) -> Result<Option<WifiHotspotInfo>> {
-    let rows = nm(
+fn find_current(
+    matches: impl Fn(&str, &str) -> bool,
+    cancel: Option<&WifiJoinCancellation>,
+) -> Result<Option<WifiHotspotInfo>> {
+    let rows = command::nm_join(
         &[
             "--fields",
             "IN-USE,BSSID,FREQ,SIGNAL,DEVICE,SSID",
@@ -129,18 +158,44 @@ fn find_current(matches: impl Fn(&str, &str) -> bool) -> Result<Option<WifiHotsp
         ],
         Duration::from_secs(5),
         None,
+        cancel,
     )?;
-    for row in rows.lines() {
-        if let Some((radio, rest)) = row.strip_prefix("*:").and_then(radio_row) {
-            if let Some((name, ssid)) = rest.split_once(':') {
-                if !matches(name, ssid) {
-                    continue;
-                }
-                let mut info = link_info(ssid.into(), name)?;
-                info.radio = radio;
-                return Ok(Some(info));
-            }
+    select_current(&rows, matches, |ssid, name, radio| {
+        let mut info = link_info(ssid, name, cancel)?;
+        info.radio = radio;
+        Ok(info)
+    })
+}
+
+fn select_current<T>(
+    rows: &str,
+    matches: impl Fn(&str, &str) -> bool,
+    describe: impl Fn(String, &str, WifiRadioInfo) -> Result<T>,
+) -> Result<Option<T>> {
+    let mut ambiguous = false;
+    for active in rows.lines().filter_map(|row| row.strip_prefix("*:")) {
+        let Some((radio, rest)) = active_radio_row(active) else {
+            ambiguous = true;
+            continue;
+        };
+        let Some((name, ssid)) = rest.split_once(':') else {
+            ambiguous = true;
+            continue;
+        };
+        if matches!(name, "" | "--") {
+            ambiguous = true;
+            continue;
         }
+        let ssid = if ssid == "--" { "" } else { ssid };
+        if matches(name, ssid) {
+            return describe(ssid.into(), name, radio).map(Some);
+        }
+    }
+    if ambiguous {
+        return Err(Error::new(
+            ErrorCode::NotFound,
+            "Active Wi-Fi identity is unavailable",
+        ));
     }
     Ok(None)
 }
@@ -224,7 +279,11 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             None,
             cfg.cancellation.as_ref(),
         )?;
-        find_current(|iface, observed| iface == name.trim() && observed == ssid)?.ok_or_else(|| {
+        find_current(
+            |iface, observed| iface == name.trim() && observed == ssid,
+            cfg.cancellation.as_ref(),
+        )?
+        .ok_or_else(|| {
             Error::new(
                 ErrorCode::NotFound,
                 "Selected interface has no matching association",
@@ -272,5 +331,34 @@ mod tests {
             assert_eq!(ap.radio.rssi_dbm, Some(-65));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+
+    #[test]
+    fn hotspot_active_rows_without_readable_identity_are_not_loss() {
+        let read = |rows| {
+            select_current(
+                rows,
+                |device, _| device == "wlan0",
+                |ssid, _, radio| Ok((ssid, radio.bssid)),
+            )
+        };
+        assert_eq!(read("").unwrap(), None);
+        for rows in [
+            "*:--:::--:Printer",
+            "*:--::::Printer",
+            "*:--:::wlan0",
+            "*:--",
+        ] {
+            assert_eq!(read(rows).unwrap_err().code(), ErrorCode::NotFound);
+        }
+        assert_eq!(
+            read("*:--:::--:Printer\n*:--:::wlan0:--").unwrap(),
+            Some((String::new(), None))
+        );
     }
 }

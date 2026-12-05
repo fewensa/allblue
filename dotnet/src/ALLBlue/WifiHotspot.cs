@@ -6,9 +6,11 @@ using Microsoft.Win32.SafeHandles;
 
 namespace AllBlue;
 
+public enum WifiHotspotState { Connected = 0, Unknown = 1, Lost = 2 }
+
 public sealed class WifiHotspotSession : IDisposable
 {
-    private sealed class Association(nint value) : SafeHandleZeroOrMinusOneIsInvalid(true)
+    internal sealed class Association(nint value) : SafeHandleZeroOrMinusOneIsInvalid(true)
     {
         internal void Initialize() => SetHandle(value);
         internal int Status { get; private set; }
@@ -22,6 +24,45 @@ public sealed class WifiHotspotSession : IDisposable
         association = new(handle);
         association.Initialize();
         Info = info;
+    }
+    /// <summary>Observes the original association until cancelled, closed or lost.</summary>
+    public IAsyncEnumerable<WifiHotspotState> WatchStateAsync(CancellationToken ct = default)
+        => new CancellableWatch<WifiHotspotState>(ObserveState, ct);
+
+    private WifiStateHandle? StartWatch()
+    {
+        if (association.IsClosed) return null;
+        try
+        {
+            Errors.Check(Native.WifiWatchState(association, out var raw));
+            return new WifiStateHandle(raw);
+        }
+        catch (ObjectDisposedException) when (association.IsClosed) { return null; }
+        catch (EntryPointNotFoundException)
+        {
+            throw new ALLBlueException(ErrorCode.Unsupported, "Native hotspot state observation is unavailable");
+        }
+    }
+
+    private async IAsyncEnumerable<WifiHotspotState> ObserveState([EnumeratorCancellation] CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        using var watch = StartWatch();
+        if (watch is null) yield break;
+        using var cancellation = ct.Register(() => Native.CancelWifiState(watch));
+        while (true)
+        {
+            var result = await Task.Run(() =>
+            {
+                int status = Native.NextWifiState(watch, uint.MaxValue, out int state);
+                if (status != (int)ErrorCode.Timeout) Errors.Check(status);
+                return (status, state);
+            }, ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
+            if (result.status == (int)ErrorCode.Timeout) continue;
+            if (result.state < 0) yield break;
+            yield return (WifiHotspotState)result.state;
+        }
     }
     public void Close() { association.Dispose(); Errors.Check(association.Status); }
     public void Dispose() => Close();

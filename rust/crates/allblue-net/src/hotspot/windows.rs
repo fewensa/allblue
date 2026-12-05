@@ -227,7 +227,10 @@ pub(super) fn scan(timeout: Duration) -> Result<Vec<WifiAccessPoint>> {
 pub(super) fn matching(ssid: &SsidMatch) -> Result<Option<WifiHotspotInfo>> {
     find_current(None, Some(ssid))
 }
-pub(super) fn selected(link: &WifiHotspotInfo) -> Result<Option<WifiHotspotInfo>> {
+pub(super) fn selected(
+    link: &WifiHotspotInfo,
+    _: &WifiJoinCancellation,
+) -> Result<Option<WifiHotspotInfo>> {
     find_current(link.binding.interface_index, None)
 }
 pub(super) fn current() -> Result<Option<WifiHotspotInfo>> {
