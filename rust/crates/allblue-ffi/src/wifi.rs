@@ -293,6 +293,7 @@ pub unsafe extern "C" fn allblue_wifi_state_next(
 pub unsafe extern "C" fn allblue_wifi_state_cancel(watch: *const WifiStateWatch) {
     #[cfg(feature = "net")]
     guard((), || {
+        // SAFETY: the caller keeps the watch allocated throughout this call.
         if let Some(watch) = unsafe { watch.as_ref() } {
             watch.watch.cancel();
         }

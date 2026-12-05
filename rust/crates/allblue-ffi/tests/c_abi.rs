@@ -18,7 +18,7 @@ fn run(command: &mut Command) -> Output {
 }
 
 #[test]
-fn c11_loopback() {
+fn c11_loopback() -> Result<(), Box<dyn std::error::Error>> {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let tmp = Path::new(env!("CARGO_TARGET_TMPDIR"));
     let target = tmp
@@ -96,18 +96,20 @@ fn c11_loopback() {
         let fixture = if cfg!(feature = "net") {
             use std::{fs, os::unix::fs::PermissionsExt};
             let fixture = bin.with_extension(if archive { "static" } else { "shared" });
-            fs::create_dir_all(&fixture).unwrap();
+            fs::create_dir_all(&fixture)?;
             let nmcli = fixture.join("nmcli");
             fs::write(
                 &nmcli,
                 include_bytes!("../../allblue-net/tests/fixtures/nmcli.sh"),
-            )
-            .unwrap();
-            fs::set_permissions(nmcli, fs::Permissions::from_mode(0o700)).unwrap();
+            )?;
+            fs::set_permissions(nmcli, fs::Permissions::from_mode(0o700))?;
             consumer.env("ALLBLUE_WIFI_STATE_FIXTURE", &fixture).env(
                 "PATH",
-                std::env::join_paths([fixture.as_path(), Path::new("/usr/bin"), Path::new("/bin")])
-                    .unwrap(),
+                std::env::join_paths([
+                    fixture.as_path(),
+                    Path::new("/usr/bin"),
+                    Path::new("/bin"),
+                ])?,
             );
             Some(fixture)
         } else {
@@ -116,8 +118,9 @@ fn c11_loopback() {
         run(&mut consumer);
         #[cfg(target_os = "linux")]
         if let Some(fixture) = fixture {
-            std::fs::remove_dir_all(fixture).unwrap();
+            std::fs::remove_dir_all(fixture)?;
         }
     }
     std::fs::remove_file(bin).unwrap_or_else(|e| panic!("test cleanup: {e}"));
+    Ok(())
 }
