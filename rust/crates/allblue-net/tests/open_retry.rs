@@ -6,7 +6,7 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::time::Duration;
 
 #[test]
-fn refused_connection_succeeds_when_same_gateway_starts() -> Result<()> {
+fn transient_connect_failure_retries_after_same_gateway_starts() -> Result<()> {
     let peer = Socket::new(Domain::IPV4, Type::STREAM, None).unwrap();
     peer.bind(&SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0).into())
         .unwrap();
@@ -20,10 +20,20 @@ fn refused_connection_succeeds_when_same_gateway_starts() -> Result<()> {
     let (channel, attempts) = control.run(true, move |budget| {
         attempts += 1;
         let mut endpoint = TcpEndpoint::new("127.0.0.1", port);
-        endpoint.connect_timeout = budget.unwrap();
+        let remaining = budget.unwrap();
+        // A non-listening socket can time out instead of refusing immediately.
+        // Leave part of the shared deadline for the connect after listen().
+        endpoint.connect_timeout = if attempts == 1 {
+            remaining.min(Duration::from_secs(1))
+        } else {
+            remaining
+        };
         let result = TcpChannelDriver::open(endpoint, Default::default());
         if attempts == 1 {
-            assert!(matches!(&result, Err(e) if e.is_transient_open()));
+            assert!(
+                matches!(&result, Err(e) if e.is_transient_open()),
+                "the connect before listen must fail transiently"
+            );
             peer.listen(1).unwrap();
         }
         result.map(|channel| (channel, attempts))
