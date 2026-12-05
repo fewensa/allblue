@@ -87,7 +87,7 @@ The default is borrowed. Pass `CustomEndpoint.Ownership.TRANSFERRED` to close th
 ### Public Maven repository
 
 Starting with `0.2.1`, all seven `io.allblue` artifacts are available without credentials.
-For Android HID, `io.allblue:allblue-hid-android:0.2.1` brings in the Java HID API and the native libraries.
+For Android HID, `io.allblue:allblue-hid-android:0.2.9` brings in the Java HID API and the native libraries.
 
 ```kotlin
 // settings.gradle.kts
@@ -127,7 +127,7 @@ dependencyResolutionManagement {
 
 ### 1. Primary Repository — GitHub Packages Maven
 
-For the `0.2.0` release, use a GitHub username and a token with package read access. Configure `https://maven.pkg.github.com/fewensa/allblue` in `settings.gradle.kts` (or `pom.xml`):
+For the `0.2.9` release, use a GitHub username and a token with package read access. Configure `https://maven.pkg.github.com/fewensa/allblue` in `settings.gradle.kts` (or `pom.xml`):
 
 ```kotlin
 // settings.gradle.kts
@@ -149,22 +149,22 @@ dependencyResolutionManagement {
 ```kotlin
 // Desktop JVM (build.gradle.kts)
 dependencies {
-    implementation("io.allblue:allblue-java:0.2.0")
-    implementation("io.allblue:allblue-kotlin:0.2.0") // optional Kotlin Coroutines & Flow facade
-    implementation("io.allblue:allblue-hid:0.2.0")    // optional standalone HID companion
+    implementation("io.allblue:allblue-java:0.2.9")
+    implementation("io.allblue:allblue-kotlin:0.2.9") // optional Kotlin Coroutines & Flow facade
+    implementation("io.allblue:allblue-hid:0.2.9")    // optional standalone HID companion
 }
 
 // Android App / Library (build.gradle.kts)
 dependencies {
-    implementation("io.allblue:allblue-android:0.2.0")
-    implementation("io.allblue:allblue-kotlin:0.2.0")      // optional Kotlin Coroutines & Flow
-    implementation("io.allblue:allblue-hid-android:0.2.0") // optional standalone HID AAR
+    implementation("io.allblue:allblue-android:0.2.9")
+    implementation("io.allblue:allblue-kotlin:0.2.9")      // optional Kotlin Coroutines & Flow
+    implementation("io.allblue:allblue-hid-android:0.2.9") // optional standalone HID AAR
 }
 ```
 
 ### 2. Secondary Fallback — JitPack (Tokenless Public Resolver)
 
-When consuming without GitHub Packages credentials, resolve tagged releases (`v0.2.0`) from JitPack:
+When consuming without GitHub Packages credentials, resolve tagged releases (`v0.2.9`) from JitPack:
 
 ```kotlin
 // settings.gradle.kts
@@ -174,20 +174,20 @@ repositories {
     maven { url = uri("https://jitpack.io") }
 }
 
-// build.gradle.kts — com.github.fewensa.allblue:<artifact>:v0.2.0
+// build.gradle.kts — com.github.fewensa.allblue:<artifact>:v0.2.9
 dependencies {
-    implementation("com.github.fewensa.allblue:allblue-java:v0.2.0")
-    implementation("com.github.fewensa.allblue:allblue-kotlin:v0.2.0")
-    implementation("com.github.fewensa.allblue:allblue-hid:v0.2.0")
+    implementation("com.github.fewensa.allblue:allblue-java:v0.2.9")
+    implementation("com.github.fewensa.allblue:allblue-kotlin:v0.2.9")
+    implementation("com.github.fewensa.allblue:allblue-hid:v0.2.9")
     // Android AARs:
-    // implementation("com.github.fewensa.allblue:allblue-android:v0.2.0")
-    // implementation("com.github.fewensa.allblue:allblue-hid-android:v0.2.0")
+    // implementation("com.github.fewensa.allblue:allblue-android:v0.2.9")
+    // implementation("com.github.fewensa.allblue:allblue-hid-android:v0.2.9")
 }
 ```
 
 ### 3. Offline / Direct GitHub Release Archives
 
-Attach `allblue-v0.2.0-android-universal.aar` or `allblue-hid-v0.2.0-android-universal.aar` from [GitHub Releases](https://github.com/fewensa/allblue/releases) directly (`implementation(files("libs/allblue-v0.2.0-android-universal.aar"))`), or build desktop JARs from source via `./gradlew assemble`.
+Attach `allblue-v0.2.9-android-universal.aar` or `allblue-hid-v0.2.9-android-universal.aar` from [GitHub Releases](https://github.com/fewensa/allblue/releases) directly (`implementation(files("libs/allblue-v0.2.9-android-universal.aar"))`), or build desktop JARs from source via `./gradlew assemble`.
 
 ---
 
