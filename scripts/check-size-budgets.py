@@ -19,22 +19,25 @@ BUDGETS = {
     "shared": (450 * KIB, 220 * KIB),
     "static": (650 * KIB, 250 * KIB),
     "xcframework": (32 * MIB // 10, 14 * MIB // 10),
-    "aar": (2 * MIB, 2 * MIB),
+    # #379 core AAR, measured with the release NDK and four default ABIs.
+    "aar": (1460 * KIB, 1460 * KIB),
     "wasm": (90 * KIB, 40 * KIB),
 }
 PROFILES = {
     "default": BUDGETS,
-    # Temporary full-core budgets based on linked artifacts from PR #369.
+    # Full core limits include headroom for runner and linker variation.
     "linux-x86_64-core": {
         **BUDGETS,
-        "shared": (640 * KIB, 340 * KIB),
-        "static": (750 * KIB, 350 * KIB),
+        # #379: glibc 2.17 shared 603,656 -> 556,072 raw, 312,378 -> 288,488 gzip.
+        # Slim static 703,282 -> 650,770 raw, 320,998 -> 296,705 gzip.
+        "shared": (565 * KIB, 295 * KIB),
+        "static": (670 * KIB, 308 * KIB),
     },
     "apple-core": {
         **BUDGETS,
         "shared": (650 * KIB, 345 * KIB),
         "static": (900 * KIB, 390 * KIB),
-        "xcframework": (42 * MIB // 10, 7 * MIB // 4),
+        "xcframework": (38 * MIB // 10, 157 * MIB // 100),
     },
     "linux-full": {
         **BUDGETS,
