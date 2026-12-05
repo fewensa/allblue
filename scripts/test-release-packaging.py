@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/release"))
 import catalog
 import inspect_packages as inspect
+import registries
 import stage
 import publish_maven_repo as public
 
@@ -37,6 +38,16 @@ def native_header(platform):
 
 
 class Packaging(unittest.TestCase):
+    def test_dart_publish_warning_count(self):
+        for summary in ("MSG : Package has 0 warnings.", "    | Package has 0 warnings and 1 hint."):
+            with self.subTest(summary=summary):
+                registries.require_no_dart_warnings("allblue_net", summary)
+        for summary in ("    | Package has 1 warning.", "    | Package has 2 warnings and 1 hint."):
+            with self.subTest(summary=summary), self.assertRaisesRegex(ValueError, "reported warnings"):
+                registries.require_no_dart_warnings("allblue_net", summary)
+        with self.assertRaisesRegex(ValueError, "did not report a unique warning count"):
+            registries.require_no_dart_warnings("allblue_net", "MSG : The server may enforce additional checks.")
+
     def test_release_order(self):
         for waves, net, earlier, later in (
             (catalog.CRATES, "allblue-net", ["allblue-core", "allblue-pal"], ["allblue", "allblue-ffi"]),

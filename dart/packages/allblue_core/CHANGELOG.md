@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+
+- Synchronize package versions for the ALLBlue 0.2.7 release.
+
 ## 0.2.6
 
 - Expose native discovery activity and retain the terminal disconnect cause for channel observers.

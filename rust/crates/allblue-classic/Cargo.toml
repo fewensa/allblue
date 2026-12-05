@@ -9,19 +9,19 @@ repository.workspace = true
 readme = "README.md"
 
 [dependencies]
-allblue-core = { version = "0.2.6", path = "../allblue-core" }
+allblue-core = { version = "0.2.7", path = "../allblue-core" }
 uuid = { version = "=1.12.1", default-features = false }
 
 [target.'cfg(target_os = "android")'.dependencies]
-allblue-pal = { version = "0.2.6", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.7", path = "../allblue-pal" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-allblue-pal = { version = "0.2.6", path = "../allblue-pal", features = ["dbus"] }
+allblue-pal = { version = "0.2.7", path = "../allblue-pal", features = ["dbus"] }
 dbus = "0.9"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-allblue-pal = { version = "0.2.6", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.7", path = "../allblue-pal" }
 windows = { version = "0.58", features = [
     "Devices_Bluetooth", "Devices_Radios", "Devices_Enumeration", "Foundation_Collections",
     "Win32_System_WinRT", "implement",
@@ -34,7 +34,7 @@ windows-sys = { version = "0.59", features = [
 ] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-allblue-pal = { version = "0.2.6", path = "../allblue-pal" }
+allblue-pal = { version = "0.2.7", path = "../allblue-pal" }
 core-foundation = "0.10"
 objc2 = "0.6"
 objc2-external-accessory = { version = "0.3", default-features = false, features = [

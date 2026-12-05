@@ -1,3 +1,7 @@
+## 0.2.7
+
+- Synchronize package versions for the ALLBlue 0.2.7 release.
+
 ## 0.2.6
 
 - Update the Android USB host bridge and BLE advertisement handling alongside the 0.2.6 native libraries.
