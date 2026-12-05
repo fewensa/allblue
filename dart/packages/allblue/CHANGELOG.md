@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- Observe a device hotspot session and request Local Network access from supported app hosts.
+
 ## 0.2.7
 
 - Synchronize package versions for the ALLBlue 0.2.7 release.

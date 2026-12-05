@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+
+- Watch Wi-Fi hotspot session state and use the shared Local Network access request.
+
 ## 0.2.7
 
 - Synchronize package versions for the ALLBlue 0.2.7 release.

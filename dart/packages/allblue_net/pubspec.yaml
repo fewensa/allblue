@@ -1,7 +1,7 @@
 name: allblue_net
 description: >-
   Raw TCP and UDP channels, network discovery and hotspot association for ALLBlue.
-version: 0.2.7
+version: 0.2.8
 repository: https://github.com/fewensa/allblue/tree/main/dart/packages/allblue_net
 resolution: workspace
 
@@ -9,7 +9,7 @@ environment:
   sdk: ^3.6.0
 
 dependencies:
-  allblue_core: ^0.2.7
+  allblue_core: ^0.2.8
   meta: '>=1.15.0 <2.0.0'
 
 dev_dependencies:
