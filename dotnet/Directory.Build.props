@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsAotCompatible>true</IsAotCompatible>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <Version>0.2.8</Version>
+    <Version>0.2.9</Version>
     <Authors>ALLBlue</Authors>
     <RepositoryUrl>https://github.com/fewensa/allblue</RepositoryUrl>
     <!-- The .NET 8 source-control reader cannot open SHA-256 repositories. -->
