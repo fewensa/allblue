@@ -44,6 +44,22 @@ archive. For actual download bytes and SHA-256 values, read the
 `SHA256SUMS.txt` also covers each archive. The byte counts describe downloads.
 Installed app size depends on the linker and which slices the app ships.
 
+The published v0.2.8 full downloads are 1,522,604 bytes for Android universal
+and 1,678,097 bytes for Apple universal. This release predates the split
+archives. Use the same release's full universal artifact when comparing a
+split package's size.
+
+## Maven coordinates
+
+Each artifact below uses group `io.allblue` and the matching SDK version.
+
+| Profile | Universal | ARM | ARM64 |
+| --- | --- | --- | --- |
+| Full | `allblue-android` | `allblue-android-arm` | `allblue-android-arm64` |
+| Wireless | `allblue-android-wireless` | `allblue-android-wireless-arm` | `allblue-android-wireless-arm64` |
+| Bluetooth | `allblue-android-bluetooth` | `allblue-android-bluetooth-arm` | `allblue-android-bluetooth-arm64` |
+| Net | `allblue-android-net` | `allblue-android-net-arm` | `allblue-android-net-arm64` |
+
 ## SDK selection
 
 - **Android Java/Kotlin.** Keep `io.allblue:allblue-android` for full universal.

@@ -162,14 +162,14 @@ def check_split_sizes(dist, version):
         size = (dist / name).stat().st_size
         # AARs carry the same classes.jar in each ABI variant. Allow its fixed
         # overhead in addition to the reduced payload budget.
-        fraction = {
-            "android-universal": 0.99,
-            "android-arm": 0.80,
-            "android-arm64": 0.65,
-            "apple-xcframework": 0.99,
-            "ios-xcframework": 0.80,
+        percent = {
+            "android-universal": 99,
+            "android-arm": 80,
+            "android-arm64": 65,
+            "apple-xcframework": 99,
+            "ios-xcframework": 80,
         }[target]
-        limit = int(baseline * fraction)
+        limit = baseline * percent // 100
         print(f"| {name} | {size} | {baseline} | {limit} |")
         if size > limit:
             raise ValueError(f"{name} exceeds its split archive budget: {size} > {limit}")

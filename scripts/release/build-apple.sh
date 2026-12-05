@@ -56,10 +56,12 @@ if [[ ${RELEASE_NATIVE_SPLITS:-0} == 1 ]]; then
       folder="stage-xcf/$profile"
       ./scripts/build-xcframework.sh --out-dir "$folder" --package allblue --profile "$profile" --split-ios
       (cd "$folder" && zip -9rqy "../../dist/${package}-v${VERSION}-apple-universal.xcframework.zip" ALLBlue.xcframework)
-      python3 scripts/check-size-budgets.py --profile apple-core --check-apple-layout         --xcframework "$folder/ALLBlue.xcframework" || budget_status=1
+      python3 scripts/check-size-budgets.py --profile apple-core --check-apple-layout \
+        --xcframework "$folder/ALLBlue.xcframework" || budget_status=1
     fi
     (cd "$folder/ios" && zip -9rqy "$OLDPWD/dist/${package}-v${VERSION}-ios.xcframework.zip" ALLBlue.xcframework)
-    python3 scripts/check-size-budgets.py --profile apple-ios --check-apple-layout --ios-only       --xcframework "$folder/ios/ALLBlue.xcframework" || budget_status=1
+    python3 scripts/check-size-budgets.py --profile apple-ios --check-apple-layout --ios-only \
+      --xcframework "$folder/ios/ALLBlue.xcframework" || budget_status=1
   done
 fi
 exit "$budget_status"

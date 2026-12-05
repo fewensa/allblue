@@ -1,6 +1,7 @@
 """Assemble AAR variants from the original Android SDK and compiled Rust slices."""
 from copy import copy
 from pathlib import Path
+import re
 import subprocess
 import sys
 import zipfile
@@ -15,6 +16,19 @@ def exports(nm, library):
         text=True,
     )
     return sorted(name for name in lines.splitlines() if name.startswith(("allblue_", "Java_", "JNI_")))
+
+
+def verify_exports(root, llvm):
+    header = Path(__file__).resolve().parents[2] / "c/include/allblue/allblue.h"
+    source = subprocess.check_output(["cc", "-E", "-P", "-x", "c", "-D__ANDROID__", header], text=True)
+    public = set(re.findall(r"\b(allblue_[a-zA-Z0-9_]+)\s*\((?!\s*\*)", source))
+    for abi in ANDROID_ABIS["android-universal"]:
+        baseline = exports(llvm / "llvm-nm", root / "full" / abi / "liballblue.so")
+        if missing := public - set(baseline):
+            raise ValueError(f"{abi} missing C ABI exports: {sorted(missing)}")
+        for profile in ("wireless", "bluetooth", "net"):
+            library = root / profile / abi / "liballblue.so"
+            exact(exports(llvm / "llvm-nm", library), baseline, f"{profile}/{abi} C and Android JNI exports")
 
 
 def stage(dist, version, root, llvm):
@@ -39,11 +53,7 @@ def stage(dist, version, root, llvm):
                         archive.writestr(copy(member), data)
                 with zipfile.ZipFile(path) as archive:
                     android_payload(archive, package, target)
-        for abi in ANDROID_ABIS["android-universal"]:
-            baseline = exports(llvm / "llvm-nm", root / "full" / abi / "liballblue.so")
-            for profile in ("wireless", "bluetooth", "net"):
-                library = root / profile / abi / "liballblue.so"
-                exact(exports(llvm / "llvm-nm", library), baseline, f"{profile}/{abi} C and Android JNI exports")
+    verify_exports(root, llvm)
 
 
 if __name__ == "__main__":

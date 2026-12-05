@@ -89,7 +89,7 @@ def split_payloads(dist, version):
     with archive("allblue", "android-universal") as full:
         for pkg in ("allblue", *PROFILE_PACKAGES):
             with archive(pkg, "android-universal") as universal:
-                android_payload(universal, pkg)
+                android_payload(universal, pkg, verify_elf=True)
                 exact(universal.namelist(), full.namelist(), f"{pkg} Android AAR members")
                 for name in universal.namelist():
                     if not name.startswith("jni/") or name.endswith("/liballblue_jni.so"):
@@ -185,7 +185,7 @@ ANDROID_CLASSES = ("android/ALLBlueAndroid", "android/ALLBlueNetBridge", "androi
                    "core/ALLBlueChannel", "java/NativeChannel", "jni/CoreNative", "jni/NetNative")
 
 
-def android_payload(archive, pkg, target="android-universal"):
+def android_payload(archive, pkg, target="android-universal", *, verify_elf=False):
     libraries = layout(pkg, target)[1]
     if pkg != "allblue-hid":
         libraries += [n.replace("/liballblue.so", "/liballblue_jni.so") for n in libraries]
@@ -194,6 +194,16 @@ def android_payload(archive, pkg, target="android-universal"):
                 require("io/allblue/" + name + ".class" in classes.namelist(), f"Missing Android class: {name}")
     exact((n for n in archive.namelist() if n.startswith("jni/") and n.endswith(".so")),
           libraries, f"{pkg} Android JNI libraries")
+
+    if verify_elf:
+        machines = {"arm64-v8a": (2, 183), "armeabi-v7a": (1, 40), "x86_64": (2, 62), "x86": (1, 3)}
+        for name in libraries:
+            abi = name.split("/")[1]
+            with archive.open(name) as stream:
+                header = stream.read(20)
+            elf_class, machine = machines[abi]
+            require(len(header) == 20 and header[:6] == b"\x7fELF" + bytes([elf_class, 1])
+                    and struct.unpack_from("<HH", header, 16) == (3, machine), f"Invalid {abi} ELF: {name}")
 
 
 def prebuilds(directory):
