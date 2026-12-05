@@ -3,7 +3,7 @@
 int prepare_access(napi_env env, Job *job, napi_value request) {
     int64_t operation, transport;
     if (!number(env, property(env, request, "operation"), ALLBLUE_ACCESS_DISCOVER,
-                ALLBLUE_ACCESS_PAIR, &operation)) return 0;
+                ALLBLUE_ACCESS_LOCAL_NETWORK, &operation)) return 0;
     job->access_operation = (int32_t)operation;
     napi_value interactive = property(env, request, "interactive");
     if (!interactive || napi_get_value_bool(env, interactive, &job->interactive) != napi_ok) {
@@ -19,12 +19,17 @@ int prepare_access(napi_env env, Job *job, napi_value request) {
         job->mode = (int32_t)transport;
         return 1;
     }
+    if (operation == ALLBLUE_ACCESS_LOCAL_NETWORK) return 1;
     napi_value target = property(env, request, "target");
     if (!target) {
         fail(env, "Expected access target");
         return 0;
     }
     return parse_endpoint(env, job, target);
+}
+
+static int targetless(int32_t operation) {
+    return operation == ALLBLUE_ACCESS_DISCOVER || operation == ALLBLUE_ACCESS_LOCAL_NETWORK;
 }
 
 void execute_access(Job *job) {
@@ -41,7 +46,7 @@ void execute_access(Job *job) {
         .struct_size = sizeof(request),
         .operation = job->access_operation,
         .transport = job->mode,
-        .endpoint = job->access_operation == ALLBLUE_ACCESS_DISCOVER ? NULL : &target,
+        .endpoint = targetless(job->access_operation) ? NULL : &target,
         .control = job->open_control,
     };
     job->status = job->pairing_dialog
@@ -55,7 +60,7 @@ napi_value access_value(napi_env env, Job *job) {
     napi_value result;
     napi_create_object(env, &result);
     napi_set_named_property(env, result, "status", integer(env, status));
-    if (status != ALLBLUE_ACCESS_READY || job->access_operation == ALLBLUE_ACCESS_DISCOVER) return result;
+    if (status != ALLBLUE_ACCESS_READY || targetless(job->access_operation)) return result;
     const allblue_endpoint_t *prepared = job->api.allblue_access_result_endpoint(job->access_result);
     if (!prepared || prepared->kind != job_endpoint(job).kind || !prepared->options) return NULL;
     napi_value target;

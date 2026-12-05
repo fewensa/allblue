@@ -27,6 +27,7 @@ pub const AccessStatus = enum(i32) {
 
 pub const AccessRequest = union(enum) {
     discover: Transport,
+    local_network,
     open: endpoint.Endpoint,
     select: endpoint.Endpoint,
     pair: endpoint.ClassicEndpoint,
@@ -133,7 +134,7 @@ fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) A
     var raw: ?*c.allblue_access_result_t = null;
     var kind: i32 = 0;
     const target: ?endpoint.Endpoint = switch (request) {
-        .discover => null,
+        .discover, .local_network => null,
         .open, .select => |ep| ep,
         .pair => |ep| .{ .classic = ep },
     };
@@ -144,6 +145,7 @@ fn evaluate(request: AccessRequest, options: AccessOptions, interactive: bool) A
         .open => 2,
         .select => 3,
         .pair => 4,
+        .local_network => c.ALLBLUE_ACCESS_LOCAL_NETWORK,
     };
     raw_request.transport = if (request == .discover) @intFromEnum(request.discover) else 0;
     raw_request.control = if (options.control) |control| control.raw else null;

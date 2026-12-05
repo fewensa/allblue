@@ -82,6 +82,11 @@ impl JavaVmSlot {
         Ok(())
     }
 
+    #[cfg(any(target_os = "android", all(test, target_os = "linux", feature = "jni")))]
+    pub(crate) fn is_registered(&self) -> bool {
+        self.0.get().is_some()
+    }
+
     pub fn attach(&self) -> Result<AttachGuard<'_>> {
         let registered = self
             .0

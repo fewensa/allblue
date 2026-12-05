@@ -38,6 +38,7 @@ class AccessOperation(IntEnum):
     OPEN = 2
     SELECT = 3
     PAIR = 4
+    LOCAL_NETWORK = 5
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,11 @@ class AccessRequest:
     @classmethod
     def discover(cls, transport: Transport = Transport.ALL) -> AccessRequest:
         return cls(AccessOperation.DISCOVER, transport)
+
+    @classmethod
+    def local_network(cls) -> AccessRequest:
+        """Check or request the host's Local Network access without a target."""
+        return cls(AccessOperation.LOCAL_NETWORK)
 
     @classmethod
     def open(cls, endpoint: Endpoint) -> AccessRequest:
@@ -116,7 +122,8 @@ def _evaluate(request: AccessRequest, interactive: bool, control: _OpenControl |
               dialog: _PairingDialog | None = None) -> AccessResult:
     from .client import _native_endpoint
 
-    if (request.operation == AccessOperation.DISCOVER) != (request.endpoint is None):
+    targetless = request.operation in (AccessOperation.DISCOVER, AccessOperation.LOCAL_NETWORK)
+    if targetless != (request.endpoint is None):
         raise InvalidArgError("Access request does not match the endpoint")
     if isinstance(request.endpoint, CustomEndpoint):
         return AccessResult(AccessStatus.UNSUPPORTED)

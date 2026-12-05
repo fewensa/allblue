@@ -66,3 +66,9 @@ def test_access_owns_prepared_fd():
         result.close()
     with pytest.raises(OSError):
         os.fstat(fd)
+
+
+def test_local_network_access_outside_an_app_host():
+    request = allblue.AccessRequest.local_network()
+    assert allblue.access_status(request) == allblue.AccessResult(allblue.AccessStatus.UNSUPPORTED)
+    assert asyncio.run(allblue.request_access_async(request)) == allblue.AccessResult(allblue.AccessStatus.UNSUPPORTED)

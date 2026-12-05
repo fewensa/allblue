@@ -107,6 +107,12 @@ impl Scan {
             self.sink.complete();
         }
     }
+    pub(super) fn fail(&self, cause: std::io::Error) {
+        if self.stop() {
+            self.sink.report_error(error(cause));
+        }
+    }
+
     pub(super) fn source_done(&self) {
         if self.sources.fetch_sub(1, Ordering::AcqRel) == 1 {
             self.complete();
@@ -210,6 +216,23 @@ impl NetDiscoveryProvider {
             scan.complete();
             return Ok(Box::new(session));
         }
+        #[cfg(target_os = "android")]
+        {
+            if !cfg.mdns_service_types.is_empty() {
+                crate::socket_sys::require_android_lan(
+                    cfg.mdns_destination.map(|addr| addr.ip()),
+                    cfg.bind.as_ref(),
+                )
+                .map_err(error)?;
+            }
+            if cfg
+                .udp_probes
+                .iter()
+                .any(|probe| probe.target.needs_multicast_reception())
+            {
+                crate::socket_sys::require_android_lan(None, cfg.bind.as_ref()).map_err(error)?;
+            }
+        }
         // An unbound system Bonjour browse lets mDNSResponder select interfaces as
         // they appear, including when a user grants Local Network access mid-browse.
         let system_selects_links = cfg!(target_os = "ios")
@@ -269,9 +292,7 @@ impl NetDiscoveryProvider {
                             .try_for_each(|p| p.step(&scan))
                             .and_then(|()| dns.iter_mut().try_for_each(|m| m.step(&scan)));
                         if let Err(e) = result {
-                            if scan.stop() {
-                                scan.sink.report_error(error(e));
-                            }
+                            scan.fail(e);
                             return;
                         }
                         if scan.udp_running() {

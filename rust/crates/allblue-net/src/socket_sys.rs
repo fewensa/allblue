@@ -37,6 +37,90 @@ pub(crate) fn index(name: &str) -> io::Result<u32> {
     }
 }
 
+#[cfg(target_os = "android")]
+pub(crate) fn require_android_lan(
+    peer: Option<IpAddr>,
+    bind: Option<&NetworkBinding>,
+) -> io::Result<()> {
+    use crate::discovery::interfaces;
+    use allblue_pal::android_access;
+
+    if !android_access::is_local_network_registered() {
+        return Ok(());
+    }
+    let peer = peer.map(|ip| ip.to_canonical());
+    let network = bind.and_then(|binding| binding.android_network_handle);
+    let mut address = peer.map_or_else(String::new, |ip| ip.to_string());
+    if let Some((peer, bind)) = peer.zip(bind).filter(|(peer, bind)| {
+        network.is_none()
+            && !peer.is_loopback()
+            && !peer.is_unspecified()
+            && !intrinsically_lan(*peer)
+            && (bind.interface_index.is_some()
+                || bind.interface_name.is_some()
+                || bind.local_ip.is_some())
+    }) {
+        // An interface-only binding can route differently from the active network.
+        // Query the grant only for a destination covered by that interface's prefix.
+        let on_link = interfaces::active().is_ok_and(|links| bound_lan_peer(peer, bind, &links));
+        if !on_link {
+            return Ok(());
+        }
+        address.clear();
+    }
+    let allowed = android_access::permits_lan(&address, network).map_err(io::Error::other)?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Android Local Network permission required",
+        ))
+    }
+}
+
+#[cfg(target_os = "android")]
+fn intrinsically_lan(peer: IpAddr) -> bool {
+    match peer {
+        IpAddr::V4(ip) => ip.is_link_local() || ip.is_multicast() || ip.is_broadcast(),
+        IpAddr::V6(ip) => ip.is_unicast_link_local() || ip.is_multicast(),
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn bound_lan_peer(
+    peer: IpAddr,
+    bind: &NetworkBinding,
+    links: &[crate::discovery::interfaces::Interface],
+) -> bool {
+    use crate::discovery::interfaces::InterfaceKind;
+    let peer = peer.to_canonical();
+    links.iter().any(|link| {
+        if !link.matches(bind)
+            || matches!(
+                link.kind,
+                InterfaceKind::Loopback | InterfaceKind::Cellular | InterfaceKind::Tunnel
+            )
+            || link.prefix_len == 0
+        {
+            return false;
+        }
+        let Some(local) = link.binding.local_ip else {
+            return false;
+        };
+        let prefix = u32::from(link.prefix_len);
+        match (peer, local) {
+            (IpAddr::V4(peer), IpAddr::V4(local)) if prefix <= 32 => {
+                (u32::from(peer) ^ u32::from(local)) >> (32 - prefix) == 0
+            }
+            (IpAddr::V6(peer), IpAddr::V6(local)) if prefix <= 128 => {
+                (u128::from(peer) ^ u128::from(local)) >> (128 - prefix) == 0
+            }
+            _ => false,
+        }
+    })
+}
+
 pub(crate) fn socket(
     addr: SocketAddr,
     kind: Type,
@@ -53,6 +137,8 @@ pub(crate) fn bound_socket(
     port: Option<u16>,
     reuse: bool,
 ) -> io::Result<Socket> {
+    #[cfg(target_os = "android")]
+    require_android_lan(Some(addr.ip()), bind)?;
     let s = Socket::new(Domain::for_address(addr), kind, None)?;
     if reuse {
         s.set_reuse_address(true)?;
@@ -170,10 +256,37 @@ fn select_windows_interface(socket: &Socket, index: u32, v4: bool) -> io::Result
     Ok(())
 }
 
+pub(crate) fn resolve_addresses(
+    host: &str,
+    port: u16,
+) -> io::Result<impl Iterator<Item = SocketAddr>> {
+    let resolve = || (host, port).to_socket_addrs();
+    #[cfg(target_os = "android")]
+    return resolve_with_lan_check(host, || require_android_lan(None, None), resolve);
+    #[cfg(not(target_os = "android"))]
+    resolve()
+}
+
+#[cfg(any(target_os = "android", test))]
+fn resolve_with_lan_check<T>(
+    host: &str,
+    check_lan: impl FnOnce() -> io::Result<()>,
+    resolve: impl FnOnce() -> io::Result<T>,
+) -> io::Result<T> {
+    let host = host.strip_suffix('.').unwrap_or(host);
+    if host
+        .rsplit_once('.')
+        .is_some_and(|(label, suffix)| !label.is_empty() && suffix.eq_ignore_ascii_case("local"))
+    {
+        check_lan()?;
+    }
+    resolve()
+}
+
 pub(crate) fn tcp(ep: &TcpEndpoint) -> io::Result<Socket> {
     let start = Instant::now();
     let mut last = invalid("No matching TCP address");
-    for addr in (ep.host.as_str(), ep.port).to_socket_addrs()? {
+    for addr in resolve_addresses(&ep.host, ep.port)? {
         let attempt = || {
             let s = socket(addr, Type::STREAM, ep.bind.as_ref(), None)?;
             s.set_tcp_nodelay(ep.nodelay)?;
@@ -208,6 +321,8 @@ pub(crate) fn tcp(ep: &TcpEndpoint) -> io::Result<Socket> {
 }
 
 pub(crate) fn group(s: &Socket, ip: IpAddr, bind: Option<&NetworkBinding>) -> io::Result<()> {
+    #[cfg(target_os = "android")]
+    require_android_lan(Some(ip), bind)?;
     match ip {
         IpAddr::V4(group) => {
             let local = match bind.and_then(|b| b.local_ip) {
@@ -248,7 +363,7 @@ pub(crate) fn udp(ep: &UdpEndpoint) -> io::Result<(Socket, Option<SocketAddr>)> 
         return Ok((s, None));
     }
     let mut last = invalid("No matching UDP address");
-    for addr in (ep.remote_host.as_str(), ep.remote_port).to_socket_addrs()? {
+    for addr in resolve_addresses(&ep.remote_host, ep.remote_port)? {
         let attempt = || {
             let s = socket(
                 addr,
@@ -323,4 +438,74 @@ pub(crate) fn poll(s: &Socket, read: bool, write: bool, timeout: Duration) -> io
         write: p.revents & POLLOUT != 0,
         failed: p.revents & (POLLERR | POLLHUP | POLLNVAL) != 0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discovery::interfaces::{Interface, InterfaceKind};
+
+    #[test]
+    fn denied_local_names_do_not_reach_the_resolver() -> io::Result<()> {
+        for host in ["printer.local", "Printer.LoCaL.", "a.b.local"] {
+            let denied: io::Result<()> = resolve_with_lan_check(
+                host,
+                || Err(io::ErrorKind::PermissionDenied.into()),
+                || unreachable!("a denied host reached the resolver"),
+            );
+            assert_eq!(
+                denied.err().map(|error| error.kind()),
+                Some(io::ErrorKind::PermissionDenied)
+            );
+        }
+        let allowed = resolve_with_lan_check("printer.local.", || Ok(()), || Ok(true))?;
+        assert!(allowed);
+        for host in ["printer.example", "local.example", "local", "127.0.0.1"] {
+            assert!(resolve_with_lan_check(
+                host,
+                || unreachable!("not a .local name"),
+                || Ok(true)
+            )?);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn bound_lan_uses_the_selected_interface_prefix() -> Result<(), std::net::AddrParseError> {
+        let binding = NetworkBinding {
+            interface_index: Some(5),
+            ..Default::default()
+        };
+        let links = [
+            Interface {
+                binding: NetworkBinding {
+                    interface_index: Some(5),
+                    local_ip: Some("192.168.10.1".parse()?),
+                    ..Default::default()
+                },
+                kind: InterfaceKind::Wifi,
+                prefix_len: 24,
+                broadcast: None,
+                gateway: None,
+            },
+            Interface {
+                binding: NetworkBinding {
+                    interface_index: Some(6),
+                    local_ip: Some("10.0.0.1".parse()?),
+                    ..Default::default()
+                },
+                kind: InterfaceKind::Ethernet,
+                prefix_len: 24,
+                broadcast: None,
+                gateway: None,
+            },
+        ];
+        for peer in ["192.168.10.8", "::ffff:192.168.10.8"] {
+            assert!(bound_lan_peer(peer.parse()?, &binding, &links));
+        }
+        for peer in ["8.8.8.8", "10.0.0.8", "192.168.11.8"] {
+            assert!(!bound_lan_peer(peer.parse()?, &binding, &links));
+        }
+        Ok(())
+    }
 }

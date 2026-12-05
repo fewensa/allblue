@@ -11,6 +11,16 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class NetTest {
+    @Test void localNetworkIsUnsupportedOutsideAnAppHost() throws Exception {
+        AccessRequest request = AccessRequest.localNetwork();
+        AccessResult status = ALLBlue.accessStatus(request);
+        AccessResult result = ALLBlue.requestAccessAsync(request).get(2, TimeUnit.SECONDS);
+        assertEquals(AccessStatus.UNSUPPORTED, status.status());
+        assertEquals(AccessStatus.UNSUPPORTED, result.status());
+        assertNull(status.endpoint());
+        assertNull(result.endpoint());
+    }
+
     private static final String LOCAL = "127.0.0.1";
     private static final Duration TIME = Duration.ofSeconds(4);
     private static final NetworkBinding BIND = new NetworkBinding(null, 0, LOCAL, 0);

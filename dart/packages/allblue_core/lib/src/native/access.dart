@@ -41,7 +41,7 @@ Future<AccessResult> nativeAccess(
     final call = _AccessCall(
         request.operation, request.transport, interactive, pairingDialog);
     return switch (endpoint) {
-      null => await Isolate.run(call.discover),
+      null => await Isolate.run(call.targetless),
       CustomEndpoint() => (
           status: request.operation == AccessOperation.open
               ? AccessStatus.ready
@@ -92,7 +92,7 @@ final class _AccessCall {
   final bool interactive;
   final int pairingDialog;
 
-  _Outcome discover() => _evaluate(AllblueNativeLibrary.instance, 0, nullptr);
+  _Outcome targetless() => _evaluate(AllblueNativeLibrary.instance, 0, nullptr);
 
   _Outcome target(
     AllblueNativeLibrary lib,

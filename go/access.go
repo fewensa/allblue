@@ -18,6 +18,7 @@ const (
 	AccessOpen
 	AccessSelect
 	AccessPair
+	AccessLocalNetwork
 )
 
 type AccessState int32
@@ -47,6 +48,11 @@ type AccessRequest struct {
 
 func DiscoverAccessRequest(transport Transport) AccessRequest {
 	return AccessRequest{Operation: AccessDiscover, Transport: transport}
+}
+
+// LocalNetworkAccessRequest checks or requests host access without a device target.
+func LocalNetworkAccessRequest() AccessRequest {
+	return AccessRequest{Operation: AccessLocalNetwork}
 }
 
 func OpenAccessRequest(endpoint Endpoint) AccessRequest {
@@ -105,7 +111,7 @@ func evaluateAccess(ctx context.Context, request AccessRequest, interactive bool
 	if state := accessContextState(ctx); state != AccessReady {
 		return AccessResult{Status: state}, nil
 	}
-	if request.Operation == AccessDiscover {
+	if request.Operation == AccessDiscover || request.Operation == AccessLocalNetwork {
 		if request.Endpoint != nil {
 			return AccessResult{}, ErrInvalidArg
 		}

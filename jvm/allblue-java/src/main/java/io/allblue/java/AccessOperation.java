@@ -29,9 +29,17 @@ final class AccessOperation {
         if (endpoint instanceof CustomEndpoint) return custom(request);
         try {
             return Desktop.call(() -> {
-                long receipt = endpoint == null
-                        ? CoreNative.discoveryAccess(request.transport().code(), control, interactive)
-                        : Desktop.endpointOperation(endpoint, control, interactive, request.operation().code(), dialog);
+                long receipt;
+                switch (request.operation()) {
+                    case LOCAL_NETWORK:
+                        receipt = CoreNative.localNetworkAccess(control, interactive);
+                        break;
+                    case DISCOVER:
+                        receipt = CoreNative.discoveryAccess(request.transport().code(), control, interactive);
+                        break;
+                    default:
+                        receipt = Desktop.endpointOperation(endpoint, control, interactive, request.operation().code(), dialog);
+                }
                 int kind = endpoint == null ? 0 : endpoint instanceof UdpEndpoint ? 6 : endpoint.transport().code();
                 AccessRecord nativeResult = CoreNative.consumeAccess(receipt, kind);
                 AccessStatus status = AccessStatus.fromCode(nativeResult.status);

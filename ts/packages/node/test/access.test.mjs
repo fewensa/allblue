@@ -46,3 +46,10 @@ test("Node native Access prepares the exact hosted USB attachment",
       assert.equal((await ALLBlue.accessStatus(request)).status, tag === "A" ? "unavailable" : "ready");
     }
   });
+
+
+test("Node routes targetless Local Network Access through the native addon", { skip: fixture }, async () => {
+  const request = AccessRequest.localNetwork();
+  assert.deepEqual(await ALLBlue.accessStatus(request), { status: "unsupported" });
+  assert.deepEqual(await ALLBlue.requestAccess(request), { status: "unsupported" });
+});

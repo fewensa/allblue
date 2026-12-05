@@ -132,13 +132,14 @@ function template(ep: Endpoint): boolean {
   }
 }
 
-export function prepareWebAccess(request: Exclude<AccessRequest, { operation: "discover" }>,
+export function prepareWebAccess(request: Extract<AccessRequest, { endpoint: Endpoint }>,
   intent: Intent, options?: SignalOptions): Promise<AccessResult<Endpoint>>;
 export function prepareWebAccess(request: AccessRequest, intent: Intent, options?: SignalOptions): Promise<AccessResult>;
 export async function prepareWebAccess(request: AccessRequest, intent: Intent, options: SignalOptions = {}): Promise<AccessResult> {
   const { signal } = options;
   try {
     throwIfAborted(signal);
+    if (request.operation === "localNetwork") return { status: "unsupported" };
     if (globalThis.isSecureContext === false) {
       return { status: "missingConfiguration", message: "Browser hardware access requires a secure context" };
     }

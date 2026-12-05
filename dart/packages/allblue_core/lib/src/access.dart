@@ -6,7 +6,7 @@ import 'exception.dart';
 import 'runtime.dart';
 import 'transport.dart';
 
-enum AccessOperation { discover, open, select, pair }
+enum AccessOperation { discover, open, select, pair, localNetwork }
 
 enum AccessStatus {
   ready,
@@ -50,10 +50,17 @@ final class PairingReply {
 
 typedef PairingHandler = FutureOr<PairingReply> Function(PairingChallenge);
 
-/// One operation and its exact endpoint or discovery transport.
+/// One operation, optionally with an endpoint or discovery transport.
 final class AccessRequest {
   const AccessRequest.discover(this.transport)
       : operation = AccessOperation.discover,
+        endpoint = null,
+        pairingHandler = null,
+        pairingTimeout = const Duration(seconds: 30);
+  /// Check or request the host's Local Network access without a device target.
+  const AccessRequest.localNetwork()
+      : operation = AccessOperation.localNetwork,
+        transport = Transport.all,
         endpoint = null,
         pairingHandler = null,
         pairingTimeout = const Duration(seconds: 30);
@@ -131,6 +138,9 @@ Future<AccessResult> runtimeAccess(
     return interactive
         ? provider.requestAccess(request)
         : provider.accessStatus(request);
+  }
+  if (request.operation == AccessOperation.localNetwork) {
+    return Future.value(const AccessResult(AccessStatus.unsupported));
   }
   return Future.value(const AccessResult(
       AccessStatus.unknown, 'Runtime exposes no access query'));

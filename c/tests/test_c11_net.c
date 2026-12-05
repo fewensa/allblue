@@ -132,6 +132,20 @@ static void exchange(int type) {
 }
 
 int main(void) {
+#if !defined(__APPLE__) && !defined(__ANDROID__)
+    _Static_assert(ALLBLUE_ACCESS_LOCAL_NETWORK == 5, "Local Network operation ABI");
+    allblue_access_request_t lan = {0};
+    lan.struct_size = offsetof(allblue_access_request_t, challenge);
+    lan.operation = ALLBLUE_ACCESS_LOCAL_NETWORK;
+    lan.transport = -1; /* This targetless operation ignores the transport. */
+    for (int request = 0; request < 2; ++request) {
+        allblue_access_result_t *result = NULL;
+        assert((request ? allblue_request_access(&lan, &result) : allblue_access_status(&lan, &result)) == ALLBLUE_OK);
+        assert(allblue_access_result_status(result) == ALLBLUE_ACCESS_UNSUPPORTED);
+        assert(allblue_access_result_endpoint(result) == NULL);
+        allblue_access_result_free(result);
+    }
+#endif
     allblue_wifi_config_t cfg = {0};
     cfg.struct_size = sizeof(cfg);
     cfg.ssid = "local";

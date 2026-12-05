@@ -18,11 +18,13 @@ export interface PairingOptions {
 
 export type AccessRequest =
   | { operation: "discover"; transport: Transport }
+  | { operation: "localNetwork" }
   | { operation: "open" | "select"; endpoint: Endpoint }
   | ({ operation: "pair"; endpoint: ClassicEndpoint } & PairingOptions);
 
 export const AccessRequest = {
   discover: (transport: Transport) => ({ operation: "discover" as const, transport }),
+  localNetwork: () => ({ operation: "localNetwork" as const }),
   open: <E extends Endpoint>(endpoint: E) => ({ operation: "open" as const, endpoint }),
   select: <E extends Endpoint>(endpoint: E) => ({ operation: "select" as const, endpoint }),
   pair: (endpoint: ClassicEndpoint, options?: PairingOptions) => ({ ...options, operation: "pair" as const, endpoint }),

@@ -67,6 +67,21 @@ fn ble() -> Result<AccessStatus> {
     })
 }
 
+pub(super) fn local_network(interactive: bool, control: &OpenControl) -> Result<AccessStatus> {
+    #[cfg(all(feature = "net", any(target_os = "ios", target_os = "macos")))]
+    return apple::local_network::access(interactive, control);
+    #[cfg(all(feature = "net", target_os = "android"))]
+    return super::android::local_network(interactive, control);
+    #[cfg(not(all(
+        feature = "net",
+        any(target_os = "ios", target_os = "macos", target_os = "android")
+    )))]
+    {
+        let _ = (interactive, control);
+        Ok(Unsupported)
+    }
+}
+
 #[cfg(feature = "net")]
 fn network(host: Option<&str>) -> AccessStatus {
     if cfg!(target_os = "ios") && host.is_none_or(local_target) {

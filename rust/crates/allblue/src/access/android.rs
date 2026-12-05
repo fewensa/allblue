@@ -2,7 +2,32 @@ use super::*;
 use allblue_pal::android_access::{begin, Response};
 use std::time::Instant;
 
+#[cfg(feature = "net")]
+pub(super) fn local_network(interactive: bool, control: &OpenControl) -> Result<AccessStatus> {
+    if !allblue_pal::android_access::is_local_network_registered() {
+        return Ok(AccessStatus::Unsupported);
+    }
+    access(
+        AccessOperation::LocalNetwork,
+        Transport::Net,
+        "",
+        interactive,
+        control,
+    )
+}
+
+#[cfg(any(feature = "ble", feature = "classic"))]
 pub(super) fn bluetooth(
+    op: AccessOperation,
+    t: Transport,
+    target: &str,
+    interactive: bool,
+    control: &OpenControl,
+) -> Result<AccessStatus> {
+    access(op, t, target, interactive, control)
+}
+
+fn access(
     op: AccessOperation,
     t: Transport,
     target: &str,
@@ -40,7 +65,7 @@ pub(super) fn bluetooth(
         _ => {
             return Err(Error::new(
                 ErrorCode::Internal,
-                "Invalid Android Bluetooth access state",
+                "Invalid Android access state",
             ))
         }
     })

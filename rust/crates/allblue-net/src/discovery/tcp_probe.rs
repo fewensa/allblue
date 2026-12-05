@@ -6,7 +6,6 @@ use crate::{socket_sys, NetProtocol};
 use socket2::Type;
 use std::{
     io,
-    net::ToSocketAddrs,
     sync::{
         atomic::{AtomicUsize, Ordering},
         Arc,
@@ -39,8 +38,14 @@ pub(super) fn start(
                     else {
                         break;
                     };
-                    let Ok(addrs) = (host.as_str(), *port).to_socket_addrs() else {
-                        continue;
+                    let addrs = match socket_sys::resolve_addresses(host, *port) {
+                        Ok(addrs) => addrs,
+                        #[cfg(target_os = "android")]
+                        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                            scan.fail(e);
+                            return;
+                        }
+                        Err(_) => continue,
                     };
                     for addr in addrs {
                         for link in links.iter().filter(|i| {
@@ -56,8 +61,14 @@ pub(super) fn start(
                                     .and_then(|s| {
                                         s.connect_timeout(&addr.into(), Duration::from_millis(500))
                                     });
-                            if probe.is_ok() {
-                                scan.emit(detail(addr, NetProtocol::Tcp, &link.binding));
+                            match probe {
+                                Ok(()) => scan.emit(detail(addr, NetProtocol::Tcp, &link.binding)),
+                                #[cfg(target_os = "android")]
+                                Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                                    scan.fail(e);
+                                    return;
+                                }
+                                Err(_) => {}
                             }
                         }
                     }

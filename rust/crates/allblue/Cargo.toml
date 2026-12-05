@@ -64,4 +64,4 @@ allblue-pal = { version = "0.2.7", path = "../allblue-pal" }
 
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSString"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSProcessInfo", "NSString"] }

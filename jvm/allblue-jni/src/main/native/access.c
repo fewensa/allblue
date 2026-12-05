@@ -34,6 +34,10 @@ jlong CORE(discoveryAccess)(JNIEnv *env, jclass type, jint transport, jlong cont
     return access(env, ALLBLUE_ACCESS_DISCOVER, transport, NULL, control, interactive);
 }
 
+jlong CORE(localNetworkAccess)(JNIEnv *env, jclass type, jlong control, jboolean interactive) {
+    return access(env, ALLBLUE_ACCESS_LOCAL_NETWORK, 0, NULL, control, interactive);
+}
+
 jobject CORE(consumeAccess)(JNIEnv *env, jclass type, jlong token, jint expected_kind) {
     allblue_access_result_t *result = HANDLE(allblue_access_result_t, token);
     if (!result) {

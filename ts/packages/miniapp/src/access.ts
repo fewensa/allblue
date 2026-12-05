@@ -7,7 +7,7 @@ import { AdapterUnavailableError, call, host, type MiniAppApi, type MiniAppConfi
 import { bounded, check } from "./wait.js";
 
 type Intent = "status" | "request";
-type TargetRequest = Exclude<AccessRequest, { operation: "discover" }>;
+type TargetRequest = Extract<AccessRequest, { endpoint: Endpoint }>;
 
 function failure(error: unknown): AccessResult<never> {
   const message = error instanceof Error ? error.message : String(error);
@@ -26,7 +26,7 @@ export function requireSocketAccess(api: MiniAppApi, endpoint: Extract<Endpoint,
 
 const pendingGrants = new WeakMap<MiniAppApi, Map<string, Promise<unknown>>>();
 
-function authorize(api: MiniAppApi, request: AccessRequest, signal?: AbortSignal) {
+function authorize(api: MiniAppApi, request: Exclude<AccessRequest, { operation: "localNetwork" }>, signal?: AbortSignal) {
   const grant = () => call(api, "authorize", { scope: "scope.bluetooth" });
   // An abortable caller owns its callback lifetime separately.
   if (signal) return bounded(grant, signal);
@@ -45,6 +45,7 @@ function authorize(api: MiniAppApi, request: AccessRequest, signal?: AbortSignal
 
 async function prepare(api: MiniAppApi, request: AccessRequest, intent: Intent, signal?: AbortSignal): Promise<AccessResult> {
   check(signal);
+  if (request.operation === "localNetwork") return { status: "unsupported" };
   const endpoint = request.operation === "discover" ? undefined : request.endpoint;
   const transport = request.operation === "discover" ? request.transport : request.endpoint.transport;
   if (request.operation === "pair" || request.operation === "select") {
@@ -96,7 +97,13 @@ export function miniAppAccess(config: () => MiniAppConfig) {
   function run(request: TargetRequest, intent: Intent, options?: SignalOptions): Promise<AccessResult<Endpoint>>;
   function run(request: AccessRequest, intent: Intent, options?: SignalOptions): Promise<AccessResult>;
   async function run(request: AccessRequest, intent: Intent, options: SignalOptions = {}) {
-    try { return await prepare(host(config()), request, intent, options.signal); }
+    try {
+      if (request.operation === "localNetwork") {
+        check(options.signal);
+        return { status: "unsupported" } as const;
+      }
+      return await prepare(host(config()), request, intent, options.signal);
+    }
     catch (error) { return failure(error); }
   }
   function requestAccess(request: TargetRequest, options?: SignalOptions): Promise<AccessResult<Endpoint>>;

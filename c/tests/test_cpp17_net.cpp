@@ -120,6 +120,11 @@ static void discover_candidate() {
 }
 
 int main() {
+#if !defined(__APPLE__) && !defined(__ANDROID__)
+    auto lan = AccessRequest::local_network();
+    assert(ALLBlue::access_status(lan).status == AccessStatus::Unsupported);
+    assert(ALLBlue::request_access(lan).status == AccessStatus::Unsupported);
+#endif
     WifiHotspotConfig wifi{};
     wifi.ssid = "printer";
     wifi.security = WifiSecurity::Unsupported;

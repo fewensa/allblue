@@ -8,6 +8,7 @@ pub enum AccessOperation {
     Open = 2,
     Select = 3,
     Pair = 4,
+    LocalNetwork = 5,
 }
 
 /// A host observation. Status queries never start an operating-system interaction.

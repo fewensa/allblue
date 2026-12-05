@@ -6,9 +6,16 @@ import android.bluetooth.BluetoothAdapter;
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.net.ConnectivityManager;
+import android.net.InetAddresses;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.RouteInfo;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import java.net.InetAddress;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,6 +27,8 @@ public final class ALLBlueBluetoothAccess {
     static final int READY = 0, NEEDED = 1, OFF = 4, DENIED = 5, UNSUPPORTED = 6,
             OPERATION = 7, UNKNOWN = 8, CANCELLED = 9, CONFIGURATION = 11, UNAVAILABLE = 12;
     static final int PENDING = -1;
+    private static final int LOCAL_NETWORK = 5, API_LOCAL_NETWORK = 37;
+    private static final String LOCAL_NETWORK_PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK";
     private static final Map<Integer, Request> requests = new LinkedHashMap<>();
     private static int nextTicket;
     private static Request active;
@@ -52,8 +61,68 @@ public final class ALLBlueBluetoothAccess {
         return op == 1 ? ALLBlueAndroidHost.preflightClassicDiscover() : ALLBlueAndroidHost.preflightClassicConnect();
     }
 
+    private static int observeLocalNetwork(Context context) {
+        if (context == null) return CONFIGURATION;
+        boolean enforced = localNetworkEnforced(context);
+        String permission = enforced ? LOCAL_NETWORK_PERMISSION : android.Manifest.permission.INTERNET;
+        if (context.checkPermission(permission, android.os.Process.myPid(), android.os.Process.myUid())
+                == PackageManager.PERMISSION_GRANTED) return READY;
+        if (!enforced) return CONFIGURATION;
+        try {
+            PackageInfo pkg = context.getPackageManager()
+                    .getPackageInfo(context.getPackageName(), PackageManager.GET_PERMISSIONS);
+            return pkg.requestedPermissions != null
+                    && Arrays.asList(pkg.requestedPermissions).contains(permission) ? NEEDED : CONFIGURATION;
+        } catch (PackageManager.NameNotFoundException e) {
+            return CONFIGURATION;
+        }
+    }
+
+    private static boolean localNetworkEnforced(Context context) {
+        return ALLBlueAndroidHost.currentSdkInt() >= API_LOCAL_NETWORK
+                && context.getApplicationInfo().targetSdkVersion >= API_LOCAL_NETWORK;
+    }
+
+    /** Passive gate for raw LAN operations. An empty address means a known LAN operation. */
+    public static int lanAllowed(String address, long networkHandle) {
+        return permitsLan(address, networkHandle) ? 1 : 0;
+    }
+
+    private static boolean permitsLan(String address, long networkHandle) {
+        Context context = ALLBlueAndroidHost.getContextOrNull();
+        if (context == null || !localNetworkEnforced(context) || observeLocalNetwork(context) == READY) return true;
+        if (address.isEmpty()) return false;
+        try {
+            InetAddress peer = InetAddresses.parseNumericAddress(address);
+            if (peer.isLoopbackAddress() || peer.isAnyLocalAddress()) return true;
+            if (peer.isLinkLocalAddress() || peer.isMulticastAddress() || address.equals("255.255.255.255")) return false;
+            ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return true;
+            Network network = networkHandle != 0 ? Network.fromNetworkHandle(networkHandle) : cm.getBoundNetworkForProcess();
+            if (network == null) network = cm.getActiveNetwork();
+            if (network == null) return true;
+            NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+            LinkProperties link = cm.getLinkProperties(network);
+            if (caps == null || link == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    || !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return true;
+            RouteInfo selected = null;
+            for (RouteInfo route : link.getRoutes()) {
+                if (route.getDestination().contains(peer) && (selected == null
+                        || route.getDestination().getPrefixLength() > selected.getDestination().getPrefixLength())) {
+                    selected = route;
+                }
+            }
+            return selected == null || selected.isDefaultRoute() || selected.hasGateway();
+        } catch (SecurityException | IllegalArgumentException e) {
+            // With no visible route, the operating system remains authoritative.
+            return true;
+        }
+    }
+
     private static int observe(int op, int transport) {
         Context context = ALLBlueAndroidHost.getContextOrNull();
+        if (op == LOCAL_NETWORK) return observeLocalNetwork(context);
         if (context == null) return CONFIGURATION;
         PackageManager pm = context.getPackageManager();
         if (pm == null) return UNKNOWN;
@@ -83,7 +152,9 @@ public final class ALLBlueBluetoothAccess {
         int state = observe(operation, transport);
         if (state != NEEDED || !interactive) return -1 - state;
         Activity activity = ALLBlueAndroidHost.getCurrentActivityOrNull();
-        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return -1 - CONFIGURATION;
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            return -1 - (operation == LOCAL_NETWORK ? UNAVAILABLE : CONFIGURATION);
+        }
         if (Build.VERSION.SDK_INT < 23 || Looper.myLooper() == Looper.getMainLooper()) return -1 - UNAVAILABLE;
         for (Request r : requests.values()) {
             if (r.callers > 0 && r.result == PENDING && r.activity == activity && r.operation == operation &&
@@ -125,7 +196,10 @@ public final class ALLBlueBluetoothAccess {
         Request r = requests.get(ticket);
         if (r == null || r != active || r.result != PENDING || !r.nonce.equals(nonce)) return null;
         if (r.callers == 0) return null;
-        String[] permissions = check(r.operation, r.transport).getMissingPermissionsArray();
+        String[] permissions = r.operation == LOCAL_NETWORK
+                ? (observe(r.operation, r.transport) == NEEDED
+                    ? new String[] { LOCAL_NETWORK_PERMISSION } : new String[0])
+                : check(r.operation, r.transport).getMissingPermissionsArray();
         r.dialogStarted = permissions.length != 0;
         return permissions;
     }

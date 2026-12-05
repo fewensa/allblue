@@ -65,7 +65,7 @@ async function openPrepared(endpoint: Endpoint, signal?: AbortSignal): Promise<W
   }
 }
 
-function requestAccess(request: Exclude<AccessRequest, { operation: "discover" }>, options?: SignalOptions): Promise<AccessResult<Endpoint>>;
+function requestAccess(request: Extract<AccessRequest, { endpoint: Endpoint }>, options?: SignalOptions): Promise<AccessResult<Endpoint>>;
 function requestAccess(request: AccessRequest, options?: SignalOptions): Promise<AccessResult>;
 function requestAccess(request: AccessRequest, options?: SignalOptions) {
   return prepareWebAccess(request, "request", options);

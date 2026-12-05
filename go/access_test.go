@@ -67,3 +67,16 @@ func TestAccessContext(t *testing.T) {
 		t.Fatalf("expired = %+v, %v", timedOut, err)
 	}
 }
+
+func TestLocalNetworkAccessOutsideAnAppHost(t *testing.T) {
+	request := allblue.LocalNetworkAccessRequest()
+	for _, access := range []func(context.Context, allblue.AccessRequest) (allblue.AccessResult, error){allblue.AccessStatus, allblue.RequestAccess} {
+		result, err := access(context.Background(), request)
+		if err != nil || result.Status != allblue.AccessUnsupported || result.Endpoint != nil {
+			t.Fatalf("local network access = %+v, %v", result, err)
+		}
+		if err := result.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

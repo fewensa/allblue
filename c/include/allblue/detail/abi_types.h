@@ -453,7 +453,7 @@ typedef int32_t (*allblue_pairing_challenge_fn)(int32_t kind, const char *device
 typedef struct allblue_access_request_t {
   uint32_t struct_size;
   int32_t operation;
-  // Discovery transport selector. Ignored for target-bearing operations.
+  // Used only by the Discover operation.
   int32_t transport;
   const struct allblue_endpoint_t *endpoint;
   const struct allblue_open_control_t *control;

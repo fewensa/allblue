@@ -57,3 +57,11 @@ for (const [error, status] of [["NotAllowedError", "denied"], ["NotFoundError", 
     assert.equal((await ALLBlue.accessStatus(AccessRequest.pair({ transport: "classic", deviceId: "x" }))).status, "unsupported");
   });
 }
+
+
+test("Web Local Network Access does not consult the hardware host", async t => {
+  host(t, new Proxy({}, { get() { throw new Error("Unexpected hardware access"); } }));
+  const request = AccessRequest.localNetwork();
+  assert.deepEqual(await ALLBlue.accessStatus(request), { status: "unsupported" });
+  assert.deepEqual(await ALLBlue.requestAccess(request), { status: "unsupported" });
+});

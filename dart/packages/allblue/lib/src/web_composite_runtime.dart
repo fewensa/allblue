@@ -27,6 +27,9 @@ final class CompositeWebRuntime implements ALLBlueRuntime, DiscoveryStateRuntime
       _access(request, true);
 
   Future<AccessResult> _access(AccessRequest request, bool interactive) {
+    if (request.operation == AccessOperation.localNetwork) {
+      return Future.value(const AccessResult(AccessStatus.unsupported));
+    }
     final provider = access;
     if (provider != null) return provider(request, interactive);
     return Future.value(const AccessResult(AccessStatus.unknown, 'Custom driver exposes no access query'));
