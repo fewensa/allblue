@@ -22,7 +22,6 @@ import io.allblue.core.Transport;
 import io.allblue.core.endpoint.BleEndpoint;
 import io.allblue.core.endpoint.ClassicEndpoint;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -79,34 +78,6 @@ public class AndroidPermissionAndHostVhilTest {
                         ALLBlueException.Permission.class,
                         () -> ALLBlueAndroid.discover(Transport.BLE, d -> {}));
         assertEquals(-3, discoverErr.code());
-    }
-
-    @Test
-    @Config(sdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    public void initializedLocalNetworkStatusUsesTheNativeLanBridgeWithoutBluetoothBegin() {
-        Application app = ApplicationProvider.getApplicationContext();
-        ALLBlueAndroid.init(app);
-        AccessStatus status = ALLBlueAndroid.accessStatus(AccessRequest.localNetwork()).status();
-        assertTrue(status == AccessStatus.READY
-                || status == AccessStatus.PERMISSION_NEEDED
-                || status == AccessStatus.MISSING_CONFIGURATION
-                || status == AccessStatus.UNSUPPORTED);
-    }
-
-    @Test
-    @Config(sdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    public void nativeLanDiscoveryInvokesLanBridgeMethodTable() throws Exception {
-        Application app = ApplicationProvider.getApplicationContext();
-        ALLBlueAndroid.init(app);
-        io.allblue.core.endpoint.TcpEndpoint candidate =
-                new io.allblue.core.endpoint.TcpEndpoint("127.0.0.1", 9);
-        io.allblue.core.NetDiscoveryOptions options = new io.allblue.core.NetDiscoveryOptions(
-                null, List.of(), List.of(), List.of(candidate), null);
-        AtomicReference<Throwable> failure = new AtomicReference<>();
-        io.allblue.core.WatchSubscription subscription = ALLBlueAndroid.discover(
-                options, false, null, device -> {}, () -> {}, failure::set);
-        subscription.close();
-        assertNull("JNI LAN bridge failed", failure.get());
     }
 
     @Test

@@ -1,7 +1,7 @@
 //! Ownership and interruptible I/O primitives for native transports.
 #![allow(unsafe_code)]
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", all(test, target_os = "linux", feature = "jni")))]
 pub mod android_access;
 #[cfg(target_os = "macos")]
 pub mod apple;

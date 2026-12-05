@@ -61,9 +61,12 @@ public class LocalNetworkAccessTest {
     @Test public void apiAndTargetThresholdsKeepLegacyInternetCompatibility() throws Exception {
         shadowOf(app).grantPermissions(android.Manifest.permission.INTERNET);
         assertEquals(-1 - CONFIGURATION, begin(5, 0, "", false));
+        // Native code sends the targetless predicate for a verified on-link peer.
+        assertEquals(0, lanAllowed("", 0));
         ALLBlueAndroidHost.setSdkIntForTesting(36);
         assertEquals(-1 - READY, request());
         assertEquals(1, lanAllowed("", 0));
+        assertEquals(1, lanAllowed("8.8.8.8", 0));
         ALLBlueAndroidHost.setSdkIntForTesting(37);
         app.getApplicationInfo().targetSdkVersion = 36;
         assertEquals(-1 - READY, request());

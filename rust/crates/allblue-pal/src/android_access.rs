@@ -93,3 +93,6 @@ impl Drop for Ticket {
         }
     }
 }
+
+#[cfg(all(test, target_os = "linux", feature = "jni"))]
+mod smoke;

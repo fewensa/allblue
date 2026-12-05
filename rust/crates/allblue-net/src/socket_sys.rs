@@ -42,22 +42,33 @@ pub(crate) fn require_android_lan(
     peer: Option<IpAddr>,
     bind: Option<&NetworkBinding>,
 ) -> io::Result<()> {
-    let peer = peer.map(|ip| ip.to_canonical());
-    let address = peer.map_or_else(String::new, |ip| ip.to_string());
-    let network = bind.and_then(|binding| binding.android_network_handle);
-    // Interface-only binding need not use the default network's route. Only
-    // check intrinsically local destinations in that case.
-    if network.is_none()
-        && bind.is_some()
-        && peer.is_some_and(|ip| match ip {
-            IpAddr::V4(ip) => !ip.is_link_local() && !ip.is_multicast() && !ip.is_broadcast(),
-            IpAddr::V6(ip) => !ip.is_unicast_link_local() && !ip.is_multicast(),
-        })
-    {
+    use crate::discovery::interfaces;
+    use allblue_pal::android_access;
+
+    if !android_access::is_local_network_registered() {
         return Ok(());
     }
-    let allowed =
-        allblue_pal::android_access::permits_lan(&address, network).map_err(io::Error::other)?;
+    let peer = peer.map(|ip| ip.to_canonical());
+    let network = bind.and_then(|binding| binding.android_network_handle);
+    let mut address = peer.map_or_else(String::new, |ip| ip.to_string());
+    if let Some((peer, bind)) = peer.zip(bind).filter(|(peer, bind)| {
+        network.is_none()
+            && !peer.is_loopback()
+            && !peer.is_unspecified()
+            && !intrinsically_lan(*peer)
+            && (bind.interface_index.is_some()
+                || bind.interface_name.is_some()
+                || bind.local_ip.is_some())
+    }) {
+        // An interface-only binding can route differently from the active network.
+        // Query the grant only for a destination covered by that interface's prefix.
+        let on_link = interfaces::active().is_ok_and(|links| bound_lan_peer(peer, bind, &links));
+        if !on_link {
+            return Ok(());
+        }
+        address.clear();
+    }
+    let allowed = android_access::permits_lan(&address, network).map_err(io::Error::other)?;
     if allowed {
         Ok(())
     } else {
@@ -66,6 +77,48 @@ pub(crate) fn require_android_lan(
             "Android Local Network permission required",
         ))
     }
+}
+
+#[cfg(target_os = "android")]
+fn intrinsically_lan(peer: IpAddr) -> bool {
+    match peer {
+        IpAddr::V4(ip) => ip.is_link_local() || ip.is_multicast() || ip.is_broadcast(),
+        IpAddr::V6(ip) => ip.is_unicast_link_local() || ip.is_multicast(),
+    }
+}
+
+#[cfg(any(target_os = "android", test))]
+fn bound_lan_peer(
+    peer: IpAddr,
+    bind: &NetworkBinding,
+    links: &[crate::discovery::interfaces::Interface],
+) -> bool {
+    use crate::discovery::interfaces::InterfaceKind;
+    let peer = peer.to_canonical();
+    links.iter().any(|link| {
+        if !link.matches(bind)
+            || matches!(
+                link.kind,
+                InterfaceKind::Loopback | InterfaceKind::Cellular | InterfaceKind::Tunnel
+            )
+            || link.prefix_len == 0
+        {
+            return false;
+        }
+        let Some(local) = link.binding.local_ip else {
+            return false;
+        };
+        let prefix = u32::from(link.prefix_len);
+        match (peer, local) {
+            (IpAddr::V4(peer), IpAddr::V4(local)) if prefix <= 32 => {
+                (u32::from(peer) ^ u32::from(local)) >> (32 - prefix) == 0
+            }
+            (IpAddr::V6(peer), IpAddr::V6(local)) if prefix <= 128 => {
+                (u128::from(peer) ^ u128::from(local)) >> (128 - prefix) == 0
+            }
+            _ => false,
+        }
+    })
 }
 
 pub(crate) fn socket(
@@ -358,4 +411,49 @@ pub(crate) fn poll(s: &Socket, read: bool, write: bool, timeout: Duration) -> io
         write: p.revents & POLLOUT != 0,
         failed: p.revents & (POLLERR | POLLHUP | POLLNVAL) != 0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discovery::interfaces::{Interface, InterfaceKind};
+
+    #[test]
+    fn bound_lan_uses_the_selected_interface_prefix() -> Result<(), std::net::AddrParseError> {
+        let binding = NetworkBinding {
+            interface_index: Some(5),
+            ..Default::default()
+        };
+        let links = [
+            Interface {
+                binding: NetworkBinding {
+                    interface_index: Some(5),
+                    local_ip: Some("192.168.10.1".parse()?),
+                    ..Default::default()
+                },
+                kind: InterfaceKind::Wifi,
+                prefix_len: 24,
+                broadcast: None,
+                gateway: None,
+            },
+            Interface {
+                binding: NetworkBinding {
+                    interface_index: Some(6),
+                    local_ip: Some("10.0.0.1".parse()?),
+                    ..Default::default()
+                },
+                kind: InterfaceKind::Ethernet,
+                prefix_len: 24,
+                broadcast: None,
+                gateway: None,
+            },
+        ];
+        for peer in ["192.168.10.8", "::ffff:192.168.10.8"] {
+            assert!(bound_lan_peer(peer.parse()?, &binding, &links));
+        }
+        for peer in ["8.8.8.8", "10.0.0.8", "192.168.11.8"] {
+            assert!(!bound_lan_peer(peer.parse()?, &binding, &links));
+        }
+        Ok(())
+    }
 }
