@@ -145,16 +145,18 @@ export async function prepareWebAccess(request: AccessRequest, intent: Intent, o
     if (globalThis.isSecureContext === false) {
       return { status: "missingConfiguration", message: "Browser hardware access requires a secure context" };
     }
-    const kind = request.operation === "discover" ? request.transport : request.endpoint.transport;
-    if (!supportsTransport(kind)) return { status: "unsupported", message: unsupportedTransport(kind) };
     if (request.operation === "pair") return { status: "unsupported" };
     if (request.operation === "discover") {
       const { transport } = request;
+      if (!supportsTransport(transport)) return { status: "unsupported", message: unsupportedTransport(transport) };
       await grantedDevices({ transport, ...options });
       return { status: "ready", endpoint: undefined };
     }
     const select = request.operation === "select" || (intent === "interactiveOpen" && template(request.endpoint));
-    return await resolveTarget(request.endpoint, select, intent, signal);
+    const result = await resolveTarget(request.endpoint, select, intent, signal);
+    return result.status === "unsupported" && !result.message
+      ? { ...result, message: unsupportedTransport(request.endpoint.transport) }
+      : result;
   } catch (error) {
     const mapped = mapWebError(error, "Browser access failed");
     if (mapped instanceof TimeoutError) return { status: "timeout", message: mapped.message };
