@@ -1,11 +1,10 @@
 use crate::driver::{io_error, pal_error, start_reader, Duplex};
 use crate::{
-    DataBits, InputLine, OutputLine, Parity, SerialBackend, SerialConnection, SerialEndpoint,
-    SerialFlowControl, StopBits,
+    DataBits, InputLine, OutputLine, Parity, SerialConnection, SerialEndpoint, SerialFlowControl,
+    StopBits,
 };
 use allblue_core::{
-    ALLBlueDevice, DiscoveryBackend, DiscoverySink, Error, ErrorCode, InboundSink, Result,
-    WriteCancellation, WriteCapabilities, WriteConfirmation,
+    Error, ErrorCode, InboundSink, Result, WriteCancellation, WriteCapabilities, WriteConfirmation,
 };
 use allblue_pal::unix::{poll_fd_interruptible, PollOutcome, WakePipe};
 use rustix::termios::{self, ControlModes as C, InputModes as I, SpecialCodeIndex as V};
@@ -16,6 +15,14 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "android")]
+pub use super::android_tty::AndroidTtyBackend as UnixTermiosBackend;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use crate::SerialBackend;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use allblue_core::{ALLBlueDevice, DiscoveryBackend, DiscoverySink};
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub struct UnixTermiosBackend;
 struct Port {
     file: File,
@@ -31,6 +38,9 @@ fn exclusive(result: rustix::io::Result<()>) -> Result<()> {
     use rustix::io::Errno;
     match result {
         Ok(()) | Err(Errno::NOTTY) => Ok(()),
+        // Android SELinux may deny exclusive mode even on an already-open PTY.
+        #[cfg(target_os = "android")]
+        Err(Errno::ACCESS | Errno::PERM) => Ok(()),
         Err(e) => Err(errno(e)),
     }
 }
@@ -41,11 +51,12 @@ fn exclusive_mode_permission_policy() {
     use rustix::io::Errno;
     assert!(exclusive(Err(Errno::NOTTY)).is_ok());
     for e in [Errno::ACCESS, Errno::PERM] {
-        assert!(exclusive(Err(e)).is_err());
+        assert_eq!(exclusive(Err(e)).is_ok(), cfg!(target_os = "android"));
     }
     assert!(exclusive(Err(Errno::BADF)).is_err());
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl SerialBackend for UnixTermiosBackend {
     fn list_ports(&self) -> Result<Vec<ALLBlueDevice>> {
         crate::discovery::native_devices()
@@ -58,39 +69,46 @@ impl SerialBackend for UnixTermiosBackend {
         endpoint: &SerialEndpoint,
         sink: Arc<dyn InboundSink>,
     ) -> Result<Arc<dyn SerialConnection>> {
-        if endpoint.android_fd.is_some() {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                "USB host descriptor requires a USB backend",
-            ));
-        }
-        let wake = WakePipe::new().map_err(pal_error)?;
-        let flags = libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC;
-        // TIOCEXCL alone does not exclude a second open of a macOS PTY.
-        #[cfg(target_os = "macos")]
-        let flags = flags | libc::O_EXLOCK;
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(flags)
-            .open(&endpoint.path)
-            .map_err(|e| {
-                if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::WouldBlock {
-                    Error::new(ErrorCode::Busy, "serial port is already open")
-                } else {
-                    io_error(e)
-                }
-            })?;
-        exclusive(termios::ioctl_tiocexcl(&file))?;
-        let port = Port {
-            file,
-            wake,
-            modem: Mutex::new(()),
-            write_timeout: endpoint.channel.write_stall_timeout,
-        };
-        configure(&port.file, endpoint)?;
-        start_reader(Arc::new(port), sink)
+        open_tty(endpoint, sink)
     }
+}
+
+pub(super) fn open_tty(
+    endpoint: &SerialEndpoint,
+    sink: Arc<dyn InboundSink>,
+) -> Result<Arc<dyn SerialConnection>> {
+    if endpoint.android_fd.is_some() {
+        return Err(Error::new(
+            ErrorCode::Unsupported,
+            "USB host descriptor requires a USB backend",
+        ));
+    }
+    let wake = WakePipe::new().map_err(pal_error)?;
+    let flags = libc::O_NONBLOCK | libc::O_NOCTTY | libc::O_CLOEXEC;
+    // TIOCEXCL alone does not exclude a second open of a macOS PTY.
+    #[cfg(target_os = "macos")]
+    let flags = flags | libc::O_EXLOCK;
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(flags)
+        .open(&endpoint.path)
+        .map_err(|e| {
+            if cfg!(target_os = "macos") && e.kind() == io::ErrorKind::WouldBlock {
+                Error::new(ErrorCode::Busy, "serial port is already open")
+            } else {
+                io_error(e)
+            }
+        })?;
+    exclusive(termios::ioctl_tiocexcl(&file))?;
+    let port = Port {
+        file,
+        wake,
+        modem: Mutex::new(()),
+        write_timeout: endpoint.channel.write_stall_timeout,
+    };
+    configure(&port.file, endpoint)?;
+    start_reader(Arc::new(port), sink)
 }
 impl Drop for Port {
     fn drop(&mut self) {
@@ -106,7 +124,7 @@ fn configure(file: &File, e: &SerialEndpoint) -> Result<()> {
         .remove(I::IXON | I::IXOFF | I::IXANY | I::INPCK | I::IGNPAR);
     t.control_modes
         .remove(C::CSIZE | C::PARENB | C::PARODD | C::CSTOPB | C::CRTSCTS);
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     t.control_modes.remove(C::CMSPAR);
     t.control_modes.insert(
         C::CLOCAL
@@ -131,7 +149,7 @@ fn configure(file: &File, e: &SerialEndpoint) -> Result<()> {
     t.special_codes[V::VSTOP] = 0x13;
     t.special_codes[V::VMIN] = 0;
     t.special_codes[V::VTIME] = 0;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     let base_rate = e.baud_rate; // TCSETS2 uses BOTHER for nonstandard speeds.
     #[cfg(target_os = "macos")]
     let base_rate = match e.baud_rate {

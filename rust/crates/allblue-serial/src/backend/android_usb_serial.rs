@@ -79,13 +79,6 @@ impl SerialBackend for AndroidUsbSerialBackend {
         cfg: &SerialEndpoint,
         sink: Arc<dyn InboundSink>,
     ) -> Result<Arc<dyn SerialPortIo>> {
-        #[cfg(target_os = "android")]
-        if !is_host_endpoint(cfg) {
-            return Err(Error::new(
-                ErrorCode::Unsupported,
-                "Android serial requires a USB Host attachment or descriptor",
-            ));
-        }
         let mut endpoint = UsbEndpoint::default_for(cfg.vid.unwrap_or(0), cfg.pid.unwrap_or(0));
         endpoint.android_fd = cfg.android_fd;
         let accept = |vid, pid, i: &allblue_usb::backend::UsbInterface| {

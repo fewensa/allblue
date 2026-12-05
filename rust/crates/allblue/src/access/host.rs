@@ -168,28 +168,22 @@ pub(super) fn endpoint(
         Endpoint::Usb(e) => usb(e, interactive, control),
         #[cfg(all(feature = "serial", target_os = "ios"))]
         Endpoint::Serial(_) => Ok(Unsupported),
-        #[cfg(all(feature = "serial", target_os = "android"))]
+        #[cfg(all(feature = "serial", not(target_os = "ios")))]
         Endpoint::Serial(e) => {
+            #[cfg(target_os = "android")]
             if allblue_serial::backend::android_usb_serial::is_host_endpoint(e) {
-                allblue_serial::backend::android_usb_serial::access_with_control(
+                return allblue_serial::backend::android_usb_serial::access_with_control(
                     e,
                     interactive,
                     budget.unwrap_or(Duration::from_secs(30)),
                     control,
                 )
-                .map(|_| Ready)
-            } else if e.path.is_empty() {
-                Ok(SelectionNeeded)
-            } else {
-                Ok(Unsupported)
+                .map(|_| Ready);
             }
-        }
-        #[cfg(all(feature = "serial", not(any(target_os = "ios", target_os = "android"))))]
-        Endpoint::Serial(e) => {
             if let Some(fd) = e.android_fd {
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "android"))]
                 return allblue_serial::duplicate_descriptor(fd).map(|_| Ready);
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(not(any(target_os = "linux", target_os = "android")))]
                 {
                     let _ = fd;
                     return Ok(Unsupported);
@@ -198,9 +192,9 @@ pub(super) fn endpoint(
             if e.path.is_empty() {
                 return Ok(SelectionNeeded);
             }
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
             return path_access(&e.path);
-            #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "android")))]
             Ok(
                 if crate::native::snapshot(Transport::Serial)?
                     .iter()
@@ -216,7 +210,7 @@ pub(super) fn endpoint(
 }
 
 #[cfg(all(
-    any(target_os = "linux", target_os = "macos"),
+    any(target_os = "linux", target_os = "macos", target_os = "android"),
     any(feature = "serial", all(target_os = "linux", feature = "usb"))
 ))]
 fn path_access(path: &str) -> Result<AccessStatus> {

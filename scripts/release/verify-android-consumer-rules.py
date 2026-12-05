@@ -43,6 +43,13 @@ LOOKUPS = {
 }
 
 
+# These overloads are called from Java only. JNI resolves the other signatures.
+JAVA_OVERLOADS = {
+    (ANDROID + "ALLBlueBleBridge", "connect", "(JLjava/lang/String;)Ljava/lang/String;"),
+    (ANDROID + "ALLBlueNetBridge", "bindSocket", "(Landroid/net/Network;I)I"),
+}
+
+
 def methods(jar, name):
     text = subprocess.check_output(["javap", "-classpath", jar, "-p", "-s", name], text=True)
     for declaration, descriptor in re.findall(r"^  (.+)\(.*\);\n +descriptor: (\S+)", text, re.M):
@@ -69,9 +76,10 @@ public final class Consumer extends Events {
 """)
         subprocess.run(["javac", "--release", "11", "-cp", classes, source], check=True)
         config = work / "consumer.pro"
+        usage = work / "usage.txt"
         # Class-file mode retains JVM lambda bootstraps that DEX desugaring removes.
         config.write_text(packaged + "\n-dontwarn java.lang.invoke.LambdaMetafactory\n"
-                          "-keep class Consumer { *; }\n")
+                          f"-printusage {usage}\n-keep class Consumer {{ *; }}\n")
         output = work / "shrunk.jar"
         subprocess.run([
             "java", "-cp", r8_jar, "com.android.tools.r8.R8", "--release", "--classfile",
@@ -83,9 +91,12 @@ public final class Consumer extends Events {
             previous = set(methods(classes, name))
             retained = set(methods(output, name))
             for callback in callbacks:
-                expected = {method for method in previous if method[0] == callback}
-                if not expected.intersection(retained):
-                    raise ValueError(f"R8 removed or renamed {name}.{callback}")
+                expected = {method for method in previous if method[0] == callback
+                            and (name, method[0], method[1]) not in JAVA_OVERLOADS}
+                if not expected:
+                    raise ValueError(f"Missing original JNI declaration for {name}.{callback}")
+                if not expected <= retained:
+                    raise ValueError(f"R8 removed or renamed {name}.{callback}: {expected - retained}")
             native = {method for method in previous if method[2]}
             if not native <= retained:
                 raise ValueError(f"R8 changed native declarations on {name}: {native - retained}")
@@ -96,11 +107,15 @@ public final class Consumer extends Events {
         ):
             if method not in set(methods(output, name)):
                 raise ValueError(f"R8 changed {name}.{method[0]}{method[1]}")
-        with zipfile.ZipFile(output) as shrunk:
-            for name in ("ALLBlueAndroid", "BleGattTransport", "ClassicRfcommTransport"):
-                path = (ANDROID + name).replace(".", "/") + ".class"
-                if path in shrunk.namelist():
-                    raise ValueError(f"Unused Android wrapper retained: {name}")
+        removed = set(usage.read_text().splitlines())
+        for name in (
+            ANDROID + "ALLBlueAndroid",
+            "io.allblue.core.endpoint.UsbEndpoint",
+            "io.allblue.core.endpoint.SerialEndpoint",
+            "io.allblue.core.endpoint.ClassicEndpoint",
+        ):
+            if name not in removed:
+                raise ValueError(f"R8 did not report unused Android wrapper: {name}")
         print("AAR consumer rules preserve JNI methods and shrink unused Android wrappers")
 
 

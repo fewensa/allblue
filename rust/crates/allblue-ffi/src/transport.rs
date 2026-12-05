@@ -73,9 +73,9 @@ mod corebluetooth;
     feature = "serial"
 ))]
 mod options;
-#[cfg(all(feature = "serial", not(target_os = "ios")))]
+#[cfg(feature = "serial")]
 mod serial;
-#[cfg(all(feature = "usb", not(target_os = "ios")))]
+#[cfg(feature = "usb")]
 mod usb;
 
 fn hooks(transport: Transport) -> Result<Hooks> {

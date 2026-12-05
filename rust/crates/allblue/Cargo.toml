@@ -56,7 +56,7 @@ required-features = ["serial"]
 name = "usb_sync_print"
 required-features = ["usb"]
 
-[target.'cfg(unix)'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))'.dependencies]
 nix = { version = "0.31", features = ["fs"] }
 
 [target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]

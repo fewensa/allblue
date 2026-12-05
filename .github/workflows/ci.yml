@@ -159,6 +159,11 @@ jobs:
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           gradle --max-workers=4 -p platforms/android test --no-daemon
+      - name: Verify packaged Android JNI keep rules with R8
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          gradle --max-workers=2 -I "$PWD/scripts/release/android-sdk.gradle" -p platforms/android \
+            -PallblueArtifact=allblue assembleRelease verifyConsumerRules --no-daemon
 
   native-build-and-size-gate:
     name: Native Build & Size Gate (${{ matrix.os }})
