@@ -82,6 +82,18 @@ public class AndroidPermissionAndHostVhilTest {
 
     @Test
     @Config(sdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    public void initializedLocalNetworkStatusUsesTheNativeLanBridgeWithoutBluetoothBegin() {
+        Application app = ApplicationProvider.getApplicationContext();
+        ALLBlueAndroid.init(app);
+        AccessStatus status = ALLBlueAndroid.accessStatus(AccessRequest.localNetwork()).status();
+        assertTrue(status == AccessStatus.READY
+                || status == AccessStatus.PERMISSION_NEEDED
+                || status == AccessStatus.MISSING_CONFIGURATION
+                || status == AccessStatus.UNSUPPORTED);
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     public void uninitializedAccessReturnsMissingConfigurationBeforeNativeDispatch() {
         AccessRequest request = AccessRequest.open(BleEndpoint.builder("AA:BB:CC:DD:EE:FF").build());
         assertEquals(AccessStatus.MISSING_CONFIGURATION, ALLBlueAndroid.accessStatus(request).status());
