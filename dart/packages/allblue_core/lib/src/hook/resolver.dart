@@ -38,6 +38,25 @@ final class NativeBinaryResolver {
   final SourceBuildRunner _runProcess;
   final HttpClient Function() _httpClientFactory;
 
+  String get nativeProfile {
+    final profile =
+        environment['ALLBLUE_NATIVE_PROFILE']?.trim().toLowerCase() ?? 'full';
+    if (!const {'full', 'wireless', 'bluetooth', 'net'}.contains(profile)) {
+      throw NativeResolutionFailedException(
+        'ALLBLUE_NATIVE_PROFILE must be full, wireless, bluetooth, or net',
+      );
+    }
+    return profile;
+  }
+
+  String _assetName(NativeTargetSpec target, String profile) {
+    final package = profile == 'full' ? 'allblue' : 'allblue-$profile';
+    final assets = target.archiveChoices.map(
+      (suffix) => '$package-v$version-$suffix',
+    );
+    return assets.firstWhere(hashes.containsKey, orElse: () => assets.last);
+  }
+
   static Future<ProcessResult> _defaultRunProcess(
     String executable,
     List<String> arguments, {
@@ -76,6 +95,7 @@ final class NativeBinaryResolver {
     required NativeTargetSpec target,
     required Uri packageRoot,
   }) async {
+    final profile = nativeProfile;
     final libDir = environment['ALLBLUE_LIB_DIR']?.trim();
     if (libDir != null && libDir.isNotEmpty) {
       final found = _findInDirectory(Directory(libDir), target);
@@ -106,8 +126,11 @@ final class NativeBinaryResolver {
       );
     }
 
+    final asset = _assetName(target, profile);
+    final legacy = asset == target.assetName(version);
+    final cacheKey = legacy ? target.targetId : '$asset-${target.rustTriple}';
     final dest = Directory(
-      p.join(cache.path, 'v$version', 'allblue', target.targetId),
+      p.join(cache.path, 'v$version', 'allblue', cacheKey),
     );
     final primary = File(
       p.joinAll([dest.path, ...target.primaryRelativePath.split('/')]),
@@ -121,7 +144,7 @@ final class NativeBinaryResolver {
     }
 
     final lockFile = File(
-      p.join(cache.path, 'v$version-allblue-${target.targetId}.lock'),
+      p.join(cache.path, 'v$version-allblue-$cacheKey.lock'),
     );
     return _withFileLock(lockFile, () async {
       if (await _isCacheVerified(dest, primary)) {
@@ -137,7 +160,6 @@ final class NativeBinaryResolver {
           'No verified offline cache at ${dest.path}',
         );
       }
-      final asset = target.assetName(version);
       final expectedSha = hashes[asset]?.trim().toLowerCase();
       if (expectedSha == null ||
           !RegExp(r'^[0-9a-f]{64}$').hasMatch(expectedSha)) {
@@ -243,6 +265,10 @@ final class NativeBinaryResolver {
         '--target-dir',
         targetDir,
       ];
+      final profile = nativeProfile;
+      if (profile != 'full') {
+        args.addAll(['--no-default-features', '--features', profile]);
+      }
       if (environment['ALLBLUE_OFFLINE']?.trim() == '1') {
         args.add('--offline');
       }
@@ -267,7 +293,7 @@ final class NativeBinaryResolver {
         );
       }
       final destDir = Directory(
-        p.join(cache.path, 'from-source', version, target.targetId),
+        p.join(cache.path, 'from-source', version, profile, target.targetId),
       );
       await destDir.create(recursive: true);
       final nonce = _nonce();
@@ -420,7 +446,8 @@ final class NativeBinaryResolver {
       }
     }
     throw NativeResolutionFailedException(
-        'Failed downloading $url: $lastError');
+      'Failed downloading $url: $lastError',
+    );
   }
 
   Future<T> _withFileLock<T>(File lockFile, Future<T> Function() action) async {

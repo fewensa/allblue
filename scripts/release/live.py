@@ -10,7 +10,7 @@ import subprocess
 
 from swift_dist import verify_manifest
 
-from catalog import CRATES, DART, MAVEN, MAVEN_URL, NPM, NUGET, PACKAGES, fetch, maven_path, metadata, require
+from catalog import CRATES, DART, MAVEN, MAVEN_URL, NPM, NUGET, PACKAGES, fetch, has_published_splits, maven_path, metadata, require
 from inspect_packages import dart_archive, native_linkage, assets, exact, maven_package, npm_dependencies, npm_tarball, nuget, release_dist, wheels
 
 
@@ -48,12 +48,15 @@ def github(dist, version):
     tag = "v" + version
     release = document(f"https://api.github.com/repos/fewensa/allblue/releases/tags/{tag}")
     require(release["tag_name"] == tag and release["draft"] is False, "Release tag or visibility mismatch")
-    exact((e["name"] for e in release["assets"]), [*assets(version), "manifest.json", "SHA256SUMS.txt"], tag)
-    for entry in release["assets"]:
+    entries = {entry["name"]: entry for entry in release["assets"]}
+    require(len(entries) == len(release["assets"]), "Duplicate GitHub release assets")
+    split = has_published_splits(version)
+    exact(entries, [*assets(version, split), "manifest.json", "SHA256SUMS.txt"], tag)
+    for name, entry in entries.items():
         digest = entry.get("digest") or ""
         expected = digest.removeprefix("sha256:") if digest.startswith("sha256:") else None
-        checked_file(dist, entry["name"], entry["browser_download_url"], expected)
-    release_dist(dist, version)
+        checked_file(dist, name, entry["browser_download_url"], expected)
+    release_dist(dist, version, require_splits=split)
     native_linkage(dist, version)
 
 

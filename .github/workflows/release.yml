@@ -142,10 +142,10 @@ jobs:
           path: dist/
 
   build-apple:
-    name: Build Apple (5-Slice XCFramework & Universal macOS)
+    name: Build Apple XCFramework profiles and universal macOS
     needs: [verify-tag]
     runs-on: macos-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -158,7 +158,12 @@ jobs:
       - name: Build XCFrameworks and universal macOS archives
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
+          RELEASE_NATIVE_SPLITS: "1"
         run: bash scripts/release/build-apple.sh
+      - name: Exercise packaged macOS transport profiles
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: bash scripts/release/check-apple-profiles.sh
       - uses: actions/setup-node@v7
         with: {node-version: '24', package-manager-cache: false}
       - name: Build Node-API v8 addons
@@ -177,10 +182,10 @@ jobs:
           path: dist/
 
   build-android:
-    name: Build Android (NDK r27, 16 KB Page-Aligned AAR)
+    name: Build Android AAR profiles (16 KB page alignment)
     needs: [verify-tag]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
@@ -204,7 +209,22 @@ jobs:
       - name: Install Android NDK r27 and build 16 KB aligned libraries
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
+          RELEASE_NATIVE_SPLITS: "1"
         run: bash scripts/release/build-android.sh
+      - name: Enable KVM access for Android package tests
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise packaged Android transport profiles
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        with:
+          api-level: 35
+          arch: x86_64
+          disable-animations: true
+          script: bash scripts/release/check-android-profiles.sh
       - uses: actions/upload-artifact@v7
         with:
           name: release-android
@@ -269,7 +289,9 @@ jobs:
       - name: Enforce size budgets across staged release archives
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
-        run: bash scripts/release/check-budgets.sh
+        run: |
+          set -o pipefail
+          bash scripts/release/check-budgets.sh | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Generate manifest and verify SHA-256 checksums
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
@@ -322,6 +344,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with: {name: release-dist, path: dist}
       - run: python3 scripts/release/swift_dist.py
+        env:
+          VERIFY_SWIFT_CONSUMER: "1"
       - run: swift package --package-path swift-dist dump-package > /dev/null
       - uses: actions/upload-artifact@v7
         if: needs.verify-tag.outputs.dry_run == 'true'

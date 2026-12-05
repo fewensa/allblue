@@ -35,3 +35,19 @@ The plugin manifest declares Bluetooth, BLE, USB host and Wi-Fi hardware as opti
 For a network endpoint and a complete request/reply example, see [allblue_net](https://pub.dev/packages/allblue_net).
 
 The core and HID Native Assets hooks bundle the platform libraries on desktop and Apple platforms.
+
+## Selecting a native profile
+
+Use hook settings in the app's `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    allblue_core:
+      ALLBLUE_NATIVE_PROFILE: wireless  # full (default), wireless, bluetooth, net
+```
+
+The hook also accepts the `ALLBLUE_NATIVE_PROFILE` environment variable when
+the build tool forwards it. Android ARM and iOS use the smallest matching
+archive with a pinned checksum. The full profile remains the default.
+[Native distribution profiles](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md)

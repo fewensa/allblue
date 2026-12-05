@@ -40,3 +40,5 @@ python3 scripts/check-size-budgets.py \
   --wasm "$stage/wasm/lib/allblue_wasm.wasm" \
   --aar "dist/allblue-v${VERSION}-android-universal.aar" \
   --aar "dist/allblue-hid-v${VERSION}-android-universal.aar"
+
+python3 scripts/check-size-budgets.py --split-release dist "$VERSION"

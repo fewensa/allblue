@@ -8,6 +8,7 @@ import io
 import json
 import multiprocessing
 import os
+import plistlib
 import re
 from pathlib import Path
 import shutil
@@ -316,7 +317,7 @@ def cli(script, *args, error=None):
     return result.stderr
 
 
-def manifests(dist):
+def manifests(dist, split=False):
     dist.mkdir()
     args = ["--version", VERSION, "--dist-dir", dist, "--commit", "0123456789abcdef" * 2 + "01234567",
             "--published-at", "2026-12-01T00:00:00Z"]
@@ -336,28 +337,36 @@ def manifests(dist):
         cli(script, *args, "--require-complete-matrix", error="Incomplete release matrix")
 
     expected = {}
-    for pkg in resolver.PACKAGES:
-        for target in resolver.SUFFIXES:
-            if (pkg, target) == ("allblue-hid", "wasm32"):
-                continue
+    packages = resolver.PACKAGES + resolver.PROFILE_PACKAGES if split else resolver.PACKAGES
+    for pkg in packages:
+        for target in resolver.release_targets(pkg, split=split):
             asset = resolver.asset_name(pkg, VERSION, target)
             fields, names = resolver.layout(pkg, target)
-            if target == "apple-xcframework":
+            if target in resolver.APPLE_TARGETS:
                 names.append(fields["xcframework"] + "/PrivacyInfo.xcprivacy")
             synthetic_archive(dist / asset, names)
+            if target == "ios-xcframework":
+                with zipfile.ZipFile(dist / asset, "w") as archive:
+                    archive.writestr(names[0], plistlib.dumps({"AvailableLibraries": [
+                        {"SupportedPlatform": "ios", "SupportedArchitectures": ["arm64"]},
+                        {"SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator",
+                         "SupportedArchitectures": ["arm64", "x86_64"]},
+                    ]}))
+                    archive.writestr(names[1], "privacy")
             expected[asset] = resolver.sha256(dist / asset)
-    cli(script, *args, "--require-complete-matrix")
+    complete = ["--require-complete-matrix", *(["--require-splits"] if split else [])]
+    cli(script, *args, *complete)
     manifest = dist / "manifest.json"
     first = manifest.read_bytes()
-    cli(script, *args, "--require-complete-matrix")
+    cli(script, *args, *complete)
     assert manifest.read_bytes() == first
     metadata = json.loads(first)
     assert metadata["schema_version"] == metadata["abi_version"] == 1
     assert metadata["published_at"] == "2026-12-01T00:00:00Z"
     assert metadata["tag"] == "v0.2.8"
-    assert len(expected) == 19
+    assert len(expected) == (37 if split else 19)
     actual = {}
-    for package in metadata["packages"].values():
+    for package in resolver.manifest_targets(metadata).values():
         for entry in package["targets"].values():
             name = entry["asset"]
             assert entry["size_bytes"] == (dist / name).stat().st_size
@@ -371,7 +380,7 @@ def manifests(dist):
     if shutil.which("sha256sum"):
         subprocess.run(["sha256sum", "-c", "SHA256SUMS.txt"], cwd=dist,
                        stdout=subprocess.DEVNULL, check=True)
-    print("Manifest: 19 assets verified; ZIP and tar traversal, absolute paths and escaping links rejected.")
+    print(f"Manifest: {len(expected)} assets verified; unsafe paths and links rejected.")
     return manifest
 
 

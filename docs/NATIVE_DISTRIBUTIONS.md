@@ -1,0 +1,71 @@
+# Native distribution profiles
+
+Use the full profile unless your app only needs some of the transports. Each
+profile uses the same SDK API and C ABI. Bluetooth includes both BLE and
+Classic in every official native package.
+
+| Profile | Android | iOS | macOS |
+| --- | --- | --- | --- |
+| Full (`allblue`) | BLE, Classic, net, USB | BLE, Classic, net | BLE, Classic, net, USB, serial |
+| Wireless | BLE, Classic, net | BLE, Classic, net | BLE, Classic, net |
+| Bluetooth | BLE, Classic | BLE, Classic | BLE, Classic |
+| Net | Net | Net | Net |
+
+On Android the full profile is already the mobile all-in-one bundle. USB
+includes supported Android USB Host devices and USB-serial adapters. Native
+desktop serial is available in the full desktop profile.
+
+Call your SDK's synchronous transport query (for example
+`ALLBlue.supportedTransports` in Swift and Dart, or
+`allblue_supported_transports()` in C) to check the loaded binary. The query
+describes the package and platform. Check runtime permissions and hardware
+separately. Explicit requests for omitted transports return the existing
+Unsupported status with a message identifying the package restriction.
+
+## Archives and download sizes
+
+All full universal archives retain their existing names. A release with splits
+adds the following names for each profile. Replace `<package>` with
+`allblue`, `allblue-wireless`, `allblue-bluetooth`, or `allblue-net`.
+Use the release version for `<version>`.
+
+| Archive suffix | Slices | Maximum download size relative to full universal |
+| --- | --- | ---: |
+| `android-universal.aar` | arm64-v8a, armeabi-v7a, x86_64, x86 | 99% for grouped profiles |
+| `android-arm.aar` | arm64-v8a, armeabi-v7a | 80% |
+| `android-arm64.aar` | arm64-v8a | 65% |
+| `apple-universal.xcframework.zip` | iOS device, iOS Simulator, macOS | 99% for grouped profiles |
+| `ios.xcframework.zip` | iOS device and iOS Simulator | 80% |
+
+A filename looks like `allblue-wireless-v<version>-android-arm64.aar`.
+Release builds enforce these limits against that release's own full universal
+archive. For actual download bytes and SHA-256 values, read the
+`size_bytes` and `sha256` fields in the release's `manifest.json`.
+`SHA256SUMS.txt` also covers each archive. The byte counts describe downloads.
+Installed app size depends on the linker and which slices the app ships.
+
+## SDK selection
+
+- **Android Java/Kotlin.** Keep `io.allblue:allblue-android` for full universal.
+  Use `io.allblue:allblue-android-wireless-arm64:<version>` for a 64-bit ARM
+  wireless-only app. Use `-arm` for both ARM ABIs and the universal variant
+  for x86 emulators. Include one Android AAR per app.
+- **SwiftPM.** Keep `ALLBlue` for full universal, or select `ALLBlueIOS` for
+  full iOS. The grouped products are `ALLBlueWireless`, `ALLBlueBluetooth`,
+  and `ALLBlueNet`. Add `IOS` to any of those names for the iOS-only archive.
+  Select one ALLBlue product and keep `import ALLBlue`.
+- **Dart/Flutter.** The default is `full`. Set `ALLBLUE_NATIVE_PROFILE` in
+  the hook's user defines or environment. The hook chooses the smallest
+  matching pinned archive for Android and iOS. When using an older release,
+  it uses that release's pinned universal archive. Grouped prebuilt profiles
+  are available on Android, iOS and macOS.
+- **Rust.** Use Cargo's default features for full. For a profile, specify
+  `default-features = false, features = ["wireless"]` for the `allblue`
+  dependency. Other options are `bluetooth`, `net`, and `mobile`
+  (wireless plus USB where available).
+- **C/C++ and other native bindings.** Link the matching archive when the
+  toolchain targets Android or Apple. For desktop source builds, pass
+  `--no-default-features --features wireless` to the `allblue-ffi` Cargo
+  build and point the SDK's `ALLBLUE_LIB_DIR` override to the resulting
+  shared library where supported. Existing Go, Python, TypeScript, .NET
+  and Zig packages still ship or resolve their full native defaults.

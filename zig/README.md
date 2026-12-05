@@ -558,3 +558,5 @@ any returned PIN buffer alive through its submission. A native timeout or
 `PairingControl.cancel()` terminates the operation even while a handler is
 running. The synchronous API returns after the handler has finished, and
 discards its late response.
+
+See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md) for Cargo feature selection, archive sizes, and the transport query.

@@ -583,3 +583,5 @@ if paired.Status == allblue.AccessReady && paired.Endpoint != nil {
 The handler receives a context that ends with the pairing operation. Marshal UI
 work to the application's UI thread. A response after cancellation or timeout
 cannot resume the operation.
+
+See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md) for Cargo feature selection, archive sizes, and the transport query.

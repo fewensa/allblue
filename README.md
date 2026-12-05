@@ -352,3 +352,5 @@ just build-wasm           # Build and wasm-opt -Oz optimize allblue_wasm.wasm
 ## License
 
 Released under the [MIT License](LICENSE).
+
+See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md) for Cargo feature selection, archive sizes, and the transport query.

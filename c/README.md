@@ -332,3 +332,5 @@ states.cancel();
 The same operations have `_nothrow` counterparts returning `Result<T>`. The observer owns its native subscription. Cancel it to wake a pending `next` and join the caller before destroying the observer. The BLE capability shares the channel handle and observes close. A custom endpoint supplying a GATT table exposes the same capability. Each active read allocates an ATT-sized buffer and issues one native call. `watch_mtu()` reports unsupported on a backend without observable limit changes. For IVT, enable `ivt_fallback_on_credit_timeout(true)` to continue a stalled write with its unsent suffix.
 
 C11 consumers use the versioned fields on `allblue_ble_open_opts_t` and the matching `allblue_ble_*` calls. Advertising accessors borrow the original device. Copy bytes before releasing it. C++ device values already own these copies.
+
+See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md) for Cargo feature selection, archive sizes, and the transport query.

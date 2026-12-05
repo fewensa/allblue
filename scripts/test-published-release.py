@@ -239,6 +239,15 @@ class Packages(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "integrity mismatch"):
             inspect.release_dist(self.dist, V)
 
+    def test_split_manifest_and_pins(self):
+        manifest = fixtures.manifests(self.dist, split=True)
+        doc = inspect.release_dist(self.dist, V, require_splits=True)
+        self.assertEqual(len(swift_dist.pins(doc, V)), 9)
+        self.assertIn("allblue-wireless-v0.2.8-android-arm64.aar", catalog.dart_pins(doc, "allblue"))
+        self.assertNotIn("allblue-wireless-v0.2.8-android-arm64.aar", catalog.dart_pins(doc, "allblue-hid"))
+        self.assertEqual(len(inspect.assets(V, split=True)), 37)
+        self.assertTrue(manifest.is_file())
+
     def test_swift_mirror(self):
         with contextlib.redirect_stdout(io.StringIO()):
             manifest = fixtures.manifests(self.dist)
@@ -304,7 +313,8 @@ class Packages(unittest.TestCase):
             catalog.fetch(url)
 
     def test_anonymous_maven_checks_every_pom_and_binary(self):
-        checks = dict(verify.published(self.root, V))
+        version = "0.2.9"
+        checks = dict(verify.published(self.root, version))
         with patch.dict(os.environ, {"GITHUB_TOKEN": "fixture", "GH_TOKEN": "fixture"}), \
                 patch.object(live, "urlopen") as opener:
             response = opener.return_value.__enter__.return_value
@@ -315,10 +325,10 @@ class Packages(unittest.TestCase):
                 requests = [row.args[0] for row in opener.call_args_list[-2:]]
                 for request, suffix in zip(requests, ("pom", ext)):
                     self.assertEqual(request.full_url, "https://raw.githubusercontent.com/fewensa/allblue/"
-                                     "maven-repo/" + catalog.maven_path(artifact, V, suffix))
+                                     "maven-repo/" + catalog.maven_path(artifact, version, suffix))
                     self.assertEqual(request.get_method(), "HEAD")
                     self.assertFalse(request.has_header("Authorization"))
-            self.assertEqual(opener.call_count, 14)
+            self.assertEqual(opener.call_count, 2 * len(catalog.MAVEN))
             response.status = 204
             with self.assertRaisesRegex(ValueError, "204"):
                 checks["Anonymous Maven allblue-hid-android"]()
@@ -386,7 +396,8 @@ class Packages(unittest.TestCase):
         repo = self.root / "maven-dryrun-dist"
         pins = "".join(f"{name}={digest}\n" for pkg in catalog.PACKAGES
                        for name, digest in inspect.package_hashes(self.dist, pkg).items())
-        for artifact, ext in catalog.MAVEN.items():
+        for artifact in catalog.LEGACY_MAVEN:
+            ext = catalog.MAVEN[artifact]
             path = repo / catalog.maven_path(artifact, V, ext)
             path.parent.mkdir(parents=True)
             pom = path.with_suffix(".pom")

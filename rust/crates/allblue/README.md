@@ -314,3 +314,5 @@ A caller-managed GATT connection can implement `RawBleCapability` and return
 profile, MTU and observable changes. This also works in builds without a
 native BLE backend. The [vendor adapter test](tests/external_gatt.rs) uses
 only the public Rust SDK.
+
+See the [native distribution guide](https://github.com/fewensa/allblue/blob/main/docs/NATIVE_DISTRIBUTIONS.md) for Cargo feature selection, archive sizes, and the transport query.

@@ -8,16 +8,27 @@ llvm_bin="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin"
 readelf="$llvm_bin/llvm-readelf"
 
 mkdir -p dist
+stage=$(mktemp -d)
+trap 'rm -rf "$stage" platforms/android/src/main/jniLibs' EXIT
+android_target() {
+  case "$1" in
+    arm64-v8a) echo aarch64-linux-android ;;
+    armeabi-v7a) echo armv7-linux-androideabi ;;
+    x86_64) echo x86_64-linux-android ;;
+    x86) echo i686-linux-android ;;
+  esac
+}
+
+check_alignment() {
+  "$readelf" -l "$1" | awk '/^[[:space:]]*LOAD/{n++; if ($NF != "0x4000") bad=1} END{exit (!n || bad)}'
+}
+
+abis=(arm64-v8a armeabi-v7a x86_64 x86)
 for pkg in allblue allblue-hid; do
   stem=${pkg//-/_}
   rm -rf platforms/android/src/main/jniLibs
-  for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-    case "$abi" in
-      arm64-v8a) triple=aarch64-linux-android ;;
-      armeabi-v7a) triple=armv7-linux-androideabi ;;
-      x86_64) triple=x86_64-linux-android ;;
-      x86) triple=i686-linux-android ;;
-    esac
+  for abi in "${abis[@]}"; do
+    triple=$(android_target "$abi")
     scripts/build-slim-ffi.sh "$triple" "${pkg}-ffi"
     so="platforms/android/src/main/jniLibs/${abi}/lib${stem}.so"
     mkdir -p "$(dirname "$so")"
@@ -34,8 +45,12 @@ for pkg in allblue allblue-hid; do
     "$llvm_bin/llvm-strip" --strip-unneeded "$(dirname "$so")"/*.so
     if [ "$abi" = "arm64-v8a" ] || [ "$abi" = "x86_64" ]; then
       for library in "$(dirname "$so")"/*.so; do
-        "$readelf" -l "$library" | awk '/^[[:space:]]*LOAD/{if ($NF != "0x4000") exit 1}'
+        check_alignment "$library"
       done
+    fi
+    if [[ "$pkg" == allblue && ${RELEASE_NATIVE_SPLITS:-0} == 1 ]]; then
+      mkdir -p "$stage/full/$abi"
+      cp "$so" "$stage/full/$abi/"
     fi
   done
 
@@ -65,4 +80,17 @@ for pkg in allblue allblue-hid; do
   unzip -v "$aar" | awk '/classes[.]jar|jni\/.*[.]so$/'
   python3 scripts/check-size-budgets.py --aar "$aar"
 done
-rm -rf platforms/android/src/main/jniLibs
+if [[ ${RELEASE_NATIVE_SPLITS:-0} == 1 ]]; then
+  for profile in wireless bluetooth net; do
+    for abi in "${abis[@]}"; do
+      triple=$(android_target "$abi")
+      scripts/build-slim-ffi.sh "$triple" --no-default-features --features "$profile" allblue-ffi
+      mkdir -p "$stage/$profile/$abi"
+      so="$stage/$profile/$abi/liballblue.so"
+      cp "rust/target/$triple/release-ffi/liballblue.so" "$so"
+      "$llvm_bin/llvm-strip" --strip-unneeded "$so"
+      if [[ "$abi" == arm64-v8a || "$abi" == x86_64 ]]; then check_alignment "$so"; fi
+    done
+  done
+  python3 scripts/release/android_dist.py "$VERSION" "$stage" "$llvm_bin"
+fi

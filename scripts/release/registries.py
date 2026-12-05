@@ -17,7 +17,7 @@ import tomllib
 from urllib.error import HTTPError
 
 from inspect_packages import dart_archive
-from catalog import CRATES, DART, fetch, metadata, require
+from catalog import dart_pins, CRATES, DART, fetch, metadata, require
 
 
 def run(*args, cwd=None, env=None):
@@ -257,7 +257,7 @@ def publish_dart(version, dry):
             run("dart", "analyze", "--fatal-infos", cwd=path)
             text = (path / "lib/src/hook/native_hashes.dart").read_text()
             hashes[pkg] = dict(re.findall(r"^  '([^']+)': '([0-9a-f]{64})',$", text, re.M))
-            expected = {r["asset"]: r["sha256"] for r in doc["packages"][pkg]["targets"].values()}
+            expected = dart_pins(doc, pkg)
             require(hashes[pkg] == expected, f"Incorrect staged Dart hashes for {name}")
         publish("dart", version, dry, root, hashes)
 

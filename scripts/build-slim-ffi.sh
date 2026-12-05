@@ -5,10 +5,13 @@ export CARGO_BUILD_JOBS=4
 target=${1:?expected a Rust target triple}
 shift
 features=()
-if [[ ${1:-} == --no-default-features ]]; then
-    features+=(--no-default-features)
-    shift
-fi
+while [[ ${1:-} == --* ]]; do
+    case "$1" in
+        --no-default-features) features+=("$1"); shift ;;
+        --features) features+=("$1" "${2:?expected Cargo feature}"); shift 2 ;;
+        *) echo "Unsupported build option: $1" >&2; exit 2 ;;
+    esac
+done
 root=$(cd "$(dirname "$0")/.." && pwd)
 toolchain=nightly-2026-10-13
 rustup toolchain install "$toolchain" --profile minimal --component rust-src

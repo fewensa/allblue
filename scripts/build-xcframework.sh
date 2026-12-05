@@ -8,13 +8,17 @@ assets="$root/platforms/apple"
 out="$root/dist"
 package=both
 layout=false
+split_ios=false
+profile=full
 while (($#)); do
     case "$1" in
         --validate-layout|--dry-run) layout=true; shift ;;
         --out-dir) out=${2:?missing output directory}; shift 2 ;;
         --package) package=${2:?missing package}; shift 2 ;;
+        --profile) profile=${2:?missing native profile}; shift 2 ;;
+        --split-ios) split_ios=true; shift ;;
         -h|--help)
-            echo "Usage: $0 [--package allblue|allblue-hid] [--out-dir DIR] [--validate-layout]"
+            echo "Usage: $0 [--package allblue|allblue-hid] [--profile full|wireless|bluetooth|net] [--split-ios] [--out-dir DIR] [--validate-layout]"
             exit ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
@@ -23,6 +27,17 @@ case "$package" in
     both) packages=(allblue allblue-hid) ;;
     allblue|allblue-hid) packages=("$package") ;;
     *) echo "Unknown package: $package" >&2; exit 2 ;;
+esac
+cargo_features=()
+case "$profile" in
+    full) ;;
+    wireless|bluetooth|net)
+        if [[ "$package" != allblue ]]; then
+            echo "--profile $profile requires --package allblue" >&2
+            exit 2
+        fi
+        cargo_features=(--no-default-features --features "$profile") ;;
+    *) echo "Unknown profile: $profile" >&2; exit 2 ;;
 esac
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -115,7 +130,7 @@ if ! "$layout"; then
         ffi_packages+=("$pkg-ffi")
     done
     for target in "${targets[@]}"; do
-        CARGO_TARGET_DIR="$target_dir" "$root/scripts/build-slim-ffi.sh" "$target" "${ffi_packages[@]}"
+        CARGO_TARGET_DIR="$target_dir" "$root/scripts/build-slim-ffi.sh" "$target" ${cargo_features[@]+"${cargo_features[@]}"} "${ffi_packages[@]}"
     done
 fi
 for pkg in "${packages[@]}"; do
@@ -141,6 +156,10 @@ for pkg in "${packages[@]}"; do
     framework_args=()
     bundle device iPhoneOS "$slice_dir/ios-arm64.a"
     bundle simulator iPhoneSimulator "$slice_dir/ios-arm64-sim.a" "$slice_dir/ios-x86_64-sim.a"
+    if "$split_ios" && [[ "$pkg" == allblue ]] && ! "$layout"; then
+        mkdir -p "$stage/ios"
+        xcodebuild -create-xcframework "${framework_args[@]}" -output "$stage/ios/$module.xcframework"
+    fi
     bundle desktop MacOSX "$slice_dir/macos-arm64.a" "$slice_dir/macos-x86_64.a"
     if ! "$layout"; then
         xcodebuild -create-xcframework "${framework_args[@]}" -output "$stage/$module.xcframework"
@@ -149,4 +168,8 @@ done
 if ! "$layout"; then
     mkdir -p "$out"
     mv "$stage"/*.xcframework "$out/"
+    if [[ -d "$stage/ios" ]]; then
+        mkdir -p "$out/ios"
+        mv "$stage/ios/"*.xcframework "$out/ios/"
+    fi
 fi
