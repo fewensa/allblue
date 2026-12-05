@@ -64,7 +64,7 @@ case "$lane" in
     "$ALLBLUE_BLE_FIXTURE" node --test ble.test.mjs
     ;;
   dotnet)
-    cp "$suite/dotnet/Program.cs" Program.cs
+    cp "$suite/dotnet/Program.cs" "$suite/dotnet/Targeted.cs" .
     dotnet build --no-restore --maxcpucount:2
     run_ble dotnet run --no-build
     ;;
@@ -72,10 +72,10 @@ case "$lane" in
     src="$tagged/tests/sdk-contract/runners/jvm/src/main"
     mkdir -p src/main/{java,kotlin}/contract
     cp "$src/java/contract/BluezConsumer.java" src/main/java/contract/
-    cp "$src/kotlin/contract/BluezKotlin.kt" src/main/kotlin/contract/
+    cp "$src/kotlin/contract/BluezKotlin.kt" "$src/kotlin/contract/TargetedCutoff.kt" src/main/kotlin/contract/
     "$fixtures/../../jvm/gradlew" --offline --no-daemon --max-workers=2 -p "$PWD" installDist
     for main in BluezConsumer BluezKotlinKt; do
-      run_ble java -Xcheck:jni -cp 'build/install/consumer/lib/*' "contract.$main"
+      run_ble --paced-ivt-only java -Xcheck:jni -cp 'build/install/consumer/lib/*' "contract.$main"
     done
     ;;
   zig)
