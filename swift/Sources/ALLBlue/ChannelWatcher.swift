@@ -48,15 +48,14 @@ extension ALLBlueChannel {
     /// Yields one event per incoming packet. BLE notifications can identify their source.
     public func watchPackets() -> AsyncStream<ALLBluePacket> {
         AsyncStream(bufferingPolicy: .bufferingNewest(256)) { sink in
-            let box = CallbackBox<ALLBluePacket> { sink.yield($0) }
+            let finish: @Sendable () -> Void = { sink.finish() }
+            let box = CallbackBox<ALLBluePacket>(complete: finish) { sink.yield($0) }
             let watches = StreamWatches(subscriptions)
             sink.onTermination = { _ in watches.finish() }
             do {
                 let handle = try native.acquire()
-                let finish: @Sendable () -> Void = { sink.finish() }
-                watches.add(try registerStateWatch(handle, receive: { if $0 == .disconnected { finish() } }, finish: finish))
                 watches.add(try subscriptions.add(handle: handle, box: box, register: { pointer, context, id in
-                    try check(allblue_channel_watch_packet_details(pointer, { detail, context in
+                    try check(allblue_channel_watch_packet_details_with_end(pointer, { detail, context in
                         guard let packet = detail?.pointee, let context else { return }
                         let box = Unmanaged<CallbackBox<ALLBluePacket>>.fromOpaque(context).takeUnretainedValue()
                         box.receive(ALLBluePacket(kind: PacketKind(rawValue: packet.kind) ?? .data,
@@ -65,6 +64,8 @@ extension ALLBlueChannel {
                             data: Data(UnsafeBufferPointer(start: packet.data, count: packet.length)),
                             serviceUuid: packet.service_uuid.map(String.init(cString:)),
                             characteristicUuid: packet.characteristic_uuid.map(String.init(cString:))))
+                    }, { context in
+                        if let context { Unmanaged<CallbackBox<ALLBluePacket>>.fromOpaque(context).takeUnretainedValue().complete() }
                     }, context, &id))
                 }, finish: finish))
             } catch { sink.finish() }
@@ -76,17 +77,18 @@ extension ALLBlueChannel {
             return AsyncThrowingStream { $0.finish(throwing: ALLBlueError.invalid("Negative queue capacity")) }
         }
         return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(queueCapacity == 0 ? 256 : queueCapacity)) { sink in
-            let box = CallbackBox<Data> { sink.yield($0) }
+            let finish: @Sendable () -> Void = { sink.finish() }
+            let box = CallbackBox<Data>(complete: finish) { sink.yield($0) }
             let watches = StreamWatches(subscriptions)
             sink.onTermination = { _ in watches.finish() }
             do {
                 let handle = try native.acquire()
-                let finish: @Sendable () -> Void = { sink.finish() }
-                watches.add(try registerStateWatch(handle, receive: { if $0 == .disconnected { finish() } }, finish: finish))
                 watches.add(try subscriptions.add(handle: handle, box: box, register: { pointer, context, id in
-                    try check(allblue_channel_watch(pointer, { bytes, length, context in
+                    try check(allblue_channel_watch_with_end(pointer, { bytes, length, context in
                         let box = Unmanaged<CallbackBox<Data>>.fromOpaque(context!).takeUnretainedValue()
                         box.receive(bytes.map { Data(bytes: $0, count: length) } ?? Data())
+                    }, { context in
+                        if let context { Unmanaged<CallbackBox<Data>>.fromOpaque(context).takeUnretainedValue().complete() }
                     }, context, &id))
                 }, finish: finish))
             } catch { sink.finish(throwing: error) }

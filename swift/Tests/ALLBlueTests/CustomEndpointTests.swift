@@ -67,6 +67,60 @@ private final class FixtureGattDriver: FixtureDriver, CustomGatt, @unchecked Sen
 }
 
 final class CustomEndpointTests: XCTestCase, @unchecked Sendable {
+    func testReceiveStreamsDrainDuringDriverShutdown() async throws {
+        let payloads: [Data?] = [nil, Data([1, 0, 3])]
+        for fromDriver in [false, true] {
+            for payload in payloads {
+                try await checkReceiveStreamShutdown(fromDriver: fromDriver, payload: payload)
+            }
+        }
+    }
+
+    private func checkReceiveStreamShutdown(fromDriver: Bool, payload: Data?) async throws {
+        let entered = expectation(description: "driver close entered")
+        let drained = expectation(description: "byte and packet streams ended")
+        let release = DispatchSemaphore(value: 0)
+        let marker = UUID().uuidString
+        let driver = FixtureDriver(onClose: {
+            XCTAssertEqual(Thread.current.threadDictionary[marker] as? Bool, true)
+            entered.fulfill()
+            XCTAssertEqual(release.wait(timeout: .now() + .seconds(4)), .success)
+        })
+        let channel = try await ALLBlue.open(CustomEndpoint(driver: driver, ownership: .transferred, framing: .datagram))
+        defer { channel.close() }
+        let sink = try XCTUnwrap(driver.sink)
+        let bytes = channel.watch()
+        let packets = channel.watchPackets()
+        if let payload { try await channel.write(payload) }
+
+        let closing = Task {
+            try await offload {
+                let marks = Thread.current.threadDictionary
+                marks[marker] = true
+                defer { marks.removeObject(forKey: marker) }
+                if fromDriver { try sink.disconnect(.networkLost) }
+                else { channel.close() }
+            }
+        }
+        let reading = Task {
+            var receivedBytes: [Data] = []
+            for try await data in bytes { receivedBytes.append(data) }
+            var receivedPackets: [Data] = []
+            for await packet in packets { receivedPackets.append(packet.data) }
+            let expected = payload.map { [$0] } ?? []
+            XCTAssertEqual(receivedBytes, expected)
+            XCTAssertEqual(receivedPackets, expected)
+            drained.fulfill()
+        }
+        await fulfillment(of: [entered, drained], timeout: 2)
+        release.signal()
+        reading.cancel()
+        try await reading.value
+        try await closing.value
+        XCTAssertEqual(driver.lifetime.detach, 1)
+        XCTAssertEqual(driver.lifetime.close, 1)
+    }
+
     func testBorrowedDriverKeepsDatagramsAndDetaches() async throws {
         let driver = FixtureDriver()
         let channel = try await ALLBlue.open(CustomEndpoint(driver: driver, framing: .datagram))

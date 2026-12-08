@@ -5,6 +5,7 @@ using Xunit;
 
 namespace AllBlue.Tests;
 
+[Collection(nameof(NativeDiscoveryCollection))]
 public class NetTests
 {
     [Fact]
@@ -184,12 +185,13 @@ public class NetTests
         Assert.True(states.Current);
         Assert.True(await states.MoveNextAsync());
         Assert.False(states.Current);
-        var waiting = states.MoveNextAsync().AsTask();
-        limit.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
         var endpoint = Assert.IsType<TcpEndpoint>(scan.Current.ToEndpoint());
         Assert.Equal(port, endpoint.Port);
         Assert.Equal(Local.ToString(), endpoint.Host);
+        Assert.False(await scan.MoveNextAsync());
+        var waiting = states.MoveNextAsync().AsTask();
+        limit.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => waiting);
     }
 
     [Fact]
@@ -200,13 +202,21 @@ public class NetTests
         ushort port = Port((IPEndPoint)server.Client.LocalEndPoint!);
         byte[] query = [0, 3], response = [3, 0, 1];
         var options = new NetDiscoveryOptions { Bind = new(LocalIp: Local.ToString()), UdpProbes = [new(port, query, UdpProbeTarget.Unicast, TimeSpan.FromSeconds(1), Local.ToString())] };
-        await using var scan = ALLBlue.DiscoverAsync(options, limit.Token).GetAsyncEnumerator();
-        var next = scan.MoveNextAsync();
-        var received = await server.ReceiveAsync(limit.Token);
-        Assert.Equal(query, received.Buffer);
-        await server.SendAsync(response, received.RemoteEndPoint, limit.Token);
-        Assert.True(await next);
-        Assert.Equal(response, Assert.IsType<NetDetail>(scan.Current.Detail).RawProbeResponse);
-        Assert.Equal(port, Assert.IsType<UdpEndpoint>(scan.Current.ToEndpoint()).RemotePort);
+        await using (var scan = ALLBlue.DiscoverAsync(options, limit.Token).GetAsyncEnumerator())
+        {
+            var next = scan.MoveNextAsync().AsTask();
+            await Task.WhenAll(next, Reply());
+            Assert.True(await next);
+            Assert.Equal(response, Assert.IsType<NetDetail>(scan.Current.Detail).RawProbeResponse);
+            Assert.Equal(port, Assert.IsType<UdpEndpoint>(scan.Current.ToEndpoint()).RemotePort);
+        }
+        Assert.False(ALLBlue.IsDiscovering(Transport.Net));
+
+        async Task Reply()
+        {
+            var received = await server.ReceiveAsync(limit.Token);
+            Assert.Equal(query, received.Buffer);
+            await server.SendAsync(response, received.RemoteEndPoint, limit.Token);
+        }
     }
 }

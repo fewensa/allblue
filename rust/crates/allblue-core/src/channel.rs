@@ -515,9 +515,19 @@ impl Channel {
     }
 
     pub fn watch_packet_details(&self, callback: crate::PacketDetailCallback) -> Result<u64> {
+        self.watch_packet_details_with_end(callback, None)
+    }
+
+    /// Runs `complete` after queued packet callbacks on disconnect, even if none were queued.
+    /// Unwatch cancels queued callbacks.
+    pub fn watch_packet_details_with_end(
+        &self,
+        callback: crate::PacketDetailCallback,
+        complete: Option<Doorbell>,
+    ) -> Result<u64> {
         self.shared()
             .hub
-            .watch_packet_details(callback)
+            .watch_packet_details(callback, complete)
             .map(|w| self.subscribed(w))
     }
     pub fn disconnect_reason(&self) -> Option<DisconnectReason> {

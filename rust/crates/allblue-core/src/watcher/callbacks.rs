@@ -3,7 +3,11 @@ use super::*;
 type Convert = Box<dyn Fn(Event<'_>) -> Option<packets::Frame> + Send + Sync>;
 
 impl WatchHub {
-    pub(super) fn callback_subscription(&self, callback: PacketDetailCallback) -> Result<u64> {
+    pub(super) fn callback_subscription(
+        &self,
+        callback: PacketDetailCallback,
+        complete: Option<Doorbell>,
+    ) -> Result<u64> {
         self.worker(
             false,
             Box::new(|event| match event {
@@ -11,6 +15,7 @@ impl WatchHub {
                 _ => None,
             }),
             callback,
+            complete,
         )
     }
 
@@ -20,6 +25,7 @@ impl WatchHub {
         block: bool,
         convert: Convert,
         callback: PacketDetailCallback,
+        complete: Option<Doorbell>,
     ) -> Result<u64> {
         self.0
             .add(
@@ -28,6 +34,14 @@ impl WatchHub {
                 Box::new(move |event| {
                     if let Some(frame) = convert(event) {
                         callback(&frame.bytes, frame.meta);
+                    }
+                    if let Event::End {
+                        disconnected: true, ..
+                    } = event
+                    {
+                        if let Some(complete) = &complete {
+                            complete();
+                        }
                     }
                 }),
             )
@@ -40,6 +54,7 @@ impl WatchHub {
         block: bool,
         convert: Convert,
         callback: PacketDetailCallback,
+        complete: Option<Doorbell>,
     ) -> Result<u64> {
         let mailbox = Queue::new(WatcherOptions::default());
         let sender = Sender(mailbox.clone());
@@ -65,7 +80,10 @@ impl WatchHub {
             entry: Arc::downgrade(&entry),
         };
         let id = entry.id;
-        let result = crate::spawn_worker(None, Box::new(move || worker.run(&mailbox, callback)));
+        let result = crate::spawn_worker(
+            None,
+            Box::new(move || worker.run(&mailbox, callback, complete)),
+        );
         if let Err(e) = result {
             let _ = self.unwatch(id);
             return Err(Error::new(ErrorCode::Io, e.to_string()));
@@ -98,18 +116,33 @@ struct Worker {
 }
 #[cfg(not(target_family = "wasm"))]
 impl Worker {
-    fn run(&self, mailbox: &Queue<packets::Frame>, callback: PacketDetailCallback) {
+    fn run(
+        &self,
+        mailbox: &Queue<packets::Frame>,
+        callback: PacketDetailCallback,
+        complete: Option<Doorbell>,
+    ) {
         while let Some(frame) = mailbox.next() {
-            let (Some(hub), Some(entry)) = (self.shared.upgrade(), self.entry.upgrade()) else {
-                break;
-            };
-            if entry.cancelled.load(Ordering::Acquire) {
-                break;
+            if !self.invoke(|| callback(&frame.bytes, frame.meta)) {
+                return;
             }
-            entry.in_flight.fetch_add(1, Ordering::Relaxed);
-            let _invocation = hub.enter(&entry);
-            callback(&frame.bytes, frame.meta);
         }
+        if let Some(complete) = complete {
+            self.invoke(complete);
+        }
+    }
+
+    fn invoke(&self, callback: impl FnOnce()) -> bool {
+        let (Some(hub), Some(entry)) = (self.shared.upgrade(), self.entry.upgrade()) else {
+            return false;
+        };
+        if entry.cancelled.load(Ordering::Acquire) {
+            return false;
+        }
+        entry.in_flight.fetch_add(1, Ordering::Relaxed);
+        let _invocation = hub.enter(&entry);
+        callback();
+        true
     }
 }
 #[cfg(not(target_family = "wasm"))]

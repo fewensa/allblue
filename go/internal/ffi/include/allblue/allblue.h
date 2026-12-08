@@ -479,6 +479,9 @@ void allblue_usb_hotplug_close(allblue_usb_hotplug_t *watcher);
 
 allblue_status_t allblue_channel_watch(allblue_channel_t *ch, allblue_watch_data_fn cb, void *user_data, uint64_t *out_watch_id);
 
+// Like allblue_channel_watch, with an optional callback after queued data callbacks on disconnect.
+allblue_status_t allblue_channel_watch_with_end(allblue_channel_t *ch, allblue_watch_data_fn cb, allblue_doorbell_fn on_end, void *user_data, uint64_t *out_watch_id);
+
 // Legacy data-packet callback. Use allblue_channel_watch_packet_details for tagged flow-control frames.
 // Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
 allblue_status_t allblue_channel_watch_packets(allblue_channel_t *ch, allblue_packet_watcher_t cb, void *user_data, uint64_t *out_watch_id);
@@ -486,6 +489,9 @@ allblue_status_t allblue_channel_watch_packets(allblue_channel_t *ch, allblue_pa
 // Packet callbacks include BLE flow-control frames. Data and UUIDs are borrowed until return.
 // Both UUIDs are NULL for packets without a BLE source. Unregister using allblue_channel_unwatch.
 allblue_status_t allblue_channel_watch_packet_details(allblue_channel_t *ch, allblue_packet_detail_fn cb, void *user_data, uint64_t *out_watch_id);
+
+// Like allblue_channel_watch_packet_details, with an optional callback after queued packets on disconnect.
+allblue_status_t allblue_channel_watch_packet_details_with_end(allblue_channel_t *ch, allblue_packet_detail_fn cb, allblue_doorbell_fn on_end, void *user_data, uint64_t *out_watch_id);
 
 allblue_status_t allblue_channel_watch_state(allblue_channel_t *ch, allblue_watch_state_fn cb, void *user_data, uint64_t *out_watch_id);
 
