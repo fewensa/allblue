@@ -202,13 +202,15 @@ public class NetTests
         ushort port = Port((IPEndPoint)server.Client.LocalEndPoint!);
         byte[] query = [0, 3], response = [3, 0, 1];
         var options = new NetDiscoveryOptions { Bind = new(LocalIp: Local.ToString()), UdpProbes = [new(port, query, UdpProbeTarget.Unicast, TimeSpan.FromSeconds(1), Local.ToString())] };
-        await using var scan = ALLBlue.DiscoverAsync(options, limit.Token).GetAsyncEnumerator();
-        var next = scan.MoveNextAsync().AsTask();
-        await Task.WhenAll(next, Reply());
-        Assert.True(await next);
-        Assert.Equal(response, Assert.IsType<NetDetail>(scan.Current.Detail).RawProbeResponse);
-        Assert.Equal(port, Assert.IsType<UdpEndpoint>(scan.Current.ToEndpoint()).RemotePort);
-        Assert.False(await scan.MoveNextAsync());
+        await using (var scan = ALLBlue.DiscoverAsync(options, limit.Token).GetAsyncEnumerator())
+        {
+            var next = scan.MoveNextAsync().AsTask();
+            await Task.WhenAll(next, Reply());
+            Assert.True(await next);
+            Assert.Equal(response, Assert.IsType<NetDetail>(scan.Current.Detail).RawProbeResponse);
+            Assert.Equal(port, Assert.IsType<UdpEndpoint>(scan.Current.ToEndpoint()).RemotePort);
+        }
+        Assert.False(ALLBlue.IsDiscovering(Transport.Net));
 
         async Task Reply()
         {
