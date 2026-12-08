@@ -54,7 +54,7 @@ extension ALLBlueChannel {
             do {
                 let handle = try native.acquire()
                 let finish: @Sendable () -> Void = { sink.finish() }
-                watches.add(try registerStateWatch(handle, receive: { if $0 == .disconnected { finish() } }, finish: finish))
+                watches.add(try registerStreamEnd(handle, finish: finish))
                 watches.add(try subscriptions.add(handle: handle, box: box, register: { pointer, context, id in
                     try check(allblue_channel_watch_packet_details(pointer, { detail, context in
                         guard let packet = detail?.pointee, let context else { return }
@@ -82,7 +82,7 @@ extension ALLBlueChannel {
             do {
                 let handle = try native.acquire()
                 let finish: @Sendable () -> Void = { sink.finish() }
-                watches.add(try registerStateWatch(handle, receive: { if $0 == .disconnected { finish() } }, finish: finish))
+                watches.add(try registerStreamEnd(handle, finish: finish))
                 watches.add(try subscriptions.add(handle: handle, box: box, register: { pointer, context, id in
                     try check(allblue_channel_watch(pointer, { bytes, length, context in
                         let box = Unmanaged<CallbackBox<Data>>.fromOpaque(context!).takeUnretainedValue()
@@ -104,6 +104,18 @@ extension ALLBlueChannel {
                 }, finish: { sink.finish() }))
             } catch { sink.finish() }
         }
+    }
+
+    private func registerStreamEnd(_ handle: NativeHandle, finish: @escaping @Sendable () -> Void) throws -> UInt64 {
+        try registerStateWatch(handle, receive: { state in
+            guard state == .disconnected else { return }
+            // Disconnect reaches the state callback before the native packet queue drains.
+            // Wait off the callback stack, where native close can join pending callbacks.
+            ioQueue.async {
+                _ = allblue_channel_close(handle.pointer)
+                finish()
+            }
+        }, finish: finish)
     }
 
     private func registerStateWatch(

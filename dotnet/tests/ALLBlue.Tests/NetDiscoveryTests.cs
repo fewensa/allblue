@@ -4,6 +4,7 @@ using Xunit;
 
 namespace AllBlue.Tests;
 
+[Collection(nameof(NativeDiscoveryCollection))]
 public class NetDiscoveryTests
 {
     [Fact]
@@ -23,13 +24,18 @@ public class NetDiscoveryTests
         };
         await using var scan = ALLBlue.DiscoverAsync(options, deadline.Token).GetAsyncEnumerator();
         var next = scan.MoveNextAsync().AsTask();
-        await Reply(first, "wrong"u8.ToArray(), deadline.Token);
-        await Reply(second, "valid"u8.ToArray(), deadline.Token);
+        await Task.WhenAll(next, ReplyToProbes());
         Assert.True(await next);
         Assert.Equal(Port(second), Assert.IsType<NetDetail>(scan.Current.Detail).Port);
         Assert.False(await scan.MoveNextAsync());
         await Task.Delay(850, deadline.Token);
         Assert.Equal(0, late.Available);
+
+        async Task ReplyToProbes()
+        {
+            await Reply(first, "wrong"u8.ToArray(), deadline.Token);
+            await Reply(second, "valid"u8.ToArray(), deadline.Token);
+        }
     }
 
     private static UdpProbeSpec Probe(UdpClient peer, int delay) =>

@@ -6,6 +6,7 @@ using Xunit;
 
 namespace AllBlue.Tests;
 
+[Collection(nameof(NativeDiscoveryCollection))]
 public class StreamTests
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(5);
