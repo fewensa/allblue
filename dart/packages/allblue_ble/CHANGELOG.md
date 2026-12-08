@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.10
+
+- Synchronize package version for the ALLBlue v0.2.10 release.
+
 ## 0.2.9
 
 - Synchronize package version for the ALLBlue v0.2.9 release.

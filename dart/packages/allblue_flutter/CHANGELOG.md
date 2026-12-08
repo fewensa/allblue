@@ -1,3 +1,8 @@
+## 0.2.10
+
+- Synchronize package version for the ALLBlue v0.2.10 release.
+- Fix Bluetooth Classic device discovery on Android 13 and later.
+
 ## 0.2.9
 
 - Synchronize package version for the ALLBlue v0.2.9 release.
