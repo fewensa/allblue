@@ -12,17 +12,33 @@ pub unsafe extern "C" fn allblue_channel_watch(
     user_data: *mut c_void,
     out_watch_id: *mut u64,
 ) -> allblue_status_t {
+    // SAFETY: forward the channel, callback context, and output slot.
+    unsafe { allblue_channel_watch_with_end(ch, cb, None, user_data, out_watch_id) }
+}
+
+/// Like allblue_channel_watch, with an optional callback after queued data callbacks on disconnect.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_watch_with_end(
+    ch: *mut allblue_channel_t,
+    cb: allblue_watch_data_fn,
+    on_end: allblue_doorbell_fn,
+    user_data: *mut c_void,
+    out_watch_id: *mut u64,
+) -> allblue_status_t {
     status(|| {
         let cb = cb.ok_or_else(|| invalid("Missing data callback"))?;
         let ctx = Context(user_data);
         // SAFETY: caller provides a live handle and a writable ID slot.
         unsafe {
             output(out_watch_id, 0)?;
-            let id = handle(ch)?
-                .core
-                .watch_with_callback(Box::new(move |bytes| {
-                    cb(bytes.as_ptr(), bytes.len(), ctx.ptr())
-                }))?;
+            let id = handle(ch)?.core.watch_packet_details_with_end(
+                Box::new(move |bytes, meta| {
+                    if meta.kind == allblue_core::PacketKind::Data && !bytes.is_empty() {
+                        cb(bytes.as_ptr(), bytes.len(), ctx.ptr());
+                    }
+                }),
+                end_callback(on_end, ctx),
+            )?;
             output(out_watch_id, id)
         }
     })
@@ -79,15 +95,27 @@ pub unsafe extern "C" fn allblue_channel_watch_packet_details(
     user_data: *mut c_void,
     out_watch_id: *mut u64,
 ) -> allblue_status_t {
+    // SAFETY: forward the channel, callback context, and output slot.
+    unsafe { allblue_channel_watch_packet_details_with_end(ch, cb, None, user_data, out_watch_id) }
+}
+
+/// Like allblue_channel_watch_packet_details, with an optional callback after queued packets on disconnect.
+#[no_mangle]
+pub unsafe extern "C" fn allblue_channel_watch_packet_details_with_end(
+    ch: *mut allblue_channel_t,
+    cb: allblue_packet_detail_fn,
+    on_end: allblue_doorbell_fn,
+    user_data: *mut c_void,
+    out_watch_id: *mut u64,
+) -> allblue_status_t {
     status(|| {
         let cb = cb.ok_or_else(|| invalid("Missing packet callback"))?;
         let ctx = Context(user_data);
         // SAFETY: caller provides a live handle and a writable ID slot.
         unsafe {
             output(out_watch_id, 0)?;
-            let id = handle(ch)?
-                .core
-                .watch_packet_details(Box::new(move |bytes, meta| {
+            let id = handle(ch)?.core.watch_packet_details_with_end(
+                Box::new(move |bytes, meta| {
                     let ids = meta.source.map(|s| {
                         (
                             uuid_string(s.service_uuid),
@@ -118,10 +146,16 @@ pub unsafe extern "C" fn allblue_channel_watch_packet_details(
                         },
                         ctx.ptr(),
                     );
-                }))?;
+                }),
+                end_callback(on_end, ctx),
+            )?;
             output(out_watch_id, id)
         }
     })
+}
+
+fn end_callback(cb: allblue_doorbell_fn, ctx: Context) -> Option<Box<dyn Fn() + Send + Sync>> {
+    cb.map(|cb| Box::new(move || cb(ctx.ptr())) as Box<dyn Fn() + Send + Sync>)
 }
 
 fn uuid_string(uuid: u128) -> [u8; 37] {

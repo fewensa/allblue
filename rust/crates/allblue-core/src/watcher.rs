@@ -273,11 +273,14 @@ impl WatchHub {
     }
 
     pub fn watch_with_callback(&self, cb: DataCallback) -> Result<u64> {
-        self.watch_packet_details(Box::new(move |bytes, meta| {
-            if meta.kind == PacketKind::Data && !bytes.is_empty() {
-                cb(bytes);
-            }
-        }))
+        self.watch_packet_details(
+            Box::new(move |bytes, meta| {
+                if meta.kind == PacketKind::Data && !bytes.is_empty() {
+                    cb(bytes);
+                }
+            }),
+            None,
+        )
     }
 
     pub fn watch_state_with_callback(
@@ -374,6 +377,7 @@ fn register_doorbell(
             update(event).then(|| packets::Frame::new(&[], PacketMetadata::default()))
         }),
         Box::new(move |_, _| bell()),
+        None,
     )
 }
 

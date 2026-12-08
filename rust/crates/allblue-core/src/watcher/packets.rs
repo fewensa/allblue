@@ -108,7 +108,11 @@ impl WatchHub {
         ))
     }
 
-    pub(crate) fn watch_packet_details(&self, callback: PacketDetailCallback) -> Result<u64> {
-        self.callback_subscription(callback)
+    pub(crate) fn watch_packet_details(
+        &self,
+        callback: PacketDetailCallback,
+        complete: Option<super::Doorbell>,
+    ) -> Result<u64> {
+        self.callback_subscription(callback, complete)
     }
 }
