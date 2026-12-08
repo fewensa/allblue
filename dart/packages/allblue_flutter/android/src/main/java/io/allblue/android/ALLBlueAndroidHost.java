@@ -56,10 +56,11 @@ public final class ALLBlueAndroidHost {
     /** Android 12 (S) API level introducing BLUETOOTH_SCAN, BLUETOOTH_CONNECT, and FLAG_MUTABLE. */
     public static final int API_ANDROID_12_S = 31;
 
-    /** Android 13 (Tiramisu) API level introducing RECEIVER_NOT_EXPORTED. */
+    /** Android 13 (Tiramisu) API level introducing dynamic receiver export flags. */
     public static final int API_ANDROID_13_TIRAMISU = 33;
 
     private static final int PENDING_INTENT_FLAG_MUTABLE = 0x02000000;
+    private static final int RECEIVER_EXPORTED_FLAG = 0x00000002;
     private static final int RECEIVER_NOT_EXPORTED_FLAG = 0x00000004;
 
     private static final List<String> PERMS_NONE = Collections.emptyList();
@@ -331,6 +332,22 @@ public final class ALLBlueAndroidHost {
         return currentSdkInt() >= API_ANDROID_12_S
                 ? (baseFlags | PENDING_INTENT_FLAG_MUTABLE)
                 : baseFlags;
+    }
+
+    /**
+     * Registers a receiver for protected broadcasts from privileged apps such as Bluetooth.
+     * These broadcasts require an exported receiver on Android 13+ (API 33+).
+     */
+    @SuppressWarnings("UnspecifiedRegisterReceiverFlag")
+    public static Intent registerExportedReceiver(
+            BroadcastReceiver receiver, IntentFilter filter) {
+        Objects.requireNonNull(receiver, "receiver must not be null");
+        Objects.requireNonNull(filter, "filter must not be null");
+        Context context = requireContext();
+        if (currentSdkInt() >= API_ANDROID_13_TIRAMISU) {
+            return context.registerReceiver(receiver, filter, RECEIVER_EXPORTED_FLAG);
+        }
+        return context.registerReceiver(receiver, filter);
     }
 
     /** Registers a dynamic {@link BroadcastReceiver} as non-exported on Android 13+ (API 33+). */

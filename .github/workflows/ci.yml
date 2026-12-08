@@ -45,6 +45,10 @@ jobs:
           else
             python3 scripts/check-hygiene.py
           fi
+      - name: Check Android host source parity with Flutter
+        run: |
+          diff -ru platforms/android/src/main/java/io/allblue/android \
+            dart/packages/allblue_flutter/android/src/main/java/io/allblue/android
       - name: Check SDK surfaces, vectors and receipt verification
         run: |
           python3 scripts/check-sdk-surface.py

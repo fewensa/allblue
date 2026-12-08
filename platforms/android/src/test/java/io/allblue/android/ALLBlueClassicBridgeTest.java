@@ -136,7 +136,7 @@ class ALLBlueClassicBridgeTest {
     }
 
     @Test
-    void discoveryRegistersUnexportedReceiverAndCancelsOnStop() {
+    void discoveryRegistersExportedReceiverAndCancelsOnStop() {
         ALLBlueAndroidHost.setSdkIntForTesting(33);
         StubApp app =
                 new StubApp(
@@ -152,7 +152,7 @@ class ALLBlueClassicBridgeTest {
 
         assertNull(ALLBlueClassicBridge.startDiscovery(10L));
         assertEquals(1, app.registeredReceivers.size());
-        assertEquals(Context.RECEIVER_NOT_EXPORTED, app.lastRegisterFlags.get());
+        assertEquals(Context.RECEIVER_EXPORTED, app.lastRegisterFlags.get());
         assertEquals(List.of("startDiscovery"), adapter.events);
 
         // Simulate ACTION_DISCOVERY_FINISHED broadcast.

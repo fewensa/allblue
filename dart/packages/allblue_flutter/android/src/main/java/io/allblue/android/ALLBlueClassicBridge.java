@@ -200,7 +200,7 @@ public final class ALLBlueClassicBridge {
     }
 
     /**
-     * Starts live Classic inquiry discovery via a non-exported {@link BroadcastReceiver}.
+     * Starts live Classic inquiry discovery via Bluetooth broadcasts.
      * Returns {@code null} on success or {@code "<errorCode>:<message>"} on error.
      */
     public static String startDiscovery(long nativeScanHandle) {
@@ -233,7 +233,7 @@ public final class ALLBlueClassicBridge {
             if (previous != null) {
                 cleanupDiscovery(previous);
             }
-            ALLBlueAndroidHost.registerUnexportedReceiver(receiver, filter);
+            ALLBlueAndroidHost.registerExportedReceiver(receiver, filter);
             if (!adapter.startDiscovery()) {
                 ACTIVE_DISCOVERIES.remove(nativeScanHandle, active);
                 safeUnregisterReceiver(context, receiver);
