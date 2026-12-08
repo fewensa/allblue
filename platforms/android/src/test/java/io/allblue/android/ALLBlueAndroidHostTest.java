@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import android.app.Activity;
 import android.app.Application;
 import android.app.PendingIntent;
+import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.ContextWrapper;
@@ -388,6 +389,26 @@ class ALLBlueAndroidHostTest {
         assertThrows(
                 NullPointerException.class,
                 () -> ALLBlueAndroidHost.createExplicitPackageIntent(null));
+
+        IntentFilter bluetoothFilter = new IntentFilter(BluetoothDevice.ACTION_FOUND);
+        registeredFlags.set(-1);
+        ALLBlueAndroidHost.setSdkIntForTesting(32);
+        ALLBlueAndroidHost.registerExportedReceiver(noopReceiver, bluetoothFilter);
+        assertEquals(2, legacyRegisterCalls.get());
+        assertEquals(-1, registeredFlags.get());
+
+        ALLBlueAndroidHost.setSdkIntForTesting(33);
+        assertThrows(
+                NullPointerException.class,
+                () -> ALLBlueAndroidHost.registerExportedReceiver(null, bluetoothFilter));
+        assertThrows(
+                NullPointerException.class,
+                () -> ALLBlueAndroidHost.registerExportedReceiver(noopReceiver, null));
+        assertEquals(-1, registeredFlags.get());
+
+        ALLBlueAndroidHost.registerExportedReceiver(noopReceiver, bluetoothFilter);
+        assertEquals(Context.RECEIVER_EXPORTED, registeredFlags.get());
+        assertEquals(2, legacyRegisterCalls.get());
     }
 
     private static final class StubApplication extends Application {

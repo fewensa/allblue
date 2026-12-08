@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.os.Build;
 import android.os.Looper;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -112,8 +111,7 @@ public final class ClassicPairing {
                     IntentFilter filter = new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
                     // Bluetooth runs under a privileged non-system UID. This is a protected
                     // framework broadcast; also verify the peer and re-read its actual state.
-                    if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
-                    else context.registerReceiver(receiver, filter);
+                    ALLBlueAndroidHost.registerExportedReceiver(receiver, filter);
                     return () -> context.unregisterReceiver(receiver);
                 }
             }, address, interactive, timeoutMs);
