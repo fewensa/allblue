@@ -2,7 +2,7 @@ name: allblue
 description: >-
   Unified cross-platform Dart and Flutter SDK for BLE, Bluetooth Classic, USB,
   and Serial/UART byte channels backed by liballblue.
-version: 0.2.9
+version: 0.2.10
 repository: https://github.com/fewensa/allblue/tree/main/dart/packages/allblue
 resolution: workspace
 
@@ -10,12 +10,12 @@ environment:
   sdk: ^3.6.0
 
 dependencies:
-  allblue_ble: ^0.2.9
-  allblue_classic: ^0.2.9
-  allblue_core: ^0.2.9
-  allblue_net: ^0.2.9
-  allblue_serial: ^0.2.9
-  allblue_usb: ^0.2.9
+  allblue_ble: ^0.2.10
+  allblue_classic: ^0.2.10
+  allblue_core: ^0.2.10
+  allblue_net: ^0.2.10
+  allblue_serial: ^0.2.10
+  allblue_usb: ^0.2.10
 
 flutter:
   assets:

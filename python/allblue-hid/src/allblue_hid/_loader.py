@@ -14,7 +14,7 @@ from typing import Any
 
 PACKAGE = "allblue-hid"
 MODULE = PACKAGE.replace("-", "_")
-VERSION = "0.2.9"
+VERSION = "0.2.10"
 
 
 def _member() -> Path:

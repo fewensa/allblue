@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:code_assets/code_assets.dart';
 
 /// Release version used for pinned `allblue-hid` native artifact resolution.
-const kAllblueHidNativeVersion = '0.2.9';
+const kAllblueHidNativeVersion = '0.2.10';
 
 /// Default release download mirror base URL.
 const kDefaultAllblueHidMirrorUrl =
