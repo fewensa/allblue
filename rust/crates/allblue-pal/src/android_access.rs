@@ -94,5 +94,9 @@ impl Drop for Ticket {
     }
 }
 
-#[cfg(all(test, target_os = "linux", feature = "jni"))]
+#[cfg(all(
+    test,
+    all(target_os = "linux", not(target_env = "ohos")),
+    feature = "jni"
+))]
 mod smoke;

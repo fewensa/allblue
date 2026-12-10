@@ -221,7 +221,7 @@ impl WifiHotspotConfig {
         Ok(())
     }
 }
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
 pub(super) fn info(ssid: String, bind: NetworkBinding) -> Result<WifiHotspotInfo> {
     let i =
         crate::discovery::interfaces::selected(&bind, true).map_err(crate::socket_sys::error)?;

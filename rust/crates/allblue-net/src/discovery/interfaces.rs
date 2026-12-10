@@ -1,5 +1,5 @@
 use crate::NetworkBinding;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -46,7 +46,7 @@ pub fn interfaces() -> allblue_core::Result<Vec<Interface>> {
         .collect())
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
 pub(crate) fn selected(b: &NetworkBinding, v4: bool) -> io::Result<Interface> {
     active()?
         .into_iter()

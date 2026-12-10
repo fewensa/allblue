@@ -14,7 +14,7 @@ impl WakePipe {
     pub fn new() -> Result<Self, PalError> {
         let mut fds = [-1; 2];
         #[cfg(any(
-            target_os = "linux",
+            all(target_os = "linux", not(target_env = "ohos")),
             target_os = "android",
             target_os = "freebsd",
             target_os = "netbsd",
@@ -26,7 +26,7 @@ impl WakePipe {
         // SAFETY: pipe2 initializes two fresh descriptors in the supplied array on success.
         let result = unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) };
         #[cfg(not(any(
-            target_os = "linux",
+            all(target_os = "linux", not(target_env = "ohos")),
             target_os = "android",
             target_os = "freebsd",
             target_os = "netbsd",
@@ -46,7 +46,7 @@ impl WakePipe {
         // SAFETY: the successful call transferred ownership of two distinct descriptors.
         let (reader, writer) = unsafe { (File::from_raw_fd(fds[0]), File::from_raw_fd(fds[1])) };
         #[cfg(not(any(
-            target_os = "linux",
+            all(target_os = "linux", not(target_env = "ohos")),
             target_os = "android",
             target_os = "freebsd",
             target_os = "netbsd",

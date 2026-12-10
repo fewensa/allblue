@@ -81,6 +81,16 @@ fn read_stream(connection: Arc<dyn ClassicConnection>, sink: Arc<dyn InboundSink
                 break;
             }
             Err(error) => {
+                #[cfg(target_env = "ohos")]
+                if error.code() == ErrorCode::Disconnected {
+                    sink.disconnect(
+                        allblue_core::DisconnectReason::new(
+                            allblue_core::DisconnectKind::BluetoothLinkLost,
+                        )
+                        .with_error(error),
+                    );
+                    return;
+                }
                 sink.report_error(error);
                 break;
             }

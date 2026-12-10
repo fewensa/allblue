@@ -57,7 +57,8 @@ impl Parsers {
             windows,
             target_vendor = "apple",
             target_os = "android",
-            target_os = "linux"
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_env = "ohos"
         )
     ))]
     pub(crate) fn initial(&self, flow: allblue_custom_flow_t) -> Result<CustomFlowConfig> {

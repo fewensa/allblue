@@ -1,8 +1,16 @@
 use std::mem;
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "android"
+))]
 use std::sync::mpsc::RecvError;
 use std::sync::{mpsc::RecvTimeoutError, Arc, Condvar, Mutex, MutexGuard};
-#[cfg(any(test, target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    test,
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos",
+    windows
+))]
 use std::time::Duration;
 use std::time::Instant;
 
@@ -61,12 +69,20 @@ impl<T> Drop for Sender<T> {
 }
 
 impl<T> Receiver<T> {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "android"
+    ))]
     pub(crate) fn recv(self) -> Result<T, RecvError> {
         self.wait(None).map_err(|_| RecvError)
     }
 
-    #[cfg(any(test, target_os = "linux", target_os = "macos", windows))]
+    #[cfg(any(
+        test,
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos",
+        windows
+    ))]
     pub(crate) fn recv_timeout(self, timeout: Duration) -> Result<T, RecvTimeoutError> {
         self.wait(Instant::now().checked_add(timeout))
     }

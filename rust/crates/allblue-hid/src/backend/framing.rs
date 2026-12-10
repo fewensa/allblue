@@ -20,7 +20,7 @@ pub(crate) fn padded(len: usize, id: u8, data: &[u8]) -> HidResult<Vec<u8>> {
     Ok(raw)
 }
 
-#[cfg(any(target_os = "macos", target_os = "android", test))]
+#[cfg(any(target_os = "macos", target_os = "android", target_env = "ohos", test))]
 pub(crate) fn numbered(id: u8, data: &[u8]) -> Vec<u8> {
     let mut raw = Vec::with_capacity(data.len() + usize::from(id != 0));
     if id != 0 {

@@ -1,4 +1,7 @@
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos"
+))]
 use allblue_core::{Channel, ConnectionState, ErrorCode, WriteMode};
 use allblue_pal::unix::{poll_fd_interruptible, PollOutcome, WakePipe};
 use allblue_serial::{backend::UnixTermiosBackend, SerialChannelDriver, SerialEndpoint};
@@ -32,7 +35,7 @@ fn pair_with_policy(
     endpoint.channel.ring_capacity = 1024;
     endpoint.channel.overflow_policy = policy;
     let channel = SerialChannelDriver::open(&UnixTermiosBackend, endpoint)?;
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     assert_eq!(rustix::termios::tcgetattr(&pty.slave)?.output_speed(), baud);
     Ok((pty.master.into(), channel, path))
 }
@@ -185,7 +188,7 @@ fn exclusive_open_idle_timeout_and_reopen() -> TestResult {
     SerialChannelDriver::open(&UnixTermiosBackend, SerialEndpoint::new(&path))?.close()?;
     Ok(())
 }
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 #[test]
 fn custom_baud_round_trip() -> TestResult {
     let (_master, ch, _) = pair(250000)?;
@@ -222,7 +225,7 @@ fn close_interrupts_backpressured_write() -> TestResult {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 #[test]
 fn native_selector_routes_paths_and_prefers_an_explicit_descriptor() -> TestResult {
     use allblue_serial::backend::serial_backend;

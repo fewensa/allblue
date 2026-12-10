@@ -130,7 +130,12 @@ impl From<allblue_pal::PalError> for HidError {
         err
     }
 }
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "android",
+    target_env = "ohos",
+    test
+))]
 pub(crate) mod descriptor {
     use super::*;
     use std::collections::BTreeMap;
@@ -149,6 +154,8 @@ pub(crate) mod descriptor {
         pub usage: u16,
         pub numbered: bool,
         pub max_bytes: [usize; 3],
+        #[cfg(any(target_env = "ohos", test))]
+        pub input_sizes: Vec<(u8, usize)>,
     }
 
     fn invalid() -> HidError {
@@ -229,6 +236,14 @@ pub(crate) mod descriptor {
             }
             if depth != 0 || !stack.is_empty() || bits.is_empty() {
                 return Err(invalid());
+            }
+            #[cfg(any(target_env = "ohos", test))]
+            {
+                out.input_sizes = bits
+                    .into_iter()
+                    .filter(|((kind, _), _)| *kind == 0)
+                    .map(|((_, id), bits)| (id, bits.div_ceil(8)))
+                    .collect();
             }
             Ok(out)
         }

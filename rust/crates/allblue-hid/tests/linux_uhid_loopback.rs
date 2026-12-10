@@ -1,5 +1,5 @@
 //! Run explicitly on a host with read/write access to uhid and its hidraw nodes.
-#![cfg(target_os = "linux")]
+#![cfg(all(target_os = "linux", not(target_env = "ohos")))]
 use allblue_hid::{ALLBlueHidDevice, ALLBlueHidInfo, HidErrorCode};
 use rustix::fs::OFlags;
 use std::fs::{File, OpenOptions};

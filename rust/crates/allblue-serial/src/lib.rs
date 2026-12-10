@@ -12,5 +12,8 @@ pub use driver::{
     InputLine, OutputLine, SerialBackend, SerialChannelDriver, SerialConnection, SerialPortIo,
 };
 
-#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "android"
+))]
 pub use allblue_usb::backend::android_fd::duplicate_descriptor;

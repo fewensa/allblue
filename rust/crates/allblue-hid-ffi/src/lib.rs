@@ -10,3 +10,6 @@ mod open_control;
 mod output;
 mod pump;
 mod watch;
+
+#[cfg(any(test, target_env = "ohos"))]
+mod ohos;

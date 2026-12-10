@@ -3,7 +3,7 @@ pub mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
 mod lease;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod linux;
 pub use lease::{acquire, acquire_with_control, association_ready, HotspotLease};
 mod types;
@@ -16,8 +16,13 @@ mod windows;
 use android as platform;
 #[cfg(target_vendor = "apple")]
 use apple as platform;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 use linux as platform;
 pub use types::*;
 #[cfg(windows)]
 use windows as platform;
+
+#[cfg(any(test, target_env = "ohos"))]
+pub(crate) mod ohos;
+#[cfg(target_env = "ohos")]
+use ohos as platform;

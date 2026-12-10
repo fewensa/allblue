@@ -16,17 +16,7 @@ use allblue_usb::{backend::android_fd::Device, UsbConnection, UsbEndpoint};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// One complete control transfer. A short transfer is an error.
-pub trait UsbControl {
-    fn transfer(
-        &self,
-        kind: u8,
-        request: u8,
-        value: u16,
-        index: u16,
-        data: &mut [u8],
-    ) -> Result<()>;
-}
+pub use super::usb_chips::{UsbControl, UsbSerialChip};
 impl UsbControl for Device {
     fn transfer(
         &self,
@@ -44,14 +34,6 @@ impl UsbControl for Device {
         Ok(())
     }
 }
-pub trait UsbSerialChip: Send + Sync {
-    fn init_and_configure(&mut self, ctrl: &dyn UsbControl, cfg: &SerialEndpoint) -> Result<()>;
-    fn set_dtr_rts(&mut self, ctrl: &dyn UsbControl, dtr: bool, rts: bool) -> Result<()>;
-    fn decode_inbound(&mut self, packet: &[u8], out: &mut Vec<u8>) {
-        out.extend_from_slice(packet);
-    }
-}
-
 pub struct AndroidUsbSerialBackend;
 impl SerialBackend for AndroidUsbSerialBackend {
     fn list_ports(&self) -> Result<Vec<ALLBlueDevice>> {

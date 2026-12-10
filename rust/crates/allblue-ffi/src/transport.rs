@@ -39,7 +39,8 @@ struct Hooks {
     any(
         windows,
         target_vendor = "apple",
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         target_os = "android"
     )
 ))]
@@ -49,7 +50,8 @@ mod ble;
     any(
         windows,
         target_vendor = "apple",
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         target_os = "android"
     )
 ))]
@@ -76,7 +78,8 @@ fn hooks(transport: Transport) -> Result<Hooks> {
             any(
                 windows,
                 target_vendor = "apple",
-                target_os = "linux",
+                all(target_os = "linux", not(target_env = "ohos")),
+                target_env = "ohos",
                 target_os = "android"
             )
         ))]
@@ -86,7 +89,8 @@ fn hooks(transport: Transport) -> Result<Hooks> {
             any(
                 windows,
                 target_vendor = "apple",
-                target_os = "linux",
+                all(target_os = "linux", not(target_env = "ohos")),
+                target_env = "ohos",
                 target_os = "android"
             )
         ))]
@@ -251,7 +255,8 @@ pub unsafe extern "C" fn allblue_open_ble(
         any(
             windows,
             target_vendor = "apple",
-            target_os = "linux",
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_env = "ohos",
             target_os = "android"
         )
     ))]
@@ -261,7 +266,8 @@ pub unsafe extern "C" fn allblue_open_ble(
         any(
             windows,
             target_vendor = "apple",
-            target_os = "linux",
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_env = "ohos",
             target_os = "android"
         )
     )))]
@@ -279,7 +285,8 @@ pub unsafe extern "C" fn allblue_open_classic(
         any(
             windows,
             target_vendor = "apple",
-            target_os = "linux",
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_env = "ohos",
             target_os = "android"
         )
     ))]
@@ -289,7 +296,8 @@ pub unsafe extern "C" fn allblue_open_classic(
         any(
             windows,
             target_vendor = "apple",
-            target_os = "linux",
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_env = "ohos",
             target_os = "android"
         )
     )))]
@@ -326,7 +334,13 @@ pub unsafe extern "C" fn allblue_open_serial(
 #[path = "../tests/unit/transport_capabilities.rs"]
 mod transport_capabilities;
 
-#[cfg(all(test, feature = "ble", feature = "serial", target_os = "linux"))]
+#[cfg(all(
+    test,
+    feature = "ble",
+    feature = "serial",
+    target_os = "linux",
+    not(target_env = "ohos")
+))]
 #[path = "../tests/unit/partial_discovery.rs"]
 mod partial_discovery;
 
@@ -386,7 +400,8 @@ pub unsafe extern "C" fn allblue_ble_write_characteristic(
     any(
         windows,
         target_vendor = "apple",
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         target_os = "android"
     )
 ))]
@@ -403,7 +418,8 @@ pub(crate) fn start_classic(
     any(
         windows,
         target_vendor = "apple",
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         target_os = "android"
     )
 )))]

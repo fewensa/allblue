@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "linux", feature = "serial"))]
+#![cfg(all(target_os = "linux", not(target_env = "ohos"), feature = "serial"))]
 use allblue::{
     serial::{SerialDriver, SerialEndpoint},
     ALLBlue, WriteMode,

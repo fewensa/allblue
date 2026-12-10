@@ -288,7 +288,7 @@ pub(crate) fn io_error(err: std::io::Error) -> Error {
     }
 }
 #[cfg(any(
-    target_os = "linux",
+    all(target_os = "linux", not(target_env = "ohos")),
     target_os = "android",
     target_os = "macos",
     windows
@@ -309,7 +309,7 @@ pub fn serial_backend(endpoint: &SerialEndpoint) -> &'static dyn SerialBackend {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub fn serial_backend(endpoint: &SerialEndpoint) -> &'static dyn SerialBackend {
     if endpoint.android_fd.is_some() {
         &crate::backend::AndroidUsbSerialBackend

@@ -198,7 +198,11 @@ fn later_startup_failure_releases_earlier_scan() {
 #[cfg(all(
     feature = "async",
     feature = "serial",
-    any(windows, target_os = "linux", target_os = "macos")
+    any(
+        windows,
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos"
+    )
 ))]
 #[test]
 fn device_stream_wakes_on_arrival_and_terminates_on_stop() -> Result<()> {

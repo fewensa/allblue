@@ -52,18 +52,26 @@ pub fn devices_with_backend(
 
 #[cfg(any(
     windows,
-    target_os = "linux",
+    all(target_os = "linux", not(target_env = "ohos")),
     target_os = "macos",
-    target_os = "android"
+    target_os = "android",
+    target_env = "ohos"
 ))]
 fn platform_backend() -> &'static dyn SerialBackend {
     #[cfg(windows)]
     {
         &crate::backend::WindowsComBackend
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos"
+    ))]
     {
         &crate::backend::UnixTermiosBackend
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        &crate::backend::ohos::OhosSerialBackend
     }
     #[cfg(target_os = "android")]
     {
@@ -74,18 +82,20 @@ fn platform_backend() -> &'static dyn SerialBackend {
 pub fn devices(filter: Option<DeviceFilter>) -> Result<Vec<ALLBlueDevice>> {
     #[cfg(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_env = "ohos"
     ))]
     {
         devices_with_backend(platform_backend(), filter)
     }
     #[cfg(not(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_env = "ohos"
     )))]
     {
         let _ = filter;
@@ -98,18 +108,20 @@ pub fn devices(filter: Option<DeviceFilter>) -> Result<Vec<ALLBlueDevice>> {
 pub fn discover(filter: Option<DeviceFilter>) -> Result<DeviceWatcher> {
     #[cfg(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_env = "ohos"
     ))]
     {
         discover_with_backend(platform_backend(), filter)
     }
     #[cfg(not(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_env = "ohos"
     )))]
     {
         let _ = filter;
@@ -172,7 +184,11 @@ pub(crate) fn native_devices() -> Result<Vec<ALLBlueDevice>> {
         })
         .collect())
 }
-#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+#[cfg(any(
+    windows,
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos"
+))]
 pub(crate) mod monitor {
     use super::*;
     use allblue_core::DiscoveryBackend;
@@ -187,7 +203,7 @@ pub(crate) mod monitor {
         pub(crate) fn refresh(&mut self, sink: &dyn DiscoverySink) -> Result<()> {
             let mut current = native_devices()?;
             // Linux enumeration already returns ports in ID order.
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
             current.sort_by(|a, b| a.id.cmp(&b.id));
             // Keep the last port for each ID, as when collecting into a map.
             current.dedup_by(|later, earlier| {
@@ -263,7 +279,7 @@ pub(crate) mod monitor {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(crate) fn native_devices() -> Result<Vec<ALLBlueDevice>> {
     use std::{fs, path::Path};
     fn attr(dir: &Path, name: &str) -> Option<String> {
@@ -305,7 +321,7 @@ pub(crate) fn native_devices() -> Result<Vec<ALLBlueDevice>> {
     Ok(ports)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(crate) fn native_scan(
     sink: Arc<dyn DiscoverySink>,
 ) -> Result<Box<dyn allblue_core::DiscoveryBackend>> {

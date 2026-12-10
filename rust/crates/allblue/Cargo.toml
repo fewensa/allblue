@@ -40,7 +40,7 @@ futures-io = { version = "0.3", optional = true }
 [dev-dependencies]
 futures-lite = "2"
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dev-dependencies]
 nix = { version = "0.31", features = ["term", "poll"] }
 
 [package.metadata.docs.rs]
@@ -59,10 +59,10 @@ required-features = ["serial"]
 name = "usb_sync_print"
 required-features = ["usb"]
 
-[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))'.dependencies]
+[target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", target_os = "android"))'.dependencies]
 nix = { version = "0.31", features = ["fs"], optional = true }
 
-[target.'cfg(any(target_os = "android", target_vendor = "apple"))'.dependencies]
+[target.'cfg(any(target_os = "android", target_vendor = "apple", target_env = "ohos"))'.dependencies]
 allblue-pal = { version = "0.2.11", path = "../allblue-pal" }
 
 

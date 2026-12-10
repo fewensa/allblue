@@ -48,3 +48,6 @@ enum {
 "DeviceQueue" = "allblue_hid_discover_watcher"
 "ReportQueue" = "allblue_hid_watcher"
 "InputSink" = "allblue_hid_input_sink"
+
+[export]
+exclude = ["allblue_ohos_register_host"]

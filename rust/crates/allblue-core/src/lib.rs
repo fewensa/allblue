@@ -56,3 +56,7 @@ pub use write_report::{
     PreparedWrite, TrackedPacketWriter, WriteCancellation, WriteCapabilities, WriteConfirmation,
     WriteOutcome, WriteReport,
 };
+
+#[doc(hidden)]
+#[cfg(any(target_env = "ohos", feature = "ohos-host"))]
+pub mod ohos;

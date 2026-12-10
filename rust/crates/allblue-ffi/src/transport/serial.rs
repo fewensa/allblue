@@ -11,9 +11,16 @@ fn platform_backend() -> Result<&'static dyn SerialBackend> {
     {
         Ok(&allblue_serial::backend::WindowsComBackend)
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos"
+    ))]
     {
         Ok(&allblue_serial::backend::UnixTermiosBackend)
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        Ok(&allblue_serial::backend::ohos::OhosSerialBackend)
     }
     #[cfg(target_os = "android")]
     {
@@ -21,9 +28,10 @@ fn platform_backend() -> Result<&'static dyn SerialBackend> {
     }
     #[cfg(not(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_env = "ohos"
     )))]
     {
         Err(unavailable_transport(Transport::Serial))
@@ -77,10 +85,16 @@ pub(super) unsafe fn endpoint(opts: allblue_serial_open_opts_t) -> Result<Serial
 pub(super) unsafe fn open(opts: allblue_serial_open_opts_t) -> Result<ChannelHandle> {
     // SAFETY: the caller keeps option pointers live through parsing.
     let ep = unsafe { endpoint(opts)? };
-    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[cfg(any(
+        target_os = "android",
+        all(target_os = "linux", not(target_env = "ohos"))
+    ))]
     return SerialChannelDriver::open(allblue_serial::backend::serial_backend(&ep), ep)
         .map(ChannelHandle::new);
-    #[cfg(not(any(target_os = "android", target_os = "linux")))]
+    #[cfg(not(any(
+        target_os = "android",
+        all(target_os = "linux", not(target_env = "ohos"))
+    )))]
     {
         if ep.android_fd.is_some() {
             return Err(unavailable_transport(Transport::Serial));

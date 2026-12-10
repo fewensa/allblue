@@ -152,7 +152,7 @@ pub(crate) fn bound_socket(
     }
     let mut local = bind.and_then(|b| b.local_ip);
     if let Some(b) = bind {
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
         if b.android_network_handle.is_some() {
             return Err(invalid("Android network handle on another platform"));
         }
@@ -160,6 +160,11 @@ pub(crate) fn bound_socket(
         if let Some(handle) = b.android_network_handle {
             use std::os::fd::AsRawFd;
             crate::hotspot::android::bind_socket(handle, s.as_raw_fd())?;
+        }
+        #[cfg(target_env = "ohos")]
+        if let Some(handle) = b.android_network_handle {
+            use std::os::fd::AsRawFd;
+            crate::hotspot::ohos::bind_socket(handle, s.as_raw_fd())?;
         }
         #[cfg(unix)]
         {
@@ -183,9 +188,9 @@ pub(crate) fn bound_socket(
                     }
                     // SAFETY: if_indextoname succeeded above.
                     let name = unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) };
-                    #[cfg(target_os = "android")]
+                    #[cfg(any(target_os = "android", target_env = "ohos"))]
                     let use_device = b.android_network_handle.is_none() && local.is_none();
-                    #[cfg(not(target_os = "android"))]
+                    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
                     let use_device = true;
                     if use_device {
                         s.bind_device(Some(name.to_bytes()))?

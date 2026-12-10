@@ -10,7 +10,11 @@ pub struct LibusbBackend;
 
 #[cfg(not(all(
     feature = "libusb",
-    any(target_os = "linux", target_os = "macos", windows)
+    any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos",
+        windows
+    )
 )))]
 impl UsbTransportBackend for LibusbBackend {
     fn devices(&self) -> Result<Vec<ALLBlueDevice>> {
@@ -26,7 +30,11 @@ impl UsbTransportBackend for LibusbBackend {
 
 #[cfg(not(all(
     feature = "libusb",
-    any(target_os = "linux", target_os = "macos", windows)
+    any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos",
+        windows
+    )
 )))]
 fn unavailable() -> Error {
     Error::new(
@@ -37,7 +45,11 @@ fn unavailable() -> Error {
 
 #[cfg(all(
     feature = "libusb",
-    any(target_os = "linux", target_os = "macos", windows)
+    any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos",
+        windows
+    )
 ))]
 mod enabled {
     use super::*;
@@ -323,7 +335,7 @@ mod enabled {
             } else {
                 None
             };
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
             handle
                 .set_auto_detach_kernel_driver(endpoint.detach_kernel_driver.unwrap_or(true))
                 .map_err(error)?;

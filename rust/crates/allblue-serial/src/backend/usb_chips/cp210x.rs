@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use super::super::android_usb_serial::{UsbControl, UsbSerialChip};
+use super::{UsbControl, UsbSerialChip};
 use crate::{SerialEndpoint, SerialFlowControl, StopBits};
 use allblue_core::Result;
 

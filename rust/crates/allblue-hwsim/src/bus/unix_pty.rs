@@ -14,7 +14,7 @@ pub struct PtyWireHarness {
 impl PtyWireHarness {
     pub fn open() -> io::Result<Self> {
         let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY;
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
         let flags = flags | OpenptFlags::CLOEXEC;
         let master = openpt(flags)?;
         grantpt(&master)?;
@@ -31,7 +31,7 @@ impl PtyWireHarness {
                 Mode::empty(),
             )?
         };
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
         let terminal = &master;
         let mut settings = tcgetattr(terminal)?;
         settings.make_raw();
