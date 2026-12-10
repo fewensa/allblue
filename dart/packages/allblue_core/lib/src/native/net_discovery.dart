@@ -13,6 +13,7 @@ import 'bindings.dart';
 import 'library_loader.dart';
 import 'net_open.dart';
 import 'net_structs.dart';
+import 'port_callbacks.dart';
 
 typedef _Detail = Void Function(Pointer<Void>, Pointer<Void>);
 typedef _Interface = Void Function(Pointer<NativeNetInterface>, Pointer<Void>);
@@ -63,22 +64,6 @@ Future<List<NetInterface>> nativeNetInterfaces() => Isolate.run(() {
   }
 });
 
-@Native<_Detail>(
-  symbol: 'allblue_dart_post_net',
-  assetId: 'package:allblue_core/packet_port',
-)
-external void _postDetail(Pointer<Void> detail, Pointer<Void> context);
-
-@Native<NativeNetFinished>(
-  symbol: 'allblue_dart_complete_net',
-  assetId: 'package:allblue_core/packet_port',
-)
-external void _postFinished(
-  int status,
-  Pointer<Utf8> diagnostic,
-  Pointer<Void> ctx,
-);
-
 final class _Port extends Struct {
   @Int64()
   external int port;
@@ -99,9 +84,7 @@ Pointer<NativeNetOptions> _options(
     ..bind = nativeBinding(arena, options.bind)
     ..mdnsDestination = nativeText(arena, options.mdnsDestination)
     ..repeatResponses = options.deduplicateResponses ? 0 : 1
-    ..onFinished = Native.addressOf<NativeFunction<NativeNetFinished>>(
-      _postFinished,
-    )
+    ..onFinished = completeNet
     ..stopUdpOnFirstMatch = options.stopUdpOnFirstMatch ? 1 : 0
     ..deferUdpMatch = deferUdpMatch ? 1 : 0
     ..probeCount = options.udpProbes.length
@@ -306,7 +289,7 @@ int _start(
   bool interactive,
 ) {
   const symbol = 'allblue_discover_net_with_access';
-  final callback = Native.addressOf<NativeFunction<_Detail>>(_postDetail);
+  final callback = postNet;
   if (lib.library.providesSymbol(symbol)) {
     final start = lib.library.lookupFunction<
         Int32 Function(

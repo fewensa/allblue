@@ -9,14 +9,9 @@ import '../channel.dart';
 import '../exception.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
+import 'port_callbacks.dart';
 
 typedef _PacketCallback = Void Function(Pointer<Void>, Pointer<Void>);
-
-@Native<_PacketCallback>(
-  symbol: 'allblue_dart_post_packet',
-  assetId: 'package:allblue_core/packet_port',
-)
-external void _postPacket(Pointer<Void> packet, Pointer<Void> context);
 
 final class _PacketPort extends Struct {
   @Int64()
@@ -113,11 +108,7 @@ Stream<ALLBluePacket> openPacketStream(
       context.ref
         ..port = port.sendPort.nativePort
         ..post = NativeApi.postCObject;
-      lib.checkStatus(register(
-          handle,
-          Native.addressOf<NativeFunction<_PacketCallback>>(_postPacket),
-          context.cast(),
-          out));
+      lib.checkStatus(register(handle, postPacket, context.cast(), out));
       watchId = out.value;
       active.add(stop);
       stateCallback = NativeCallable<AllblueWatchStateNative>.listener(onState);

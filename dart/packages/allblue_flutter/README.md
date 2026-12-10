@@ -4,7 +4,7 @@
 
 **All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
-This Flutter plugin gives the native Android bridges access to the application context and the current activity. The hardware capabilities below are provided by the corresponding transport packages.
+This Flutter plugin gives the Android and HarmonyOS native bridges access to the application context and the current activity or ability. The hardware capabilities below are provided by the corresponding transport packages.
 
 ## Platform & Capability Support
 
@@ -35,6 +35,14 @@ The plugin manifest declares Bluetooth, BLE, USB host and Wi-Fi hardware as opti
 For a network endpoint and a complete request/reply example, see [allblue_net](https://pub.dev/packages/allblue_net).
 
 The core and HID Native Assets hooks bundle the platform libraries on desktop and Apple platforms.
+
+## Add the HarmonyOS host bridge
+
+On Flutter for OpenHarmony, add `allblue_flutter` alongside the Dart transport packages your app uses. Use a project with an API 12 or later compatibility target and a compile SDK that supports API 19. Flutter registers the application context and foreground ability during plugin attachment. Declare the HarmonyOS permissions your app's transports need in the app module.
+
+The plugin's HAR build stages the three native libraries for both `arm64-v8a` and `x86_64`. It verifies each release archive against the SHA-256 pinned in the plugin. Set `ALLBLUE_MIRROR_URL` to a release mirror with the same `v<version>/<asset>` layout, or set `ALLBLUE_OFFLINE=1` to use only verified archives from the cache. Use `ALLBLUE_CACHE_DIR` to choose the cache directory.
+
+To build with locally compiled libraries, set `ALLBLUE_LIB_DIR` to a directory containing `arm64-v8a/` and `x86_64/`. Each directory must contain `liballblue.so`, `liballblue_hid.so`, and `liballblue_ohos_napi.so`. The build trusts these explicit local inputs.
 
 ## Selecting a native profile
 

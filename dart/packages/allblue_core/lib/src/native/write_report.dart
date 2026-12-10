@@ -8,6 +8,7 @@ import '../exception.dart';
 import '../write_report.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
+import 'port_callbacks.dart';
 
 final class _Report extends Struct {
   @Uint32()
@@ -29,10 +30,6 @@ final class _Report extends Struct {
 }
 
 typedef _Submitted = Void Function(Pointer<Void>);
-@Native<_Submitted>(
-    symbol: 'allblue_dart_post_submitted',
-    assetId: 'package:allblue_core/packet_port')
-external void _postSubmitted(Pointer<Void> ctx);
 
 final class _SubmissionPort extends Struct {
   @Int64()
@@ -104,9 +101,8 @@ List<Object?> executePreparedWrite(List<Object> cmd) {
       ..post = NativeApi.postCObject;
     final ticket = Pointer<Void>.fromAddress(cmd[1] as int);
     final mode = cmd[3] as int;
-    final callback = port == 0
-        ? nullptr.cast<NativeFunction<_Submitted>>()
-        : Native.addressOf<NativeFunction<_Submitted>>(_postSubmitted);
+    final callback =
+        port == 0 ? nullptr.cast<NativeFunction<_Submitted>>() : postSubmitted;
     final int status;
     if (cmd.length == 6) {
       final target = cmd[5] as List<Object?>;
