@@ -135,7 +135,9 @@ export class AllblueOhosHost {
       case Op.UsbRelease: this.usbHandle(r.handle).release(r.arg0); return reply();
       case Op.UsbSetConfiguration: this.usbHandle(r.handle).setConfiguration(r.arg0); return reply();
       case Op.UsbControl: {
-        const result = await this.usbHandle(r.handle).control(r.arg0, r.arg1, r.arg2, r.arg3, r.data, r.readLimit, r.timeoutMs);
+        const session = this.usbHandle(r.handle);
+        const report = this.hid.controlReport(session, r.arg0, r.arg1, r.arg2, r.arg3, r.data, r.readLimit, r.timeoutMs);
+        const result = await (report ?? session.control(r.arg0, r.arg1, r.arg2, r.arg3, r.data, r.readLimit, r.timeoutMs));
         return reply(result.data === undefined ? result.length : 0, result.data);
       }
       case Op.UsbBulk: {

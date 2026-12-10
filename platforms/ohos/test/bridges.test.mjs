@@ -199,38 +199,57 @@ test('USB reports rights and busy claims, rolls back a failed alternate setting 
   assert.equal(close.mock.callCount(), 1);
 });
 
-test('HID uses interrupt where exposed, falls back on unsupported, and preserves Permission and Busy', async (t) => {
+test('HID preserves Rust-selected report IDs on the API 12 control path', async (t) => {
   t.mock.method(usbManager, 'getDevices', () => [usbDevice]);
   t.mock.method(usbManager, 'hasRight', () => true);
+  const control = t.mock.method(usbManager, 'usbControlTransfer', async (_pipe, params) => {
+    if (params.bRequest === 1) {
+      assert.equal(params.wValue, 0x0107);
+      params.data.set([7, 77]);
+      return 2;
+    }
+    assert.equal(params.bRequest, 9);
+    assert.equal(params.wValue, 0x0200);
+    assert.deepEqual(params.data, packet(0x5e));
+    return params.data.length;
+  });
   const usb = new AllblueUsbBridge();
   const hid = new AllblueHidBridge(usb);
   assert.equal(hid.list().length, 1);
-  const control = t.mock.method(usbManager, 'usbControlTransfer', async (_pipe, params) => {
-    assert.equal(params.bRequest, 1);
-    params.data[0] = 77;
-    return 1;
-  });
-  let session = usb.connect('usb:1');
+  const session = usb.connect('usb:1');
   session.claim(2, 1);
-  assert.deepEqual((await hid.interrupt(session, 0x81, packet(), 4, 30)).data, packet(77));
-  session.close();
+  try {
+    await assert.rejects(hid.interrupt(session, 0x81, packet(), 4, 30), status(BridgeStatus.Unsupported));
+    assert.equal(hid.controlReport(session, 0xa1, 1, 0x0107, 99, packet(), 4, 30), undefined);
+    assert.deepEqual((await hid.controlReport(session, 0xa1, 1, 0x0107, 2, packet(), 4, 30)).data, packet(7, 77));
+    assert.equal((await hid.controlReport(session, 0x21, 9, 0x0200, 2, packet(0x5e), 0, 30)).length, 1);
+    assert.equal(control.mock.callCount(), 2);
+  } finally {
+    session.close();
+  }
+});
+
+test('HID interrupt probing preserves Permission and Busy and signals runtime Unsupported', async (t) => {
+  t.mock.method(usbManager, 'getDevices', () => [usbDevice]);
+  t.mock.method(usbManager, 'hasRight', () => true);
+  const control = t.mock.method(usbManager, 'usbControlTransfer');
+  const usb = new AllblueUsbBridge();
+  const hid = new AllblueHidBridge(usb);
   usbManager.usbCancelTransfer = () => {};
   usbManager.usbSubmitTransfer = (params) => {
     params.buffer[0] = 55;
     params.callback(undefined, { status: 0, actualLength: 1 });
   };
+  const session = usb.connect('usb:1');
+  session.claim(2, 1);
   try {
     assert.equal(usb.supportsInterrupt(), true);
-    session = usb.connect('usb:1');
-    session.claim(2, 1);
     assert.deepEqual((await hid.interrupt(session, 0x81, packet(), 4, 30)).data, packet(55));
-    for (const code of [14400001, 14400007]) {
+    for (const code of [14400001, 14400007, 801]) {
       usbManager.usbSubmitTransfer = () => { throw kitError(code); };
       await assert.rejects(hid.interrupt(session, 0x81, packet(), 4, 30), status(mapKitError(kitError(code)).status));
     }
-    assert.equal(control.mock.callCount(), 1);
-    usbManager.usbSubmitTransfer = () => { throw kitError(801); };
-    assert.deepEqual((await hid.interrupt(session, 0x81, packet(), 4, 30)).data, packet(77));
+    assert.equal(control.mock.callCount(), 0);
   } finally {
     session.close();
     delete usbManager.usbSubmitTransfer;

@@ -205,13 +205,8 @@ export class UsbSession {
     return { length: length, data: input ? buffer.slice(0, length) : undefined };
   }
 
-  hidInterface(address: number): number | undefined {
-    for (const iface of this.claimed.values()) {
-      if (iface.clazz === 3 && iface.endpoints.some((ep: usbManager.USBEndpoint) => ep.address === address)) {
-        return iface.id;
-      }
-    }
-    return undefined;
+  isHidInterface(index: number): boolean {
+    return this.claimed.get(index)?.clazz === 3;
   }
 
   cancel(): void {

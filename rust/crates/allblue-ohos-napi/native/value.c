@@ -139,8 +139,11 @@ napi_value ab_net_info(napi_env env, const allblue_net_info_t *info) {
 }
 
 napi_value ab_wifi_info(napi_env env, const allblue_wifi_info_t *info, const allblue_wifi_radio_t *radio) {
+    if (!info || !info->ssid) {
+        napi_value empty = NULL;
+        return napi_get_null(env, &empty) == napi_ok ? empty : NULL;
+    }
     napi_value value = object(env);
-    if (!info) return value;
     T("ssid", info->ssid);
     T("gatewayIp", info->gateway_ip);
     N("prefixLength", info->prefix_len);

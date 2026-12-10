@@ -356,7 +356,7 @@ export interface NativeModule {
   invoke(operation: 'createOpenControl' | 'bindProcessNetwork' | 'hidOpen', args: NativeArguments): Promise<NativeHandle>;
   /** Hotspot operations reject with status -7 on HarmonyOS. */
   invoke(operation: 'wifiScan' | 'wifiConnect' | 'wifiClose', args: NativeArguments): Promise<never>;
-  invoke(operation: 'wifiCurrent', args: NativeArguments): Promise<NativeWifiInfo>;
+  invoke(operation: 'wifiCurrent', args: NativeArguments): Promise<NativeWifiInfo | null>;
   invoke(operation: 'hidDevices', args: NativeArguments): Promise<NativeHidDevice[]>;
   invoke(operation: 'hidRead', args: NativeArguments): Promise<NativeHidReport>;
   invoke(operation: 'hidWriteReport', args: NativeArguments): Promise<NativeHidWriteReport>;
