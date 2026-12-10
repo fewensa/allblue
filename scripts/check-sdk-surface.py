@@ -16,8 +16,10 @@ SWIFT = "swift/Sources/ALLBlue/"
 RUST = "rust/crates/"
 PY = "python/allblue/src/allblue/"
 C = "c/include/allblue/"
+ARKTS = "arkts/src/main/ets/"
 # Each group lists the declaring files for the entrypoint, channel, and HID device.
 SOURCES = {
+    "arkts": ([ARKTS+"ALLBlue.ets"], [ARKTS+"Channel.ets"], [ARKTS+"HidDevice.ets"]),
     "rust": ([RUST+"allblue/src/client.rs"], [RUST+"allblue/src/client.rs"], [RUST+"allblue-hid/src/device.rs"]),
     "c": ([C+"allblue.h"], [C+"allblue.h"], [C+"allblue_hid.h"]),
     "cpp": ([C+"detail/discovery.hpp"], [C+"detail/channel.hpp"], [C+"detail/hid_device.hpp"]),
@@ -75,6 +77,10 @@ def available(sdk, group, name, text):
     if sdk == "dotnet" and name == "close" and group == "channel":
         # Channel inherits Stream.Close and implements its virtual disposal hook.
         return ": Stream" in text and "protected override void Dispose(bool disposing)" in text
+    if sdk == "arkts":
+        from surface import scope, members
+        cls = {"root": "ALLBlue", "channel": "ALLBlueChannel", "hid": "ALLBlueHidDevice"}[group]
+        return name in members(scope(text, cls))
     if sdk.startswith("ts-"):
         if group == "root":
             anchor = {"ts-miniapp": "function namespace(", "ts-node": "export const ALLBlue:",
@@ -94,6 +100,12 @@ def available(sdk, group, name, text):
 
 
 def audit(root, schema):
+    sys.path.insert(0, str(ROOT / "tests/sdk-contract"))
+    sys.path.insert(0, str(ROOT / "arkts/tests"))
+    from surface import audit_arkts
+    from wire_surface import audit_wire
+    from net_surface import audit_net
+
     issues = []
     for sdk, groups in SOURCES.items():
         for group, files in zip(("root", "channel", "hid"), groups):
@@ -103,10 +115,8 @@ def audit(root, schema):
             for name in schema["members"][group]:
                 if not available(sdk, group, name, text):
                     issues.append(f"{sdk} {group}.{name}: missing public declaration ({', '.join(files)})")
-    sys.path.insert(0, str(ROOT / "tests/sdk-contract"))
-    from wire_surface import audit_wire
-    from net_surface import audit_net
-    return issues + audit_wire(root, schema["wire"]) + audit_net(root, schema["members"]["net"], source)
+    return (issues + audit_wire(root, schema["wire"]) + audit_net(root, schema["members"]["net"], source)
+            + audit_arkts(root, schema["wire"], source))
 
 
 if __name__ == "__main__":
@@ -117,4 +127,4 @@ if __name__ == "__main__":
     errors = audit(root, schema)
     if errors:
         sys.exit("\n".join(errors))
-    print("All 10 SDK surfaces and wire declarations passed.")
+    print("All SDK surfaces and wire declarations passed.")

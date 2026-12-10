@@ -1,0 +1,20 @@
+{
+  "app": {
+    "products": [
+      {
+        "name": "default",
+        "runtimeOS": "HarmonyOS",
+        "compatibleSdkVersion": "5.0.0(12)",
+        "targetSdkVersion": "5.1.1(19)"
+      }
+    ],
+    "buildModeSet": [{ "name": "release" }]
+  },
+  "modules": [
+    {
+      "name": "allblue",
+      "srcPath": "./allblue",
+      "targets": [{ "name": "default", "applyToProducts": ["default"] }]
+    }
+  ]
+}
