@@ -16,6 +16,31 @@ Future<JSString> exercise(String transport) async {
   final endpoint = grant.endpoint!;
   final status = await ALLBlue.accessStatus(AccessRequest.open(endpoint));
   status.require();
+  return roundTrip(endpoint);
+}
+
+Future<JSString> exerciseUsbSerial() async {
+  const prefix = UsbEndpoint(vid: 0x0fe6, pid: 0x811e, serialNumber: 'serial');
+  final prefixStatus = await ALLBlue.accessStatus(AccessRequest.open(prefix));
+  if (prefixStatus.status != AccessStatus.unavailable) {
+    throw StateError('A prefix matched a different serial');
+  }
+  const exact = UsbEndpoint(
+      vid: 0x0fe6, pid: 0x811e, serialNumber: 'serial\x00suffix');
+  final exactStatus = await ALLBlue.accessStatus(AccessRequest.open(exact));
+  exactStatus.require();
+  final device = (await ALLBlue.devices(transport: Transport.usb)).single;
+  final detail = device.detail as UsbDetail;
+  if (device.name != 'Printer' || detail.serialNumber != 'serial') {
+    throw StateError('Unexpected USB descriptors');
+  }
+  if ((exactStatus.endpoint as UsbEndpoint).deviceId != device.id) {
+    throw StateError('Exact serial resolved the wrong device');
+  }
+  return roundTrip(device.toEndpoint());
+}
+
+Future<JSString> roundTrip(ALLBlueEndpoint endpoint) async {
   final channel = await ALLBlue.open(endpoint, interactive: false);
   try {
     final watched = channel.watch().first;
@@ -30,4 +55,5 @@ Future<JSString> exercise(String transport) async {
 void main() {
   ALLBlueWeb.configure(wasmSource: '/allblue_wasm.wasm');
   globalContext['dartAccess'] = ((JSString t) => exercise(t.toDart).toJS).toJS;
+  globalContext['dartUsbSerial'] = (() => exerciseUsbSerial().toJS).toJS;
 }

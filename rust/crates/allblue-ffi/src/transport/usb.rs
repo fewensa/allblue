@@ -1,7 +1,5 @@
 use super::options::{capacity, string};
 use super::*;
-#[cfg(not(target_os = "ios"))]
-use allblue_usb::UsbTransportBackend;
 use allblue_usb::{UsbBackend, UsbEndpoint};
 use std::time::Duration;
 
@@ -23,7 +21,7 @@ use allblue_usb::backend::WindowsAutoBackend as Native;
 #[cfg(not(target_os = "ios"))]
 pub(super) const HOOKS: Hooks = Hooks {
     snapshot: || allblue_usb::devices(&Native, None),
-    start: |sink| Native.start_scan(sink),
+    start: |sink| allblue_usb::start_scan(&Native, sink, None),
 };
 
 fn optional_byte(n: i32) -> Result<Option<u8>> {

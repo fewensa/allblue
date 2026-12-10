@@ -5,7 +5,7 @@ mod driver;
 
 pub use allblue_core::{UsbDetail, UsbInterfaceDescriptor};
 pub use config::{UsbBackend, UsbEndpoint, ZeroLengthInPolicy};
-pub use discovery::{devices, discover, DeviceFilter, UsbDeviceExt};
+pub use discovery::{devices, discover, start_scan, DeviceFilter, UsbDeviceExt};
 pub use driver::{open_usb, UsbChannelDriver, UsbConnection, UsbTransportBackend};
 
 mod hotplug;

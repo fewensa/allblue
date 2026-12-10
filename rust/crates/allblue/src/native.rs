@@ -55,11 +55,9 @@ fn classic() -> Result<Box<dyn allblue_classic::ClassicBackend>> {
 #[path = "../tests/unit/usb_identity.rs"]
 mod usb_fixture;
 #[cfg(all(test, feature = "usb"))]
-pub(crate) use usb_fixture::open_usb;
-#[cfg(all(test, feature = "usb"))]
-use usb_fixture::usb;
+pub(crate) use usb_fixture::{open_usb, usb};
 #[cfg(all(not(test), feature = "usb"))]
-fn usb() -> Result<&'static dyn allblue_usb::UsbTransportBackend> {
+pub(crate) fn usb() -> Result<&'static dyn allblue_usb::UsbTransportBackend> {
     #[cfg(windows)]
     {
         Ok(&allblue_usb::backend::WindowsAutoBackend)
@@ -140,7 +138,7 @@ pub(crate) fn snapshot(kind: Transport) -> Result<Vec<ALLBlueDevice>> {
         #[cfg(feature = "classic")]
         Transport::Classic => allblue_classic::devices(classic()?.as_ref(), None),
         #[cfg(feature = "usb")]
-        Transport::Usb => usb()?.devices(),
+        Transport::Usb => allblue_usb::devices(usb()?, None),
         #[cfg(feature = "serial")]
         Transport::Serial => serial()?.list_ports(),
         // Network discovery needs explicit probe or service options.
@@ -200,7 +198,7 @@ fn start_scan(kind: Transport, sink: Arc<dyn DiscoverySink>) -> Result<Box<dyn D
             backend.start_scan(Arc::new(RadioSink(sink)))
         }
         #[cfg(feature = "usb")]
-        Transport::Usb => usb()?.start_scan(sink),
+        Transport::Usb => allblue_usb::start_scan(usb()?, sink, None),
         #[cfg(feature = "serial")]
         Transport::Serial => serial()?.watch_ports(sink),
         _ => {

@@ -123,8 +123,11 @@ bool _matches(ALLBlueEndpoint ep, _Device d) => switch (ep) {
       BleEndpoint() => ep.deviceId.isEmpty || ep.deviceId == d.id,
       UsbEndpoint() => ep.vid == d.vendorId &&
           ep.pid == d.productId &&
-          (ep.serialNumber == null || ep.serialNumber == browserDeviceText(d.serialNumber)) &&
-          (ep.deviceId == null || ep.deviceId == browserUsbId(d)),
+          (ep.deviceId == null || ep.deviceId == browserUsbId(d)) &&
+          (ep.serialNumber == null ||
+              ep.serialNumber == d.serialNumber ||
+              (ep.deviceId != null &&
+                  ep.serialNumber == browserDeviceText(d.serialNumber))),
       SerialEndpoint() => (ep.path.isEmpty || ep.path == browserSerialId(d)) &&
           (ep.vid == null || ep.vid == d.getInfo().usbVendorId) &&
           (ep.pid == null || ep.pid == d.getInfo().usbProductId),
@@ -156,7 +159,7 @@ ALLBlueEndpoint _bind(ALLBlueEndpoint ep, _Device d) {
         vid: ep.vid,
         pid: ep.pid,
         deviceId: browserUsbId(d),
-        serialNumber: browserDeviceText(d.serialNumber),
+        serialNumber: ep.serialNumber ?? browserDeviceText(d.serialNumber),
         configurationValue: ep.configurationValue,
         alternateSetting: ep.alternateSetting,
         detachKernelDriver: ep.detachKernelDriver,

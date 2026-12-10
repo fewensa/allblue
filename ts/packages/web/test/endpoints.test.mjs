@@ -28,6 +28,7 @@ test("WebUSB uses the granted unit, requested configuration and alternate", asyn
   });
   const granted = {
     vendorId: 7, productId: 8, opened: true,
+    serialNumber: "granted\0suffix",
     configuration: { configurationValue: 1, interfaces: [] },
     async open() { assert.fail("device already open"); },
     async selectConfiguration(value) {

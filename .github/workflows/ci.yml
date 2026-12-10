@@ -604,6 +604,7 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           pnpm typecheck
           pnpm test
+          bash dart-access.sh --grep 'Dart WebUSB matches raw serial'
       - name: Verify Web and MiniApp contract receipts
         if: matrix.suite == 'web'
         run: bash tests/vhil-polyglot/ci/sdk-lane.sh --contract web

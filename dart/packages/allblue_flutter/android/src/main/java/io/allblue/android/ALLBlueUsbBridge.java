@@ -104,10 +104,11 @@ public final class ALLBlueUsbBridge {
         DeviceInfo info = new DeviceInfo(device, permitted);
         String serial = null;
         if (permitted) {
-            try { serial = DeviceText.sanitize(device.getSerialNumber()); }
+            try { serial = device.getSerialNumber(); }
             catch (SecurityException ignored) { /* detached or revoked */ }
         }
-        // Only numeric descriptor fields are packed. Attachment IDs and paths remain exact.
+        // The native backend receives the exact serial for selection. It cleans
+        // descriptor text when publishing discovery records.
         StringBuilder interfaces = new StringBuilder();
         for (int i = 0; i < info.interfaceCount; i++) {
             UsbInterface iface = device.getInterface(i);

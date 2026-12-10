@@ -46,3 +46,22 @@ for (const transport of ["usb", "serial", "ble"]) {
     }
   });
 }
+
+test("Dart WebUSB matches raw serial selectors and opens a discovered endpoint", async ({ page }) => {
+  await installW3cWireSimulators(page);
+  await page.route("**/dart-access.html", route => route.fulfill({
+    contentType: "text/html",
+    body: '<script defer src="/dart-access.js"></script>',
+  }));
+  await page.goto("/dart-access.html");
+  await page.waitForFunction(() => "dartUsbSerial" in window);
+  const result = await page.evaluate(async () => {
+    const usb = (navigator as any).usb;
+    const [device] = await usb.getDevices();
+    device.serialNumber = "serial\0suffix";
+    device.productName = "Printer\0\0";
+    usb.getDevices = async () => [device];
+    return (window as any).dartUsbSerial();
+  });
+  expect(result).toBe("ready");
+});

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { AccessRequest } from "@allbluex/core";
 import { ALLBlue } from "@allbluex/web";
 
 const ad = JSON.parse(await readFile(new URL("../../../../tests/sdk-contract/fixtures/ble-advertisement.json", import.meta.url)));
@@ -59,11 +60,24 @@ test("Web discovery copies available advertising fields and aborts observation",
 
 test("WebUSB padded descriptors leave distinct device identities", async t => {
   const devices = ["suffix-a", "suffix-b"].map(suffix => ({
-    vendorId: 1, productId: 2, serialNumber: "serial\0" + suffix, productName: "Printer\0\0",
+    vendorId: 1, productId: 2, serialNumber: "serial\0" + suffix, productName: "Printer\0\0", open() {},
   }));
-  navigatorFor(t, { usb: { getDevices: async () => devices } });
+  let attached = devices;
+  navigatorFor(t, { usb: { getDevices: async () => attached } });
   const rows = await ALLBlue.devices({ transport: "usb" });
   assert.deepEqual(rows.map(row => [row.name, row.detail.serialNumber]), [["Printer", "serial"], ["Printer", "serial"]]);
   assert.notEqual(rows[0].id, rows[1].id);
-  assert.equal(rows[1].toEndpoint().device, devices[1]);
+  const endpoint = rows[1].toEndpoint();
+  const prepared = await ALLBlue.accessStatus(AccessRequest.open(endpoint));
+  assert.equal(prepared.status, "ready");
+  assert.equal(prepared.endpoint.device, devices[1]);
+
+  const selectBySerial = serialNumber => ALLBlue.accessStatus(AccessRequest.open({
+    transport: "usb", vid: 1, pid: 2, serialNumber,
+  }));
+  const exact = await selectBySerial(devices[1].serialNumber);
+  assert.equal(exact.status, "ready");
+  assert.equal(exact.endpoint.device, devices[1]);
+  attached = [devices[1]];
+  assert.equal((await selectBySerial("serial")).status, "unavailable");
 });

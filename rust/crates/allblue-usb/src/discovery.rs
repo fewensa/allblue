@@ -27,10 +27,7 @@ impl UsbDeviceExt for ALLBlueDevice {
     }
 }
 
-pub(crate) fn device(id: String, name: Option<String>, mut detail: UsbDetail) -> ALLBlueDevice {
-    detail.serial_number = detail
-        .serial_number
-        .and_then(allblue_core::sanitize_device_text);
+pub(crate) fn device(id: String, name: Option<String>, detail: UsbDetail) -> ALLBlueDevice {
     ALLBlueDevice {
         id,
         name: name.and_then(allblue_core::sanitize_device_text),
@@ -39,11 +36,22 @@ pub(crate) fn device(id: String, name: Option<String>, mut detail: UsbDetail) ->
     }
 }
 
+// Backend records retain the raw serial for selectors. Publish only display text.
+pub(crate) fn display_device(mut device: ALLBlueDevice) -> ALLBlueDevice {
+    if let DeviceDetail::Usb(detail) = &mut device.detail {
+        detail.serial_number = detail
+            .serial_number
+            .take()
+            .and_then(allblue_core::sanitize_device_text);
+    }
+    device
+}
+
 pub fn devices(
     backend: &dyn UsbTransportBackend,
     filter: Option<DeviceFilter>,
 ) -> Result<Vec<ALLBlueDevice>> {
-    let mut snapshot = backend.devices()?;
+    let mut snapshot: Vec<_> = backend.devices()?.into_iter().map(display_device).collect();
     if let Some(filter) = filter {
         snapshot.retain(|d| filter(d));
     }
@@ -52,32 +60,39 @@ pub fn devices(
 
 struct FilteredSink {
     inner: Arc<dyn DiscoverySink>,
-    filter: DeviceFilter,
+    filter: Option<DeviceFilter>,
 }
 
 impl DiscoverySink for FilteredSink {
     fn push_device(&self, device: ALLBlueDevice) {
-        if (self.filter)(&device) {
+        let device = display_device(device);
+        if self.filter.as_ref().is_none_or(|filter| filter(&device)) {
             self.inner.push_device(device);
         }
+    }
+    fn complete(&self) {
+        self.inner.complete();
     }
     fn report_error(&self, err: Error) {
         self.inner.report_error(err);
     }
 }
 
+/// Start discovery with display-safe USB descriptors.
+pub fn start_scan(
+    backend: &dyn UsbTransportBackend,
+    sink: Arc<dyn DiscoverySink>,
+    filter: Option<DeviceFilter>,
+) -> Result<Box<dyn allblue_core::DiscoveryBackend>> {
+    backend.start_scan(Arc::new(FilteredSink {
+        inner: sink,
+        filter,
+    }))
+}
+
 pub fn discover(
     backend: &dyn UsbTransportBackend,
     filter: Option<DeviceFilter>,
 ) -> Result<DeviceWatcher> {
-    DeviceWatcher::open(256, None, |sink| {
-        let sink: Arc<dyn DiscoverySink> = match filter {
-            Some(filter) => Arc::new(FilteredSink {
-                inner: sink,
-                filter,
-            }),
-            None => sink,
-        };
-        backend.start_scan(sink)
-    })
+    DeviceWatcher::open(256, None, |sink| start_scan(backend, sink, filter))
 }
