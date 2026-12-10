@@ -98,6 +98,24 @@ def attach_declarations(source, output, module):
             packaged.addfile(entry, io.BytesIO(data))
 
 
+def pack_portable(module, output):
+    """Pack a source HAR directly when DevEco Studio / Hvigor is unavailable."""
+    excluded = {"build-profile.json5", "hvigorfile.ts"}
+    with tarfile.open(output, "w:gz") as packaged:
+        for path in sorted(module.rglob("*")):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(module).as_posix()
+            if relative in excluded:
+                continue
+            data = path.read_bytes()
+            entry = tarfile.TarInfo(f"package/{relative}")
+            entry.size = len(data)
+            entry.mode = 0o755 if path.suffix == ".so" else 0o644
+            entry.mtime = 0
+            packaged.addfile(entry, io.BytesIO(data))
+
+
 def verify_archive(archive, inputs):
     with tarfile.open(archive, "r:*") as har:
         names = har.getnames()
@@ -127,39 +145,51 @@ def main():
     parser.add_argument("--output-dir", type=option_path, required=True)
     parser.add_argument("--hvigor", default=os.environ.get("HVIGOR", "hvigorw"), help="Hvigor executable")
     parser.add_argument("--ohpm", default=os.environ.get("OHPM", "ohpm"), help="OHPM executable for local build inputs")
+    parser.add_argument("--portable", action="store_true",
+                        help="Assemble a source HAR with TypeScript declarations without Hvigor/OHPM")
+    parser.add_argument("--version", help="Override the output archive version")
     parser.add_argument("--napi-types", type=option_path,
                         default=REPO / "platforms/ohos/src/main/cpp/types" / NAPI_PACKAGE,
                         help="Shared #394 native-module declaration package")
     args = parser.parse_args()
-    version = re.search(r'"version"\s*:\s*"([^"]+)"', (ARKTS / "oh-package.json5").read_text())
-    if not version or not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version[1]):
+    manifest_version = re.search(r'"version"\s*:\s*"([^"]+)"', (ARKTS / "oh-package.json5").read_text())
+    version = args.version or (manifest_version[1] if manifest_version else "")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", version):
         parser.error("arkts/oh-package.json5 has no valid version")
     host = REPO / "platforms/ohos/src/main/ets"
     try:
         inputs = native_inputs(args.native_dir)
         if not (host / "AllblueOhosHost.ets").is_file() or not (args.napi_types / "oh-package.json5").is_file():
             raise ValueError("the shared OHOS host and native declaration package from #394 are required")
-        hvigor = shutil.which(args.hvigor)
-        ohpm = shutil.which(args.ohpm)
-        if hvigor is None or ohpm is None:
+        hvigor = None if args.portable else shutil.which(args.hvigor)
+        ohpm = None if args.portable else shutil.which(args.ohpm)
+        if not args.portable and (hvigor is None or ohpm is None):
             raise ValueError("set --hvigor and --ohpm to installed DevEco Studio build executables")
         with tempfile.TemporaryDirectory(prefix="allblue-har-") as work:
             staging = Path(work)
             stage_project(staging, inputs, host, args.napi_types)
             module = staging / "allblue"
+            if args.version:
+                oh_pkg = module / "oh-package.json5"
+                oh_pkg.write_text(re.sub(r'("version"\s*:\s*")[^"]+"', rf'\g<1>{version}"', oh_pkg.read_text(), count=1))
+                napi_pkg = module / NAPI_PATH / "oh-package.json5"
+                napi_pkg.write_text(re.sub(r'("version"\s*:\s*")[^"]+"', rf'\g<1>{version}"', napi_pkg.read_text(), count=1))
             build_declarations(staging, module)
-            subprocess.run([ohpm, "install", "--all"], cwd=staging, check=True)
-            subprocess.run([hvigor, "--mode", "module", "-p", "product=default", "-p", "module=allblue@default",
-                            "-p", "buildMode=release", "assembleHar", "--no-daemon"], cwd=staging, check=True)
-            har_files = list((staging / "allblue/build").rglob("*.har"))
-            if len(har_files) != 1:
-                raise ValueError(f"expected exactly one Hvigor output HAR, got {len(har_files)}")
             args.output_dir.mkdir(parents=True, exist_ok=True)
-            output = args.output_dir / f"allblue-v{version[1]}-ohos-arkts.har"
+            output = args.output_dir / f"allblue-v{version}-ohos-arkts.har"
             with tempfile.NamedTemporaryFile(dir=args.output_dir, suffix=".har.tmp", delete=False) as file:
                 temporary = Path(file.name)
             try:
-                attach_declarations(har_files[0], temporary, module)
+                if args.portable:
+                    pack_portable(module, temporary)
+                else:
+                    subprocess.run([ohpm, "install", "--all"], cwd=staging, check=True)
+                    subprocess.run([hvigor, "--mode", "module", "-p", "product=default", "-p", "module=allblue@default",
+                                    "-p", "buildMode=release", "assembleHar", "--no-daemon"], cwd=staging, check=True)
+                    har_files = list((staging / "allblue/build").rglob("*.har"))
+                    if len(har_files) != 1:
+                        raise ValueError(f"expected exactly one Hvigor output HAR, got {len(har_files)}")
+                    attach_declarations(har_files[0], temporary, module)
                 verify_archive(temporary, inputs)
                 temporary.replace(output)
             finally:

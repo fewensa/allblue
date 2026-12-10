@@ -11,6 +11,8 @@ BUILD = runpy.run_path(str(Path(__file__).resolve().parents[1] / "build-har.py")
 ABIS = BUILD["ABIS"]
 LIBRARIES = BUILD["LIBRARIES"]
 native_inputs = BUILD["native_inputs"]
+pack_portable = BUILD["pack_portable"]
+stage_project = BUILD["stage_project"]
 verify_archive = BUILD["verify_archive"]
 
 
@@ -57,6 +59,27 @@ class HarPackagingTests(unittest.TestCase):
         (self.root / "x86_64" / name).write_bytes((self.root / "arm64-v8a" / name).read_bytes())
         with self.assertRaisesRegex(ValueError, "x86_64 ELF shared library"):
             native_inputs(self.root)
+
+    def test_portable_pack_passes_verify_archive(self):
+        repo = Path(__file__).resolve().parents[2]
+        inputs = native_inputs(self.root)
+        staging = self.root / "stage"
+        staging.mkdir()
+        stage_project(staging, inputs, repo / "platforms/ohos/src/main/ets",
+                      repo / "platforms/ohos/src/main/cpp/types/liballblue_ohos_napi")
+        module = staging / "allblue"
+        (module / "types").mkdir()
+        (module / "types/Public.d.ts").write_text("export type Transport = 'ble';\n")
+        output = self.root / "portable.har"
+        pack_portable(module, output)
+        verify_archive(output, inputs)
+        with tarfile.open(output, "r:gz") as har:
+            names = set(har.getnames())
+            self.assertNotIn("package/build-profile.json5", names)
+            self.assertNotIn("package/hvigorfile.ts", names)
+            self.assertIn("package/Host.ets", names)
+            self.assertIn("./src/main/ets/host/AllblueOhosHost",
+                          har.extractfile("package/Host.ets").read().decode())
 
 
 if __name__ == "__main__":

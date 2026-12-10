@@ -17,7 +17,7 @@ import tomllib
 from urllib.error import HTTPError
 
 from inspect_packages import dart_archive
-from catalog import dart_pins, CRATES, DART, fetch, metadata, require
+from catalog import dart_pins, ohos_pins, CRATES, DART, fetch, metadata, require
 
 
 def run(*args, cwd=None, env=None):
@@ -148,7 +148,7 @@ def require_no_dart_warnings(pkg, output):
     require(int(warnings) == 0, f"{pkg} dry-run reported warnings: {summary}")
 
 
-def stage_dart_archive(path, pkg, version):
+def stage_dart_archive(path, pkg, version, *, ohos_hashes=None):
     # Pub lists the exact archive inputs in verbose dry-run output, including its ignore rules.
     tool = "flutter" if pkg == "allblue_flutter" else "dart"
     overrides = path / "pubspec_overrides.yaml"
@@ -169,7 +169,7 @@ def stage_dart_archive(path, pkg, version):
         diagnostics = [line for line in result.stdout.splitlines()
                        if line.startswith(("ERR ", "MSG ", "    | * ", "version solving failed"))]
         raise RuntimeError(f"{pkg} publish dry-run failed: " + "\n".join(diagnostics[-20:]))
-    if pkg == "allblue_net":
+    if pkg in ("allblue_net", "allblue_flutter"):
         require_no_dart_warnings(pkg, result.stdout)
     print(f"Verified pub publish dry-run for {pkg}", flush=True)
     lines = iter(result.stdout.splitlines())
@@ -186,7 +186,7 @@ def stage_dart_archive(path, pkg, version):
             if relative.name != overrides.name and member.is_file():
                 archive.add(member, arcname=relative, recursive=False)
     with tarfile.open(target) as archive:
-        dart_archive(archive, pkg)
+        dart_archive(archive, pkg, ohos_hashes=ohos_hashes if pkg == "allblue_flutter" else None)
 
 
 def publish(registry, version, dry, root=Path("."), hashes=None):
@@ -219,7 +219,8 @@ def publish(registry, version, dry, root=Path("."), hashes=None):
                         continue
                 if registry == "dart":
                     if dry:
-                        stage_dart_archive(path, pkg, version)
+                        ohos_expected = (hashes or {}).get("allblue-ohos")
+                        stage_dart_archive(path, pkg, version, ohos_hashes=ohos_expected)
                     else:
                         tool = "flutter" if pkg == "allblue_flutter" else "dart"
                         with tempfile.TemporaryDirectory() as pub_cache:
@@ -242,12 +243,20 @@ def publish_dart(version, dry):
         root = Path(temp)
         shutil.copytree("dart", root / "dart", ignore=shutil.ignore_patterns(
             ".git", ".dart_tool", "build", "pubspec.lock"))
-        # Take the platform bridge from the release commit, including any fixes
+        # Take the platform bridges from the release commit, including any fixes
         # made after the checkout copies in allblue_flutter were refreshed.
         android = Path("platforms/android/src/main/java/io/allblue/android")
         bridge = root / "dart/packages/allblue_flutter/android/src/main/java/io/allblue/android"
         shutil.rmtree(bridge)
         shutil.copytree(android, bridge)
+        ohos_ets = root / "dart/packages/allblue_flutter/ohos/src/main/ets"
+        plugin_ets = (ohos_ets / "AllblueFlutterPlugin.ets").read_bytes()
+        shutil.rmtree(ohos_ets)
+        shutil.copytree("platforms/ohos/src/main/ets", ohos_ets)
+        (ohos_ets / "AllblueFlutterPlugin.ets").write_bytes(plugin_ets)
+        ohos_types = root / "dart/packages/allblue_flutter/ohos/src/main/cpp/types"
+        shutil.rmtree(ohos_types)
+        shutil.copytree("platforms/ohos/src/main/cpp/types", ohos_types)
         run(sys.executable, "scripts/sync-sdk-hashes.py", "--manifest", "dist/manifest.json", "--repo-root", root)
         run("dart", "pub", "get", cwd=root / "dart")
         hashes = {}
@@ -259,6 +268,11 @@ def publish_dart(version, dry):
             hashes[pkg] = dict(re.findall(r"^  '([^']+)': '([0-9a-f]{64})',$", text, re.M))
             expected = dart_pins(doc, pkg)
             require(hashes[pkg] == expected, f"Incorrect staged Dart hashes for {name}")
+        expected_ohos = ohos_pins(doc)
+        if expected_ohos:
+            ohos_text = (root / "dart/packages/allblue_flutter/ohos/native_hashes.ts").read_text()
+            hashes["allblue-ohos"] = dict(re.findall(r'"([^"]+)":\s*"([0-9a-f]{64})"', ohos_text))
+            require(hashes["allblue-ohos"] == expected_ohos, "Incorrect staged Flutter OHOS hashes")
         publish("dart", version, dry, root, hashes)
 
 

@@ -21,6 +21,7 @@ BUDGETS = {
     "xcframework": (32 * MIB // 10, 14 * MIB // 10),
     # #379 core AAR, measured with the release NDK and four default ABIs.
     "aar": (1460 * KIB, 1460 * KIB),
+    "har": (1800 * KIB, 1800 * KIB),
     "wasm": (90 * KIB, 40 * KIB),
 }
 PROFILES = {
@@ -43,6 +44,14 @@ PROFILES = {
         **BUDGETS,
         "xcframework": (28 * MIB // 10, 12 * MIB // 10),
     },
+    "ohos-core": {
+        **BUDGETS,
+        "shared": (700 * KIB, 340 * KIB),
+    },
+    "ohos-napi": {
+        **BUDGETS,
+        "shared": (250 * KIB, 120 * KIB),
+    },
     "linux-full": {
         **BUDGETS,
         "shared": (3 * MIB, 115 * MIB // 100),
@@ -50,7 +59,7 @@ PROFILES = {
     },
 }
 TYPES = {".so": "shared", ".dylib": "shared", ".dll": "shared", ".a": "static",
-         ".lib": "static", ".xcframework": "xcframework", ".aar": "aar", ".wasm": "wasm"}
+         ".lib": "static", ".xcframework": "xcframework", ".aar": "aar", ".har": "har", ".wasm": "wasm"}
 APPLE_SLICES = {
     ("ios", ""): {"arm64"},
     ("ios", "simulator"): {"arm64", "x86_64"},

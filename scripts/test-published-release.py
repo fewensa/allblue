@@ -102,7 +102,23 @@ class NativeAndDartArchives(unittest.TestCase):
             (plugin / member).parent.mkdir(parents=True, exist_ok=True)
             (plugin / member).write_text("class Bridge {}")
             entries.append(member)
-        archive_list = "Creating .tar.gz stream containing:\n" + "".join(f"    | {name}\n" for name in entries)
+        ohos_files = {
+            "ohos/oh-package.json5": f'{{"name":"allblue_flutter","version":"{V}"}}\n',
+            "ohos/hvigorfile.ts": "export default {};\n",
+            "ohos/native_hashes.ts": "export const nativeHashes = {\n} as const;\n",
+            "ohos/native_libraries.ts": "export function stageNativeLibraries() {}\n",
+            "ohos/index.ets": "export { default } from './src/main/ets/AllblueFlutterPlugin';\n",
+            "ohos/src/main/ets/AllblueFlutterPlugin.ets": "export default class AllblueFlutterPlugin {}\n",
+            "ohos/src/main/ets/AllblueOhosHost.ets": "export class AllblueOhosHost {}\n",
+            "ohos/src/main/cpp/types/liballblue_ohos_napi/oh-package.json5": f'{{"name":"liballblue_ohos_napi.so","version":"{V}"}}\n',
+            "ohos/src/main/cpp/types/liballblue_ohos_napi/index.d.ts": "export const registerHost: () => void;\n",
+        }
+        for member, text in ohos_files.items():
+            (plugin / member).parent.mkdir(parents=True, exist_ok=True)
+            (plugin / member).write_text(text)
+            entries.append(member)
+        archive_list = ("MSG : Package has 0 warnings.\nCreating .tar.gz stream containing:\n"
+                        + "".join(f"    | {name}\n" for name in entries))
 
         def dry_run(args, *, cwd, **_):
             self.assertEqual(args, ["flutter", "pub", "publish", "--dry-run", "--verbose"])
@@ -247,6 +263,40 @@ class Packages(unittest.TestCase):
         self.assertNotIn("allblue-wireless-v0.2.11-android-arm64.aar", catalog.dart_pins(doc, "allblue-hid"))
         self.assertEqual(len(inspect.assets(V, split=True)), 37)
         self.assertTrue(manifest.is_file())
+
+    def test_ohos_manifest_pins_and_har_parity(self):
+        self.assertFalse(catalog.has_published_ohos("0.2.11"))
+        self.assertTrue(catalog.has_published_ohos("0.3.0"))
+        self.assertEqual(len(inspect.assets("0.3.0", split=True, ohos=True)), 40)
+        manifest = fixtures.manifests(self.dist, split=True, ohos=True)
+        doc = inspect.release_dist(self.dist, V, require_splits=True, require_ohos=True)
+        inspect.ohos_payloads(self.dist, V)
+        pins = catalog.ohos_pins(doc)
+        self.assertEqual(sorted(pins), [
+            f"allblue-v{V}-ohos-arm64-v8a.tar.gz",
+            f"allblue-v{V}-ohos-x86_64.tar.gz",
+        ])
+        for asset in (*pins, f"allblue-v{V}-ohos-arkts.har"):
+            self.assertNotIn(asset, catalog.dart_pins(doc, "allblue"))
+        repo = self.root / "ohos-repo"
+        (repo / "dart/packages/allblue_flutter/ohos").mkdir(parents=True)
+        fixtures.cli("sync-sdk-hashes.py", "--manifest", manifest, "--repo-root", repo)
+        fixtures.cli("sync-sdk-hashes.py", "--manifest", manifest, "--repo-root", repo, "--check")
+        hashes_ts = (repo / "dart/packages/allblue_flutter/ohos/native_hashes.ts").read_text()
+        for asset, digest in pins.items():
+            self.assertIn(f'    "{asset}": "{digest}",', hashes_ts)
+        har = self.dist / f"allblue-v{V}-ohos-arkts.har"
+        with tarfile.open(har, "r:gz") as source:
+            entries = [(m.name, source.extractfile(m).read()) for m in source.getmembers() if m.isfile()]
+        with tarfile.open(har, "w:gz") as writer:
+            for name, data in entries:
+                if name == "package/libs/x86_64/liballblue_hid.so":
+                    data = data + b"tampered"
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                writer.addfile(info, io.BytesIO(data))
+        with self.assertRaisesRegex(ValueError, "differs from archive"):
+            inspect.ohos_payloads(self.dist, V)
 
     def test_swift_mirror(self):
         with contextlib.redirect_stdout(io.StringIO()):

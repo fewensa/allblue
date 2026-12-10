@@ -7,7 +7,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](LICENSE)
 [![MSRV: 1.83+](https://img.shields.io/badge/Rust-1.83%2B-dea584.svg)](rust/Cargo.toml)
 [![Transports](https://img.shields.io/badge/Transports-BLE%20%7C%20Classic%20%7C%20USB%20%7C%20Serial%20%7C%20Net%20%7C%20HID-0a7ea4)](#platform--capability-support)
-[![SDKs](https://img.shields.io/badge/10%20Peer%20SDKs-Rust%20%7C%20C%2B%2B%20%7C%20Dart%20%7C%20Go%20%7C%20Python%20%7C%20TS%20%7C%20JVM%20%7C%20Zig%20%7C%20.NET%20%7C%20Swift-4b5563)](#ten-peer-language-sdks)
+[![SDKs](https://img.shields.io/badge/11%20Peer%20SDKs-Rust%20%7C%20C%2B%2B%20%7C%20Dart%20%7C%20Go%20%7C%20Python%20%7C%20TS%20%7C%20JVM%20%7C%20Zig%20%7C%20.NET%20%7C%20Swift%20%7C%20ArkTS-4b5563)](#eleven-peer-language-sdks)
 
 ---
 
@@ -28,19 +28,19 @@
 
 ## Platform & Capability Support
 
-| Capability | Android | iOS | macOS | Windows | Linux | Web | MiniApp |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ | — | — |
-| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | ✅ | — | — | — | — |
-| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
-| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
-| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
-| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | ✅ | ✅ | ✅ | — | ✅ |
-| **HID** *(Standalone `allblue-hid` / WebHID)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — |
+| Capability | Android | iOS | HarmonyOS | macOS | Windows | Linux | Web | MiniApp |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central / Web Bluetooth)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **Bluetooth Classic** *(RFCOMM SPP)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | — | — |
+| **Bluetooth Classic** *(Apple MFi `ExternalAccessory`)* | — | ✅ | — | ✅ | — | — | — | — |
+| **USB** *(Bulk / Vendor / Printer / WebUSB)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Serial** *(UART / USB-Serial / Web Serial)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | — |
+| **Net** *(Raw TCP / UDP & UDP / mDNS Discovery)* | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
+| **Wi-Fi Hotspot** *(Direct SoftAP Connect)* | ✅ | ✅ | — | ✅ | ✅ | ✅ | — | ✅ |
+| **Wi-Fi Hotspot** *(Nearby SSID Scan)* | ✅ | — | — | ✅ | ✅ | ✅ | — | ✅ |
+| **HID** *(Standalone `allblue-hid` / WebHID)* | ✅ | — | ✅ | ✅ | ✅ | ✅ | ✅ | — |
 
-MiniApp network discovery supports UDP probes, TCP candidates, and DNS-SD when the host exposes service discovery. MiniApp Wi-Fi scans require an Android host. Browser hardware access depends on the APIs exposed by the browser. [MiniApp host capabilities](ts/packages/miniapp/README.md#browse-dns-sd-services-on-the-host)
+HarmonyOS NEXT (OpenHarmony API 12+) supports BLE, Classic SPP, USB Host, Serial (USB-Serial bridges on API 12+ and native `serialManager` on API 19+), Net (TCP/UDP, UDP/mDNS discovery, and process/socket network binding via `OH_NetConn_BindSocket`), and HID (control transfer fallback on API 12+ and interrupt transfers on API 16+); public Wi-Fi hotspot join/scan APIs remain unsupported on HarmonyOS and return `Unsupported`. MiniApp network discovery supports UDP probes, TCP candidates, and DNS-SD when the host exposes service discovery. MiniApp Wi-Fi scans require an Android host. Browser hardware access depends on the APIs exposed by the browser. [MiniApp host capabilities](ts/packages/miniapp/README.md#browse-dns-sd-services-on-the-host)
 
 | Caller operation | Platform or transport behavior |
 | --- | --- |
@@ -53,11 +53,11 @@ MiniApp network discovery supports UDP probes, TCP candidates, and DNS-SD when t
 
 ## Architecture & Core Guarantees
 
-**ALLBlue** replaces fragmented per-OS hardware stacks with a runtime-free (zero-Tokio), `#![forbid(unsafe_code)]` Rust core exposed over an ISO C11 ABI ([`c/include/allblue/allblue.h`](c/include/allblue/allblue.h), [`c/include/allblue/allblue_hid.h`](c/include/allblue/allblue_hid.h)) and a lightweight WebAssembly state machine ([`rust/crates/allblue-wasm`](rust/crates/allblue-wasm)):
+**ALLBlue** replaces fragmented per-OS hardware stacks with a runtime-free (zero-Tokio), `#![forbid(unsafe_code)]` Rust core exposed over an ISO C11 ABI ([`c/include/allblue/allblue.h`](c/include/allblue/allblue.h), [`c/include/allblue/allblue_hid.h`](c/include/allblue/allblue_hid.h), [`c/include/allblue/allblue_ohos.h`](c/include/allblue/allblue_ohos.h)) and a lightweight WebAssembly state machine ([`rust/crates/allblue-wasm`](rust/crates/allblue-wasm)):
 
 ```mermaid
 flowchart TD
-    SDK["10 Peer Top-Level Language SDKs<br/>rust/ · c/ · dart/ · go/ · python/ · ts/ · jvm/ · zig/ · dotnet/ · swift/"]
+    SDK["11 Peer Top-Level Language SDKs<br/>rust/ · c/ · dart/ · go/ · python/ · ts/ · jvm/ · zig/ · dotnet/ · swift/ · arkts/"]
     FFI["allblue-ffi (C11 ABI v1)"]
     HIDFFI["allblue-hid-ffi (C11 ABI v1)"]
     BLE["allblue-ble<br/>(Flying Fish · BLE)"]
@@ -67,7 +67,7 @@ flowchart TD
     NET["allblue-net (Dolphin)<br/>Raw TCP/UDP, UDP/mDNS discovery and Wi-Fi hotspot"]
     HID["allblue-hid (#![forbid(unsafe_code)])<br/>(Anglerfish · Output / Input / Feature)"]
     CORE["allblue-core (#![forbid(unsafe_code)])<br/>Zero-Tokio Broadcast-Tee Engine & Pluggable Flow Control"]
-    PAL["allblue-pal · OS-Native Drivers<br/>WinRT · Winsock · UsbPrint/WinUSB · CoreBluetooth · MFi EA · BlueZ · usbfs · termios · JNI"]
+    PAL["allblue-pal · OS-Native Drivers<br/>WinRT · Winsock · UsbPrint/WinUSB · CoreBluetooth · MFi EA · BlueZ · usbfs · termios · JNI · OHOS Host"]
 
     SDK --> DART["allblue_net (Dart)"] --> FFI
     SDK --> NODE["@allbluex/net (Node.js)"] --> FFI
@@ -108,18 +108,18 @@ flowchart LR
 
 ### Native OS & Browser Backend Stacks
 
-| Transport | Windows | macOS | Linux | iOS | Android | Browser (Web) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Web Bluetooth |
-| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | — |
-| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG FD) | WebUSB |
-| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | Web Serial |
-| **Net** *(TCP / UDP)* | Winsock | BSD sockets | Linux sockets | BSD sockets | Android sockets | — |
-| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | USB HID | WebHID |
+| Transport | Windows | macOS | Linux | iOS | Android | HarmonyOS | Browser (Web) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **BLE** *(GATT Central)* | WinRT | CoreBluetooth | BlueZ D-Bus | CoreBluetooth | BluetoothGatt | Connectivity Kit BLE | Web Bluetooth |
+| **Bluetooth Classic** *(SPP / MFi)* | Winsock RFCOMM | IOBluetooth / EA | BlueZ RFCOMM | ExternalAccessory (MFi) | BluetoothSocket | Connectivity Kit SPP | — |
+| **USB** *(Bulk / Vendor / Printer)* | UsbPrint + WinUSB + libusb | IOKit + libusb | usbfs + libusb | — | USB Host (OTG FD) | `usbManager` | WebUSB |
+| **Serial** *(UART / CDC-ACM)* | Win32 Overlapped COM | POSIX termios | POSIX termios | — | USB-Serial OTG | USB-Serial + `serialManager` | Web Serial |
+| **Net** *(TCP / UDP)* | Winsock | BSD sockets | Linux sockets | BSD sockets | Android sockets | OHOS sockets + `OH_NetConn_BindSocket` | — |
+| **HID** *(Standalone `allblue-hid`)* | Win32 HidD + BT | IOHIDManager | hidraw / uhid | — | USB HID | `usbManager` HID | WebHID |
 
 ---
 
-## Ten Peer Language SDKs
+## Eleven Peer Language SDKs
 
 Every ecosystem lives at the repository root as a first-class citizen:
 
@@ -127,14 +127,15 @@ Every ecosystem lives at the repository root as a first-class citizen:
 | :--- | :--- | :--- | :--- |
 | **Rust** | [`rust/`](rust/) | crates.io: `allblue`, `allblue-*`, `allblue-hid` | `#![forbid(unsafe_code)]` `Channel`, `StdIoChannel`, optional `futures-core` `AsyncChannel` |
 | **TypeScript / JS** | [`ts/`](ts/) | npm: `allbluex`, `@allbluex/{core,node,web,miniapp,net,hid}` | `await using`, Web `ReadableStream`, 6-OS N-API v8 prebuilds, Browser WASM, and mini-program BLE, TCP/UDP and Wi-Fi hotspot access |
-| **Dart / Flutter** | [`dart/`](dart/) | pub.dev: `allblue`, `allblue_*`, `allblue_hid` | `Stream<Uint8List>` + `Future` (`dart:ffi` Native Assets & Flutter Web) |
+| **Dart / Flutter** | [`dart/`](dart/) | pub.dev: `allblue`, `allblue_*`, `allblue_hid` | `Stream<Uint8List>` + `Future` (`dart:ffi` Native Assets, HarmonyOS NEXT plugin, & Flutter Web) |
 | **Python** | [`python/`](python/) | PyPI: `allblue`, `allblue-hid` | Sync `with` + `asyncio` (`open_async`), platform-specific wheels |
 | **C# / .NET** | [`dotnet/`](dotnet/) | NuGet: `ALLBlue`, `ALLBlue.Hid` | `.NET 8+` NativeAOT `LibraryImport`, `IAsyncDisposable`, `IAsyncEnumerable` |
 | **Go** | [`go/`](go/) | `github.com/fewensa/allblue/go` | Standard `io.ReadWriteCloser` + `context.Context` + `SetDeadline` |
 | **Swift** | [`swift/`](swift/) | SwiftPM: `https://github.com/fewensa/allblue-swift.git` | Swift 6 `Sendable` `async/await` + `AsyncThrowingStream` (iOS 14+ / macOS 12+ / Linux) |
-| **C / C++** | [`c/`](c/) | CMake / `pkg-config` / GitHub Release archives | ISO C11 `allblue.h` + header-only C++17 RAII `allblue.hpp` (exceptions & `*_nothrow`) |
+| **C / C++** | [`c/`](c/) | CMake / `pkg-config` / GitHub Release archives | ISO C11 `allblue.h` + `allblue_ohos.h` + header-only C++17 RAII `allblue.hpp` (exceptions & `*_nothrow`) |
 | **Java / Kotlin** | [`jvm/`](jvm/) | GitHub Packages Maven & JitPack (`io.allblue:allblue-*`) | Zero-dep Java 11 `AutoCloseable` + Kotlin `Flow` |
 | **Zig** | [`zig/`](zig/) | `build.zig.zon` (Zig `0.14+`) | Zig error unions, `reader()` / `writer()`, explicit allocators |
+| **ArkTS (HarmonyOS)** | [`arkts/`](arkts/) | GitHub Release HAR: `allblue-v<ver>-ohos-arkts.har` | Strict ArkTS `Promise` + watcher callbacks backed by bundled `arm64-v8a` & `x86_64` N-API DSOs |
 
 ### Publishable Rust Workspace Crates (`rust/crates/`)
 

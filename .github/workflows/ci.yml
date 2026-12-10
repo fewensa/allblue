@@ -58,6 +58,7 @@ jobs:
         run: node --test scripts/test-ohos-flutter-resolver.mjs
       - name: Check SDK surfaces, vectors and receipt verification
         run: |
+          python3 scripts/sync-versions.py --check
           python3 scripts/check-sdk-surface.py
           python3 scripts/test-sdk-contract-gate.py
           python3 scripts/test-size-budgets.py
@@ -67,7 +68,7 @@ jobs:
       - name: Verify C/C++ headers with cbindgen and strict compilers
         run: |
           ./scripts/gen-headers.sh --verify
-          for hdr in c/include/allblue/allblue.h c/include/allblue/allblue_hid.h; do
+          for hdr in c/include/allblue/allblue.h c/include/allblue/allblue_hid.h c/include/allblue/allblue_ohos.h; do
             gcc -x c -std=c11 -Wall -Wextra -Wpedantic -Wstrict-prototypes -Werror -fsyntax-only "$hdr"
             g++ -x c++ -std=c++17 -Wall -Wextra -Wpedantic -Werror -fsyntax-only "$hdr"
           done
@@ -329,6 +330,48 @@ jobs:
           path: dist/
           retention-days: 7
 
+  build-ohos:
+    name: Build OHOS & ArkTS SDK
+    needs: [hygiene]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-ohos-ndk
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos,x86_64-unknown-linux-ohos
+      - *cargo-cache
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Run OHOS bridge and ArkTS SDK tests
+        run: |
+          node --import ./platforms/ohos/test/register-mocks.mjs --test platforms/ohos/test/bridges.test.mjs
+          bash arkts/tests/run.sh
+          python3 arkts/tests/packaging.py
+      - name: Cross-compile OHOS libraries, assemble ArkTS HAR, and verify budgets
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import re; print(re.search(r"(?ms)^\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", open("rust/Cargo.toml").read()).group(1))')
+          VERSION="$version" bash scripts/release/build-ohos.sh
+          python3 scripts/gen-manifest.py --version "$version" --commit "$COMMIT_SHA" --dist-dir dist
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          PATH="$OHOS_NDK_HOME/llvm/bin:$PATH" python3 -c 'import pathlib, sys; sys.path.insert(0, "scripts/release"); import inspect_packages as i; i.ohos_payloads(pathlib.Path("dist"), sys.argv[1])' "$version"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          mkdir -p "$stage/dart/packages/allblue_flutter/ohos"
+          python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --repo-root "$stage"
+          python3 scripts/sync-sdk-hashes.py --manifest dist/manifest.json --repo-root "$stage" --check
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist-ohos
+          path: dist/
+          retention-days: 7
+
   desktop-custom-drivers:
     name: Custom drivers (${{ matrix.os }})
     needs: [native-build-and-size-gate]
@@ -527,6 +570,9 @@ jobs:
         env:
           SDK_LANE: ${{ matrix.lang }}
         run: bash tests/vhil-polyglot/ci/sdk-lane.sh
+      - name: Run OHOS N-API host addon tests
+        if: matrix.lang == 'ts'
+        run: bash rust/crates/allblue-ohos-napi/tests/run-host.sh "$ALLBLUE_LIB_DIR"
       - uses: actions/download-artifact@v8
         if: contains(fromJSON('["c_cpp", "go", "python", "ts", "swift"]'), matrix.lang)
         with:

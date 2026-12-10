@@ -11,7 +11,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
 from catalog import (CRATES, DART, LEGACY_MAVEN, MAVEN, NPM, NUGET, PACKAGES, VERSION,
-                     dart_pins, has_published_splits, require)
+                     dart_pins, has_published_splits, ohos_pins, require)
 from inspect_packages import dart_archive, native_linkage, exact, maven_repo, npm_tarball, nuget, prebuilds, release_dist, wheels
 import live
 import swift_dist
@@ -56,12 +56,15 @@ def staged(root, version):
             receipt = json.loads((root / file / (file + ".json")).read_bytes())
             expected = {"version": version, "packages": sum(map(list, waves), [])}
             if registry == "dart":
+                doc = json.loads((dist / "manifest.json").read_bytes())
+                expected_ohos = ohos_pins(doc)
                 for pkg in expected["packages"]:
                     with tarfile.open(root / file / (pkg + ".tar.gz")) as archive:
-                        dart_archive(archive, pkg)
+                        dart_archive(archive, pkg, ohos_hashes=expected_ohos if pkg == "allblue_flutter" else None)
                     print(f"Verified staged Dart package {pkg}@{version}", file=sys.stderr)
-                doc = json.loads((dist / "manifest.json").read_bytes())
                 expected["hashes"] = {pkg: dart_pins(doc, pkg) for pkg in PACKAGES}
+                if expected_ohos:
+                    expected["hashes"]["allblue-ohos"] = expected_ohos
             require(receipt == expected,
                     f"Incomplete {registry} packaging checks")
             print(f"Verified {registry} readiness: {', '.join(receipt['packages'])}", file=sys.stderr)
@@ -75,10 +78,12 @@ def published(temp, version):
     for artifact in MAVEN:
         yield f"Anonymous Maven {artifact}", lambda artifact=artifact: live.anonymous_maven(artifact, version)
         yield f"GitHub Packages Maven {artifact}", lambda artifact=artifact: live.maven(artifact, version, dist, temp)
-    for registry, waves, check in (("crates.io", CRATES, live.crate), ("pub.dev", DART, live.dart)):
-        for wave in waves:
-            for pkg in wave:
-                yield f"{registry} {pkg}", lambda check=check, pkg=pkg: check(pkg, version)
+    for wave in CRATES:
+        for pkg in wave:
+            yield f"crates.io {pkg}", lambda pkg=pkg: live.crate(pkg, version)
+    for wave in DART:
+        for pkg in wave:
+            yield f"pub.dev {pkg}", lambda pkg=pkg: live.dart(pkg, version, dist)
     for registry, packages, check in (("npm", NPM.values(), live.npm), ("PyPI", PACKAGES, live.pypi),
                                       ("NuGet", PACKAGES, live.dotnet)):
         for pkg in packages:

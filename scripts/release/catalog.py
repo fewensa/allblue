@@ -13,6 +13,10 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from allblue_resolver import (
     ANDROID_ABIS,
+    OHOS_ABIS,
+    OHOS_ARCHIVE_TARGETS,
+    OHOS_LIBRARIES,
+    OHOS_SUFFIXES,
     PACKAGES,
     PROFILE_PACKAGES,
     PROFILE_SUFFIXES,
@@ -21,6 +25,7 @@ from allblue_resolver import (
     asset_name,
     dart_pins,
     layout,
+    ohos_pins,
     release_targets,
     sha256,
 )
@@ -70,6 +75,10 @@ LEGACY_MAVEN = tuple(artifact for artifact in MAVEN if artifact not in ANDROID_M
 
 def has_published_splits(version):
     return tuple(map(int, version.split("."))) > (0, 2, 8)
+
+
+def has_published_ohos(version):
+    return tuple(map(int, version.split("."))) >= (0, 3, 0)
 
 
 MAVEN_URL = "https://maven.pkg.github.com/fewensa/allblue"

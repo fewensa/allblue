@@ -4,6 +4,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -13,9 +14,10 @@ import tarfile
 import zipfile
 from xml.etree import ElementTree
 
-from catalog import (ADDONS, ANDROID_MAVEN, DESKTOP, LEGACY_MAVEN, MAVEN, NPM, NUGET, PACKAGES,
-                     PLATFORMS, PROFILE_PACKAGES, SUFFIXES, asset_name, layout,
-                     member, maven_path, release_targets, require, sha256)
+from catalog import (ADDONS, ANDROID_MAVEN, DESKTOP, LEGACY_MAVEN, MAVEN, NPM, NUGET, OHOS_ABIS,
+                     OHOS_LIBRARIES, OHOS_SUFFIXES, PACKAGES, PLATFORMS, PROFILE_PACKAGES,
+                     SUFFIXES, asset_name, layout, member, maven_path, release_targets, require,
+                     sha256)
 
 
 from publish_maven_repo import checksums
@@ -26,16 +28,17 @@ def exact(actual, expected, what):
     require(actual == expected, f"{what}: missing {set(expected)-set(actual)}, extra or duplicate {set(actual)-set(expected)}")
 
 
-def assets(version, split=False):
+def assets(version, split=False, ohos=False):
     packages = PACKAGES + PROFILE_PACKAGES if split else PACKAGES
     return {asset_name(pkg, version, target): (pkg, target) for pkg in packages
-            for target in release_targets(pkg, split=split)}
+            for target in release_targets(pkg, split=split, ohos=ohos)}
 
 
-def release_dist(dist, version, *, require_splits=False):
+def release_dist(dist, version, *, require_splits=False, require_ohos=False):
     doc = json.loads((dist / "manifest.json").read_bytes())
     split = require_splits or bool(doc.get("profiles"))
-    expected = assets(version, split)
+    ohos = require_ohos or any(t in OHOS_SUFFIXES for t in doc["packages"].get("allblue", {}).get("targets", {}))
+    expected = assets(version, split, ohos)
     exact((p.name for p in dist.iterdir()), [*expected, "manifest.json", "SHA256SUMS.txt"], "Release files")
     require((doc["schema_version"], doc["version"], doc["tag"]) == (1, version, "v" + version), "Wrong manifest")
     exact(doc["packages"], PACKAGES, "Manifest packages")
@@ -112,10 +115,71 @@ def split_payloads(dist, version):
                     require(ios.read(name) == universal.read(name), f"{pkg} iOS slice differs: {name}")
 
 
+OHOS_ELF_MACHINES = {"arm64-v8a": 183, "x86_64": 62}
+OHOS_DART_SYMBOLS = (
+    "allblue_dart_post_packet",
+    "allblue_dart_post_submitted",
+    "allblue_dart_post_net",
+    "allblue_dart_complete_net",
+    "allblue_dart_post_classic",
+    "allblue_dart_complete_classic",
+)
+
+
+def check_ohos_elf(data, abi, library, temp):
+    machine = OHOS_ELF_MACHINES[abi]
+    require(len(data) >= 64 and data[:7] == b"\x7fELF\x02\x01\x01"
+            and struct.unpack_from("<HH", data, 16) == (3, machine),
+            f"Invalid {abi} OHOS ELF: {library}")
+    readelf = shutil.which("llvm-readelf") or shutil.which("readelf")
+    nm = shutil.which("llvm-nm")
+    if len(data) <= 1024 or not readelf or not nm:
+        return
+    path = temp / f"{abi}-{library}"
+    path.write_bytes(data)
+    dynamic = subprocess.check_output([readelf, "-d", str(path)], text=True)
+    needed = set(re.findall(r"Shared library: \[([^\]]+)\]", dynamic))
+    symbols = set(subprocess.check_output(
+        [nm, "--dynamic", "--defined-only", "--extern-only", "--format=just-symbols", str(path)],
+        text=True).splitlines())
+    if library in ("liballblue.so", "liballblue_hid.so"):
+        require("libace_napi.z.so" not in needed, f"Forbidden libace_napi.z.so in {abi}/{library}")
+        require("allblue_ohos_register_host" in symbols, f"Missing allblue_ohos_register_host in {abi}/{library}")
+        if library == "liballblue.so":
+            missing = [sym for sym in OHOS_DART_SYMBOLS if sym not in symbols]
+            require(not missing, f"Missing Dart OHOS symbols in {abi}/{library}: {missing}")
+    elif library == "liballblue_ohos_napi.so":
+        for dep in ("liballblue.so", "liballblue_hid.so", "libace_napi.z.so"):
+            require(dep in needed, f"Missing DT_NEEDED {dep} in {abi}/{library}")
+
+
+def ohos_payloads(dist, version):
+    expected_libs = {}
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp = Path(temp_dir)
+        for abi in OHOS_ABIS:
+            path = dist / asset_name("allblue", version, f"ohos-{abi}")
+            with tarfile.open(path, "r:gz") as archive:
+                for library in OHOS_LIBRARIES:
+                    data = archive.extractfile(f"lib/{library}").read()
+                    check_ohos_elf(data, abi, library, temp)
+                    expected_libs[f"package/libs/{abi}/{library}"] = data
+    har_path = dist / asset_name("allblue", version, "ohos-arkts")
+    with tarfile.open(har_path, "r:gz") as har:
+        names = har.getnames()
+        actual_libs = [name for name in names if name.startswith("package/libs/") and name.endswith(".so")]
+        exact(actual_libs, expected_libs, "OHOS ArkTS HAR native libraries")
+        for member_name, expected in expected_libs.items():
+            require(har.extractfile(member_name).read() == expected,
+                    f"OHOS HAR library differs from archive: {member_name}")
+
+
 def native_linkage(dist, version):
     manifest = json.loads((dist / "manifest.json").read_bytes())
     if manifest.get("profiles"):
         split_payloads(dist, version)
+    if any(t in OHOS_SUFFIXES for t in manifest["packages"].get("allblue", {}).get("targets", {})):
+        ohos_payloads(dist, version)
     for pkg in PACKAGES:
         stem = pkg.replace("-", "_")
         for target in release_targets(pkg, split=False):
@@ -128,7 +192,7 @@ def native_linkage(dist, version):
                     macos_linkage(archive, stem)
 
 
-def dart_archive(archive, pkg):
+def dart_archive(archive, pkg, *, ohos_hashes=None):
     entries = {m.name.removeprefix("./"): m for m in archive.getmembers() if m.isfile()}
     require("pubspec.yaml" in entries, f"Missing {pkg} pubspec")
     require(all(PurePosixPath(name).name != "pubspec_overrides.yaml" for name in entries),
@@ -141,9 +205,20 @@ def dart_archive(archive, pkg):
         for source in ("flutter/ALLBlueFlutterPlugin", "android/ALLBlueAndroidHost",
                        "android/ALLBlueClassicBridge", "android/BleGattOperations"):
             require(java + source + ".java" in entries, f"Missing {pkg} bridge: {source}")
+        for path in ("ohos/oh-package.json5", "ohos/hvigorfile.ts", "ohos/native_hashes.ts",
+                     "ohos/native_libraries.ts", "ohos/index.ets",
+                     "ohos/src/main/ets/AllblueFlutterPlugin.ets",
+                     "ohos/src/main/ets/AllblueOhosHost.ets",
+                     "ohos/src/main/cpp/types/liballblue_ohos_napi/oh-package.json5",
+                     "ohos/src/main/cpp/types/liballblue_ohos_napi/index.d.ts"):
+            require(path in entries, f"Missing {pkg} OHOS file: {path}")
+        if ohos_hashes:
+            text = archive.extractfile(entries["ohos/native_hashes.ts"]).read().decode()
+            actual = dict(re.findall(r'"([^"]+)":\s*"([0-9a-f]{64})"', text))
+            require(actual == ohos_hashes, f"Incorrect {pkg} OHOS native hashes")
     for name, entry in entries.items():
         path = PurePosixPath(name)
-        if path.suffix not in (".gradle", ".kts", ".podspec", ".swift", ".yaml", ".dart"):
+        if path.suffix not in (".gradle", ".kts", ".podspec", ".swift", ".yaml", ".dart", ".ts", ".ets", ".json5"):
             continue
         source = archive.extractfile(entry).read().decode()
         require("../../../../" not in source.replace(chr(92), "/"), f"Out-of-archive path in {pkg}/{name}")

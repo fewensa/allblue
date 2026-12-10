@@ -12,6 +12,15 @@ sys.path.insert(0, str(ROOT / "scripts/release"))
 from catalog import CRATES, DART, NPM
 
 
+OHOS_MANIFESTS = (
+    ("platforms/ohos/oh-package.json5", "@allblue/ohos-platform"),
+    ("platforms/ohos/src/main/cpp/types/liballblue_ohos_napi/oh-package.json5", "liballblue_ohos_napi.so"),
+    ("arkts/oh-package.json5", "@allbluex/allblue"),
+    ("dart/packages/allblue_flutter/ohos/oh-package.json5", "allblue_flutter"),
+    ("dart/packages/allblue_flutter/ohos/src/main/cpp/types/liballblue_ohos_napi/oh-package.json5", "liballblue_ohos_napi.so"),
+)
+
+
 def manifests(root):
     version = tomllib.loads((root / "rust/Cargo.toml").read_text())["workspace"]["package"]["version"]
     for wave in CRATES:
@@ -23,6 +32,11 @@ def manifests(root):
                 raise ValueError(f"{name} must inherit its workspace version")
             yield path, re.sub(r'(?m)^(allblue[\w-]*\s*=\s*\{[^}\n]*?\bversion\s*=\s*")[^"]+',
                                lambda m: m[1] + version, text)
+    napi_manifest = root / "rust/crates/allblue-ohos-napi/Cargo.toml"
+    if napi_manifest.is_file():
+        package = tomllib.loads(napi_manifest.read_text())["package"]
+        if package["name"] != "allblue-ohos-napi" or package["version"] != {"workspace": True}:
+            raise ValueError("allblue-ohos-napi must inherit its workspace version")
     for wave in DART:
         for name in wave:
             path = root / "dart/packages" / name / "pubspec.yaml"
@@ -39,6 +53,14 @@ def manifests(root):
         original = doc["version"]
         doc["version"] = version
         yield path, path.read_text() if original == version else json.dumps(doc, indent=2) + "\n"
+    for relative, name in OHOS_MANIFESTS:
+        path = root / relative
+        text = path.read_text()
+        if not re.search(rf'"name"\s*:\s*"{re.escape(name)}"', text):
+            raise ValueError(f"Expected {name} in {path}")
+        if not re.search(r'(?m)^(\s*"version"\s*:\s*")[^"]+"', text):
+            raise ValueError(f"Missing version in {path}")
+        yield path, re.sub(r'(?m)^(\s*"version"\s*:\s*")[^"]+"', lambda m: m[1] + version + '"', text, count=1)
 
 
 def main():

@@ -260,9 +260,41 @@ jobs:
           name: release-wasm
           path: dist/
 
+  build-ohos:
+    name: Build OHOS (arm64-v8a, x86_64 & ArkTS HAR)
+    needs: [verify-tag]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-ohos-ndk
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-ohos,x86_64-unknown-linux-ohos
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "rust -> target"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Cross-compile OHOS libraries, assemble ArkTS HAR, and verify budgets
+        env:
+          VERSION: ${{ needs.verify-tag.outputs.version }}
+        run: bash scripts/release/build-ohos.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-ohos
+          path: dist/
+
   publish-release:
     name: Verify Matrix, Attest & Publish Release
-    needs: [verify-tag, build-linux, build-windows, build-apple, build-android, build-wasm]
+    needs: [verify-tag, build-linux, build-windows, build-apple, build-android, build-wasm, build-ohos]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
