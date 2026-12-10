@@ -8,6 +8,9 @@ typedef enum {
     RESOURCE_CHANNEL, RESOURCE_HID, RESOURCE_NETWORK, RESOURCE_OPEN_CONTROL, RESOURCE_SUBSCRIPTION,
 } ResourceKind;
 
+int ab_start_blocking(napi_env env, napi_value label, void *job, napi_async_execute_callback execute,
+    napi_async_complete_callback complete, bool close_job);
+
 typedef struct Submission Submission;
 Submission *ab_submission_create(napi_env env, napi_value callback);
 void ab_submission_notify(void *data);

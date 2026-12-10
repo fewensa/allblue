@@ -107,3 +107,19 @@ test('TCP write submission is delivered once before its write report resolves', 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('terminating an environment wakes its outstanding native read', { timeout: 5000 }, async () => {
+  const { Worker } = await import('node:worker_threads');
+  const worker = new Worker(`
+    const { parentPort, workerData } = require('node:worker_threads');
+    const native = require(workerData);
+    (async () => {
+      const { handle } = await native.invoke('openLoopback', {});
+      native.invoke('readExact', { handle, length: 1, timeoutMs: 120000 }).catch(() => {});
+      parentPort.postMessage('queued');
+    })();
+  `, { eval: true, workerData: process.env.ALLBLUE_NAPI_TEST_ADDON });
+  await once(worker, 'message');
+  const result = await worker.terminate();
+  assert.equal(typeof result, 'number');
+});

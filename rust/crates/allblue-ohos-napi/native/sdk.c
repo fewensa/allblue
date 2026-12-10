@@ -1,5 +1,4 @@
 #include "sdk.h"
-#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -29,7 +28,6 @@ typedef struct {
     Registry *registry;
     napi_async_work work;
     napi_deferred completion;
-    napi_threadsafe_function finish;
     Submission *submission;
     Operation op;
     Resource *target;
@@ -297,22 +295,6 @@ static void complete(napi_env env, napi_status status, void *data) {
     release_job(env, job);
 }
 
-static void complete_close(napi_env env, napi_value callback, void *context, void *data) {
-    (void)callback;
-    (void)context;
-    complete(env, env ? napi_ok : napi_cancelled, data);
-}
-
-static void *run_close(void *data) {
-    Job *job = data;
-    execute(NULL, job);
-    napi_threadsafe_function finish = job->finish;
-    napi_status status = napi_call_threadsafe_function(finish, job, napi_tsfn_nonblocking);
-    if (status != napi_ok) release_job(NULL, job);
-    if (status != napi_closing) napi_release_threadsafe_function(finish, napi_tsfn_release);
-    return NULL;
-}
-
 static bool new_target(Job *job, ResourceKind kind) {
     job->output = ab_resource_new(kind);
     return job->output != NULL;
@@ -436,31 +418,32 @@ static napi_value schedule(napi_env env, Job *job, const char *name) {
     const bool closing = retires(job->op);
     if (job->target && closing) job->target->retiring = true;
     if (job->op == SET_FLOW) job->target->changing_flow = true;
+    int status = ALLBLUE_ERR_INTERNAL;
     if (label && napi_create_promise(env, &job->completion, &promise) == napi_ok) {
-        if (closing) {
-            // A close must wake blocked reads even if every async worker is busy.
-            if (napi_create_threadsafe_function(env, NULL, NULL, label, 1, 1, NULL, NULL, NULL,
-                complete_close, &job->finish) == napi_ok) {
-                pthread_t thread;
-                if (pthread_create(&thread, NULL, run_close, job) == 0) {
-                    pthread_detach(thread);
-                    return promise;
-                }
-                napi_release_threadsafe_function(job->finish, napi_tsfn_abort);
-            }
-        } else if (napi_create_async_work(env, NULL, label, execute, complete, job, &job->work) == napi_ok &&
-            napi_queue_async_work(env, job->work) == napi_ok) {
-            return promise;
+        switch (job->op) {
+        case OPEN: case HID_OPEN: case READ: case READ_EXACT: case BLE_READ: case HID_READ:
+        case WRITE: case WRITE_REPORT: case BLE_WRITE: case HID_WRITE: case HID_WRITE_REPORT:
+        case REQUEST_ACCESS: case NET_ACQUIRE: case SUB_OPEN:
+        case CLOSE: case HID_CLOSE: case NET_RELEASE: case CLOSE_CONTROL: case SUB_CLOSE:
+            // These operations can wait for an external event. Work running
+            // in the N-API worker pool can delay environment cleanup.
+            status = ab_start_blocking(env, label, job, execute, complete, closing);
+            if (!status) return promise;
+            break;
+        default:
+            if (napi_create_async_work(env, NULL, label, execute, complete, job, &job->work) == napi_ok &&
+                napi_queue_async_work(env, job->work) == napi_ok) return promise;
+            break;
         }
     }
     if (job->target && closing) job->target->retiring = false;
     if (job->op == SET_FLOW) job->target->changing_flow = false;
     if (promise) {
-        napi_value error = ab_error(env, ALLBLUE_ERR_INTERNAL, "Cannot schedule ALLBlue operation");
+        napi_value error = ab_error(env, status, "Cannot schedule ALLBlue operation");
         if (error) napi_reject_deferred(env, job->completion, error);
     }
     release_job(env, job);
-    return promise ? promise : ab_throw(env, ALLBLUE_ERR_INTERNAL, "Cannot schedule ALLBlue operation");
+    return promise ? promise : ab_throw(env, status, "Cannot schedule ALLBlue operation");
 }
 
 static Job *new_job(napi_env env, Operation op) {

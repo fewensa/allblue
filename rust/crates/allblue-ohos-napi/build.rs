@@ -24,6 +24,7 @@ fn build_ohos() {
             "native/loopback.c",
             "native/net.c",
             "native/submission.c",
+            "native/blocking.c",
         ])
         .include("../../../c/include")
         .define("_POSIX_C_SOURCE", "200809L")

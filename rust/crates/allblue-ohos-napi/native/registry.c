@@ -60,10 +60,9 @@ static void *shutdown_registry(void *data) {
     return NULL;
 }
 
-static void cleanup_registry(napi_env env, void *data, void *hint) {
-    (void)env;
-    (void)hint;
+static void stop_registry(void *data) {
     Registry *registry = data;
+    if (registry->stopped) return;
     registry->stopped = true;
     Resource *resources = registry->resources;
     registry->resources = NULL;
@@ -71,6 +70,15 @@ static void cleanup_registry(napi_env env, void *data, void *hint) {
         pthread_t thread;
         if (pthread_create(&thread, NULL, shutdown_registry, resources) == 0) pthread_detach(thread);
         else shutdown_registry(resources);
+    }
+}
+
+static void cleanup_registry(napi_env env, void *data, void *hint) {
+    (void)hint;
+    Registry *registry = data;
+    if (!registry->stopped) {
+        if (env) napi_remove_env_cleanup_hook(env, stop_registry, registry);
+        stop_registry(registry);
     }
     ab_registry_release(registry);
 }
@@ -82,7 +90,12 @@ Registry *ab_registry(napi_env env) {
     registry = calloc(1, sizeof(*registry));
     if (!registry) return NULL;
     atomic_init(&registry->refs, 1);
+    if (napi_add_env_cleanup_hook(env, stop_registry, registry) != napi_ok) {
+        free(registry);
+        return NULL;
+    }
     if (napi_set_instance_data(env, registry, cleanup_registry, NULL) != napi_ok) {
+        napi_remove_env_cleanup_hook(env, stop_registry, registry);
         free(registry);
         return NULL;
     }
