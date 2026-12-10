@@ -11,6 +11,7 @@ import zipfile
 
 from allblue_resolver import (
     MIRROR,
+    OHOS_SUFFIXES,
     PACKAGES,
     PROFILE_PACKAGES,
     VERSION,
@@ -43,8 +44,11 @@ def generate(args):
     hashes = {}
     missing = []
     for pkg, info in (packages | profiles).items():
-        for target in release_targets(pkg):
-            required = args.require_splits or (pkg in PACKAGES and target in release_targets(pkg, split=False))
+        for target in release_targets(pkg, split=True, ohos=True):
+            is_base = pkg in PACKAGES and target in release_targets(pkg, split=False, ohos=False)
+            is_split = args.require_splits and target in release_targets(pkg, split=True, ohos=False)
+            is_ohos = args.require_ohos and pkg == "allblue" and target in OHOS_SUFFIXES
+            required = is_base or is_split or is_ohos
             asset = asset_name(pkg, args.version, target)
             path = args.dist_dir / asset
             if not path.is_file():
@@ -56,7 +60,7 @@ def generate(args):
             info["targets"][target] = {
                 "asset": asset, "size_bytes": path.stat().st_size, "sha256": hashes[asset], **fields,
             }
-    if (args.require_complete_matrix or args.require_splits) and missing:
+    if (args.require_complete_matrix or args.require_splits or args.require_ohos) and missing:
         raise ValueError("Incomplete release matrix. Missing: " + ", ".join(missing))
     if not hashes:
         raise ValueError(f"No matching release archives in {args.dist_dir}")
@@ -84,6 +88,7 @@ def main():
     parser.add_argument("--published-at")
     parser.add_argument("--require-complete-matrix", action="store_true")
     parser.add_argument("--require-splits", action="store_true")
+    parser.add_argument("--require-ohos", action="store_true")
     try:
         generate(parser.parse_args())
     except (OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as exc:

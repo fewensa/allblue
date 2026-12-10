@@ -10,7 +10,8 @@ import subprocess
 
 from swift_dist import verify_manifest
 
-from catalog import CRATES, DART, MAVEN, MAVEN_URL, NPM, NUGET, PACKAGES, fetch, has_published_splits, maven_path, metadata, require
+from catalog import (CRATES, DART, MAVEN, MAVEN_URL, NPM, NUGET, PACKAGES, fetch,
+                     has_published_ohos, has_published_splits, maven_path, metadata, ohos_pins, require)
 from inspect_packages import dart_archive, native_linkage, assets, exact, maven_package, npm_dependencies, npm_tarball, nuget, release_dist, wheels
 
 
@@ -51,12 +52,13 @@ def github(dist, version):
     entries = {entry["name"]: entry for entry in release["assets"]}
     require(len(entries) == len(release["assets"]), "Duplicate GitHub release assets")
     split = has_published_splits(version)
-    exact(entries, [*assets(version, split), "manifest.json", "SHA256SUMS.txt"], tag)
+    ohos = has_published_ohos(version)
+    exact(entries, [*assets(version, split, ohos), "manifest.json", "SHA256SUMS.txt"], tag)
     for name, entry in entries.items():
         digest = entry.get("digest") or ""
         expected = digest.removeprefix("sha256:") if digest.startswith("sha256:") else None
         checked_file(dist, name, entry["browser_download_url"], expected)
-    release_dist(dist, version, require_splits=split)
+    release_dist(dist, version, require_splits=split, require_ohos=ohos)
     native_linkage(dist, version)
 
 
@@ -67,13 +69,18 @@ def crate(pkg, version):
     require(hashlib.sha256(data).hexdigest() == row["cksum"], f"Checksum mismatch: {pkg}")
 
 
-def dart(pkg, version):
+def dart(pkg, version, dist=None):
     row = document(f"https://pub.dev/api/packages/{pkg}")["latest"]
     require(row["version"] == version and not row.get("retracted") and row["pubspec"]["name"] == pkg, pkg)
     data = fetch(row["archive_url"])
     require(hashlib.sha256(data).hexdigest() == row["archive_sha256"], pkg)
+    ohos = has_published_ohos(version)
+    expected_ohos = None
+    if pkg == "allblue_flutter" and dist is not None and ohos:
+        expected_ohos = ohos_pins(json.loads((dist / "manifest.json").read_bytes()))
+        require(len(expected_ohos) == 2, "Missing OHOS archive hashes in manifest")
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-        dart_archive(archive, pkg)
+        dart_archive(archive, pkg, ohos_hashes=expected_ohos, require_ohos=ohos)
 
 
 def npm(pkg, version, dist, temp):

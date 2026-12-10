@@ -43,6 +43,14 @@ SPLIT_SUFFIXES = {
     "android-arm64": "android-arm64.aar",
     "ios-xcframework": "ios.xcframework.zip",
 }
+OHOS_ABIS = ("arm64-v8a", "x86_64")
+OHOS_LIBRARIES = ("liballblue.so", "liballblue_hid.so", "liballblue_ohos_napi.so")
+OHOS_ARCHIVE_TARGETS = ("ohos-arm64-v8a", "ohos-x86_64")
+OHOS_SUFFIXES = {
+    "ohos-arm64-v8a": "ohos-arm64-v8a.tar.gz",
+    "ohos-x86_64": "ohos-x86_64.tar.gz",
+    "ohos-arkts": "ohos-arkts.har",
+}
 PROFILE_SUFFIXES = {
     "android-universal": SUFFIXES["android-universal"],
     "apple-xcframework": SUFFIXES["apple-xcframework"],
@@ -73,12 +81,22 @@ def dart_pins(doc, pkg):
     packages = manifest_targets(doc) if pkg == "allblue" else doc["packages"]
     names = (pkg, *PROFILE_PACKAGES) if pkg == "allblue" else (pkg,)
     return {row["asset"]: row["sha256"] for name in names
-            for row in packages.get(name, {}).get("targets", {}).values()}
+            for target, row in packages.get(name, {}).get("targets", {}).items()
+            if target not in OHOS_SUFFIXES}
 
 
-def release_targets(pkg, split=True):
+def ohos_pins(doc):
+    targets = doc["packages"].get("allblue", {}).get("targets", {})
+    return {targets[target]["asset"]: targets[target]["sha256"]
+            for target in OHOS_ARCHIVE_TARGETS if target in targets}
+
+
+def release_targets(pkg, split=True, ohos=False):
     if pkg == "allblue":
-        return {**SUFFIXES, **SPLIT_SUFFIXES} if split else SUFFIXES
+        targets = {**SUFFIXES, **SPLIT_SUFFIXES} if split else dict(SUFFIXES)
+        if ohos:
+            targets.update(OHOS_SUFFIXES)
+        return targets
     if pkg == "allblue-hid":
         return {key: value for key, value in SUFFIXES.items() if key != "wasm32"}
     if pkg in PROFILE_PACKAGES:
@@ -88,7 +106,7 @@ def release_targets(pkg, split=True):
 
 def asset_name(pkg, version, target):
     # Existing SDK callers probe each legacy suffix, including HID Wasm.
-    suffixes = SUFFIXES if pkg == "allblue-hid" else release_targets(pkg)
+    suffixes = SUFFIXES if pkg == "allblue-hid" else release_targets(pkg, split=True, ohos=True)
     if not VERSION.fullmatch(version) or target not in suffixes:
         raise ValueError(f"Invalid asset: {pkg} {version} {target}")
     return f"{pkg}-v{version}-{suffixes[target]}"
@@ -104,6 +122,21 @@ def layout(pkg, target):
     if target in ANDROID_ABIS:
         libs = [f"jni/{abi}/lib{stem}.so" for abi in ANDROID_ABIS[target]]
         return {"shared_libs": libs}, libs
+    if target in OHOS_ARCHIVE_TARGETS:
+        libs = [f"lib/{lib}" for lib in OHOS_LIBRARIES]
+        headers = ["include/allblue/allblue.h", "include/allblue/allblue_hid.h", "include/allblue/allblue_ohos.h"]
+        return {"shared_libs": libs, "header_dir": "include"}, [*libs, *headers]
+    if target == "ohos-arkts":
+        libs = [f"package/libs/{abi}/{lib}" for abi in OHOS_ABIS for lib in OHOS_LIBRARIES]
+        required = [
+            "package/oh-package.json5",
+            "package/index.d.ts",
+            "package/types/Public.d.ts",
+            "package/src/main/cpp/types/liballblue_ohos_napi/oh-package.json5",
+            "package/src/main/cpp/types/liballblue_ohos_napi/index.d.ts",
+            *libs,
+        ]
+        return {"har": "package/oh-package.json5", "shared_libs": libs}, required
     if target == "wasm32":
         wasm = f"lib/{stem}_wasm.wasm"
         return {"wasm": wasm}, [wasm]
@@ -144,7 +177,7 @@ def inspect_archive(archive, target, pkg, destination=None):
     files, dirs, links = set(), set(), {}
     apple_info = None
     seen = set()
-    is_tar = target.startswith("linux-") or target in ("macos-universal", "wasm32")
+    is_tar = target.startswith(("linux-", "ohos-")) or target in ("macos-universal", "wasm32")
     with (tarfile.open(archive, "r:gz") if is_tar else zipfile.ZipFile(archive)) as container:
         for entry in container if is_tar else container.infolist():
             name = safe_path(entry.name if is_tar else entry.orig_filename)
@@ -195,6 +228,11 @@ def inspect_archive(archive, target, pkg, destination=None):
         actual = {name.parts[1] for name in files if len(name.parts) == 3 and name.parts[0] == "jni"}
         if actual != set(ANDROID_ABIS[target]):
             raise ValueError(f"Unexpected Android ABIs in {archive.name}: {sorted(actual)}")
+    if target == "ohos-arkts":
+        expected_libs = {f"package/libs/{abi}/{lib}" for abi in OHOS_ABIS for lib in OHOS_LIBRARIES}
+        actual_libs = {name.as_posix() for name in files if name.as_posix().startswith("package/libs/") and name.suffix == ".so"}
+        if actual_libs != expected_libs:
+            raise ValueError(f"Unexpected OHOS HAR libraries in {archive.name}: {sorted(actual_libs - expected_libs)}")
     if target == "ios-xcframework":
         expected = {("ios", "", ("arm64",)), ("ios", "simulator", ("arm64", "x86_64"))}
         entries = apple_info["AvailableLibraries"]

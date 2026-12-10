@@ -13,6 +13,12 @@ The same groups are available on the `allblue` and `allblue-ffi` crates.
 iOS supports BLE, Classic, and network. Android's transport mask excludes
 desktop serial discovery. When the serial backend is included, explicit Android
 tty paths, USB serial host IDs, and supplied descriptors can still be opened.
+HarmonyOS / OpenHarmony (API 12+) probes host capabilities at runtime via the
+registered OHOS Host VTable: BLE, Classic SPP, USB Host, Serial (USB-Serial
+chips on API 12+ and native `serialManager` on API 19+), Net (including
+`OH_NetConn_BindSocket`), and HID (control transfer fallback on API 12+ and
+interrupt transfers on API 16+). Public Wi-Fi hotspot join and SSID scan APIs
+are not exposed on HarmonyOS and return `Unsupported`.
 
 An aggregate selector is supported when the capability set is nonempty.
 `devices(all)` and `discover(all)` skip missing transports. Supply network

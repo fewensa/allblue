@@ -7,7 +7,17 @@ import re
 import sys
 from urllib.parse import urlsplit
 
-from allblue_resolver import PACKAGES, ROOT, SUFFIXES, SWIFT_BINARIES, VERSION, asset_name, manifest_targets
+from allblue_resolver import (
+    OHOS_ARCHIVE_TARGETS,
+    OHOS_SUFFIXES,
+    PACKAGES,
+    ROOT,
+    SUFFIXES,
+    SWIFT_BINARIES,
+    VERSION,
+    asset_name,
+    manifest_targets,
+)
 
 
 # Each optional package owns its copy; the shared registries carry both packages.
@@ -23,6 +33,7 @@ OUTPUTS = (
     ("", "Package.swift", None),
     ("swift", "swift/Package.swift", None),
     ("dart/packages/allblue_hid", "dart/packages/allblue_hid/lib/src/hook/native_hashes.dart", "allblue-hid"),
+    ("dart/packages/allblue_flutter/ohos", "dart/packages/allblue_flutter/ohos/native_hashes.ts", "allblue-ohos"),
     ("python/allblue-hid", "python/allblue-hid/src/allblue_hid/_native_hashes.py", "allblue-hid"),
     ("ts/packages/hid", "ts/packages/hid/src/native_hashes.ts", "allblue-hid"),
     ("dotnet/src/ALLBlue/Resolver", "dotnet/src/ALLBlue/Resolver/NativeHashes.g.cs", None),
@@ -114,8 +125,10 @@ def synchronize(args):
             continue
         if path.suffix == ".swift":
             selected = rows
+        elif pkg == "allblue-ohos":
+            selected = [row for row in rows if row[2] == "allblue" and row[3] in OHOS_ARCHIVE_TARGETS]
         elif path.suffix == ".dart" and pkg == "allblue":
-            selected = [row for row in rows if row[2] != "allblue-hid"]
+            selected = [row for row in rows if row[2] != "allblue-hid" and row[3] not in OHOS_SUFFIXES]
         else:
             selected = [row for row in rows if row[2] in PACKAGES
                         and row[3] in SUFFIXES and (pkg is None or row[2] == pkg)]

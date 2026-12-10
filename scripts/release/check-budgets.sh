@@ -39,6 +39,18 @@ tar -xzf "dist/allblue-v${VERSION}-wasm32.tar.gz" -C "$stage/wasm"
 python3 scripts/check-size-budgets.py \
   --wasm "$stage/wasm/lib/allblue_wasm.wasm" \
   --aar "dist/allblue-v${VERSION}-android-universal.aar" \
-  --aar "dist/allblue-hid-v${VERSION}-android-universal.aar"
+  --aar "dist/allblue-hid-v${VERSION}-android-universal.aar" \
+  --har "dist/allblue-v${VERSION}-ohos-arkts.har"
+
+for abi in arm64-v8a x86_64; do
+  mkdir -p "$stage/ohos-$abi"
+  tar -xzf "dist/allblue-v${VERSION}-ohos-${abi}.tar.gz" -C "$stage/ohos-$abi"
+  python3 scripts/check-size-budgets.py --profile ohos-core \
+    --shared "$stage/ohos-$abi/lib/liballblue.so"
+  python3 scripts/check-size-budgets.py \
+    --shared "$stage/ohos-$abi/lib/liballblue_hid.so"
+  python3 scripts/check-size-budgets.py --profile ohos-napi \
+    --shared "$stage/ohos-$abi/lib/liballblue_ohos_napi.so"
+done
 
 python3 scripts/check-size-budgets.py --split-release dist "$VERSION"

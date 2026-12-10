@@ -58,6 +58,22 @@ class SizeBudgets(unittest.TestCase):
             self.assertEqual(row["raw_bytes"], row["raw_limit"])
             self.assertGreater(row["compressed_bytes"], row["compressed_limit"])
 
+    def test_ohos_shared_and_har_limits(self):
+        for profile, raw_kib, gzip_kib in (("ohos-core", 480, 260), ("ohos-napi", 120, 60)):
+            shared = self.root / f"{profile}.so"
+            shared.write_bytes(bytes(raw_kib * KIB))
+            row, = self.check("--profile", profile, shared)
+            self.assertEqual((row["raw_limit"], row["compressed_limit"]), (raw_kib * KIB, gzip_kib * KIB))
+            self.assertTrue(row["passed"])
+        har = self.root / "allblue-v0.2.11-ohos-arkts.har"
+        har.write_bytes(bytes(950 * KIB))
+        row, = self.check("--har", har)
+        self.assertEqual((row["raw_limit"], row["compressed_limit"]), (950 * KIB, 950 * KIB))
+        self.assertTrue(row["passed"])
+        har.write_bytes(random.Random(397).randbytes(950 * KIB))
+        row, = self.check(har, status=1)
+        self.assertGreater(row["compressed_bytes"], row["compressed_limit"])
+
     def test_apple_layout_reports_static_slices_and_rejects_missing_slice(self):
         framework = self.root / "ALLBlue.xcframework"
         libraries = []

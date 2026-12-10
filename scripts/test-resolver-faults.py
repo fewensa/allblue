@@ -285,13 +285,15 @@ allblue_fetch_package(output "{PKG}")
     print("C and Zig resolvers verified static and release checksums against the mirror.")
 
 
-def synthetic_archive(path, names, link=None):
-    if path.name.endswith(".tar.gz"):
+def synthetic_archive(path, names, link=None, payloads=None):
+    payloads = payloads or {}
+    if path.name.endswith((".tar.gz", ".har")):
         with tarfile.open(path, "w:gz") as writer:
             for name in names:
+                data = payloads.get(name, b"x")
                 member = tarfile.TarInfo(name)
-                member.size = 1
-                writer.addfile(member, io.BytesIO(b"x"))
+                member.size = len(data)
+                writer.addfile(member, io.BytesIO(data))
             if link:
                 member = tarfile.TarInfo("alias")
                 member.type, member.linkname = tarfile.SYMTYPE, link
@@ -299,7 +301,7 @@ def synthetic_archive(path, names, link=None):
     else:
         with zipfile.ZipFile(path, "w") as writer:
             for name in names:
-                writer.writestr(name, b"x")
+                writer.writestr(name, payloads.get(name, b"x"))
             if link:
                 member = zipfile.ZipInfo("alias")
                 member.create_system = 3
@@ -317,7 +319,15 @@ def cli(script, *args, error=None):
     return result.stderr
 
 
-def manifests(dist, split=False):
+def ohos_elf(abi, library):
+    import struct
+    header = bytearray(64)
+    header[:7] = b"\x7fELF\x02\x01\x01"
+    struct.pack_into("<HH", header, 16, 3, 183 if abi == "arm64-v8a" else 62)
+    return bytes(header) + f"{abi}:{library}".encode()
+
+
+def manifests(dist, split=False, ohos=False):
     dist.mkdir()
     args = ["--version", VERSION, "--dist-dir", dist, "--commit", "0123456789abcdef" * 2 + "01234567",
             "--published-at", "2026-12-01T00:00:00Z"]
@@ -339,12 +349,19 @@ def manifests(dist, split=False):
     expected = {}
     packages = resolver.PACKAGES + resolver.PROFILE_PACKAGES if split else resolver.PACKAGES
     for pkg in packages:
-        for target in resolver.release_targets(pkg, split=split):
+        for target in resolver.release_targets(pkg, split=split, ohos=ohos):
             asset = resolver.asset_name(pkg, VERSION, target)
             fields, names = resolver.layout(pkg, target)
+            payloads = {}
             if target in resolver.APPLE_TARGETS:
                 names.append(fields["xcframework"] + "/PrivacyInfo.xcprivacy")
-            synthetic_archive(dist / asset, names)
+            elif target in resolver.OHOS_ARCHIVE_TARGETS:
+                abi = target.removeprefix("ohos-")
+                payloads = {f"lib/{lib}": ohos_elf(abi, lib) for lib in resolver.OHOS_LIBRARIES}
+            elif target == "ohos-arkts":
+                payloads = {f"package/libs/{abi}/{lib}": ohos_elf(abi, lib)
+                            for abi in resolver.OHOS_ABIS for lib in resolver.OHOS_LIBRARIES}
+            synthetic_archive(dist / asset, names, payloads=payloads)
             if target == "ios-xcframework":
                 with zipfile.ZipFile(dist / asset, "w") as archive:
                     archive.writestr(names[0], plistlib.dumps({"AvailableLibraries": [
@@ -354,7 +371,8 @@ def manifests(dist, split=False):
                     ]}))
                     archive.writestr(names[1], "privacy")
             expected[asset] = resolver.sha256(dist / asset)
-    complete = ["--require-complete-matrix", *(["--require-splits"] if split else [])]
+    complete = ["--require-complete-matrix", *(["--require-splits"] if split else []),
+                *(["--require-ohos"] if ohos else [])]
     cli(script, *args, *complete)
     manifest = dist / "manifest.json"
     first = manifest.read_bytes()
@@ -364,7 +382,8 @@ def manifests(dist, split=False):
     assert metadata["schema_version"] == metadata["abi_version"] == 1
     assert metadata["published_at"] == "2026-12-01T00:00:00Z"
     assert metadata["tag"] == "v0.2.11"
-    assert len(expected) == (37 if split else 19)
+    expected_count = (37 if split else 19) + (3 if ohos else 0)
+    assert len(expected) == expected_count
     actual = {}
     for package in resolver.manifest_targets(metadata).values():
         for entry in package["targets"].values():

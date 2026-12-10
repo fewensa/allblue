@@ -1,0 +1,75 @@
+name: Set up OpenHarmony NDK
+description: Install the pinned OpenHarmony 5.0.0 (API 12) native NDK and clang cross-compilation wrappers
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      with:
+        path: ~/.cache/ohos-ndk/5.0.0/native
+        key: ohos-ndk-5.0.0-f06a2a8ae38a3cf01c583557f5a4bb1e6e3626df975599aa71f4a59e9af70ecc-${{ runner.os }}-${{ runner.arch }}
+    - shell: bash
+      run: |
+        set -euo pipefail
+        if [[ "$RUNNER_OS-$RUNNER_ARCH" != Linux-X64 ]]; then
+          echo "Unsupported OpenHarmony NDK runner: $RUNNER_OS-$RUNNER_ARCH" >&2
+          exit 1
+        fi
+        version=5.0.0
+        checksum=f06a2a8ae38a3cf01c583557f5a4bb1e6e3626df975599aa71f4a59e9af70ecc
+        cache="$HOME/.cache/ohos-ndk/$version"
+        ndk="$cache/native"
+        if [[ ! -x "$ndk/llvm/bin/clang" || ! -f "$ndk/sysroot/usr/lib/aarch64-linux-ohos/libace_napi.z.so" ]]; then
+          mkdir -p "$cache"
+          stage=$(mktemp -d "$cache/download.XXXXXX")
+          trap 'rm -rf "$stage"' EXIT
+          archive="$stage/ohos-sdk-windows_linux-public.tar.gz"
+          mirror="https://github.com/openharmony-rs/ohos-sdk/releases/download/v${version}"
+          official="https://repo.huaweicloud.com/openharmony/os/${version}-Release/ohos-sdk-windows_linux-public.tar.gz"
+          if curl --fail --silent --show-error --location --retry 3 \
+              "${mirror}/ohos-sdk-windows_linux-public.tar.gz.aa" -o "${archive}.aa" && \
+             curl --fail --silent --show-error --location --retry 3 \
+              "${mirror}/ohos-sdk-windows_linux-public.tar.gz.ab" -o "${archive}.ab"; then
+            cat "${archive}.aa" "${archive}.ab" > "$archive"
+            rm -f "${archive}.aa" "${archive}.ab"
+          else
+            rm -f "${archive}.aa" "${archive}.ab"
+            curl --fail --silent --show-error --location --retry 3 "$official" -o "$archive"
+          fi
+          printf '%s  %s\n' "$checksum" "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$stage" --wildcards '*linux/native-*.zip'
+          rm -f "$archive"
+          native_zip=$(find "$stage" -type f -name 'native-*.zip' | head -n 1)
+          if [[ -z "$native_zip" ]]; then
+            echo "Expected linux/native-*.zip in OpenHarmony SDK archive" >&2
+            exit 1
+          fi
+          unzip -q "$native_zip" -d "$stage/unpacked"
+          rm -rf "$ndk"
+          mv "$stage/unpacked/native" "$ndk"
+        fi
+        for tool in clang llvm-ar llvm-strip llvm-readelf llvm-nm; do
+          test -x "$ndk/llvm/bin/$tool"
+        done
+        for abi_triple in aarch64-linux-ohos x86_64-linux-ohos; do
+          test -f "$ndk/sysroot/usr/lib/${abi_triple}/libace_napi.z.so"
+        done
+        wrappers="$RUNNER_TEMP/ohos-ndk-wrappers"
+        mkdir -p "$wrappers"
+        for abi_triple in aarch64-linux-ohos x86_64-linux-ohos; do
+          wrapper="$wrappers/${abi_triple}-clang"
+          cat > "$wrapper" <<EOF
+        #!/usr/bin/env bash
+        exec "$ndk/llvm/bin/clang" --target=${abi_triple} --sysroot="$ndk/sysroot" -D__MUSL__ "\$@"
+        EOF
+          chmod +x "$wrapper"
+        done
+        {
+          echo "OHOS_NDK_HOME=$ndk"
+          echo "OHOS_NDK_WRAPPERS=$wrappers"
+          echo "CC_aarch64_unknown_linux_ohos=$wrappers/aarch64-linux-ohos-clang"
+          echo "AR_aarch64_unknown_linux_ohos=$ndk/llvm/bin/llvm-ar"
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER=$wrappers/aarch64-linux-ohos-clang"
+          echo "CC_x86_64_unknown_linux_ohos=$wrappers/x86_64-linux-ohos-clang"
+          echo "AR_x86_64_unknown_linux_ohos=$ndk/llvm/bin/llvm-ar"
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_OHOS_LINKER=$wrappers/x86_64-linux-ohos-clang"
+        } >> "$GITHUB_ENV"

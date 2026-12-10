@@ -94,3 +94,29 @@ Each artifact below uses group `io.allblue` and the matching SDK version.
   build and point the SDK's `ALLBLUE_LIB_DIR` override to the resulting
   shared library where supported. Existing Go, Python, TypeScript, .NET
   and Zig packages still ship or resolve their full native defaults.
+
+## HarmonyOS / OpenHarmony (OHOS) archives
+
+Starting with `0.3.0`, each release also publishes full-transport HarmonyOS /
+OpenHarmony (API 12+) native assets built with the OpenHarmony NDK for
+`arm64-v8a` (`aarch64-unknown-linux-ohos`) and `x86_64`
+(`x86_64-unknown-linux-ohos`):
+
+| Asset | Contents |
+| --- | --- |
+| `allblue-v<version>-ohos-arm64-v8a.tar.gz` | `lib/{liballblue.so,liballblue_hid.so,liballblue_ohos_napi.so}` and `include/allblue/{allblue.h,allblue_hid.h,allblue_ohos.h}` |
+| `allblue-v<version>-ohos-x86_64.tar.gz` | `lib/{liballblue.so,liballblue_hid.so,liballblue_ohos_napi.so}` and `include/allblue/{allblue.h,allblue_hid.h,allblue_ohos.h}` |
+| `allblue-v<version>-ohos-arkts.har` | Self-contained ArkTS HAR (`@allbluex/allblue`) with `package/libs/{arm64-v8a,x86_64}/*.so` byte-identical to the per-ABI archives |
+
+`liballblue.so` and `liballblue_hid.so` depend only on the pure-C Host VTable
+(`allblue_ohos.h`) with zero `libace_napi.z.so` dependency. `liballblue.so`
+also exports the six `allblue_dart_*` bridge symbols for Flutter OHOS.
+
+- **ArkTS apps.** Install `allblue-v<version>-ohos-arkts.har` directly in
+  `oh-package.json5` and call `AllblueOhosHost.install(context)` before opening
+  hardware channels.
+- **Flutter OHOS apps.** Depend on the existing `allblue_flutter` package (no
+  new pub package is required). Its `ohos/hvigorfile.ts` stages both ABIs from
+  the SHA-256 pinned per-ABI `.tar.gz` archives recorded in
+  `ohos/native_hashes.ts`, honoring `ALLBLUE_LIB_DIR`, `ALLBLUE_MIRROR_URL`,
+  `ALLBLUE_CACHE_DIR`, and `ALLBLUE_OFFLINE=1`.
