@@ -1,0 +1,24 @@
+[package]
+name = "allblue-ohos-napi"
+description = "HarmonyOS Node-API bridge for the ALLBlue and ALLBlue HID C ABIs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "allblue_ohos_napi"
+crate-type = ["cdylib"]
+
+[build-dependencies]
+cc = "1"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+expect_used = "deny"

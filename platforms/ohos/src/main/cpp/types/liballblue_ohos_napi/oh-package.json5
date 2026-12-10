@@ -1,0 +1,5 @@
+{
+  "name": "liballblue_ohos_napi.so",
+  "types": "./index.d.ts",
+  "version": "0.2.11"
+}
