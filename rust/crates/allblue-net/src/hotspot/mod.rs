@@ -22,7 +22,7 @@ pub use types::*;
 #[cfg(windows)]
 use windows as platform;
 
-#[cfg(any(test, target_env = "ohos"))]
+#[cfg(any(all(test, unix), target_env = "ohos"))]
 pub(crate) mod ohos;
 #[cfg(target_env = "ohos")]
 use ohos as platform;
