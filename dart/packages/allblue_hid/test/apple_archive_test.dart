@@ -27,9 +27,9 @@ void main() {
     final bytes = ZipEncoder().encode(zip);
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(server.close);
-    const asset = 'allblue-hid-v0.2.11-apple-universal.xcframework.zip';
+    const asset = 'allblue-hid-v0.3.0-apple-universal.xcframework.zip';
     server.listen((request) {
-      expect(request.uri.path, '/v0.2.11/$asset');
+      expect(request.uri.path, '/v0.3.0/$asset');
       request.response.add(bytes);
       request.response.close();
     });

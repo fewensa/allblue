@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Add HarmonyOS NEXT (OHOS) dual-engine Serial support (USB-Serial bridges on API 12+ and native `serialManager` on API 19+).
+
 ## 0.2.11
 
 - Clean NUL-padded serial port display metadata while preserving exact device IDs and paths.

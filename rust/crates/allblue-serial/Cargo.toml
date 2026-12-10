@@ -9,8 +9,8 @@ repository.workspace = true
 readme = "README.md"
 
 [dependencies]
-allblue-core = { version = "0.2.11", path = "../allblue-core" }
-allblue-pal = { version = "0.2.11", path = "../allblue-pal" }
+allblue-core = { version = "0.3.0", path = "../allblue-core" }
+allblue-pal = { version = "0.3.0", path = "../allblue-pal" }
 
 [target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos"))'.dependencies]
 libc = "0.2"
@@ -42,11 +42,11 @@ expect_used = "deny"
 nix = { version = "0.31", features = ["term"] }
 
 [target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "android"))'.dependencies]
-allblue-usb = { version = "0.2.11", path = "../allblue-usb" }
+allblue-usb = { version = "0.3.0", path = "../allblue-usb" }
 
 [dev-dependencies]
-allblue-core = { version = "0.2.11", path = "../allblue-core", features = ["ohos-host"] }
-allblue-pal = { version = "0.2.11", path = "../allblue-pal", features = ["ohos-host"] }
+allblue-core = { version = "0.3.0", path = "../allblue-core", features = ["ohos-host"] }
+allblue-pal = { version = "0.3.0", path = "../allblue-pal", features = ["ohos-host"] }
 
 [target.'cfg(target_env = "ohos")'.dependencies]
-allblue-usb = { version = "0.2.11", path = "../allblue-usb" }
+allblue-usb = { version = "0.3.0", path = "../allblue-usb" }

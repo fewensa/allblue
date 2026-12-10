@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Add full HarmonyOS NEXT (OpenHarmony API 12+) support across BLE, Bluetooth Classic, USB, Serial, Net, and standalone HID for `arm64-v8a` and `x86_64`, alongside the native ArkTS SDK (`.har`) and zero-new-package Flutter OHOS integration.
+
 ## 0.2.11
 
 - Keep native and browser discovery running when a device reports NUL-padded text or another record cannot be represented.

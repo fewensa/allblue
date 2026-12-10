@@ -16,10 +16,10 @@ ohos-host = ["dep:allblue-pal"]
 async = ["dep:futures-core", "dep:atomic-waker"]
 
 [dependencies]
-allblue-pal = { version = "0.2.11", path = "../allblue-pal", optional = true }
-allblue-open = { version = "0.2.11", path = "../allblue-open" }
+allblue-pal = { version = "0.3.0", path = "../allblue-pal", optional = true }
+allblue-open = { version = "0.3.0", path = "../allblue-open" }
 futures-core = { version = "0.3", default-features = false, optional = true }
 atomic-waker = { version = "1", optional = true }
 
 [target.'cfg(target_env = "ohos")'.dependencies]
-allblue-pal = { version = "0.2.11", path = "../allblue-pal" }
+allblue-pal = { version = "0.3.0", path = "../allblue-pal" }

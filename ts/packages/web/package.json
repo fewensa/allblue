@@ -1,6 +1,6 @@
 {
   "name": "@allbluex/web",
-  "version": "0.2.11",
+  "version": "0.3.0",
   "description": "ALLBlue browser transports for Bluetooth, serial, and USB devices",
   "repository": {
     "type": "git",

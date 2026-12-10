@@ -1,6 +1,6 @@
 {
   "name": "allblue_flutter",
-  "version": "0.2.11",
+  "version": "0.3.0",
   "description": "Registers the HarmonyOS host for ALLBlue Flutter transports.",
   "main": "index.ets",
   "license": "MIT",

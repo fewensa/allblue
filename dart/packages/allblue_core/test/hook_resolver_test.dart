@@ -43,13 +43,13 @@ void main() {
     test('maps desktop and mobile OS/architecture pairs accurately', () {
       final linuxX64 = NativeTargetSpec.forTarget(OS.linux, Architecture.x64)!;
       expect(linuxX64.targetId, 'linux-x86_64-gnu');
-      expect(linuxX64.assetName('0.2.11'),
-          'allblue-v0.2.11-linux-x86_64-gnu.tar.gz');
+      expect(linuxX64.assetName('0.3.0'),
+          'allblue-v0.3.0-linux-x86_64-gnu.tar.gz');
       expect(linuxX64.primaryRelativePath, 'lib/liballblue.so');
 
       final winX64 = NativeTargetSpec.forTarget(OS.windows, Architecture.x64)!;
       expect(winX64.targetId, 'windows-x86_64');
-      expect(winX64.assetName('0.2.11'), 'allblue-v0.2.11-windows-x86_64.zip');
+      expect(winX64.assetName('0.3.0'), 'allblue-v0.3.0-windows-x86_64.zip');
       expect(winX64.primaryRelativePath, 'bin/allblue.dll');
 
       final macArm = NativeTargetSpec.forTarget(OS.macOS, Architecture.arm64)!;
@@ -74,16 +74,16 @@ void main() {
     final android = NativeTargetSpec.forTarget(OS.android, Architecture.arm64)!;
     final ios = NativeTargetSpec.forTarget(OS.iOS, Architecture.arm64)!;
     final archives = {
-      'allblue-v0.2.11-android-universal.aar': _buildZip({
+      'allblue-v0.3.0-android-universal.aar': _buildZip({
         android.primaryRelativePath: [1]
       }),
-      'allblue-v0.2.11-android-arm64.aar': _buildZip({
+      'allblue-v0.3.0-android-arm64.aar': _buildZip({
         android.primaryRelativePath: [2]
       }),
-      'allblue-wireless-v0.2.11-android-arm64.aar': _buildZip({
+      'allblue-wireless-v0.3.0-android-arm64.aar': _buildZip({
         android.primaryRelativePath: [3]
       }),
-      'allblue-wireless-v0.2.11-ios.xcframework.zip': _buildZip({
+      'allblue-wireless-v0.3.0-ios.xcframework.zip': _buildZip({
         ios.primaryRelativePath: [4]
       }),
     };
@@ -117,7 +117,7 @@ void main() {
     );
     final legacy = NativeBinaryResolver(
       environment: environment,
-      hashes: {android.assetName('0.2.11'): hashes[android.assetName('0.2.11')]!},
+      hashes: {android.assetName('0.3.0'): hashes[android.assetName('0.3.0')]!},
     );
     expect(await resolve(full, android), 2);
     expect(await resolve(wireless, android), 3);
@@ -228,7 +228,7 @@ void main() {
 
       // Populate warm verified .complete cache.
       final dest = Directory(
-        p.join(cacheDir.path, 'v0.2.11', 'allblue', target.targetId),
+        p.join(cacheDir.path, 'v0.3.0', 'allblue', target.targetId),
       );
       final libFile = File(p.join(dest.path, 'lib', 'liballblue.so'))
         ..createSync(recursive: true)
@@ -252,14 +252,14 @@ void main() {
         'include/allblue/allblue.h': utf8.encode('// header'),
       });
       final archiveSha = sha256.convert(archiveBytes).toString();
-      final asset = target.assetName('0.2.11');
+      final asset = target.assetName('0.3.0');
 
       var requestCount = 0;
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);
       server.listen((request) {
         requestCount++;
-        if (request.uri.path == '/v0.2.11/$asset') {
+        if (request.uri.path == '/v0.3.0/$asset') {
           request.response
             ..statusCode = HttpStatus.ok
             ..headers.contentLength = archiveBytes.length
@@ -300,7 +300,7 @@ void main() {
       final archiveBytes = _buildTarGz({
         'lib/liballblue.so': utf8.encode('tampered'),
       });
-      final asset = target.assetName('0.2.11');
+      final asset = target.assetName('0.3.0');
 
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);
