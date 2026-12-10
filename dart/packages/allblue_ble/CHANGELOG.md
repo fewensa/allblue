@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Read BLE display and advertisement names up to the first NUL and keep discovery running after malformed records.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.

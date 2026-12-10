@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Keep native and browser discovery running when a device reports NUL-padded text or another record cannot be represented.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.

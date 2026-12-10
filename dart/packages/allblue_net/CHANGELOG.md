@@ -1,3 +1,7 @@
+## 0.2.11
+
+- Clean NUL-padded network discovery labels while preserving exact host and interface selectors.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.

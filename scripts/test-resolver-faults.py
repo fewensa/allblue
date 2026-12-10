@@ -27,7 +27,7 @@ import allblue_resolver as resolver
 from public_headers import standalone
 
 
-VERSION = "0.2.10"
+VERSION = "0.2.11"
 PKG = "allblue"
 TARGET = resolver.host_target()
 ASSET = resolver.asset_name(PKG, VERSION, TARGET)
@@ -363,7 +363,7 @@ def manifests(dist, split=False):
     metadata = json.loads(first)
     assert metadata["schema_version"] == metadata["abi_version"] == 1
     assert metadata["published_at"] == "2026-12-01T00:00:00Z"
-    assert metadata["tag"] == "v0.2.10"
+    assert metadata["tag"] == "v0.2.11"
     assert len(expected) == (37 if split else 19)
     actual = {}
     for package in resolver.manifest_targets(metadata).values():

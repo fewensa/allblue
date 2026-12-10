@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Clean NUL-padded serial port display metadata while preserving exact device IDs and paths.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.

@@ -94,7 +94,7 @@ class Packaging(unittest.TestCase):
                 subprocess.run([*git, "-c", "user.name=Publisher", "-c", "user.email=publisher@example.org",
                                 "commit", "--allow-empty", "-m", "Source"], check=True)
                 ref = "refs/heads/maven-repo"
-                for index, version in enumerate(("0.2.1", "0.2.10", "0.2.2", "0.2.2")):
+                for index, version in enumerate(("0.2.1", "0.2.11", "0.2.2", "0.2.2")):
                     local = root / "artifacts"
                     repo = root / str(index)
                     public.checkout(repo, remote.as_uri())
@@ -112,10 +112,10 @@ class Packaging(unittest.TestCase):
                 for artifact, ext in catalog.MAVEN.items():
                     metadata = repo / "io/allblue" / artifact / "maven-metadata.xml"
                     doc = ET.parse(metadata)
-                    self.assertEqual(doc.findtext("versioning/release"), "0.2.10")
-                    self.assertEqual(doc.findtext("versioning/latest"), "0.2.10")
+                    self.assertEqual(doc.findtext("versioning/release"), "0.2.11")
+                    self.assertEqual(doc.findtext("versioning/latest"), "0.2.11")
                     versions = [n.text for n in doc.findall("versioning/versions/version")]
-                    self.assertEqual(versions, ["0.2.1", "0.2.2", "0.2.10"])
+                    self.assertEqual(versions, ["0.2.1", "0.2.2", "0.2.11"])
                     for version in versions:
                         path = repo / catalog.maven_path(artifact, version, ext)
                         self.assertEqual(path.read_text(), version)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Clean NUL-padded display metadata and keep native snapshots and discovery watchers working when an individual record cannot be represented.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.
