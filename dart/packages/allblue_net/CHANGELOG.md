@@ -1,6 +1,6 @@
 ## 0.3.0
 
-- Add HarmonyOS NEXT (OHOS) TCP/UDP, UDP/mDNS discovery, and `OH_NetConn_BindSocket` process network binding support.
+- Add HarmonyOS NEXT (OHOS) TCP/UDP, UDP/mDNS discovery, per-socket binding via `OH_NetConn_BindSocket`, and process-wide network binding via `connection.setAppNet` through the host.
 
 ## 0.2.11
 
