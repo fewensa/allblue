@@ -1,4 +1,4 @@
-import { ALLBlueError, CancelledError } from "@allbluex/core";
+import { ALLBlueError, CancelledError, deviceText } from "@allbluex/core";
 import {
   ALLBlueHidError,
   HidBusyError,
@@ -166,7 +166,7 @@ export function toHidInfo(device: WebHidDeviceLike): ALLBlueHidInfo {
     busType: "unknown",
     serialNumber: null,
     manufacturer: null,
-    product: device.productName ?? null,
+    product: deviceText(device.productName) ?? null,
     maxInputReportLen: reportByteLength(primary?.inputReports),
     maxOutputReportLen: reportByteLength(primary?.outputReports),
     maxFeatureReportLen: reportByteLength(primary?.featureReports),

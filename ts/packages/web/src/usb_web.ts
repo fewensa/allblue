@@ -1,3 +1,4 @@
+import { deviceText } from "@allbluex/core";
 import { connectError } from "./open-attempt.js";
 import {
   DisconnectedError,
@@ -222,14 +223,14 @@ export function usbDeviceId(device: WebUsbDevice): string {
   const known = usbIds.get(device);
   if (known) return known;
   const model = [device.vendorId, device.productId].map(n => n.toString(16).padStart(4, "0")).join(":");
-  const id = device.serialNumber ? `usb:${model}:${device.serialNumber}` : `webusb:${model}:${crypto.randomUUID()}`;
+  const id = device.serialNumber && !device.serialNumber.includes("\0") ? `usb:${model}:${device.serialNumber}` : `webusb:${model}:${crypto.randomUUID()}`;
   usbIds.set(device, id);
   return id;
 }
 
 export function usbDeviceToALLBlueDevice(device: WebUsbDevice): ALLBlueDevice {
   const firstIface = device.configuration?.interfaces?.[0]?.interfaceNumber;
-  const serial = device.serialNumber ?? undefined;
+  const serial = deviceText(device.serialNumber);
   const id = usbDeviceId(device);
   const detail: {
     readonly kind: "usb";
@@ -246,7 +247,7 @@ export function usbDeviceToALLBlueDevice(device: WebUsbDevice): ALLBlueDevice {
   };
   return {
     id,
-    name: device.productName ?? null,
+    name: deviceText(device.productName) ?? null,
     transport: "usb",
     detail,
     toEndpoint: () => ({

@@ -89,7 +89,7 @@ pub(crate) fn decode_bonded_devices(entries: &[String]) -> Result<Vec<ClassicDev
         if triple[0].is_empty() {
             continue;
         }
-        let name = (!triple[1].is_empty()).then(|| triple[1].clone());
+        let name = allblue_core::device_text(&triple[1]).map(str::to_owned);
         let raw_uuids = if triple[2].is_empty() {
             Vec::new()
         } else {
@@ -119,7 +119,7 @@ pub(crate) fn build_found_device(
 ) -> ClassicDevice {
     ClassicDevice {
         id: address,
-        name: (!name.is_empty()).then_some(name),
+        name: allblue_core::sanitize_device_text(name),
         detail: ClassicDetail {
             class_of_device: None,
             paired: bonded,

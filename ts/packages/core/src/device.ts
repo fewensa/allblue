@@ -1,5 +1,10 @@
 import type { Endpoint } from "./endpoints.js";
 
+/** Device display text ends at the first NUL, as it does in the native SDKs. */
+export function deviceText(value: string | null | undefined): string | undefined {
+  return value?.split("\0", 1)[0] || undefined;
+}
+
 export const transports = { all: 0, ble: 1, classic: 2, usb: 3, serial: 4, net: 5 } as const;
 export type Transport = keyof typeof transports;
 export type ConcreteTransport = Exclude<Transport, "all">;

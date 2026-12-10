@@ -85,10 +85,11 @@ impl UsbEndpoint {
     pub(crate) fn matches(&self, vid: u16, pid: u16, serial: Option<&str>) -> bool {
         self.vid == vid
             && self.pid == pid
-            && self
-                .serial_number
-                .as_deref()
-                .is_none_or(|s| Some(s) == serial)
+            && self.serial_number.as_deref().is_none_or(|s| {
+                Some(s) == serial
+                    || (self.device_id.is_some()
+                        && Some(s) == serial.and_then(allblue_core::device_text))
+            })
     }
 
     pub(crate) fn validate(&self) -> Result<()> {

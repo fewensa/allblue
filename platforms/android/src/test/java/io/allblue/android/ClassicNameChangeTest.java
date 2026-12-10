@@ -50,11 +50,11 @@ public class ClassicNameChangeTest {
         assertNull(ALLBlueClassicBridge.startDiscovery(1));
         app.sendBroadcast(new Intent(BluetoothDevice.ACTION_FOUND)
                 .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
-                .putExtra(BluetoothDevice.EXTRA_NAME, "Old")
+                .putExtra(BluetoothDevice.EXTRA_NAME, "Old\0\0")
                 .putExtra(BluetoothDevice.EXTRA_RSSI, (short) -61));
         app.sendBroadcast(new Intent(BluetoothDevice.ACTION_NAME_CHANGED)
                 .putExtra(BluetoothDevice.EXTRA_DEVICE, device)
-                .putExtra(BluetoothDevice.EXTRA_NAME, "New"));
+                .putExtra(BluetoothDevice.EXTRA_NAME, "New\0ignored"));
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(Arrays.asList("Old/true/-61", "New/true/-61"), seen);
     }

@@ -46,7 +46,8 @@ pub(super) fn advertisement(path: &str, props: &Props) -> Advertisement {
     Advertisement {
         id: string(props, "Address").unwrap_or(path).to_owned(),
         name: string(props, "Alias")
-            .or_else(|| string(props, "Name"))
+            .and_then(allblue_core::device_text)
+            .or_else(|| string(props, "Name").and_then(allblue_core::device_text))
             .map(str::to_owned),
         detail: BleDetail {
             address: string(props, "Address").map(str::to_owned),
@@ -61,7 +62,9 @@ pub(super) fn advertisement(path: &str, props: &Props) -> Advertisement {
                 Some(Property::ServiceData(data)) => data.clone(),
                 _ => Vec::new(),
             },
-            local_name: string(props, "Name").map(str::to_owned),
+            local_name: string(props, "Name")
+                .and_then(allblue_core::device_text)
+                .map(str::to_owned),
             tx_power_level: props.get("TxPower").and_then(Property::rssi),
         },
     }

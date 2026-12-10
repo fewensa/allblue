@@ -70,7 +70,7 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
       return true;
     };
     const receive = ({ message, remoteInfo }: SocketMessage) => {
-      if (!remoteInfo || udpStopped) return;
+      if (!remoteInfo || udpStopped || remoteInfo.address.includes("\0")) return;
       try {
         const accepted = publish(sighting(remoteInfo.address, remoteInfo.port, "udp", new Uint8Array(message).slice()));
         if (accepted && net.stopUdpOnFirstMatch) {

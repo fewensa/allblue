@@ -1,4 +1,5 @@
 import {
+  deviceText,
   type AccessRequest, CancelledError, InvalidArgumentError, NotFoundError, PermissionError,
   TimeoutError, UnsupportedError, throwIfAborted,
   type AccessResult, type ALLBlueDevice, type DeviceOptions, type Endpoint, type SignalOptions, type UsbEndpoint,
@@ -121,8 +122,9 @@ async function resolveTarget(ep: Endpoint, select: boolean, intent: Intent, sign
 function matchesUsb(device: WebUsbDevice, ep: UsbEndpoint): boolean {
   return (ep.vid === undefined || ep.vid === device.vendorId)
     && (ep.pid === undefined || ep.pid === device.productId)
-    && (!ep.serialNumber || ep.serialNumber === device.serialNumber)
-    && (!ep.deviceId || ep.deviceId === usbDeviceId(device));
+    && (!ep.deviceId || ep.deviceId === usbDeviceId(device))
+    && (!ep.serialNumber || ep.serialNumber === device.serialNumber
+      || ((!!ep.deviceId || ep.device === device) && ep.serialNumber === deviceText(device.serialNumber)));
 }
 
 function template(ep: Endpoint): boolean {

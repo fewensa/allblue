@@ -40,8 +40,7 @@ fn merge(
                 | BluetoothLEAdvertisementType::ConnectableUndirected
         ));
     }
-    let name = packet.LocalName()?.to_string();
-    if !name.is_empty() {
+    if let Some(name) = allblue_core::sanitize_device_text(packet.LocalName()?.to_string()) {
         ad.detail.local_name = Some(name);
     }
     for guid in packet.ServiceUuids()? {

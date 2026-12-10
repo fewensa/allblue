@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 /** Kotlin coroutine consumer; the peer independently observes packet bytes and pacing. */
 fun main() = runBlocking {
     val devices = ALLBlue.devices(Transport.BLE)
+    BluezConsumer.verifyAdvertisement(devices)
     ALLBlue.open(BluezConsumer.paced(BluezConsumer.id(devices, "FF"))).use { ch ->
         check(ch.profileInfo().writeWithResponse())
         val value = ch.readCharacteristic("fff3", "fff0", 2.seconds)

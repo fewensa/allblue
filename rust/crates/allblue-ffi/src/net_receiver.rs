@@ -65,8 +65,18 @@ impl NetDiscoverySink for Receiver {
         };
         let name = optional(n.interface_name.as_deref());
         let service = optional(n.service_type.as_deref());
-        let instance = optional(n.service_instance_name.as_deref());
         let hostname = optional(n.hostname.as_deref());
+        if (n.interface_name.is_some() && name.is_none())
+            || (n.service_type.is_some() && service.is_none())
+            || (n.hostname.is_some() && hostname.is_none())
+        {
+            return false;
+        }
+        let instance = optional(
+            n.service_instance_name
+                .as_deref()
+                .and_then(allblue_core::device_text),
+        );
         let keys: Vec<_> = n
             .txt_records
             .iter()

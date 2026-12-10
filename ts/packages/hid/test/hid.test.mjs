@@ -159,7 +159,7 @@ test("HID framing helpers and WebHID driver enforce Report ID 0x00 vs 0x01..0xFF
     opened: false,
     vendorId: 0x1209,
     productId: 0x1401,
-    productName: "Mock WebHID",
+    productName: "Mock WebHID\0\0",
     collections: [{ usagePage: 0xff00, usage: 0x01, inputReports: [], outputReports: [], featureReports: [] }],
     async open() {
       this.opened = true;
@@ -211,6 +211,7 @@ test("HID framing helpers and WebHID driver enforce Report ID 0x00 vs 0x01..0xFF
   try {
     const devs = await WebHidDevice.devices(info => info.vid === 0x1209 && info.usagePage === 0xff00);
     assert.equal(devs.length, 1);
+    assert.equal(devs[0].product, "Mock WebHID");
     await using hid = await WebHidDevice.open(devs[0]);
 
     const seen = [];

@@ -1,3 +1,4 @@
+import { deviceText } from "./device.js";
 import type { SignalOptions } from "./channel.js";
 import type { ReadOptions } from "./channel.js";
 import type { CustomFlowConfig } from "./flow.js";
@@ -160,7 +161,7 @@ export function netDevice(detail: NetDetail): NetDevice {
   const { host, port, protocol, bind } = detail;
   const binding = bind === undefined ? {} : { bind };
   return {
-    id: `${protocol}://${host.includes(":") ? "[" + host + "]" : host}:${port}`, name: detail.serviceInstanceName || detail.hostname || null, transport: "net", detail,
+    id: `${protocol}://${host.includes(":") ? "[" + host + "]" : host}:${port}`, name: deviceText(detail.serviceInstanceName) ?? deviceText(detail.hostname) ?? null, transport: "net", detail,
     toEndpoint: () => protocol === "tcp" ? { transport: "net", protocol, host, port, ...binding }
       : { transport: "net", protocol, remoteHost: host, remotePort: port, ...binding },
   };

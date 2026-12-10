@@ -77,7 +77,7 @@ mod platform {
                 id,
                 name: {
                     let name: Option<Retained<NSString>> = msg_send![device, name];
-                    name.map(|n| n.to_string())
+                    name.and_then(|n| allblue_core::sanitize_device_text(n.to_string()))
                 },
                 detail: ClassicDetail {
                     class_of_device: Some(device.classOfDevice()),

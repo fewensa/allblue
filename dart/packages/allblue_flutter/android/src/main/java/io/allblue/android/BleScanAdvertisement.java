@@ -23,9 +23,9 @@ final class BleScanAdvertisement {
             return;
         }
         ScanRecord record = result.getScanRecord();
-        String localName = record != null ? record.getDeviceName() : null;
+        String localName = record != null ? DeviceText.sanitize(record.getDeviceName()) : null;
         String name = ALLBlueBleBridge.safeDeviceName(device);
-        if (name == null || name.isEmpty()) name = localName;
+        if (name == null) name = localName;
         int rssi = result.getRssi();
         boolean connectable =
                 ALLBlueAndroidHost.currentSdkInt() >= android.os.Build.VERSION_CODES.O

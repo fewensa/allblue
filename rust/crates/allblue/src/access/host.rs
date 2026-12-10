@@ -237,7 +237,8 @@ fn usb(
             return Ok(Unsupported);
         }
     }
-    let devices = crate::native::snapshot(Transport::Usb)?;
+    crate::check_transport(Transport::Usb)?;
+    let devices = crate::native::usb()?.devices()?;
     let mut matches = devices.iter().filter(|d| {
         let crate::DeviceDetail::Usb(u) = &d.detail else {
             return false;
@@ -245,9 +246,12 @@ fn usb(
         u.vid == e.vid
             && u.pid == e.pid
             && e.device_id.as_deref().is_none_or(|id| id == d.id)
-            && e.serial_number
-                .as_ref()
-                .is_none_or(|wanted| u.serial_number.as_ref() == Some(wanted))
+            && e.serial_number.as_deref().is_none_or(|wanted| {
+                let raw = u.serial_number.as_deref();
+                Some(wanted) == raw
+                    || (e.device_id.is_some()
+                        && Some(wanted) == raw.and_then(allblue_core::device_text))
+            })
     });
     let Some(found) = matches.next() else {
         return Ok(Unavailable);

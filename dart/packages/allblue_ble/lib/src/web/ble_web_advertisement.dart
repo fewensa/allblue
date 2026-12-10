@@ -49,10 +49,11 @@ Stream<ALLBlueDevice> _advertisementStream(
           bt.has('getDevices') ? await bt.getDevices()?.toALLBlueFuture : null;
       if (cancelled) return;
       for (final device in devices?.toDart ?? <_JsBluetoothDevice>[]) {
+        if (device.id.contains('\x00')) continue;
         controller.add(cache[device.id] ??
             ALLBlueDevice(
                 id: device.id,
-                name: device.name,
+                name: browserDeviceText(device.name),
                 transport: Transport.ble,
                 detail: const BleDetail(rssi: 0, connectable: true)));
         if (!device.has('watchAdvertisements')) continue;
@@ -67,17 +68,22 @@ Stream<ALLBlueDevice> _advertisementStream(
           event.serviceData?.forEach(((JSDataView value, JSString key) {
             services.add((key.toDart, _viewBytes(value).asUnmodifiableView()));
           }).toJS);
+          final uuids = event.uuids?.toDart.map((v) => v.toDart).toList() ?? <String>[];
+          if (uuids.any((uuid) => uuid.contains('\x00')) ||
+              services.any((record) => record.$1.contains('\x00'))) {
+            return;
+          }
+          final localName = browserDeviceText(event.name);
           final observed = ALLBlueDevice(
               id: device.id,
-              name: device.name,
+              name: browserDeviceText(device.name) ?? localName,
               transport: Transport.ble,
               detail: BleDetail(
                   rssi: event.rssi ?? 0,
                   connectable: true,
-                  localName: event.name,
+                  localName: localName,
                   txPowerDbm: event.txPower,
-                  serviceUuids: List.unmodifiable(
-                      event.uuids?.toDart.map((v) => v.toDart) ?? <String>[]),
+                  serviceUuids: List.unmodifiable(uuids),
                   manufacturerData: List.unmodifiable(records),
                   serviceData: List.unmodifiable(services)));
           cache[device.id] = observed;

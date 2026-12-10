@@ -414,9 +414,8 @@ impl Peer {
             name: self
                 .name
                 .as_ref()
-                .map(|(_, name)| name)
-                .filter(|name| !name.is_empty())
-                .cloned(),
+                .and_then(|(_, name)| allblue_core::device_text(name))
+                .map(str::to_owned),
             detail: ClassicDetail {
                 paired,
                 class_of_device: None,

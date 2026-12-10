@@ -331,12 +331,12 @@ ALLBlueDevice _toUsbDevice(_JsUsbDevice dev) {
   final id = browserUsbId(dev);
   return ALLBlueDevice(
     id: id,
-    name: dev.productName,
+    name: browserDeviceText(dev.productName),
     transport: Transport.usb,
     detail: UsbDetail(
       vid: dev.vendorId,
       pid: dev.productId,
-      serialNumber: dev.serialNumber,
+      serialNumber: browserDeviceText(dev.serialNumber),
     ),
   );
 }

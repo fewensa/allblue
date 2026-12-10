@@ -16,10 +16,14 @@ pub struct Advertisement {
 }
 
 impl From<Advertisement> for ALLBlueDevice {
-    fn from(ad: Advertisement) -> Self {
+    fn from(mut ad: Advertisement) -> Self {
+        ad.detail.local_name = ad
+            .detail
+            .local_name
+            .and_then(allblue_core::sanitize_device_text);
         Self {
             id: ad.id,
-            name: ad.name,
+            name: ad.name.and_then(allblue_core::sanitize_device_text),
             transport: Transport::Ble,
             detail: DeviceDetail::Ble(ad.detail),
         }

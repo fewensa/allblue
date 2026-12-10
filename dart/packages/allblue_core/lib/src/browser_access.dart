@@ -44,13 +44,20 @@ extension type _PortInfo(JSObject _) implements JSObject {
   external int? get usbProductId;
 }
 
-/// IDs without a platform serial number are scoped to this page and JS object.
+/// Read descriptive text from a browser device up to its first NUL byte.
+String? browserDeviceText(String? value) {
+  if (value == null || value.isEmpty) return null;
+  final end = value.indexOf('\x00');
+  return end < 0 ? value : (end == 0 ? null : value.substring(0, end));
+}
+
+/// IDs without a usable platform serial number are scoped to this page and JS object.
 String browserUsbId(JSObject handle) {
   final device = _Device(handle);
   final prefix =
       'webusb:${device.vendorId.toRadixString(16)}:${device.productId.toRadixString(16)}';
   final serial = device.serialNumber;
-  return serial == null || serial.isEmpty
+  return serial == null || serial.isEmpty || serial.contains('\x00')
       ? _sessionId(handle, prefix)
       : '$prefix:$serial';
 }
@@ -116,8 +123,11 @@ bool _matches(ALLBlueEndpoint ep, _Device d) => switch (ep) {
       BleEndpoint() => ep.deviceId.isEmpty || ep.deviceId == d.id,
       UsbEndpoint() => ep.vid == d.vendorId &&
           ep.pid == d.productId &&
-          (ep.serialNumber == null || ep.serialNumber == d.serialNumber) &&
-          (ep.deviceId == null || ep.deviceId == browserUsbId(d)),
+          (ep.deviceId == null || ep.deviceId == browserUsbId(d)) &&
+          (ep.serialNumber == null ||
+              ep.serialNumber == d.serialNumber ||
+              (ep.deviceId != null &&
+                  ep.serialNumber == browserDeviceText(d.serialNumber))),
       SerialEndpoint() => (ep.path.isEmpty || ep.path == browserSerialId(d)) &&
           (ep.vid == null || ep.vid == d.getInfo().usbVendorId) &&
           (ep.pid == null || ep.pid == d.getInfo().usbProductId),
@@ -149,7 +159,7 @@ ALLBlueEndpoint _bind(ALLBlueEndpoint ep, _Device d) {
         vid: ep.vid,
         pid: ep.pid,
         deviceId: browserUsbId(d),
-        serialNumber: d.serialNumber,
+        serialNumber: ep.serialNumber ?? browserDeviceText(d.serialNumber),
         configurationValue: ep.configurationValue,
         alternateSetting: ep.alternateSetting,
         detachKernelDriver: ep.detachKernelDriver,

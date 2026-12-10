@@ -356,7 +356,7 @@ mod platform {
         unsafe {
             ClassicDevice {
                 id: a.connectionID().to_string(),
-                name: Some(a.name().to_string()),
+                name: allblue_core::sanitize_device_text(a.name().to_string()),
                 detail: ClassicDetail {
                     class_of_device: None,
                     paired: true,

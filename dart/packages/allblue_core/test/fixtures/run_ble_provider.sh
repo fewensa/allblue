@@ -10,5 +10,6 @@ cc -std=c11 -Wall -Wextra -Werror -fPIC -shared -I ../../../c/include -I ../../.
   -o "$fixture_dir/liballblue.so"
 export ALLBLUE_LIB_DIR="$fixture_dir"
 dart test -j 1 test/fixtures/ble_advertisement.dart
+if [[ ${1:-} == --discovery-only ]]; then exit 0; fi
 cd ../allblue_ble
 dart test -j 1 test/ble_native_provider.dart

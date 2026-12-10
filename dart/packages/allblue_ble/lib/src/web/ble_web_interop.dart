@@ -372,11 +372,12 @@ final class _BrowserBleHostAdapter
     final jsDevices = (await promise.toALLBlueFuture).toDart;
     final out = <ALLBlueDevice>[];
     for (final dev in jsDevices) {
+      if (dev.id.contains('\x00')) continue;
       out.add(
         _advertisements[dev.id] ??
             ALLBlueDevice(
               id: dev.id,
-              name: dev.name,
+              name: browserDeviceText(dev.name),
               transport: Transport.ble,
               detail: const BleDetail(rssi: 0, connectable: true),
             ),

@@ -80,7 +80,7 @@ extern "system" fn changed(
         let row = unsafe { Env::from_raw(raw).strings(row) }.map_err(io)?;
         Ok(UsbHotplugEvent {
             kind,
-            device: decode(&row)?,
+            device: crate::discovery::display_device(decode(&row)?),
         })
     })();
     crate::hotplug::publish(event);

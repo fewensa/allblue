@@ -116,9 +116,11 @@ def test_native_ivt_credit_exhaustion(fallback):
 def test_snapshot_copies_duplicate_company_ids_before_native_free(monkeypatch):
     item = ffi.new("allblue_device_t[]", 1)
     identifier = ffi.new("char[]", b"opaque-id")
-    name = ffi.new("char[]", b"local")
+    name = ffi.new("char[]", b"local\0\0")
+    display = ffi.new("char[]", b"printer\0padding")
     payload = ffi.new("uint8_t[]", b"ab")
     item[0].id = identifier
+    item[0].name = display
     item[0].transport = allblue.Transport.BLE
     item[0].manufacturer_company_id = 42
     item[0].manufacturer_data = payload
@@ -148,6 +150,8 @@ def test_snapshot_copies_duplicate_company_ids_before_native_free(monkeypatch):
 
     monkeypatch.setattr(client, "native", Native)
     dev, = allblue.devices(allblue.Transport.BLE)
+    assert dev.id == "opaque-id"
+    assert dev.name == "printer"
     assert dev.detail.address is None
     assert dev.detail.local_name == "local"
     assert dev.detail.tx_power_dbm == -9

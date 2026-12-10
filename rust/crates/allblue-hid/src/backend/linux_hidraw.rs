@@ -56,7 +56,7 @@ fn info(entry: &Path) -> HidResult<ALLBlueHidInfo> {
             .ok()
             .map(|s| s.trim().to_owned())
     };
-    Ok(ALLBlueHidInfo {
+    let mut info = ALLBlueHidInfo {
         id: device_path.to_string_lossy().into_owned(),
         path: format!("/dev/{name}"),
         vid,
@@ -77,7 +77,9 @@ fn info(entry: &Path) -> HidResult<ALLBlueHidInfo> {
         max_input_report_len: layout.max_bytes[0],
         max_output_report_len: layout.max_bytes[1],
         max_feature_report_len: layout.max_bytes[2],
-    })
+    };
+    info.sanitize_metadata();
+    Ok(info)
 }
 
 pub(crate) fn devices() -> HidResult<Vec<ALLBlueHidInfo>> {

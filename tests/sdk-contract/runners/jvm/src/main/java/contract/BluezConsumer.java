@@ -13,6 +13,13 @@ public final class BluezConsumer {
     static String id(List<ALLBlueDevice> devices, String suffix) {
         return devices.stream().map(ALLBlueDevice::id).filter(id -> id.endsWith(suffix)).findFirst().get();
     }
+    static void verifyAdvertisement(List<ALLBlueDevice> devices) {
+        ALLBlueDevice sensor = devices.stream().filter(d -> d.id().endsWith("FF")).findFirst().get();
+        BleDetail detail = (BleDetail) sensor.detail();
+        if (!"Stored sensor".equals(sensor.name()) || !"Tag 17".equals(detail.localName())
+                || !Arrays.equals(new byte[]{0, 100}, detail.serviceData().get("180f")))
+            throw new AssertionError("Unexpected device text or advertisement bytes");
+    }
     static BleEndpoint paced(String id) {
         return BleEndpoint.builder(id).preferredMtu(247).interChunkDelay(Duration.ofMillis(8))
                 .profileCandidates(Arrays.asList(
@@ -37,6 +44,7 @@ public final class BluezConsumer {
     }
     public static void main(String[] args) {
         List<ALLBlueDevice> devices = ALLBlue.devices(Transport.BLE);
+        verifyAdvertisement(devices);
         try (BleChannel ch = ALLBlue.open(paced(id(devices, "FF")))) {
             if (!ch.profileInfo().writeWithResponse()) throw new AssertionError("Expected a response write");
             byte[] value = ch.readCharacteristic("fff3", "fff0", Duration.ofSeconds(2));

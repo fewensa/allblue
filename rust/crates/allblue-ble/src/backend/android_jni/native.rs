@@ -274,7 +274,10 @@ pub unsafe extern "system" fn Java_io_allblue_android_ALLBlueBleBridge_nativeOnB
         let clamped_rssi = rssi.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         let mut ad = build_advertisement(addr, dev_name, clamped_rssi, connectable, uuids, mfg);
         if !local_name.is_null() {
-            ad.detail.local_name = env.string(local_name).ok();
+            ad.detail.local_name = env
+                .string(local_name)
+                .ok()
+                .and_then(allblue_core::sanitize_device_text);
         }
         ad.detail.tx_power_level = i16::try_from(tx_power_dbm).ok();
         if !service_data_uuids.is_null() && !service_data.is_null() {

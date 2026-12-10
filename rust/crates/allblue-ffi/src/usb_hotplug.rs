@@ -57,15 +57,18 @@ pub unsafe extern "C" fn allblue_usb_hotplug_next(
             output(kind, 0)?;
             let w = handle(watcher)?;
             #[cfg(feature = "usb")]
-            if let Some(event) = w
-                .watcher
-                .next_timeout(std::time::Duration::from_millis(timeout_ms.into()))?
             {
-                output(
-                    device,
-                    crate::device::devices(vec![allblue_device_t::from_core(event.device)?]),
-                )?;
-                output(kind, event.kind as i32)?;
+                let timeout = std::time::Duration::from_millis(timeout_ms.into());
+                let started = std::time::Instant::now();
+                while let Some(event) = w
+                    .watcher
+                    .next_timeout(timeout.saturating_sub(started.elapsed()))?
+                {
+                    if let Ok(item) = allblue_device_t::from_core(event.device) {
+                        output(device, crate::device::devices(vec![item]))?;
+                        return output(kind, event.kind as i32);
+                    }
+                }
             }
             #[cfg(not(feature = "usb"))]
             let _ = (w, timeout_ms);

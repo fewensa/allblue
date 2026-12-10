@@ -1,4 +1,4 @@
-import { AccessRequest, UnsupportedError, type ALLBlueDevice, type DeviceDetail, type DeviceOptions } from "@allbluex/core";
+import { AccessRequest, deviceText, UnsupportedError, type ALLBlueDevice, type DeviceDetail, type DeviceOptions } from "@allbluex/core";
 import { adapter, call, type MiniAppBleApi, type MiniAppConfig, type RawDevice } from "./host.js";
 import { requireMiniAppAccess } from "./access.js";
 import { activity, requireDiscovery } from "./discovery-state.js";
@@ -10,13 +10,16 @@ export interface MiniAppDevice extends ALLBlueDevice {
   readonly deviceId: string;
   readonly macAddress?: string;
 }
-function device(raw: RawDevice): MiniAppDevice {
+function device(raw: RawDevice): MiniAppDevice | undefined {
+  const localName = deviceText(raw.localName);
   const ad = new Uint8Array(raw.advertisData ?? new ArrayBuffer(0));
   const hex = ad.length >= 8 ? Array.from(ad.subarray(2, 8), b => b.toString(16).padStart(2, "0")).join("")
     : /^(?:[\da-f]{12}|(?:[\da-f]{2}:){5}[\da-f]{2})$/i.test(raw.deviceId) ? raw.deviceId.replace(/:/g, "") : "";
   const macAddress = hex.toUpperCase().match(/../g)?.join(":");
   const advertisedServices = [...(raw.advertisServiceUUIDs ?? [])];
   const address = raw.address ?? (/^(?:[\da-f]{2}:){5}[\da-f]{2}$/i.test(raw.deviceId) ? raw.deviceId : undefined);
+  if ([raw.deviceId, address, ...advertisedServices, ...Object.keys(raw.serviceData ?? {})]
+    .some(id => id?.includes("\0"))) return;
   const legacyRecord = ad.length < 2 ? [] : [{ companyId: ad[0] | ad[1] << 8, data: ad.slice(2) }];
   const manufacturerData = raw.manufacturerData?.map(({ companyId, data }) =>
     ({ companyId, data: new Uint8Array(data).slice() })) ?? legacyRecord;
@@ -24,7 +27,7 @@ function device(raw: RawDevice): MiniAppDevice {
     kind: "ble" as const, rssi: raw.RSSI ?? 0, connectable: raw.connectable ?? true,
     serviceUuids: advertisedServices, advertisedServices,
     manufacturerData,
-    ...(raw.localName !== undefined && { localName: raw.localName }),
+    ...(localName !== undefined && { localName }),
     ...(address !== undefined && { address }),
     ...(raw.txPowerLevel !== undefined && { txPowerDbm: raw.txPowerLevel }),
     ...(raw.serviceData && { serviceData: Object.fromEntries(Object.entries(raw.serviceData)
@@ -32,7 +35,7 @@ function device(raw: RawDevice): MiniAppDevice {
   };
   return {
     id: raw.deviceId, deviceId: raw.deviceId, ...(macAddress && { macAddress }),
-    name: raw.name || raw.localName || "", transport: "ble", detail,
+    name: deviceText(raw.name) ?? localName ?? null, transport: "ble", detail,
     toEndpoint: () => ({ transport: "ble", deviceId: raw.deviceId }),
   };
 }
@@ -47,7 +50,8 @@ export async function devices(api: MiniAppBleApi, options?: DeviceOptions) {
   ]), options?.signal);
   const found = new Map<string, MiniAppDevice>();
   for (const row of [...(connected?.devices ?? []), ...(known?.devices ?? [])]) {
-    found.set(row.deviceId, device(row));
+    const d = device(row);
+    if (d) found.set(d.id, d);
   }
   return [...found.values()].filter(d => !options?.filter || options.filter(d));
 }
@@ -143,7 +147,7 @@ export function discover(api: MiniAppBleApi, config: MiniAppConfig, options?: De
         try {
           for (const row of rows) {
             const d = device(row);
-            if ((!d.name && config.allowUnnamedDevices === false) || (options?.filter && !options.filter(d))) continue;
+            if (!d || (!d.name && config.allowUnnamedDevices === false) || (options?.filter && !options.filter(d))) continue;
             sink.enqueue(d);
           }
         } catch (error) { sub.end(error); }

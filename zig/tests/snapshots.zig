@@ -8,13 +8,13 @@ const t = std.testing;
 const uuids = [_][*c]const u8{ "service-a", "service-b" };
 const manufacturer = [_]u8{ 0, 0x8a };
 var devices = [_]c.allblue_device_t{
-    .{ .transport = c.ALLBLUE_TRANSPORT_BLE, .id = "ble", .name = "radio", .manufacturer_data = &manufacturer, .manufacturer_data_len = manufacturer.len, .service_uuids = &uuids, .service_uuids_len = uuids.len },
+    .{ .transport = c.ALLBLUE_TRANSPORT_BLE, .id = "ble", .name = "radio\x00padding", .manufacturer_data = &manufacturer, .manufacturer_data_len = manufacturer.len, .service_uuids = &uuids, .service_uuids_len = uuids.len },
     .{ .transport = c.ALLBLUE_TRANSPORT_CLASSIC, .id = "classic", .paired = 1, .service_uuids = &uuids, .service_uuids_len = uuids.len },
-    .{ .transport = c.ALLBLUE_TRANSPORT_USB, .id = "usb", .path = "/dev/bus/usb/001/004", .vid = 2, .pid = 3, .serial_number = "unit-a", .interface_number = 4 },
+    .{ .transport = c.ALLBLUE_TRANSPORT_USB, .id = "usb", .path = "/dev/bus/usb/001/004", .vid = 2, .pid = 3, .serial_number = "unit-a\x00\x00", .interface_number = 4 },
     .{ .transport = c.ALLBLUE_TRANSPORT_SERIAL, .id = "serial", .path = "/dev/example", .serial_number = "unit-b" },
 };
 var hid_devices = [_]h.allblue_hid_info_t{
-    .{ .id = "first", .path = "path-a", .serial_number = "serial-a", .manufacturer = "maker", .product = "product-a" },
+    .{ .id = "first", .path = "path-a", .serial_number = "serial-a", .manufacturer = "maker\x00padding", .product = "product-a" },
     .{ .id = "second", .path = "path-b", .product = "product-b" },
 };
 
@@ -228,7 +228,7 @@ test {
 }
 
 export fn allblue_device_ble_advertisement(_: *const c.allblue_device_t, out: *c.allblue_ble_advertisement_t) c.allblue_status_t {
-    out.* = .{ .metadata = .{ .local_name = "Tag 17", .has_tx_power_level = 1, .tx_power_level = -9, .service_data_count = 1 }, .manufacturer_record_count = 3 };
+    out.* = .{ .metadata = .{ .local_name = "Tag 17\x00\x00", .has_tx_power_level = 1, .tx_power_level = -9, .service_data_count = 1 }, .manufacturer_record_count = 3 };
     return c.ALLBLUE_OK;
 }
 

@@ -37,12 +37,15 @@ pub unsafe extern "C" fn allblue_hid_discover(
             let Some(result) = value else {
                 return;
             };
-            let item = match result.and_then(allblue_hid_info_t::owned) {
-                Ok(item) => item,
+            let info = match result {
+                Ok(info) => info,
                 Err(error) => {
                     *crate::pump::lock(&errors) = Some(error);
                     return;
                 }
+            };
+            let Ok(item) = allblue_hid_info_t::owned(info) else {
+                return;
             };
             if filter.is_none_or(|f| f(&item, ctx.ptr()) != 0) && !state.stopped() {
                 notify(&item, ctx.ptr());
@@ -130,11 +133,11 @@ pub unsafe extern "C" fn allblue_hid_discover_watcher_try_next(
         // SAFETY: the caller supplies a live handle and distinct writable output.
         unsafe {
             output(out, ptr::null_mut())?;
-            if let Some(item) = handle(p)?
-                .pending
-                .take(|d| d.clone().and_then(allblue_hid_info_t::owned))?
-            {
-                output(out, list(vec![item]))?;
+            let pending = &handle(p)?.pending;
+            while let Some(info) = pending.take(Clone::clone)? {
+                if let Ok(item) = allblue_hid_info_t::owned(info) {
+                    return output(out, list(vec![item]));
+                }
             }
         }
         Ok(())
@@ -153,4 +156,60 @@ pub unsafe extern "C" fn allblue_hid_discover_watcher_close(
         }
         Ok(())
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::CStr;
+    use std::task::Poll;
+
+    struct Idle;
+    impl futures_core::Stream for Idle {
+        type Item = ();
+        fn poll_next(
+            self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+        ) -> Poll<Option<Self::Item>> {
+            Poll::Pending
+        }
+    }
+
+    #[test]
+    fn watcher_skips_invalid_paths_and_preserves_descriptor_text() -> HidResult<()> {
+        let pending = Pending::new(8);
+        pending.push(Some(Ok(ALLBlueHidInfo {
+            id: "invalid".into(),
+            path: "/dev/hidraw0\0suffix".into(),
+            ..Default::default()
+        })));
+        pending.push(Some(Ok(ALLBlueHidInfo {
+            id: "intact".into(),
+            path: "/dev/hidraw1".into(),
+            manufacturer: Some("Manufacturer\0\0".into()),
+            product: Some("\0\0".into()),
+            serial_number: Some("Serial\0suffix".into()),
+            ..Default::default()
+        })));
+        let pump = Pump::spawn(Idle, |_, _| {})?;
+        let handle = Box::into_raw(Box::new(DeviceQueue { pending, pump }));
+        let mut info = ptr::null_mut();
+        // SAFETY: the handle and view are owned by this test, and each is freed once.
+        unsafe {
+            assert_eq!(allblue_hid_discover_watcher_try_next(handle, &mut info), 0);
+            assert!(!info.is_null());
+            assert_eq!(CStr::from_ptr((*info).id).to_bytes(), b"intact");
+            assert_eq!(
+                CStr::from_ptr((*info).manufacturer).to_bytes(),
+                b"Manufacturer"
+            );
+            assert_eq!(CStr::from_ptr((*info).serial_number).to_bytes(), b"Serial");
+            assert!((*info).product.is_null());
+            crate::info::allblue_hid_devices_free(info, 1);
+            assert_eq!(allblue_hid_discover_watcher_try_next(handle, &mut info), 0);
+            assert!(info.is_null());
+            allblue_hid_discover_watcher_close(handle);
+        }
+        Ok(())
+    }
 }

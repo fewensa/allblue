@@ -81,7 +81,8 @@ export function discoverDevices({ net, transport = net ? "net" : "all", interact
       async function start(kind: Source): Promise<boolean> {
         if (interactive && transport === kind && chooser(nav, kind) && globalThis.isSecureContext !== false) {
           await use(host.subscribe(host.chooser[kind], kind, emit, async (publish, scope) => {
-            publish(await select(kind, scope));
+            const row = await select(kind, scope);
+            if (row) publish(row);
           }, true));
           return false;
         }
@@ -118,7 +119,10 @@ export function discoverDevices({ net, transport = net ? "net" : "all", interact
               host.hasAdvertisementProvider = true;
               live = true;
               watching.push(use(host.subscribe(source, kind, emit, (publish, scope) => {
-                const event = (e: Event) => publish(advertisedDevice(source, e));
+                const event = (e: Event) => {
+                  const row = advertisedDevice(source, e);
+                  if (row) publish(row);
+                };
                 source.addEventListener("advertisementreceived", event);
                 scope.addEventListener("abort", () => source.removeEventListener("advertisementreceived", event), { once: true });
                 return source.watchAdvertisements!({ signal: scope });

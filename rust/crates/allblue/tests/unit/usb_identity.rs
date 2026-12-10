@@ -7,7 +7,7 @@ use allblue_usb::{
 use std::{sync::LazyLock, time::Duration};
 
 static BUS: LazyLock<MockUsbBackend> = LazyLock::new(MockUsbBackend::default);
-pub(super) fn usb() -> Result<&'static dyn UsbTransportBackend> {
+pub(crate) fn usb() -> Result<&'static dyn UsbTransportBackend> {
     Ok(&*BUS)
 }
 pub(crate) fn open_usb(endpoint: UsbEndpoint) -> Result<allblue_core::Channel> {
@@ -21,8 +21,12 @@ fn public_usb_selector_survives_open_and_detach() -> Result<()> {
         r"USB\VID_1209&PID_0001&MI_01\7&BBB&0&0001",
     ];
     let timeout = Duration::from_secs(2);
-    for serial in [None, Some("DUPLICATE")] {
-        for id in ids {
+    for serials in [
+        [None, None],
+        [Some("DUPLICATE"), Some("DUPLICATE")],
+        [Some("PADDED\0A"), Some("PADDED\0B")],
+    ] {
+        for (id, serial) in ids.into_iter().zip(serials) {
             BUS.plug(
                 id,
                 UsbDetail {
@@ -42,6 +46,24 @@ fn public_usb_selector_survives_open_and_detach() -> Result<()> {
         }
         let rows = ALLBlue::devices(Transport::Usb, None)?;
         assert_eq!(rows.len(), 2);
+        if serials[0] == Some("PADDED\0A") {
+            let mut prefix = UsbEndpoint::default_for(0x1209, 1);
+            prefix.serial_number = Some("PADDED".into());
+            assert_eq!(
+                ALLBlue::access_status(crate::AccessRequest::open(prefix))?.status,
+                crate::AccessStatus::Unavailable
+            );
+            let mut exact = UsbEndpoint::default_for(0x1209, 1);
+            exact.serial_number = Some("PADDED\0B".into());
+            let prepared = ALLBlue::request_access(crate::AccessRequest::open(exact))?;
+            assert_eq!(prepared.status, crate::AccessStatus::Ready);
+            assert!(matches!(prepared.endpoint,
+                Some(crate::Endpoint::Usb(target)) if target.device_id.as_deref() == Some(ids[1])));
+            for row in &rows {
+                assert!(matches!(&row.detail,
+                    crate::DeviceDetail::Usb(detail) if detail.serial_number.as_deref() == Some("PADDED")));
+            }
+        }
         for id in ids {
             let selected = rows
                 .iter()

@@ -82,7 +82,7 @@ pub(crate) fn decode_connected_devices(entries: &[String]) -> Result<Vec<Adverti
         if pair[0].is_empty() {
             continue;
         }
-        let name = (!pair[1].is_empty()).then(|| pair[1].clone());
+        let name = allblue_core::device_text(&pair[1]).map(str::to_owned);
         out.push(Advertisement {
             id: pair[0].clone(),
             name,
@@ -114,7 +114,7 @@ pub(crate) fn build_advertisement(
         .collect();
     Advertisement {
         id: address.clone(),
-        name: (!name.is_empty()).then_some(name),
+        name: allblue_core::sanitize_device_text(name),
         detail: BleDetail {
             address: Some(address),
             rssi,

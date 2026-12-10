@@ -482,7 +482,7 @@ public final class ALLBlueClassicBridge {
                     boolean bonded =
                             ClassicRfcommTransport.safeBondState(device)
                                     == BluetoothDevice.BOND_BONDED;
-                    String name = intent.getStringExtra(BluetoothDevice.EXTRA_NAME);
+                    String name = DeviceText.sanitize(intent.getStringExtra(BluetoothDevice.EXTRA_NAME));
                     if (name == null) name = ClassicRfcommTransport.safeDeviceName(device);
                     nativeCallbacks.onClassicDeviceFound(
                             nativeScanHandle,

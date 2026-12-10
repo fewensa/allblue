@@ -6,12 +6,15 @@ use allblue_core::{
 };
 use std::sync::Arc;
 
-pub(crate) fn device(detail: SerialDetail) -> ALLBlueDevice {
+pub(crate) fn device(mut detail: SerialDetail) -> ALLBlueDevice {
+    detail.serial_number = detail
+        .serial_number
+        .and_then(allblue_core::sanitize_device_text);
     ALLBlueDevice {
         id: detail.path.clone(),
         name: std::path::Path::new(&detail.path)
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned()),
+            .and_then(|n| allblue_core::sanitize_device_text(n.to_string_lossy().into_owned())),
         transport: Transport::Serial,
         detail: DeviceDetail::Serial(detail),
     }
@@ -164,7 +167,7 @@ pub(crate) fn native_devices() -> Result<Vec<ALLBlueDevice>> {
                 pid,
                 serial_number,
             });
-            d.name = name.or(d.name);
+            d.name = name.and_then(allblue_core::sanitize_device_text).or(d.name);
             d
         })
         .collect())
@@ -293,7 +296,9 @@ pub(crate) fn native_devices() -> Result<Vec<ALLBlueDevice>> {
             }
         }
         let mut port = self::device(port);
-        port.name = name.or(port.name);
+        port.name = name
+            .and_then(allblue_core::sanitize_device_text)
+            .or(port.name);
         ports.push(port);
     }
     ports.sort_by(|a, b| a.id.cmp(&b.id));

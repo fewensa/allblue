@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'package:allblue_core/allblue_core.dart';
 import 'package:test/test.dart';
@@ -30,5 +32,29 @@ void main() {
         everyElement(isNull));
     expect(missing.manufacturerData, isEmpty);
     expect(missing.serviceData, isEmpty);
+  });
+
+  test('discovery keeps listening after a padded advertisement and an empty pull',
+      () async {
+    // Initialize the radio-free ABI fixture with two device records.
+    await ALLBlue.devices(transport: Transport.ble);
+    final lib = DynamicLibrary.open(
+        '${Platform.environment['ALLBLUE_LIB_DIR']}/liballblue.so');
+    final ringAgain = lib.lookupFunction<Void Function(), void Function()>(
+        'allblue_fixture_next_advertisement');
+    final iterator =
+        StreamIterator(ALLBlue.discover(transport: Transport.ble));
+    try {
+      expect(await iterator.moveNext().timeout(const Duration(seconds: 5)), isTrue);
+      expect(iterator.current.name, 'Stored sensor');
+      expect((iterator.current.detail as BleDetail).localName, 'Tag 17');
+      final next = iterator.moveNext();
+      ringAgain();
+      expect(await next.timeout(const Duration(seconds: 5)), isTrue);
+      expect(iterator.current.id, 'anonymous');
+      expect(iterator.current.name, isNull);
+    } finally {
+      await iterator.cancel();
+    }
   });
 }

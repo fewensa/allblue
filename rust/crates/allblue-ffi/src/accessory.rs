@@ -83,10 +83,11 @@ pub unsafe extern "C" fn allblue_classic_accessory_next(
             output(device, ptr::null_mut())?;
             let observer = handle(observer)?;
             #[cfg(feature = "classic")]
-            if let Some(event) = observer.watch.next(wait != 0) {
-                let item = allblue_device_t::from_core(event.device)?;
-                output(device, crate::device::devices(vec![item]))?;
-                output(attached, u8::from(event.attached))?;
+            while let Some(event) = observer.watch.next(wait != 0) {
+                if let Ok(item) = allblue_device_t::from_core(event.device) {
+                    output(device, crate::device::devices(vec![item]))?;
+                    return output(attached, u8::from(event.attached));
+                }
             }
             #[cfg(not(feature = "classic"))]
             let _ = (wait, observer);
