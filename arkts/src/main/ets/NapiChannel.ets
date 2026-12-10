@@ -4,7 +4,7 @@ import { AbortSignal, abortable, throwIfAborted } from './Cancellation';
 import { Packet } from './ChannelTypes';
 import { NativeBleChannel, NativeDisconnectReason, NativeStatusError, NativeWriteReport } from './Native';
 import { NetInfo } from './NetTypes';
-import { napiCall, napiSync, napiWatch } from './NapiCalls';
+import { WatchRegistrations, cancelledWriteError, cancelledWriteReport, napiCall, napiSync, napiWatch } from './NapiCalls';
 import { bleMtu, bleProfile, packet, writeReport } from './NapiModels';
 import { napiFlow, responseOption } from './NapiOptions';
 import { BleMtu, BleProfileInfo, CustomFlowConfig, WriteOptions } from './Options';
@@ -16,6 +16,7 @@ export class NapiChannel implements NativeBleChannel {
   private readonly handle: NativeHandle;
   private lastSnapshot: ChannelSnapshot;
   private closed: boolean = false;
+  private readonly packetRegistrations: WatchRegistrations = new WatchRegistrations();
   private readonly stateListeners: Set<(state: number) => void> = new Set<(state: number) => void>();
 
   constructor(native: NativeModule, result: OpenResult) {
@@ -52,6 +53,7 @@ export class NapiChannel implements NativeBleChannel {
       const report = await this.writeReport(data, mode, options.characteristicUuid, options.withResponse);
       if (report.error !== undefined) throw report.error;
     } else {
+      if (this.packetRegistrations.writeWasCancelled(await this.packetRegistrations.beforeWrite())) throw cancelledWriteError();
       await napiCall(() => this.native.invoke('write', { handle: this.handle, data: data, writeMode: mode }));
     }
   }
@@ -60,10 +62,14 @@ export class NapiChannel implements NativeBleChannel {
     const args: NativeArguments = { handle: this.handle, data: data, writeMode: mode,
       characteristicUuid: characteristicUuid, withResponse: responseOption(withResponse), onSubmitted: onSubmitted };
     const targeted = characteristicUuid !== undefined || withResponse !== undefined;
+    if (this.packetRegistrations.writeWasCancelled(await this.packetRegistrations.beforeWrite())) return cancelledWriteReport(data.length);
     const raw = await napiCall(() => this.native.invoke(targeted ? 'bleWrite' : 'writeReport', args));
     return writeReport(raw);
   }
-  cancelWrites(): void { napiSync(() => this.native.cancelWrites(this.handle)); }
+  cancelWrites(): void {
+    this.packetRegistrations.cancelPendingWrites();
+    napiSync(() => this.native.cancelWrites(this.handle));
+  }
 
   read(length: number, timeoutMs: number, exact: boolean, signal?: AbortSignal): Promise<Uint8Array> {
     if (signal === undefined || length === 0) {
@@ -108,7 +114,7 @@ export class NapiChannel implements NativeBleChannel {
   }
   clearReadBuffer(): Promise<void> { return napiCall(() => this.native.invoke('clearReadBuffer', { handle: this.handle })); }
   private watchData<T>(sink: EventSink<T>, capacity: number, convert: (raw: NativePacket) => T | undefined): Stop {
-    return napiWatch<T, NativePacket>(this.native, sink, (event: (value: NativeEvent<NativePacket>) => void) =>
+    return this.packetRegistrations.add<T, NativePacket>(this.native, sink, (event: (value: NativeEvent<NativePacket>) => void) =>
       this.native.subscribe('watch', { handle: this.handle, queueCapacity: capacity }, event), convert);
   }
   watch(sink: EventSink<Uint8Array>, capacity: number): Stop {

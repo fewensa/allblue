@@ -1,9 +1,10 @@
 import type { NativeError, NativeEvent, NativeHandle, NativeModule } from 'liballblue_ohos_napi.so';
 import { AbortSignal, throwIfAborted } from './Cancellation';
-import { NativeStatusError } from './Native';
+import { NativeStatusError, NativeWriteReport } from './Native';
 import { napiSubscription } from './NapiSubscription';
 import { OpenRetry } from './Options';
 import { EventSink, Stop } from './Stream';
+import { ErrorCode } from './Wire';
 
 export function napiError(error: Error): Error {
   const status = (error as NativeError).status;
@@ -65,4 +66,45 @@ export async function withOpenControl<T>(native: NativeModule, retry: OpenRetry 
     // A control disposal failure must not discard that resource.
     await napiCall(() => native.invoke(hid ? 'hidCloseOpenControl' : 'closeOpenControl', { handle: handle })).catch((): void => {});
   }
+}
+
+/** Order writes after subscriptions that the caller started on the same handle. */
+export class WatchRegistrations {
+  private readonly pending: Set<Promise<void>> = new Set<Promise<void>>();
+  private writeGeneration: number = 0;
+
+  add<T, R>(native: NativeModule, sink: EventSink<T>,
+    subscribe: (callback: (event: NativeEvent<R>) => void) => Promise<NativeHandle>,
+    convert: (raw: R) => T | undefined): Stop {
+    let registration: Promise<NativeHandle> | undefined;
+    const stop = napiWatch<T, R>(native, sink, callback => {
+      registration = subscribe(callback);
+      return registration;
+    }, convert);
+    // napiWatch schedules registration before this callback. It may skip
+    // starting if the stream has already stopped.
+    const ready = Promise.resolve().then(() => registration).then((): void => {}, (): void => {});
+    this.pending.add(ready);
+    ready.then((): void => { this.pending.delete(ready); });
+    return stop;
+  }
+
+  cancelPendingWrites(): void { this.writeGeneration++; }
+
+  async beforeWrite(): Promise<number> {
+    const generation = this.writeGeneration;
+    await Promise.all(Array.from(this.pending));
+    return generation;
+  }
+
+  writeWasCancelled(generation: number): boolean { return generation !== this.writeGeneration; }
+}
+
+export function cancelledWriteError(): NativeStatusError {
+  return new NativeStatusError(ErrorCode.CANCELLED, 'Write cancelled');
+}
+
+export function cancelledWriteReport(length: number): NativeWriteReport {
+  return { outcome: 2, confirmation: 0, confirmedBytes: 0, submittedUnknownBytes: 0,
+    unsubmittedBytes: length, observesSubmission: false, error: cancelledWriteError() };
 }

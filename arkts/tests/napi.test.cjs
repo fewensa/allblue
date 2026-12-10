@@ -21,6 +21,7 @@ class BridgeMock {
         submittedUnknownBytes: 0, observesSubmission: true }],
       ['requestAccess', { state: 0, endpoint: { kind: 1, deviceId: 'prepared' } }],
     ]);
+    this.results.set('writeReport', this.results.get('bleWrite'));
   }
   supportedTransports() { return 62; }
   channelSnapshot(handle) {
@@ -178,4 +179,55 @@ test('state subscriptions start with a snapshot and preserve the terminal state 
   assert.equal((await reader.read()).value, 'disconnected');
   assert.equal((await reader.read()).done, true);
   assert.deepEqual(mock.removed, [100]);
+});
+
+test('writes cannot overtake the native registration of packet and HID watchers already requested', async () => {
+  const mock = install();
+  const subscribe = mock.subscribe.bind(mock);
+  const channel = await ALLBlue.openClassic({ transport: 'classic', deviceId: 'C' });
+  const hid = await ALLBlueHidDevice.open('usb-hid');
+  for (const [watch, write, operation] of [
+    [() => channel.watch(), () => channel.write(sample), 'write'],
+    [() => channel.watchPackets(), () => channel.writeReport(sample), 'writeReport'],
+    [() => hid.watchInputReports(), () => hid.writeOutputReport(7, sample), 'hidWrite'],
+  ]) {
+    let release;
+    mock.subscribe = (...args) => new Promise(resolve => {
+      release = () => resolve(subscribe(...args));
+    });
+    const stream = watch();
+    const pending = write();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof release, 'function');
+    assert.ok(!mock.calls.some(([op]) => op === operation));
+    release();
+    await pending;
+    assert.ok(mock.calls.some(([op]) => op === operation));
+    await stream.cancel();
+  }
+  await channel.close();
+  await hid.close();
+});
+
+test('write cancellation also covers writes waiting for watcher registration', async () => {
+  const mock = install();
+  const subscribe = mock.subscribe.bind(mock);
+  const channel = await ALLBlue.openClassic({ transport: 'classic', deviceId: 'C' });
+  let release;
+  mock.subscribe = (...args) => new Promise(resolve => {
+    release = () => resolve(subscribe(...args));
+  });
+  const stream = channel.watch();
+  const pending = channel.writeReport(sample);
+  channel.cancelWrites();
+  await new Promise(resolve => setImmediate(resolve));
+  release();
+  const result = await pending;
+  assert.equal(result.outcome, 'cancelled');
+  assert.equal(result.error.status, -11);
+  assert.equal(result.unsubmittedBytes, sample.length);
+  assert.ok(!mock.calls.some(([op]) => op === 'writeReport'));
+  await channel.write(sample);
+  await stream.cancel();
+  await channel.close();
 });
