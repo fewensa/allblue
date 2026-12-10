@@ -8,6 +8,7 @@ typedef enum {
     ACCESS_STATUS, REQUEST_ACCESS, OPEN_CONTROL, CLOSE_CONTROL, NET_ACQUIRE, NET_RELEASE, WIFI_CURRENT,
     HID_DEVICES, HID_OPEN, HID_READ, HID_WRITE, HID_WRITE_REPORT, HID_FEATURE_SEND, HID_FEATURE_GET, HID_CLEAR, HID_CLOSE,
     SUB_OPEN, SUB_CLOSE, LOOPBACK, HID_IS_DISCOVERING, NET_INTERFACES, ACCEPT_UDP, UNSUPPORTED,
+    HID_OPEN_CONTROL, HID_CLOSE_CONTROL, HID_LOOPBACK,
 } Operation;
 
 static const struct { const char *name; Operation op; } operations[] = {
@@ -21,7 +22,8 @@ static const struct { const char *name; Operation op; } operations[] = {
     {"bindProcessNetwork", NET_ACQUIRE}, {"releaseProcessNetwork", NET_RELEASE}, {"wifiCurrent", WIFI_CURRENT},
     {"hidDevices", HID_DEVICES}, {"hidOpen", HID_OPEN}, {"hidRead", HID_READ}, {"hidWrite", HID_WRITE},
     {"hidWriteReport", HID_WRITE_REPORT}, {"hidSendFeature", HID_FEATURE_SEND}, {"hidGetFeature", HID_FEATURE_GET},
-    {"hidClearReadBuffer", HID_CLEAR}, {"hidClose", HID_CLOSE},
+    {"hidClearReadBuffer", HID_CLEAR}, {"hidClose", HID_CLOSE}, {"hidOpenLoopback", HID_LOOPBACK},
+    {"hidCreateOpenControl", HID_OPEN_CONTROL}, {"hidCloseOpenControl", HID_CLOSE_CONTROL},
 };
 
 typedef struct {
@@ -166,6 +168,15 @@ static void execute(napi_env env, void *data) {
         break;
     }
     case CLOSE_CONTROL: allblue_open_control_cancel(raw); break;
+    case HID_OPEN_CONTROL: {
+        allblue_hid_open_control_t *token = NULL;
+        const allblue_hid_open_retry_t retry = {.struct_size = sizeof(retry), .max_attempts = j->retry.max_attempts,
+            .delay_ms = j->retry.delay_ms, .timeout_ms = j->retry.timeout_ms};
+        j->status = allblue_hid_open_control_new(retry.timeout_ms ? &retry : NULL, &token);
+        j->output->raw = token;
+        break;
+    }
+    case HID_CLOSE_CONTROL: allblue_hid_open_control_cancel(raw); break;
     case NET_ACQUIRE: {
         allblue_process_network_lease_t *lease = NULL;
         j->status = j->endpoint.wifi.ssid
@@ -177,9 +188,11 @@ static void execute(napi_env env, void *data) {
     case NET_RELEASE: j->status = allblue_process_network_release(raw); break;
     case WIFI_CURRENT: j->status = allblue_wifi_current(copy_wifi, j); break;
     case HID_DEVICES: j->status = allblue_hid_devices(NULL, NULL, &j->hid_devices, &j->count); break;
-    case HID_OPEN: {
+    case HID_OPEN: case HID_LOOPBACK: {
         allblue_hid_device_t *device = NULL;
-        j->status = allblue_hid_open(j->id, &device);
+        if (j->op == HID_LOOPBACK) j->status = ab_hid_loopback(&device);
+        else if (j->token) j->status = allblue_hid_open_with_control(j->id, j->token->raw, &device);
+        else j->status = allblue_hid_open(j->id, &device);
         j->output->raw = device;
         break;
     }
@@ -208,7 +221,8 @@ static void execute(napi_env env, void *data) {
         break;
     }
     if (!j->diagnostic[0] && (j->status || j->report.status || j->hid_report.status)) {
-        const bool hid = (j->op >= HID_DEVICES && j->op <= HID_CLOSE) || j->op == HID_IS_DISCOVERING;
+        const bool hid = (j->op >= HID_DEVICES && j->op <= HID_CLOSE) || j->op == HID_IS_DISCOVERING ||
+            j->op == HID_OPEN_CONTROL || j->op == HID_CLOSE_CONTROL || j->op == HID_LOOPBACK;
         const char *message = hid ? allblue_hid_last_error_message() : allblue_last_error_message();
         snprintf(j->diagnostic, sizeof(j->diagnostic), "%s", message && *message ? message : "ALLBlue operation failed");
     }
@@ -265,7 +279,7 @@ static napi_value output(napi_env env, Job *j) {
 }
 
 static bool retires(Operation op) {
-    return op == CLOSE || op == HID_CLOSE || op == NET_RELEASE || op == CLOSE_CONTROL || op == SUB_CLOSE;
+    return op == CLOSE || op == HID_CLOSE || op == NET_RELEASE || op == CLOSE_CONTROL || op == HID_CLOSE_CONTROL || op == SUB_CLOSE;
 }
 
 static void complete(napi_env env, napi_status status, void *data) {
@@ -310,7 +324,8 @@ static int prepare_job(napi_env env, Job *j, napi_value args) {
     j->interactive = ab_get_bool(&fields, "interactive", false);
     napi_value token = ab_property(env, args, "openControl");
     if (token) {
-        j->token = ab_retain_resource(ab_find_resource(env, token, RESOURCE_OPEN_CONTROL, false));
+        const ResourceKind kind = j->op == HID_OPEN ? RESOURCE_HID_OPEN_CONTROL : RESOURCE_OPEN_CONTROL;
+        j->token = ab_retain_resource(ab_find_resource(env, token, kind, false));
         if (!j->token) return ALLBLUE_ERR_INVALID_ARG;
     }
     switch (j->op) {
@@ -335,8 +350,10 @@ static int prepare_job(napi_env env, Job *j, napi_value args) {
             .transport = j->mode, .endpoint = endpoint ? &j->endpoint.value : NULL};
         break;
     }
-    case OPEN_CONTROL:
-        if (!new_target(j, RESOURCE_OPEN_CONTROL)) return ALLBLUE_ERR_INTERNAL;
+    case OPEN_CONTROL: case HID_OPEN_CONTROL:
+        if (!new_target(j, j->op == OPEN_CONTROL ? RESOURCE_OPEN_CONTROL : RESOURCE_HID_OPEN_CONTROL)) {
+            return ALLBLUE_ERR_INTERNAL;
+        }
         j->retry = (allblue_open_retry_t){ .struct_size = sizeof(j->retry),
             .max_attempts = (uint32_t)ab_get_number(&fields, "maxAttempts", 1, UINT32_MAX, 1),
             .delay_ms = (uint32_t)ab_get_number(&fields, "delayMs", 0, UINT32_MAX, 0),
@@ -358,12 +375,14 @@ static int prepare_job(napi_env env, Job *j, napi_value args) {
         j->id = ab_get_text(&fields, "id", true);
         break;
     case LOOPBACK: if (!new_target(j, RESOURCE_CHANNEL)) return ALLBLUE_ERR_INTERNAL; break;
+    case HID_LOOPBACK: if (!new_target(j, RESOURCE_HID)) return ALLBLUE_ERR_INTERNAL; break;
     case UNSUPPORTED: case HID_IS_DISCOVERING: case NET_INTERFACES:
     case DEVICES: case HID_DEVICES: case IS_DISCOVERING: case WIFI_CURRENT: case BLE_ADAPTER: break;
     default: {
         ResourceKind kind = j->op >= HID_READ ? RESOURCE_HID : RESOURCE_CHANNEL;
         if (j->op == NET_RELEASE) kind = RESOURCE_NETWORK;
         if (j->op == CLOSE_CONTROL) kind = RESOURCE_OPEN_CONTROL;
+        if (j->op == HID_CLOSE_CONTROL) kind = RESOURCE_HID_OPEN_CONTROL;
         if (j->op == ACCEPT_UDP) kind = RESOURCE_SUBSCRIPTION;
         j->target = ab_retain_resource(ab_find_resource(env, handle, kind, false));
         if (!j->target) return ALLBLUE_ERR_DISCONNECTED;
@@ -425,7 +444,7 @@ static napi_value schedule(napi_env env, Job *job, const char *name) {
         case OPEN: case HID_OPEN: case READ: case READ_EXACT: case BLE_READ: case HID_READ:
         case WRITE: case WRITE_REPORT: case BLE_WRITE: case HID_WRITE: case HID_WRITE_REPORT:
         case REQUEST_ACCESS: case NET_ACQUIRE: case SUB_OPEN:
-        case CLOSE: case HID_CLOSE: case NET_RELEASE: case CLOSE_CONTROL: case SUB_CLOSE:
+        case CLOSE: case HID_CLOSE: case NET_RELEASE: case CLOSE_CONTROL: case HID_CLOSE_CONTROL: case SUB_CLOSE:
             // These operations can wait for an external event. Work running
             // in the N-API worker pool can delay environment cleanup.
             status = ab_start_blocking(env, label, job, execute, complete, closing);
@@ -534,15 +553,24 @@ napi_value ab_cancel_writes_method(napi_env env, napi_callback_info info) {
     napi_value args[1];
     if (!ab_get_args(env, info, 1, args)) return NULL;
     Resource *r = ab_find_resource(env, args[0], RESOURCE_CHANNEL, true);
-    int status = r ? allblue_channel_cancel_writes(r->raw) : ALLBLUE_ERR_DISCONNECTED;
-    return status ? ab_throw(env, status, "ALLBlue channel is closed") : ab_undefined(env);
+    int status;
+    if (r) status = allblue_channel_cancel_writes(r->raw);
+    else {
+        r = ab_find_resource(env, args[0], RESOURCE_HID, true);
+        status = r ? allblue_hid_cancel_writes(r->raw) : ALLBLUE_ERR_DISCONNECTED;
+    }
+    return status ? ab_throw(env, status, "ALLBlue device is closed") : ab_undefined(env);
 }
 
 napi_value ab_cancel_open_method(napi_env env, napi_callback_info info) {
     napi_value args[1];
     if (!ab_get_args(env, info, 1, args)) return NULL;
     Resource *r = ab_find_resource(env, args[0], RESOURCE_OPEN_CONTROL, true);
-    if (!r) return ab_throw(env, ALLBLUE_ERR_INVALID_ARG, "Unknown ALLBlue open control");
-    allblue_open_control_cancel(r->raw);
+    if (r) allblue_open_control_cancel(r->raw);
+    else {
+        r = ab_find_resource(env, args[0], RESOURCE_HID_OPEN_CONTROL, true);
+        if (!r) return ab_throw(env, ALLBLUE_ERR_INVALID_ARG, "Unknown ALLBlue open control");
+        allblue_hid_open_control_cancel(r->raw);
+    }
     return ab_undefined(env);
 }

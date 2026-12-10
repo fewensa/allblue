@@ -5,7 +5,7 @@
 #include <stdatomic.h>
 
 typedef enum {
-    RESOURCE_CHANNEL, RESOURCE_HID, RESOURCE_NETWORK, RESOURCE_OPEN_CONTROL, RESOURCE_SUBSCRIPTION,
+    RESOURCE_CHANNEL, RESOURCE_HID, RESOURCE_NETWORK, RESOURCE_OPEN_CONTROL, RESOURCE_HID_OPEN_CONTROL, RESOURCE_SUBSCRIPTION,
 } ResourceKind;
 
 int ab_start_blocking(napi_env env, napi_value label, void *job, napi_async_execute_callback execute,
@@ -69,6 +69,7 @@ bool ab_endpoint(Fields *fields, Endpoint *endpoint);
 bool ab_network(Fields *fields, allblue_network_binding_t *network);
 bool ab_wifi(Fields *fields, allblue_wifi_config_t *wifi);
 int ab_loopback(allblue_channel_t **out);
+int ab_hid_loopback(allblue_hid_device_t **out);
 napi_value ab_prepared_endpoint(napi_env env, const allblue_endpoint_t *endpoint);
 napi_value ab_device(napi_env env, const allblue_device_t *device);
 napi_value ab_hid_device(napi_env env, const allblue_hid_info_t *device);

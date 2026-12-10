@@ -13,6 +13,7 @@ static void free_native(Resource *resource) {
     case RESOURCE_HID: allblue_hid_free(resource->raw); break;
     case RESOURCE_NETWORK: allblue_process_network_free(resource->raw); break;
     case RESOURCE_OPEN_CONTROL: allblue_open_control_free(resource->raw); break;
+    case RESOURCE_HID_OPEN_CONTROL: allblue_hid_open_control_free(resource->raw); break;
     case RESOURCE_SUBSCRIPTION: ab_subscription_close(resource->raw); break;
     }
     ab_flow_release(resource->flow);
@@ -51,6 +52,7 @@ static void *shutdown_registry(void *data) {
             case RESOURCE_HID: allblue_hid_close(entry->raw); break;
             case RESOURCE_NETWORK: allblue_process_network_release(entry->raw); break;
             case RESOURCE_OPEN_CONTROL: allblue_open_control_cancel(entry->raw); break;
+            case RESOURCE_HID_OPEN_CONTROL: allblue_hid_open_control_cancel(entry->raw); break;
             case RESOURCE_SUBSCRIPTION: ab_subscription_stop(entry->raw); break;
             }
         }

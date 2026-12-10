@@ -1,0 +1,11 @@
+{
+  "name": "@allbluex/allblue",
+  "version": "0.2.11",
+  "description": "Native ALLBlue SDK for HarmonyOS NEXT",
+  "license": "MIT",
+  "main": "index.ets",
+  "types": "index.d.ts",
+  "dependencies": {
+    "liballblue_ohos_napi.so": "file:./src/main/cpp/types/liballblue_ohos_napi"
+  }
+}

@@ -38,6 +38,28 @@ test('loopback preserves typed-array offsets, acknowledged writes and state snap
   }
 });
 
+test('HID loopback and open controls use HID handles and preserve report IDs', async () => {
+  const control = await native.invoke('hidCreateOpenControl', { maxAttempts: 2, delayMs: 1, timeoutMs: 1000 });
+  native.cancelOpen(control);
+  try {
+    await assert.rejects(native.invoke('hidOpen', { id: 'no-such-hid', openControl: control }), { status: -11 });
+  } finally {
+    await native.invoke('hidCloseOpenControl', { handle: control });
+  }
+
+  const handle = await native.invoke('hidOpenLoopback', {});
+  try {
+    native.cancelWrites(handle);
+    const data = bytes(0, 0xff, 0);
+    const write = await native.invoke('hidWriteReport', { handle, reportId: 7, data });
+    assert.equal(write.reportId, 7);
+    assert.equal(write.confirmedBytes, data.length);
+    assert.deepEqual(await native.invoke('hidRead', { handle, length: 64, timeoutMs: 200 }), { reportId: 7, data });
+  } finally {
+    await native.invoke('hidClose', { handle });
+  }
+});
+
 test('native subscriptions deliver copied packets and close wakes a saturated read pool', async () => {
   const { handle } = await native.invoke('openLoopback', {});
   let resolvePacket;

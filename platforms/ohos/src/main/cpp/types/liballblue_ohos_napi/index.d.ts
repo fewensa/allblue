@@ -345,7 +345,7 @@ export interface NativeModule {
   invoke(operation: 'write' | 'hidWrite' | 'bleAdapterState', args: NativeArguments): Promise<number>;
   invoke(operation: 'writeReport' | 'bleWrite', args: NativeArguments): Promise<NativeWriteReport>;
   invoke(operation: 'clearReadBuffer' | 'setCustomFlow' | 'closeOpenControl' | 'releaseProcessNetwork' |
-      'hidSendFeature' | 'hidClearReadBuffer' | 'hidClose' | 'acceptUdp', args: NativeArguments): Promise<void>;
+      'hidSendFeature' | 'hidClearReadBuffer' | 'hidClose' | 'hidCloseOpenControl' | 'acceptUdp', args: NativeArguments): Promise<void>;
   invoke(operation: 'close', args: NativeArguments): Promise<ChannelSnapshot>;
   invoke(operation: 'bleMtu', args: NativeArguments): Promise<NativeBleMtu>;
   invoke(operation: 'bleProfile', args: NativeArguments): Promise<NativeBleProfile>;
@@ -353,7 +353,7 @@ export interface NativeModule {
   invoke(operation: 'netInfo', args: NativeArguments): Promise<NativeNetInfo>;
   invoke(operation: 'isDiscovering' | 'hidIsDiscovering', args: NativeArguments): Promise<boolean>;
   invoke(operation: 'accessStatus' | 'requestAccess', args: NativeArguments): Promise<NativeAccess>;
-  invoke(operation: 'createOpenControl' | 'bindProcessNetwork' | 'hidOpen', args: NativeArguments): Promise<NativeHandle>;
+  invoke(operation: 'createOpenControl' | 'bindProcessNetwork' | 'hidOpen' | 'hidCreateOpenControl' | 'hidOpenLoopback', args: NativeArguments): Promise<NativeHandle>;
   /** Hotspot operations reject with status -7 on HarmonyOS. */
   invoke(operation: 'wifiScan' | 'wifiConnect' | 'wifiClose', args: NativeArguments): Promise<never>;
   invoke(operation: 'wifiCurrent', args: NativeArguments): Promise<NativeWifiInfo | null>;
