@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Clean NUL-padded HID descriptors and keep discovery running after records with unrepresentable IDs or paths.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.

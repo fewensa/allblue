@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Clean NUL-padded Bluetooth Classic display names while preserving exact device identifiers.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.

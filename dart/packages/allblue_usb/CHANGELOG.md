@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.11
+
+- Clean NUL-padded USB display metadata while preserving exact serial selectors and device identity.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.

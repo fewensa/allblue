@@ -29,9 +29,9 @@ def test_release_wheel(package, platform, library, monkeypatch, tmp_path):
 
     name = build_wheel(str(tmp_path))
     tag = f"py3-none-{platform}"
-    assert name == f"{module}-0.2.10-{tag}.whl"
+    assert name == f"{module}-0.2.11-{tag}.whl"
     with ZipFile(tmp_path / name) as wheel:
         assert wheel.read(f"{module}/_libs/{filename}") == payload
-        metadata = wheel.read(f"{module}-0.2.10.dist-info/WHEEL").decode().splitlines()
+        metadata = wheel.read(f"{module}-0.2.11.dist-info/WHEEL").decode().splitlines()
         assert "Root-Is-Purelib: false" in metadata
         assert f"Tag: {tag}" in metadata

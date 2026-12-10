@@ -71,7 +71,7 @@ Add `allblue-swift` to your `Package.swift` or Xcode **Package Dependencies** an
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fewensa/allblue-swift.git", from: "0.2.10"),
+    .package(url: "https://github.com/fewensa/allblue-swift.git", from: "0.2.11"),
 ],
 targets: [
     .target(

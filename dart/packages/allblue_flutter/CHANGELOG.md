@@ -1,3 +1,7 @@
+## 0.2.11
+
+- Clean NUL-padded Android BLE and Bluetooth Classic names while keeping the Flutter and native Android hosts in sync.
+
 ## 0.2.10
 
 - Synchronize package version for the ALLBlue v0.2.10 release.
