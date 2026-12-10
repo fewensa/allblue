@@ -21,7 +21,8 @@ BUDGETS = {
     "xcframework": (32 * MIB // 10, 14 * MIB // 10),
     # #379 core AAR, measured with the release NDK and four default ABIs.
     "aar": (1460 * KIB, 1460 * KIB),
-    "har": (1800 * KIB, 1800 * KIB),
+    # #397 ArkTS HAR, measured with OpenHarmony 5.0.0 NDK (arm64-v8a + x86_64, 729 KiB).
+    "har": (950 * KIB, 950 * KIB),
     "wasm": (90 * KIB, 40 * KIB),
 }
 PROFILES = {
@@ -46,11 +47,11 @@ PROFILES = {
     },
     "ohos-core": {
         **BUDGETS,
-        "shared": (700 * KIB, 340 * KIB),
+        "shared": (480 * KIB, 260 * KIB),
     },
     "ohos-napi": {
         **BUDGETS,
-        "shared": (250 * KIB, 120 * KIB),
+        "shared": (120 * KIB, 60 * KIB),
     },
     "linux-full": {
         **BUDGETS,

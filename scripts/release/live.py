@@ -74,12 +74,13 @@ def dart(pkg, version, dist=None):
     require(row["version"] == version and not row.get("retracted") and row["pubspec"]["name"] == pkg, pkg)
     data = fetch(row["archive_url"])
     require(hashlib.sha256(data).hexdigest() == row["archive_sha256"], pkg)
+    ohos = has_published_ohos(version)
     expected_ohos = None
-    if pkg == "allblue_flutter" and dist is not None and has_published_ohos(version):
+    if pkg == "allblue_flutter" and dist is not None and ohos:
         expected_ohos = ohos_pins(json.loads((dist / "manifest.json").read_bytes()))
         require(len(expected_ohos) == 2, "Missing OHOS archive hashes in manifest")
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-        dart_archive(archive, pkg, ohos_hashes=expected_ohos)
+        dart_archive(archive, pkg, ohos_hashes=expected_ohos, require_ohos=ohos)
 
 
 def npm(pkg, version, dist, temp):

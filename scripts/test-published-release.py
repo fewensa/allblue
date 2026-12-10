@@ -3,6 +3,7 @@
 import contextlib
 from datetime import datetime, timezone
 import gzip
+import hashlib
 import importlib.util
 import io
 import json
@@ -297,6 +298,38 @@ class Packages(unittest.TestCase):
                 writer.addfile(info, io.BytesIO(data))
         with self.assertRaisesRegex(ValueError, "differs from archive"):
             inspect.ohos_payloads(self.dist, V)
+
+    def test_pre_ohos_flutter_archive_readback(self):
+        java = "android/src/main/java/io/allblue/"
+        android_only = {
+            "pubspec.yaml": b"name: allblue_flutter\n",
+            **{f"{java}{src}.java": b"class Bridge {}" for src in (
+                "flutter/ALLBlueFlutterPlugin", "android/ALLBlueAndroidHost",
+                "android/ALLBlueClassicBridge", "android/BleGattOperations",
+            )},
+        }
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as writer:
+            for name, data in android_only.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                writer.addfile(info, io.BytesIO(data))
+        raw = buf.getvalue()
+        digest = hashlib.sha256(raw).hexdigest()
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            inspect.dart_archive(archive, "allblue_flutter", require_ohos=False)
+            with self.assertRaisesRegex(ValueError, "Missing allblue_flutter OHOS file"):
+                inspect.dart_archive(archive, "allblue_flutter")
+        for version, expected_error in ((V, None), ("0.3.0", "Missing allblue_flutter OHOS file")):
+            row = {"latest": {"version": version, "pubspec": {"name": "allblue_flutter"},
+                              "archive_url": "https://pub.dev/mock.tar.gz", "archive_sha256": digest}}
+            with patch.object(live, "document", return_value=row), \
+                    patch.object(live, "fetch", return_value=raw):
+                if expected_error:
+                    with self.assertRaisesRegex(ValueError, expected_error):
+                        live.dart("allblue_flutter", version)
+                else:
+                    live.dart("allblue_flutter", version)
 
     def test_swift_mirror(self):
         with contextlib.redirect_stdout(io.StringIO()):

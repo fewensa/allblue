@@ -59,18 +59,18 @@ class SizeBudgets(unittest.TestCase):
             self.assertGreater(row["compressed_bytes"], row["compressed_limit"])
 
     def test_ohos_shared_and_har_limits(self):
-        for profile, raw_kib, gzip_kib in (("ohos-core", 700, 340), ("ohos-napi", 250, 120)):
+        for profile, raw_kib, gzip_kib in (("ohos-core", 480, 260), ("ohos-napi", 120, 60)):
             shared = self.root / f"{profile}.so"
             shared.write_bytes(bytes(raw_kib * KIB))
             row, = self.check("--profile", profile, shared)
             self.assertEqual((row["raw_limit"], row["compressed_limit"]), (raw_kib * KIB, gzip_kib * KIB))
             self.assertTrue(row["passed"])
         har = self.root / "allblue-v0.2.11-ohos-arkts.har"
-        har.write_bytes(bytes(1800 * KIB))
+        har.write_bytes(bytes(950 * KIB))
         row, = self.check("--har", har)
-        self.assertEqual((row["raw_limit"], row["compressed_limit"]), (1800 * KIB, 1800 * KIB))
+        self.assertEqual((row["raw_limit"], row["compressed_limit"]), (950 * KIB, 950 * KIB))
         self.assertTrue(row["passed"])
-        har.write_bytes(random.Random(397).randbytes(1800 * KIB))
+        har.write_bytes(random.Random(397).randbytes(950 * KIB))
         row, = self.check(har, status=1)
         self.assertGreater(row["compressed_bytes"], row["compressed_limit"])
 

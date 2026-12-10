@@ -192,7 +192,7 @@ def native_linkage(dist, version):
                     macos_linkage(archive, stem)
 
 
-def dart_archive(archive, pkg, *, ohos_hashes=None):
+def dart_archive(archive, pkg, *, ohos_hashes=None, require_ohos=True):
     entries = {m.name.removeprefix("./"): m for m in archive.getmembers() if m.isfile()}
     require("pubspec.yaml" in entries, f"Missing {pkg} pubspec")
     require(all(PurePosixPath(name).name != "pubspec_overrides.yaml" for name in entries),
@@ -205,13 +205,14 @@ def dart_archive(archive, pkg, *, ohos_hashes=None):
         for source in ("flutter/ALLBlueFlutterPlugin", "android/ALLBlueAndroidHost",
                        "android/ALLBlueClassicBridge", "android/BleGattOperations"):
             require(java + source + ".java" in entries, f"Missing {pkg} bridge: {source}")
-        for path in ("ohos/oh-package.json5", "ohos/hvigorfile.ts", "ohos/native_hashes.ts",
-                     "ohos/native_libraries.ts", "ohos/index.ets",
-                     "ohos/src/main/ets/AllblueFlutterPlugin.ets",
-                     "ohos/src/main/ets/AllblueOhosHost.ets",
-                     "ohos/src/main/cpp/types/liballblue_ohos_napi/oh-package.json5",
-                     "ohos/src/main/cpp/types/liballblue_ohos_napi/index.d.ts"):
-            require(path in entries, f"Missing {pkg} OHOS file: {path}")
+        if require_ohos or ohos_hashes:
+            for path in ("ohos/oh-package.json5", "ohos/hvigorfile.ts", "ohos/native_hashes.ts",
+                         "ohos/native_libraries.ts", "ohos/index.ets",
+                         "ohos/src/main/ets/AllblueFlutterPlugin.ets",
+                         "ohos/src/main/ets/AllblueOhosHost.ets",
+                         "ohos/src/main/cpp/types/liballblue_ohos_napi/oh-package.json5",
+                         "ohos/src/main/cpp/types/liballblue_ohos_napi/index.d.ts"):
+                require(path in entries, f"Missing {pkg} OHOS file: {path}")
         if ohos_hashes:
             text = archive.extractfile(entries["ohos/native_hashes.ts"]).read().decode()
             actual = dict(re.findall(r'"([^"]+)":\s*"([0-9a-f]{64})"', text))
