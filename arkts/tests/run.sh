@@ -5,6 +5,10 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 
+declarations="$build/node_modules/liballblue_ohos_napi.so"
+mkdir -p "$declarations"
+cp "$root/../platforms/ohos/src/main/cpp/types/liballblue_ohos_napi/index.d.ts" "$declarations/"
+
 for file in "$root"/src/main/ets/*.ets; do
   cp "$file" "$build/$(basename "$file" .ets).ts"
 done

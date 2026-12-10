@@ -132,9 +132,12 @@ def audit_arkts(root, wire, source):
     for name in re.findall(r"^export \* from '\./(\w+)';", public, re.M):
         exported.update(re.findall(r"^export (?:class|interface|type|function|enum) (\w+)", modules[name], re.M))
 
-    for entry in ("index.ets", "index.d.ts"):
-        require("export * from './src/main/ets/Public';" in source(root, "arkts/" + entry),
+    for entry, sdk in (("index.ets", "src/main/ets/Public"), ("index.d.ts", "types/Public")):
+        require(f"export * from './{sdk}';" in source(root, "arkts/" + entry),
                 entry + ": missing public SDK re-export")
+    host = source(root, "arkts/Host.ets")
+    for name in ("initialize", "install", "setUiAbilityContext", "clearUiAbilityContext"):
+        require(name in members(scope(host, "AllblueOhosHost")), f"AllblueOhosHost.{name}: missing public declaration")
 
     for module, canonical in OPTIONS.items():
         for path, names in canonical.items():

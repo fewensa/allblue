@@ -126,7 +126,10 @@ class MockApi {
   discover(transport, options, sink) {
     this.discoveries.push({ transport, options });
     const list = transport === 0 ? deviceRecords : [deviceRecords[transport - 1]];
-    list.forEach(record => sink.push(record));
+    const { ALLBlueDevice } = sdkModule('Device');
+    list.forEach(record => {
+      if (!options.filter || options.filter(new ALLBlueDevice(record))) sink.push(record);
+    });
     return observer(sink, undefined, this.discoveryListeners);
   }
   async isDiscovering() { return this.discoveryListeners.length > 0; }

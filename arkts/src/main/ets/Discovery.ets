@@ -19,10 +19,7 @@ export function discover(options?: DeviceOptions): EventStream<ALLBlueDevice> {
   const selector = transportCode(selection !== Transport.Net && options?.classic !== undefined ? Transport.Classic : selection);
   const config: DeviceOptions = options ?? {};
   return nativeStream<ALLBlueDevice>((sink: EventSink<ALLBlueDevice>): Stop =>
-    native().discover(selector, config, mapEvents<ALLBlueDevice, DeviceRecord>(sink, (record: DeviceRecord) => {
-      const device = new ALLBlueDevice(record);
-      return (options?.filter?.(device) ?? true) ? device : undefined;
-    })), options?.signal, options?.queueCapacity);
+    native().discover(selector, config, mapEvents<ALLBlueDevice, DeviceRecord>(sink, (record: DeviceRecord): ALLBlueDevice => new ALLBlueDevice(record))), options?.signal, options?.queueCapacity);
 }
 
 export class DiscoveryWatcher {

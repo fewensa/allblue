@@ -40,7 +40,9 @@ class HarPackagingTests(unittest.TestCase):
     def test_exact_native_content(self):
         inputs = native_inputs(self.root)
         files = {name: path.read_bytes() for name, path in inputs.items()}
-        files.update({"oh-package.json5": b"{}", "index.d.ts": b"export {};\n"})
+        for name in ("oh-package.json5", "index.d.ts", "types/Public.d.ts",
+                     f"{BUILD['NAPI_PATH']}/oh-package.json5", f"{BUILD['NAPI_PATH']}/index.d.ts"):
+            files[name] = b"fixture"
         verify_archive(self.archive(files), inputs)
         key = "libs/x86_64/liballblue_hid.so"
         files[key] += b"modified"

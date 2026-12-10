@@ -20,7 +20,8 @@ Declare the permissions used by your app in its `module.json5`. For Bluetooth, s
     "usedScene": { "abilities": ["EntryAbility"], "when": "inuse" }
   },
   { "name": "ohos.permission.INTERNET" },
-  { "name": "ohos.permission.GET_NETWORK_INFO" }
+  { "name": "ohos.permission.GET_NETWORK_INFO" },
+  { "name": "ohos.permission.GET_WIFI_INFO" }
 ]
 ```
 
@@ -78,4 +79,4 @@ Run the portable contract tests with `arkts/tests/run.sh` and `python3 scripts/c
 python3 arkts/build-har.py --native-dir /path/to/ohos-libraries --output-dir /path/to/dist
 ```
 
-The input directory must contain `arm64-v8a/` and `x86_64/`, each with `liballblue.so`, `liballblue_hid.so`, and `liballblue_ohos_napi.so`. The build verifies the packaged libraries against those inputs.
+The input directory must contain `arm64-v8a/` and `x86_64/`, each with `liballblue.so`, `liballblue_hid.so`, and `liballblue_ohos_napi.so`. The build verifies the packaged libraries against those inputs. The host can inspect the current Wi-Fi association. Hotspot scanning and association require privileged HarmonyOS APIs and return `UnsupportedError`.

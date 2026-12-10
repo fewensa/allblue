@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a release HAR with Hvigor from the two published OHOS native layouts."""
 import argparse
+import io
 import os
 from pathlib import Path
 import re
@@ -16,6 +17,8 @@ REPO = ARKTS.parent
 ABIS = {"arm64-v8a": 183, "x86_64": 62}
 LIBRARIES = ("liballblue.so", "liballblue_hid.so", "liballblue_ohos_napi.so")
 NAPI_PACKAGE = "liballblue_ohos_napi"
+NAPI_PATH = f"src/main/cpp/types/{NAPI_PACKAGE}"
+HOST_IMPORT = "../platforms/ohos/src/main/ets/AllblueOhosHost"
 
 
 def native_inputs(directory):
@@ -45,7 +48,9 @@ def stage_project(staging, inputs, host, napi_types):
         shutil.copyfile(ARKTS / name, module / name)
     shutil.copytree(ARKTS / "src", module / "src")
     shutil.copytree(host, module / "src/main/ets/host")
-    shutil.copytree(napi_types, module / "src/main/cpp/types" / NAPI_PACKAGE)
+    shutil.copytree(napi_types, module / NAPI_PATH)
+    wrapper = (ARKTS / "Host.ets").read_text().replace(HOST_IMPORT, "./src/main/ets/host/AllblueOhosHost")
+    (module / "Host.ets").write_text(wrapper)
     for name, file in inputs.items():
         dest = module / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -65,10 +70,39 @@ def stage_project(staging, inputs, host, napi_types):
     write_hvigor_file(module / "hvigorfile.ts", "harTasks")
 
 
+def build_declarations(staging, module):
+    """Emit declarations for the portable SDK; the host declaration uses AbilityKit directly."""
+    source = staging / "declaration-source"
+    source.mkdir()
+    for path in (ARKTS / "src/main/ets").glob("*.ets"):
+        if not path.stem.startswith("Napi"):
+            shutil.copyfile(path, source / path.with_suffix(".ts").name)
+    subprocess.run(["npm", "exec", "--yes", "--package", "typescript@5.9.3", "--", "tsc", "--strict",
+                    "--emitDeclarationOnly", "--declaration", "--target", "ES2022", "--module", "ES2022",
+                    "--outDir", module / "types", *sorted(source.glob("*.ts"))], cwd=staging, check=True)
+
+
+def attach_declarations(source, output, module):
+    """Preserve the Hvigor payload and add the public and local native-module declarations."""
+    paths = [module / "index.d.ts", *sorted((module / "types").glob("*.d.ts")),
+             *sorted((module / NAPI_PATH).glob("*"))]
+    files = {f"package/{path.relative_to(module).as_posix()}": path for path in paths if path.is_file()}
+    with tarfile.open(source, "r:*") as compiled, tarfile.open(output, "w:gz") as packaged:
+        for member in compiled:
+            if member.name not in files:
+                packaged.addfile(member, compiled.extractfile(member) if member.isfile() else None)
+        for name, path in files.items():
+            data = path.read_bytes()
+            entry = tarfile.TarInfo(name)
+            entry.size = len(data)
+            packaged.addfile(entry, io.BytesIO(data))
+
+
 def verify_archive(archive, inputs):
     with tarfile.open(archive, "r:*") as har:
         names = har.getnames()
-        for name in ("oh-package.json5", "index.d.ts", *inputs):
+        for name in ("oh-package.json5", "index.d.ts", "types/Public.d.ts",
+                     f"{NAPI_PATH}/oh-package.json5", f"{NAPI_PATH}/index.d.ts", *inputs):
             member = f"package/{name}"
             if names.count(member) != 1 or not har.getmember(member).isfile():
                 raise ValueError(f"{archive}: expected one regular file at {member}")
@@ -112,19 +146,21 @@ def main():
         with tempfile.TemporaryDirectory(prefix="allblue-har-") as work:
             staging = Path(work)
             stage_project(staging, inputs, host, args.napi_types)
+            module = staging / "allblue"
+            build_declarations(staging, module)
             subprocess.run([ohpm, "install", "--all"], cwd=staging, check=True)
             subprocess.run([hvigor, "--mode", "module", "-p", "product=default", "-p", "module=allblue@default",
                             "-p", "buildMode=release", "assembleHar", "--no-daemon"], cwd=staging, check=True)
             har_files = list((staging / "allblue/build").rglob("*.har"))
             if len(har_files) != 1:
                 raise ValueError(f"expected exactly one Hvigor output HAR, got {len(har_files)}")
-            verify_archive(har_files[0], inputs)
             args.output_dir.mkdir(parents=True, exist_ok=True)
             output = args.output_dir / f"allblue-v{version[1]}-ohos-arkts.har"
             with tempfile.NamedTemporaryFile(dir=args.output_dir, suffix=".har.tmp", delete=False) as file:
                 temporary = Path(file.name)
             try:
-                shutil.copyfile(har_files[0], temporary)
+                attach_declarations(har_files[0], temporary, module)
+                verify_archive(temporary, inputs)
                 temporary.replace(output)
             finally:
                 temporary.unlink(missing_ok=True)
