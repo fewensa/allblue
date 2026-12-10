@@ -6,7 +6,7 @@ runs:
     - uses: actions/cache@v6
       with:
         path: ~/.cache/ohos-ndk/5.0.0/native
-        key: ohos-ndk-5.0.0-${{ runner.os }}-${{ runner.arch }}
+        key: ohos-ndk-5.0.0-f06a2a8ae38a3cf01c583557f5a4bb1e6e3626df975599aa71f4a59e9af70ecc-${{ runner.os }}-${{ runner.arch }}
     - shell: bash
       run: |
         set -euo pipefail

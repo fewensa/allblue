@@ -113,7 +113,7 @@ OpenHarmony (API 12+) native assets built with the OpenHarmony NDK for
 also exports the six `allblue_dart_*` bridge symbols for Flutter OHOS.
 
 - **ArkTS apps.** Install `allblue-v<version>-ohos-arkts.har` directly in
-  `oh-package.json5` and call `registerOhosHost(context)` before opening
+  `oh-package.json5` and call `AllblueOhosHost.install(context)` before opening
   hardware channels.
 - **Flutter OHOS apps.** Depend on the existing `allblue_flutter` package (no
   new pub package is required). Its `ohos/hvigorfile.ts` stages both ABIs from
