@@ -49,6 +49,8 @@ jobs:
         run: |
           diff -ru platforms/android/src/main/java/io/allblue/android \
             dart/packages/allblue_flutter/android/src/main/java/io/allblue/android
+      - name: Check OHOS host source parity with Flutter
+        run: bash scripts/check-ohos-flutter-parity.sh
       - uses: actions/setup-node@v7
         with:
           node-version: "24"

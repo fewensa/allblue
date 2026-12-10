@@ -5,7 +5,7 @@ import {
   FlutterPlugin,
   FlutterPluginBinding
 } from '@ohos/flutter_ohos';
-import { AllblueOhosHost } from '../../AllblueOhosHost';
+import { AllblueOhosHost } from './AllblueOhosHost';
 
 /** Provides the application and foreground ability contexts to ALLBlue. */
 export default class AllblueFlutterPlugin implements FlutterPlugin, AbilityAware {

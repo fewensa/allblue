@@ -4,5 +4,7 @@
   "description": "Registers the HarmonyOS host for ALLBlue Flutter transports.",
   "main": "index.ets",
   "license": "MIT",
-  "dependencies": {}
+  "dependencies": {
+    "liballblue_ohos_napi.so": "file:./src/main/cpp/types/liballblue_ohos_napi"
+  }
 }
