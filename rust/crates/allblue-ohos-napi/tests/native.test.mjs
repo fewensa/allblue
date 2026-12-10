@@ -81,3 +81,29 @@ test('network interfaces and TCP discovery marshal typed data off the event thre
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('TCP write submission is delivered once before its write report resolves', async () => {
+  const server = createServer((socket) => socket.resume());
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  let handle;
+  let submissions = 0;
+  try {
+    ({ handle } = await native.invoke('open', {
+      endpoint: { kind: 5, host: '127.0.0.1', port: server.address().port },
+    }));
+    for (let i = 0; i < 32; i++) {
+      const report = await native.invoke('writeReport', {
+        handle, data: bytes(i), onSubmitted: () => { submissions++; },
+      });
+      assert.equal(report.observesSubmission, true);
+      assert.equal(report.status, 0);
+      assert.equal(submissions, i + 1);
+    }
+    await delay(15);
+    assert.equal(submissions, 32);
+  } finally {
+    if (handle) await native.invoke('close', { handle });
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

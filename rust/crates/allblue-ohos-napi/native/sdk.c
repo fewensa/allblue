@@ -30,7 +30,7 @@ typedef struct {
     napi_async_work work;
     napi_deferred completion;
     napi_threadsafe_function finish;
-    napi_threadsafe_function submitted;
+    Submission *submission;
     Operation op;
     Resource *target;
     Resource *token;
@@ -73,7 +73,7 @@ static void release_job(napi_env env, Job *job) {
     if (job->hid_devices) allblue_hid_devices_free(job->hid_devices, job->count);
     if (job->prepared) allblue_prepared_write_free(job->prepared);
     if (job->hid_prepared) allblue_hid_prepared_write_free(job->hid_prepared);
-    if (job->submitted) napi_release_threadsafe_function(job->submitted, napi_tsfn_release);
+    ab_submission_release(job->submission);
     ab_flow_release(job->parser);
     ab_resource_release(job->target);
     ab_resource_release(job->token);
@@ -108,12 +108,6 @@ static void copy_wifi(const allblue_wifi_info_t *wifi, void *context) {
     }
 }
 
-static void submit_write(void *data) {
-    Job *job = data;
-    // The Rust C ABI borrows the callback only for the lifetime of the call.
-    if (job->submitted) napi_call_threadsafe_function(job->submitted, NULL, napi_tsfn_nonblocking);
-}
-
 static void execute(napi_env env, void *data) {
     (void)env;
     Job *j = data;
@@ -142,10 +136,10 @@ static void execute(napi_env env, void *data) {
         j->report.struct_size = sizeof(j->report);
         if (j->op == BLE_WRITE) {
             j->status = allblue_ble_prepared_write_report(j->prepared, j->characteristic, j->response, j->mode,
-                j->buffer, j->length, submit_write, j, &j->report);
+                j->buffer, j->length, j->submission ? ab_submission_notify : NULL, j->submission, &j->report);
         } else {
             j->status = allblue_prepared_write_report(j->prepared, j->buffer, j->length, j->mode,
-                submit_write, j, &j->report);
+                j->submission ? ab_submission_notify : NULL, j->submission, &j->report);
         }
         if (!j->status && j->op == WRITE) j->status = j->report.status;
         break;
@@ -198,7 +192,7 @@ static void execute(napi_env env, void *data) {
     case HID_WRITE_REPORT:
         j->hid_report.struct_size = sizeof(j->hid_report);
         j->status = allblue_hid_prepared_output_write_report(j->hid_prepared, j->report_id, j->buffer, j->length,
-            submit_write, j, &j->hid_report);
+            j->submission ? ab_submission_notify : NULL, j->submission, &j->hid_report);
         if (!j->status && j->op == HID_WRITE) j->status = j->hid_report.status;
         break;
     case HID_FEATURE_SEND: j->status = allblue_hid_send_feature_report(raw, j->report_id, j->buffer, j->length); break;
@@ -278,6 +272,7 @@ static bool retires(Operation op) {
 static void complete(napi_env env, napi_status status, void *data) {
     Job *job = data;
     if (env && !ab_registry_stopped(job->registry)) {
+        ab_submission_settle(env, job->submission);
         if (status == napi_ok && !job->status) {
             if (job->op == SET_FLOW) {
                 ab_flow_release(job->target->flow);
@@ -316,12 +311,6 @@ static void *run_close(void *data) {
     if (status != napi_ok) release_job(NULL, job);
     if (status != napi_closing) napi_release_threadsafe_function(finish, napi_tsfn_release);
     return NULL;
-}
-
-static void on_submitted(napi_env env, napi_value callback, void *context, void *data) {
-    (void)context;
-    (void)data;
-    if (env && callback) napi_call_function(env, ab_undefined(env), callback, 0, NULL, NULL);
 }
 
 static bool new_target(Job *job, ResourceKind kind) {
@@ -414,10 +403,8 @@ static int prepare_job(napi_env env, Job *j, napi_value args) {
             status = allblue_channel_prepare_write(j->target->raw, &j->prepared);
         }
         napi_value callback = ab_property(env, args, "onSubmitted");
-        if (callback && !status) {
-            napi_value label = ab_text(env, "ALLBlue write submission", NAPI_AUTO_LENGTH);
-            if (napi_create_threadsafe_function(env, callback, NULL, label, 1, 1, NULL, NULL, NULL,
-                on_submitted, &j->submitted) != napi_ok) return ALLBLUE_ERR_INVALID_ARG;
+        if (callback && !status && !(j->submission = ab_submission_create(env, callback))) {
+            return ALLBLUE_ERR_INVALID_ARG;
         }
         break;
     }

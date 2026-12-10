@@ -23,6 +23,7 @@ fn build_ohos() {
             "native/registry.c",
             "native/loopback.c",
             "native/net.c",
+            "native/submission.c",
         ])
         .include("../../../c/include")
         .define("_POSIX_C_SOURCE", "200809L")

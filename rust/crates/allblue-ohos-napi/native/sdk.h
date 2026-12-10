@@ -8,6 +8,12 @@ typedef enum {
     RESOURCE_CHANNEL, RESOURCE_HID, RESOURCE_NETWORK, RESOURCE_OPEN_CONTROL, RESOURCE_SUBSCRIPTION,
 } ResourceKind;
 
+typedef struct Submission Submission;
+Submission *ab_submission_create(napi_env env, napi_value callback);
+void ab_submission_notify(void *data);
+void ab_submission_settle(napi_env env, Submission *state);
+void ab_submission_release(Submission *state);
+
 typedef struct Registry Registry;
 Registry *ab_registry(napi_env env);
 void ab_registry_retain(Registry *registry);
