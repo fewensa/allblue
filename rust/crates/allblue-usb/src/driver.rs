@@ -1,11 +1,16 @@
 #![forbid(unsafe_code)]
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos",
+    windows
+))]
 use crate::backend::LibusbBackend;
 #[cfg(any(
-    target_os = "linux",
+    all(target_os = "linux", not(target_env = "ohos")),
     target_os = "macos",
     target_os = "android",
+    target_env = "ohos",
     windows
 ))]
 use crate::UsbBackend;
@@ -20,7 +25,7 @@ use std::{
 };
 
 #[cfg(any(
-    target_os = "linux",
+    all(target_os = "linux", not(target_env = "ohos")),
     target_os = "android",
     target_os = "macos",
     windows
@@ -61,7 +66,10 @@ pub struct UsbChannelDriver {
 }
 
 pub fn open_usb(endpoint: UsbEndpoint) -> Result<Channel> {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "android"
+    ))]
     if endpoint.android_fd.is_some() {
         return UsbChannelDriver::open_with(endpoint, |endpoint, sink| {
             let device = crate::backend::android_fd::Device::open(endpoint, |_, _, _| true)?;
@@ -70,15 +78,28 @@ pub fn open_usb(endpoint: UsbEndpoint) -> Result<Channel> {
         });
     }
     match endpoint.backend {
+        #[cfg(target_env = "ohos")]
+        UsbBackend::Auto => UsbChannelDriver::open(&crate::backend::ohos::OhosUsbBackend, endpoint),
         #[cfg(target_os = "android")]
         UsbBackend::Auto => {
             UsbChannelDriver::open(&crate::backend::android_host::AndroidUsbBackend, endpoint)
         }
-        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        #[cfg(any(
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_os = "macos",
+            windows
+        ))]
         UsbBackend::Libusb => UsbChannelDriver::open(&LibusbBackend, endpoint),
-        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        #[cfg(any(
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_os = "macos",
+            windows
+        ))]
         UsbBackend::WinUsb => UsbChannelDriver::open(&crate::backend::NativeUsbBackend, endpoint),
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(any(
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_os = "macos"
+        ))]
         UsbBackend::Auto => UsbChannelDriver::open(&crate::backend::NativeUsbBackend, endpoint),
         #[cfg(windows)]
         UsbBackend::Auto => UsbChannelDriver::open(&crate::backend::WindowsAutoBackend, endpoint),
@@ -155,7 +176,11 @@ impl RawDriver for UsbChannelDriver {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos",
+    windows
+))]
 pub(crate) mod desktop {
     use super::reply;
     use allblue_core::{spawn_worker, DiscoveryBackend, Error, ErrorCode, Result};
@@ -196,7 +221,9 @@ pub(crate) mod desktop {
             ErrorKind::NotConnected => ErrorCode::Disconnected,
             _ => ErrorCode::Io,
         };
-        let message = if cfg!(target_os = "linux") && code == ErrorCode::Permission {
+        let message = if cfg!(all(target_os = "linux", not(target_env = "ohos")))
+            && code == ErrorCode::Permission
+        {
             format!("{err}; check USB device permissions and udev rules")
         } else {
             err.to_string()
@@ -263,7 +290,14 @@ pub(crate) mod desktop {
     }
 }
 
-#[cfg(all(test, any(target_os = "linux", target_os = "macos", windows)))]
+#[cfg(all(
+    test,
+    any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos",
+        windows
+    )
+))]
 mod tests {
     use super::desktop::{claim_with_timeout, until_stopped, Worker};
     use allblue_core::{DiscoveryBackend, Error, ErrorCode, Result};

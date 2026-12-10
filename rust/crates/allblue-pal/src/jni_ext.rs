@@ -82,7 +82,14 @@ impl JavaVmSlot {
         Ok(())
     }
 
-    #[cfg(any(target_os = "android", all(test, target_os = "linux", feature = "jni")))]
+    #[cfg(any(
+        target_os = "android",
+        all(
+            test,
+            all(target_os = "linux", not(target_env = "ohos")),
+            feature = "jni"
+        )
+    ))]
     pub(crate) fn is_registered(&self) -> bool {
         self.0.get().is_some()
     }

@@ -26,8 +26,8 @@ from allblue_resolver import (
 )
 
 CRATES = (
-    ("allblue-open",),
-    ("allblue-core", "allblue-pal", "allblue-wasm"),
+    ("allblue-open", "allblue-pal"),
+    ("allblue-core", "allblue-wasm"),
     ("allblue-ble", "allblue-classic", "allblue-usb", "allblue-net", "allblue-hid"),
     ("allblue-serial", "allblue-hid-ffi"),
     ("allblue",),

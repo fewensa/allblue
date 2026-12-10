@@ -119,7 +119,8 @@ pub(super) unsafe fn parse(kind: i32, opts: *const c_void) -> Result<(Endpoint, 
                 any(
                     windows,
                     target_vendor = "apple",
-                    target_os = "linux",
+                    all(target_os = "linux", not(target_env = "ohos")),
+                    target_env = "ohos",
                     target_os = "android"
                 )
             ))]
@@ -132,7 +133,8 @@ pub(super) unsafe fn parse(kind: i32, opts: *const c_void) -> Result<(Endpoint, 
                 any(
                     windows,
                     target_vendor = "apple",
-                    target_os = "linux",
+                    all(target_os = "linux", not(target_env = "ohos")),
+                    target_env = "ohos",
                     target_os = "android"
                 )
             ))]

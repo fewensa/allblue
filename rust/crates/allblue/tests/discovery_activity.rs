@@ -1,4 +1,4 @@
-#[cfg(all(feature = "serial", target_os = "linux"))]
+#[cfg(all(feature = "serial", all(target_os = "linux", not(target_env = "ohos"))))]
 #[test]
 fn public_serial_monitor_tracks_only_discovery() -> allblue::Result<()> {
     use allblue::{ALLBlue, Transport};

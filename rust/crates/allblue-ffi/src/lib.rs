@@ -25,3 +25,9 @@ mod device_ownership;
 #[cfg(test)]
 #[path = "../tests/unit/discovery_regression.rs"]
 mod discovery_regression;
+
+#[cfg(target_env = "ohos")]
+mod dart_ports;
+
+#[cfg(any(test, target_env = "ohos"))]
+mod ohos;

@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(all(target_os = "linux", not(target_env = "ohos")))]
 use allblue_hid::{ALLBlueHidDevice as Hid, ALLBlueHidInfo, HidResult};
 #[test]
 fn shared_hid_monitor_is_current_first_and_last_release_stops() -> HidResult<()> {

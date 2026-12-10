@@ -23,7 +23,7 @@ libusb = ["dep:rusb"]
 [dependencies]
 allblue-core = { version = "0.2.11", path = "../allblue-core" }
 
-[target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
+[target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "macos", windows))'.dependencies]
 async-channel = "2"
 futures-timer = "3"
 futures-lite = "2"
@@ -40,6 +40,13 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_IO",
 ] }
 
-[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+[target.'cfg(any(all(target_os = "linux", not(target_env = "ohos")), target_os = "android"))'.dependencies]
 libc = "0.2"
 allblue-pal = { version = "0.2.11", path = "../allblue-pal" }
+
+[target.'cfg(target_env = "ohos")'.dependencies]
+allblue-pal = { version = "0.2.11", path = "../allblue-pal" }
+
+[dev-dependencies]
+allblue-core = { version = "0.2.11", path = "../allblue-core", features = ["ohos-host"] }
+allblue-pal = { version = "0.2.11", path = "../allblue-pal", features = ["ohos-host"] }

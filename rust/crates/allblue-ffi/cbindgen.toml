@@ -167,3 +167,6 @@ args = "horizontal"
 
 [defines]
 "target_vendor = apple" = "__APPLE__"
+
+[export]
+exclude = ["allblue_ohos_register_host"]

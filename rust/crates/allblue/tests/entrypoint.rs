@@ -59,7 +59,7 @@ fn an_empty_build_rejects_all_discovery() {
     );
 }
 
-#[cfg(all(feature = "serial", target_os = "linux"))]
+#[cfg(all(feature = "serial", all(target_os = "linux", not(target_env = "ohos"))))]
 #[test]
 fn native_snapshot_and_monitor_accept_filters() -> allblue::Result<()> {
     assert!(AllBlue::devices(Transport::Serial, Some(&|_| false))?.is_empty());
@@ -71,7 +71,7 @@ fn native_snapshot_and_monitor_accept_filters() -> allblue::Result<()> {
 }
 
 #[cfg(all(
-    target_os = "linux",
+    all(target_os = "linux", not(target_env = "ohos")),
     any(
         feature = "ble",
         feature = "classic",
@@ -93,7 +93,7 @@ fn aggregate_snapshot_and_live_discovery_on_linux() -> allblue::Result<()> {
     feature = "serial",
     any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "macos",
         target_os = "android"
     )

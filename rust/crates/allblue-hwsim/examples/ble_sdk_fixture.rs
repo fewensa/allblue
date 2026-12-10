@@ -1,10 +1,10 @@
 //! Run an SDK consumer against a private Linux BlueZ instance.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 #[allow(dead_code)]
 #[path = "../tests/linux_bluez/fixture.rs"]
 mod fixture;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 fn main() -> fixture::TestResult {
     use fixture::{Fixture, ADDRESS, SERVICE};
     use std::{env, process::Command};
@@ -38,7 +38,7 @@ fn main() -> fixture::TestResult {
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
 fn main() {
     eprintln!("This fixture requires Linux and dbus-daemon");
     std::process::exit(1);

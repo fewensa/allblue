@@ -1,21 +1,31 @@
 use crate::{NetworkBinding, WifiHotspotConfig};
-use allblue_core::{Error, ErrorCode, Result};
+use allblue_core::Result;
+#[cfg(not(target_env = "ohos"))]
+use allblue_core::{Error, ErrorCode};
 #[cfg(target_os = "android")]
 use std::sync::{Arc, Mutex};
 
 /// An explicit lease on the process default for newly opened sockets and name resolution.
 pub struct ProcessNetworkBinding {
+    #[cfg(target_env = "ohos")]
+    handle: allblue_pal::ohos::Handle,
     #[cfg(target_os = "android")]
     token: Arc<Mutex<Option<i32>>>,
     #[cfg(target_os = "android")]
     hotspot: Option<crate::HotspotLease>,
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
     _private: (),
 }
 
 impl ProcessNetworkBinding {
     /// Acquire a previously selected OS network. Ordinary channel opens never call this.
     pub fn acquire(selected: &NetworkBinding) -> Result<Self> {
+        #[cfg(target_env = "ohos")]
+        {
+            Ok(Self {
+                handle: crate::hotspot::ohos::process_binding(selected)?,
+            })
+        }
         #[cfg(target_os = "android")]
         {
             let handle = selected
@@ -29,7 +39,7 @@ impl ProcessNetworkBinding {
                 })?;
             Ok(Self::from_token(android::acquire(handle)?))
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
         {
             let _ = selected;
             Err(Self::unsupported())
@@ -39,6 +49,11 @@ impl ProcessNetworkBinding {
     /// Share a confirmed Wi-Fi association and set it as the process default.
     /// A noninteractive call can reuse an existing matching association.
     pub fn acquire_wifi(config: WifiHotspotConfig, interactive: bool) -> Result<Self> {
+        #[cfg(target_env = "ohos")]
+        {
+            let association = crate::hotspot::acquire(config, interactive)?;
+            Self::acquire(&association.info().binding)
+        }
         #[cfg(target_os = "android")]
         {
             let association = crate::hotspot::acquire(config, interactive)?;
@@ -56,14 +71,14 @@ impl ProcessNetworkBinding {
             lease.hotspot = Some(association);
             Ok(lease)
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
         {
             let _ = (config, interactive);
             Err(Self::unsupported())
         }
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
     fn unsupported() -> Error {
         Error::new(
             ErrorCode::Unsupported,
@@ -90,12 +105,15 @@ impl ProcessNetworkBinding {
     }
 
     pub fn close(&mut self) -> Result<()> {
+        #[cfg(target_env = "ohos")]
+        return self.handle.close().map_err(Into::into);
         #[cfg(target_os = "android")]
         {
             Self::release(&self.token)?;
             // Restore the process route before releasing the underlying association.
             self.hotspot.take();
         }
+        #[cfg(not(target_env = "ohos"))]
         Ok(())
     }
 }

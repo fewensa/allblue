@@ -7,6 +7,10 @@ pub(super) fn discovery(
     control: &OpenControl,
 ) -> Result<AccessStatus> {
     crate::check_transport(t)?;
+    #[cfg(target_env = "ohos")]
+    if !matches!(t, Transport::All | Transport::Net) {
+        return ohos_access(t, AccessOperation::Discover, "", interactive, control);
+    }
     #[cfg(all(target_os = "android", any(feature = "ble", feature = "classic")))]
     if (t == Transport::Ble && cfg!(feature = "ble"))
         || (t == Transport::Classic && cfg!(feature = "classic"))
@@ -66,11 +70,24 @@ fn ble() -> Result<AccessStatus> {
 pub(super) fn local_network(interactive: bool, control: &OpenControl) -> Result<AccessStatus> {
     #[cfg(all(feature = "net", any(target_os = "ios", target_os = "macos")))]
     return apple::local_network::access(interactive, control);
+    #[cfg(all(feature = "net", target_env = "ohos"))]
+    return ohos_access(
+        Transport::Net,
+        AccessOperation::LocalNetwork,
+        "",
+        interactive,
+        control,
+    );
     #[cfg(all(feature = "net", target_os = "android"))]
     return super::android::local_network(interactive, control);
     #[cfg(not(all(
         feature = "net",
-        any(target_os = "ios", target_os = "macos", target_os = "android")
+        any(
+            target_os = "ios",
+            target_os = "macos",
+            target_os = "android",
+            target_env = "ohos"
+        )
     )))]
     {
         let _ = (interactive, control);
@@ -126,6 +143,21 @@ pub(super) fn endpoint(
     let budget = control.remaining()?;
     ep.check_transport()?;
     let _ = (op, interactive, budget);
+    #[cfg(target_env = "ohos")]
+    match ep {
+        #[cfg(feature = "ble")]
+        Endpoint::Ble(e) => {
+            if e.device_id.is_empty() {
+                return Ok(SelectionNeeded);
+            }
+            return ohos_access(Transport::Ble, op, &e.device_id, interactive, control);
+        }
+        #[cfg(feature = "serial")]
+        Endpoint::Serial(e) => {
+            return allblue_serial::backend::ohos::access(e, op, interactive, control)
+        }
+        _ => {}
+    }
     match ep {
         Endpoint::Custom(_) => Ok(if op == AccessOperation::Select {
             Unsupported
@@ -178,9 +210,15 @@ pub(super) fn endpoint(
                 .map(|_| Ready);
             }
             if let Some(fd) = e.android_fd {
-                #[cfg(any(target_os = "linux", target_os = "android"))]
+                #[cfg(any(
+                    all(target_os = "linux", not(target_env = "ohos")),
+                    target_os = "android"
+                ))]
                 return allblue_serial::duplicate_descriptor(fd).map(|_| Ready);
-                #[cfg(not(any(target_os = "linux", target_os = "android")))]
+                #[cfg(not(any(
+                    all(target_os = "linux", not(target_env = "ohos")),
+                    target_os = "android"
+                )))]
                 {
                     let _ = fd;
                     return Ok(Unsupported);
@@ -189,9 +227,17 @@ pub(super) fn endpoint(
             if e.path.is_empty() {
                 return Ok(SelectionNeeded);
             }
-            #[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
+            #[cfg(any(
+                all(target_os = "linux", not(target_env = "ohos")),
+                target_os = "macos",
+                target_os = "android"
+            ))]
             return path_access(&e.path);
-            #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "android")))]
+            #[cfg(not(any(
+                all(target_os = "linux", not(target_env = "ohos")),
+                target_os = "macos",
+                target_os = "android"
+            )))]
             Ok(
                 if crate::native::snapshot(Transport::Serial)?
                     .iter()
@@ -207,8 +253,15 @@ pub(super) fn endpoint(
 }
 
 #[cfg(all(
-    any(target_os = "linux", target_os = "macos", target_os = "android"),
-    any(feature = "serial", all(target_os = "linux", feature = "usb"))
+    any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos",
+        target_os = "android"
+    ),
+    any(
+        feature = "serial",
+        all(target_os = "linux", not(target_env = "ohos"), feature = "usb")
+    )
 ))]
 fn path_access(path: &str) -> Result<AccessStatus> {
     use nix::errno::Errno;
@@ -229,9 +282,15 @@ fn usb(
 ) -> Result<AccessStatus> {
     let _ = (interactive, control);
     if let Some(fd) = e.android_fd {
-        #[cfg(any(target_os = "linux", target_os = "android"))]
+        #[cfg(any(
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_os = "android"
+        ))]
         return allblue_usb::backend::android_fd::duplicate_descriptor(fd).map(|_| Ready);
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        #[cfg(not(any(
+            all(target_os = "linux", not(target_env = "ohos")),
+            target_os = "android"
+        )))]
         {
             let _ = fd;
             return Ok(Unsupported);
@@ -271,7 +330,7 @@ fn usb(
     )
     .map(|_| Ready);
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     if let Some((bus, address)) = found
         .id
         .strip_prefix("usb:")
@@ -281,7 +340,17 @@ fn usb(
             return path_access(&format!("/dev/bus/usb/{bus:03}/{address:03}"));
         }
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_env = "ohos")]
+    return allblue_usb::backend::ohos::right(
+        &found.id,
+        interactive,
+        control
+            .remaining()?
+            .map_or(e.open_timeout, |b| b.min(e.open_timeout)),
+    )
+    .map(|_| Ready)
+    .map_err(Into::into);
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
     Ok(Ready)
 }
 
@@ -378,3 +447,22 @@ mod tests {
 #[cfg(all(target_vendor = "apple", any(feature = "net", feature = "ble")))]
 #[path = "apple.rs"]
 mod apple;
+
+#[cfg(target_env = "ohos")]
+fn ohos_access(
+    transport: Transport,
+    op: AccessOperation,
+    id: &str,
+    interactive: bool,
+    control: &OpenControl,
+) -> Result<AccessStatus> {
+    let status = allblue_core::ohos::access(
+        transport as u32,
+        op,
+        id,
+        interactive,
+        control.remaining()?.unwrap_or(Duration::from_secs(30)),
+    )?;
+    control.remaining()?;
+    Ok(status)
+}

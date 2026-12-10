@@ -7,6 +7,7 @@ pub struct NetworkBinding {
     pub interface_name: Option<String>,
     pub interface_index: Option<u32>,
     pub local_ip: Option<IpAddr>,
+    /// Android network handle or OHOS netId. The original field name is kept for compatibility.
     pub android_network_handle: Option<u64>,
 }
 impl NetworkBinding {

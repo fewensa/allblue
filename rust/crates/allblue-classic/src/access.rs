@@ -3,9 +3,9 @@ use crate::ClassicEndpoint;
 use allblue_core::{AccessOperation, AccessStatus, Error, ErrorCode, Result};
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod bluez;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod bluez_agent;
 #[cfg(windows)]
 mod winrt;
@@ -56,7 +56,7 @@ pub fn prepare(
     Ok((status, None))
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 use bluez::prepare as platform;
 
 #[cfg(target_os = "android")]
@@ -89,8 +89,9 @@ mod macos_pair;
 #[cfg(not(any(
     target_vendor = "apple",
     windows,
-    target_os = "linux",
-    target_os = "android"
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "android",
+    target_env = "ohos"
 )))]
 fn platform(
     _: AccessOperation,
@@ -100,4 +101,26 @@ fn platform(
     _: Option<&dyn PairingHandler>,
 ) -> Result<AccessStatus> {
     Ok(AccessStatus::Unsupported)
+}
+
+#[cfg(target_env = "ohos")]
+fn platform(
+    operation: AccessOperation,
+    endpoint: Option<&ClassicEndpoint>,
+    interactive: bool,
+    remaining: &dyn Fn() -> Result<Duration>,
+    handler: Option<&dyn PairingHandler>,
+) -> Result<AccessStatus> {
+    if handler.is_some() {
+        return Ok(AccessStatus::Unsupported);
+    }
+    let id = endpoint.map_or("", |ep| ep.device_id.as_str());
+    let status = allblue_core::ohos::access(2, operation, id, interactive, remaining()?)?;
+    let pair = operation == AccessOperation::Pair
+        || endpoint.is_some_and(|ep| ep.secure && status == AccessStatus::PairingNeeded);
+    if interactive && pair && matches!(status, AccessStatus::Ready | AccessStatus::PairingNeeded) {
+        crate::backend::ohos::pair(id, remaining()?)?;
+        return Ok(AccessStatus::Ready);
+    }
+    Ok(status)
 }

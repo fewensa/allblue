@@ -33,3 +33,10 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
+
+[target.'cfg(target_env = "ohos")'.dependencies]
+allblue-pal = { version = "0.2.11", path = "../allblue-pal" }
+
+[dev-dependencies]
+allblue-core = { version = "0.2.11", path = "../allblue-core", features = ["ohos-host"] }
+allblue-pal = { version = "0.2.11", path = "../allblue-pal", features = ["ohos-host"] }

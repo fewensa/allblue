@@ -122,7 +122,7 @@ pub fn discover_with_options(
     })
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(crate) mod bluez {
     use super::*;
     use allblue_core::DiscoveryBackend;

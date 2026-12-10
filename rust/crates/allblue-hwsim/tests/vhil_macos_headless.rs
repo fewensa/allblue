@@ -1,4 +1,7 @@
-#![cfg(any(target_os = "linux", target_os = "macos"))]
+#![cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos"
+))]
 
 use allblue_core::{ErrorCode, WriteMode};
 use allblue_hwsim::bus::unix_pty::PtyWireHarness;

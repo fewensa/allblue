@@ -13,7 +13,8 @@ pub enum BleAdapterState {
 }
 pub fn adapter_state() -> Result<BleAdapterState> {
     #[cfg(any(
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         target_os = "android",
         target_vendor = "apple",
         windows
@@ -23,7 +24,8 @@ pub fn adapter_state() -> Result<BleAdapterState> {
         crate::backend::default_backend().adapter_state()
     }
     #[cfg(not(any(
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         target_os = "android",
         target_vendor = "apple",
         windows

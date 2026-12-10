@@ -1,4 +1,7 @@
-#![cfg(any(target_os = "linux", target_os = "android"))]
+#![cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "android"
+))]
 #![forbid(unsafe_code)]
 
 use allblue_core::ErrorCode;

@@ -55,9 +55,10 @@ impl<T> Queue<T> {
 
     #[cfg(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_env = "ohos"
     ))]
     pub(crate) fn push(&self, item: T) {
         let waker = self.enqueue(item);

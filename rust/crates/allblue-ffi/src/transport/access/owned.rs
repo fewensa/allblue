@@ -69,7 +69,10 @@ impl Storage {
         if *fd < 0 {
             return Ok(());
         }
-        #[cfg(any(target_os = "android", target_os = "linux"))]
+        #[cfg(any(
+            target_os = "android",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ))]
         {
             #[cfg(not(feature = "usb"))]
             use allblue_serial::duplicate_descriptor;
@@ -81,7 +84,10 @@ impl Storage {
             self.keep(file);
             Ok(())
         }
-        #[cfg(not(any(target_os = "android", target_os = "linux")))]
+        #[cfg(not(any(
+            target_os = "android",
+            all(target_os = "linux", not(target_env = "ohos"))
+        )))]
         Err(Error::new(
             ErrorCode::Unsupported,
             "Android file descriptors are not supported on this OS",

@@ -17,12 +17,21 @@ use std::time::{Duration, Instant};
 
 #[cfg(target_os = "android")]
 pub use super::android_tty::AndroidTtyBackend as UnixTermiosBackend;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos"
+))]
 use crate::SerialBackend;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos"
+))]
 use allblue_core::{ALLBlueDevice, DiscoveryBackend, DiscoverySink};
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos"
+))]
 pub struct UnixTermiosBackend;
 struct Port {
     file: File,
@@ -56,7 +65,10 @@ fn exclusive_mode_permission_policy() {
     assert!(exclusive(Err(Errno::BADF)).is_err());
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos"
+))]
 impl SerialBackend for UnixTermiosBackend {
     fn list_ports(&self) -> Result<Vec<ALLBlueDevice>> {
         crate::discovery::native_devices()
@@ -124,7 +136,10 @@ fn configure(file: &File, e: &SerialEndpoint) -> Result<()> {
         .remove(I::IXON | I::IXOFF | I::IXANY | I::INPCK | I::IGNPAR);
     t.control_modes
         .remove(C::CSIZE | C::PARENB | C::PARODD | C::CSTOPB | C::CRTSCTS);
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "android"
+    ))]
     t.control_modes.remove(C::CMSPAR);
     t.control_modes.insert(
         C::CLOCAL
@@ -149,7 +164,10 @@ fn configure(file: &File, e: &SerialEndpoint) -> Result<()> {
     t.special_codes[V::VSTOP] = 0x13;
     t.special_codes[V::VMIN] = 0;
     t.special_codes[V::VTIME] = 0;
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "android"
+    ))]
     let base_rate = e.baud_rate; // TCSETS2 uses BOTHER for nonstandard speeds.
     #[cfg(target_os = "macos")]
     let base_rate = match e.baud_rate {

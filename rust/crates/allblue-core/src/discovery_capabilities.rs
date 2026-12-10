@@ -26,13 +26,18 @@ impl DiscoveryCapabilities {
     }
 
     pub const fn target_supports(kind: Transport) -> bool {
-        let desktop = cfg!(any(windows, target_os = "macos", target_os = "linux"));
+        let desktop = cfg!(any(
+            windows,
+            target_os = "macos",
+            all(target_os = "linux", not(target_env = "ohos"))
+        ));
+        let ohos = cfg!(target_env = "ohos");
         match kind {
             Transport::Ble | Transport::Classic => {
-                desktop || cfg!(any(target_vendor = "apple", target_os = "android"))
+                desktop || ohos || cfg!(any(target_vendor = "apple", target_os = "android"))
             }
-            Transport::Usb => desktop || cfg!(target_os = "android"),
-            Transport::Serial => desktop,
+            Transport::Usb => desktop || ohos || cfg!(target_os = "android"),
+            Transport::Serial => desktop || ohos,
             Transport::Net => true,
             Transport::All => false,
         }
@@ -66,6 +71,7 @@ fn unsupported(kind: Transport, mask: u32) -> Error {
         "ios" => "iOS",
         "macos" => "macOS",
         "android" => "Android",
+        "linux" if cfg!(target_env = "ohos") => "HarmonyOS",
         "linux" => "Linux",
         "windows" => "Windows",
         other => other,

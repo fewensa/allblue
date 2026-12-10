@@ -195,9 +195,10 @@ impl futures_core::Stream for HidDiscoveryStateWatcher {
 fn supported() -> HidResult<()> {
     if cfg!(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
         target_os = "macos",
-        target_os = "android"
+        target_os = "android",
+        target_env = "ohos"
     )) {
         Ok(())
     } else {

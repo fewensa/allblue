@@ -5,7 +5,8 @@ use std::sync::Arc;
 #[cfg(feature = "ble")]
 fn ble() -> Result<Box<dyn allblue_ble::BleBackend>> {
     #[cfg(any(
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         windows,
         target_vendor = "apple",
         target_os = "android"
@@ -14,7 +15,8 @@ fn ble() -> Result<Box<dyn allblue_ble::BleBackend>> {
         Ok(Box::new(allblue_ble::backend::default_backend()))
     }
     #[cfg(not(any(
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         windows,
         target_vendor = "apple",
         target_os = "android"
@@ -29,16 +31,22 @@ fn ble() -> Result<Box<dyn allblue_ble::BleBackend>> {
 
 #[cfg(feature = "classic")]
 fn classic() -> Result<Box<dyn allblue_classic::ClassicBackend>> {
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     {
         Ok(Box::<allblue_classic::backend::NativeBackend>::default())
     }
-    #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+    #[cfg(any(
+        windows,
+        target_vendor = "apple",
+        target_os = "android",
+        target_env = "ohos"
+    ))]
     {
         Ok(Box::new(allblue_classic::backend::NativeBackend))
     }
     #[cfg(not(any(
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         windows,
         target_vendor = "apple",
         target_os = "android"
@@ -62,9 +70,16 @@ pub(crate) fn usb() -> Result<&'static dyn allblue_usb::UsbTransportBackend> {
     {
         Ok(&allblue_usb::backend::WindowsAutoBackend)
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos"
+    ))]
     {
         Ok(&allblue_usb::backend::NativeUsbBackend)
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        Ok(&allblue_usb::backend::ohos::OhosUsbBackend)
     }
     #[cfg(target_os = "android")]
     {
@@ -72,7 +87,8 @@ pub(crate) fn usb() -> Result<&'static dyn allblue_usb::UsbTransportBackend> {
     }
     #[cfg(not(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         target_os = "macos",
         target_os = "android"
     )))]
@@ -90,9 +106,16 @@ fn serial() -> Result<&'static dyn allblue_serial::SerialBackend> {
     {
         Ok(&allblue_serial::backend::WindowsComBackend)
     }
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "macos"
+    ))]
     {
         Ok(&allblue_serial::backend::UnixTermiosBackend)
+    }
+    #[cfg(target_env = "ohos")]
+    {
+        Ok(&allblue_serial::backend::ohos::OhosSerialBackend)
     }
     #[cfg(target_os = "android")]
     {
@@ -100,7 +123,8 @@ fn serial() -> Result<&'static dyn allblue_serial::SerialBackend> {
     }
     #[cfg(not(any(
         windows,
-        target_os = "linux",
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_env = "ohos",
         target_os = "macos",
         target_os = "android"
     )))]
@@ -124,9 +148,15 @@ pub(crate) fn open_classic(ep: crate::classic::ClassicEndpoint) -> Result<allblu
 pub(crate) use allblue_usb::open_usb;
 #[cfg(feature = "serial")]
 pub(crate) fn open_serial(ep: allblue_serial::SerialEndpoint) -> Result<allblue_core::Channel> {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "android"
+    ))]
     return crate::serial::SerialDriver::open(allblue_serial::backend::serial_backend(&ep), ep);
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "android"
+    )))]
     crate::serial::SerialDriver::open(serial()?, ep)
 }
 

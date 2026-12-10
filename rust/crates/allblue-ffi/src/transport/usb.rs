@@ -5,15 +5,21 @@ use std::time::Duration;
 
 #[cfg(target_os = "android")]
 use allblue_usb::backend::android_host::AndroidUsbBackend as Native;
+#[cfg(target_env = "ohos")]
+use allblue_usb::backend::ohos::OhosUsbBackend as Native;
 #[cfg(not(any(
     windows,
-    target_os = "linux",
+    all(target_os = "linux", not(target_env = "ohos")),
     target_os = "macos",
     target_os = "android",
-    target_os = "ios"
+    target_os = "ios",
+    target_env = "ohos"
 )))]
 use allblue_usb::backend::LibusbBackend as Native;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(any(
+    all(target_os = "linux", not(target_env = "ohos")),
+    target_os = "macos"
+))]
 use allblue_usb::backend::NativeUsbBackend as Native;
 #[cfg(windows)]
 use allblue_usb::backend::WindowsAutoBackend as Native;

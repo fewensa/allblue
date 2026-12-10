@@ -26,7 +26,7 @@ allblue-core = { version = "0.2.11", path = "../allblue-core" }
 [target.'cfg(target_os = "android")'.dependencies]
 allblue-pal = { version = "0.2.11", path = "../allblue-pal" }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 allblue-pal = { version = "0.2.11", path = "../allblue-pal", features = ["dbus"] }
 libc = "0.2"
 rustix = { version = "1", features = ["net"] }
@@ -50,3 +50,10 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "CBCentralManager", "CBManager", "CBPeripheral", "CBAttribute", "CBCharacteristic", "CBPeer", "CBService", "CBUUID", "CBAdvertisementData", "CBCentralManagerConstants", "dispatch2"] }
 block2 = "0.6"
 dispatch2 = "0.3"
+
+[target.'cfg(target_env = "ohos")'.dependencies]
+allblue-pal = { version = "0.2.11", path = "../allblue-pal" }
+
+[dev-dependencies]
+allblue-core = { version = "0.2.11", path = "../allblue-core", features = ["ohos-host"] }
+allblue-pal = { version = "0.2.11", path = "../allblue-pal", features = ["ohos-host"] }

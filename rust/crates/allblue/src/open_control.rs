@@ -101,7 +101,10 @@ fn limit(timeout: Duration, budget: Option<Duration>) -> Duration {
 ))]
 pub(crate) fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
     let Some(raw) = *fd else { return Ok(None) };
-    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[cfg(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "android"
+    ))]
     {
         #[cfg(not(feature = "usb"))]
         use allblue_serial::duplicate_descriptor;
@@ -112,7 +115,10 @@ pub(crate) fn retain_fd(fd: &mut Option<i32>) -> Result<Option<std::fs::File>> {
         *fd = Some(file.as_raw_fd());
         Ok(Some(file))
     }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    #[cfg(not(any(
+        all(target_os = "linux", not(target_env = "ohos")),
+        target_os = "android"
+    )))]
     {
         let _ = raw;
         Err(crate::Error::new(
@@ -163,7 +169,11 @@ fn prepare(endpoint: Endpoint) -> Result<(bool, Attempt)> {
                 "Missing transport backend",
             ));
         }
-        #[cfg(all(feature = "serial", not(target_os = "ios")))]
+        #[cfg(all(feature = "serial", target_env = "ohos"))]
+        Endpoint::Serial(ep) => Box::new(move |budget| {
+            allblue_serial::backend::ohos::open(ep.0.clone(), budget).map(crate::Channel)
+        }),
+        #[cfg(all(feature = "serial", not(any(target_os = "ios", target_env = "ohos"))))]
         Endpoint::Serial(mut ep) => {
             let owner = retain_fd(&mut ep.android_fd)?;
             Box::new(move |_| {

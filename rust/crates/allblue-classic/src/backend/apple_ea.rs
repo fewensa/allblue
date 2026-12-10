@@ -150,7 +150,7 @@ mod platform {
             deadline: Instant,
             setup: impl FnOnce(Arc<Control>) -> Result<Box<dyn Service>> + Send + 'static,
         ) -> Result<Self> {
-            let (ready, opened) = mpsc::channel();
+            let (ready, opened) = mpsc::channel::<Result<(Arc<Control>, usize)>>();
             let (tx, rx) = mpsc::channel::<Request>();
             let thread = thread::Builder::new()
                 .name("classic-apple".into())
