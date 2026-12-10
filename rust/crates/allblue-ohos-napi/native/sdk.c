@@ -208,7 +208,8 @@ static void execute(napi_env env, void *data) {
         break;
     }
     if (!j->diagnostic[0] && (j->status || j->report.status || j->hid_report.status)) {
-        const char *message = j->op >= HID_DEVICES && j->op <= HID_CLOSE ? allblue_hid_last_error_message() : allblue_last_error_message();
+        const bool hid = (j->op >= HID_DEVICES && j->op <= HID_CLOSE) || j->op == HID_IS_DISCOVERING;
+        const char *message = hid ? allblue_hid_last_error_message() : allblue_last_error_message();
         snprintf(j->diagnostic, sizeof(j->diagnostic), "%s", message && *message ? message : "ALLBlue operation failed");
     }
 }

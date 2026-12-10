@@ -41,6 +41,7 @@ test('BLE scan fans out, parses bounded AD records and cleans up the last listen
   }]);
   const record = await first.events.next(0);
   assert.equal(record.name, 'meter');
+  assert.equal(record.local_name, 'meter');
   assert.deepEqual(record.service_uuids, [UUID]);
   assert.deepEqual(record.manufacturer_data, [[0x4c, [9, 8]]]);
   assert.deepEqual(await second.events.next(0), record);
@@ -303,7 +304,7 @@ test('network lease restores previous binding and preserves a host override', as
   assert.equal(set.mock.callCount(), 3);
   assert.throws(() => bridge.hotspot(), status(BridgeStatus.Unsupported));
   const wifi = t.mock.method(wifiManager, 'getLinkedInfo', async () => ({
-    connState: wifiManager.ConnState.CONNECTED, ssid: 'my-wifi\0tail', bssid: '\0', frequency: 2412, ipAddress: 0x0801a8c0,
+    connState: wifiManager.ConnState.CONNECTED, ssid: 'my-wifi\0tail', bssid: '\0', frequency: 2412, ipAddress: 0xc0a80108,
   }));
   t.mock.method(connection, 'getConnectionProperties', async (net) => ({
     interfaceName: 'wlan0', linkAddresses: [{ address: { address: net.netId === 102 ? '192.168.1.8' : '10.0.0.1' } }],

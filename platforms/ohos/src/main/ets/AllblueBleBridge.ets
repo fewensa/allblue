@@ -1,6 +1,5 @@
 import { access, ble } from '@kit.ConnectivityKit';
 import { BridgeError, BridgeStatus, DisconnectKind, closeQuietly, deadline, mapKitError } from './BridgeStatus';
-import { sanitizeDeviceText } from './DeviceText';
 import { EventQueue } from './EventQueue';
 import type { ScanSession } from './EventQueue';
 import { SerialQueue } from './SerialQueue';
@@ -33,7 +32,7 @@ export class AllblueBleBridge {
   private onFound = (results: ble.ScanResult[]): void => {
     for (const result of results) {
       const item = parseAdvertisement(result.deviceId, result.rssi, new Uint8Array(result.data),
-        sanitizeDeviceText(result.deviceName), result.connectable);
+        result.deviceName, result.connectable);
       if (this.cache.size >= 256 && !this.cache.has(item.id)) {
         const first = this.cache.keys().next();
         if (!first.done) this.cache.delete(first.value);

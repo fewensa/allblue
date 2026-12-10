@@ -27,8 +27,9 @@ function adUuid(data: Uint8Array, offset: number, size: number): string {
 export function parseAdvertisement(
   id: string, rssi: number, data: Uint8Array, name: string | undefined, connectable: boolean
 ): BleAdvertisement {
+  const deviceName = sanitizeDeviceText(name);
   const ad: BleAdvertisement = {
-    id: id, address: id, name: name, local_name: name, rssi: rssi, connectable: connectable,
+    id: id, address: id, name: deviceName, local_name: deviceName, rssi: rssi, connectable: connectable,
     service_uuids: [], manufacturer_data: [], service_data: []
   };
   for (let offset = 0; offset < data.length;) {
@@ -56,6 +57,5 @@ export function parseAdvertisement(
     }
     offset = end;
   }
-  ad.name = sanitizeDeviceText(ad.name);
   return ad;
 }

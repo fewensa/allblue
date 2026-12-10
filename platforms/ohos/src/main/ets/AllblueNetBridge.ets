@@ -110,6 +110,6 @@ export class AllblueNetBridge {
   }
 
   private ipv4(address: number): string {
-    return [address & 255, address >>> 8 & 255, address >>> 16 & 255, address >>> 24].join('.');
+    return [(address >>> 24) & 255, (address >>> 16) & 255, (address >>> 8) & 255, address & 255].join('.');
   }
 }
