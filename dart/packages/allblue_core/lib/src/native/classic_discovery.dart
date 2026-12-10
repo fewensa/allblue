@@ -8,17 +8,10 @@ import '../transport.dart';
 import 'bindings.dart';
 import 'device_marshal.dart';
 import 'library_loader.dart';
+import 'port_callbacks.dart';
 
 typedef _Detail = Void Function(Pointer<Void>, Pointer<Void>);
 typedef _Complete = Void Function(Pointer<Void>);
-@Native<_Detail>(
-    symbol: 'allblue_dart_post_classic',
-    assetId: 'package:allblue_core/packet_port')
-external void _postClassic(Pointer<Void> device, Pointer<Void> ctx);
-@Native<_Complete>(
-    symbol: 'allblue_dart_complete_classic',
-    assetId: 'package:allblue_core/packet_port')
-external void _complete(Pointer<Void> ctx);
 
 final class _Port extends Struct {
   @Int64()
@@ -90,9 +83,9 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
         final out = arena<Pointer<AllblueDiscoverer>>();
         lib.checkStatus(start(
             options.includeCached ? 1 : 0,
-            Native.addressOf<NativeFunction<_Complete>>(_complete),
+            completeClassic,
             nullptr,
-            Native.addressOf<NativeFunction<_Detail>>(_postClassic),
+            postClassic,
             context.cast(),
             out));
         scan = out.value;

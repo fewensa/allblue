@@ -49,6 +49,11 @@ jobs:
         run: |
           diff -ru platforms/android/src/main/java/io/allblue/android \
             dart/packages/allblue_flutter/android/src/main/java/io/allblue/android
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Test Flutter OHOS native library resolution
+        run: node --test scripts/test-ohos-flutter-resolver.mjs
       - name: Check SDK surfaces, vectors and receipt verification
         run: |
           python3 scripts/check-sdk-surface.py
