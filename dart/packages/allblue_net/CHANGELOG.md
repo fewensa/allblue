@@ -1,3 +1,7 @@
+## 0.3.0
+
+- Add HarmonyOS NEXT (OHOS) TCP/UDP, UDP/mDNS discovery, and `OH_NetConn_BindSocket` process network binding support.
+
 ## 0.2.11
 
 - Clean NUL-padded network discovery labels while preserving exact host and interface selectors.

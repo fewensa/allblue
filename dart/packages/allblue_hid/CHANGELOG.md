@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Support HarmonyOS NEXT (OHOS) `liballblue_hid.so` dynamic fallback with API 16+ USB interrupt transfers and API 12+ control-transfer fallback.
+
 ## 0.2.11
 
 - Clean NUL-padded HID descriptors and keep discovery running after records with unrepresentable IDs or paths.

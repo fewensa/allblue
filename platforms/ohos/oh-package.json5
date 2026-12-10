@@ -1,6 +1,6 @@
 {
   "name": "@allblue/ohos-platform",
-  "version": "0.2.11",
+  "version": "0.3.0",
   "description": "Shared HarmonyOS platform host for ALLBlue",
   "main": "src/main/ets/AllblueOhosHost.ets",
   "license": "MIT",

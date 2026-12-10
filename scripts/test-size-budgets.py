@@ -65,7 +65,7 @@ class SizeBudgets(unittest.TestCase):
             row, = self.check("--profile", profile, shared)
             self.assertEqual((row["raw_limit"], row["compressed_limit"]), (raw_kib * KIB, gzip_kib * KIB))
             self.assertTrue(row["passed"])
-        har = self.root / "allblue-v0.2.11-ohos-arkts.har"
+        har = self.root / "allblue-v0.3.0-ohos-arkts.har"
         har.write_bytes(bytes(950 * KIB))
         row, = self.check("--har", har)
         self.assertEqual((row["raw_limit"], row["compressed_limit"]), (950 * KIB, 950 * KIB))

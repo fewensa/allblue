@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Add HarmonyOS NEXT (OHOS) BLE GATT Central transport support over the shared OHOS Host VTable.
+
 ## 0.2.11
 
 - Read BLE display and advertisement names up to the first NUL and keep discovery running after malformed records.

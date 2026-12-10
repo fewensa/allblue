@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Add HarmonyOS NEXT (OHOS) USB Host bulk/vendor/printer transport support via `usbManager`.
+
 ## 0.2.11
 
 - Clean NUL-padded USB display metadata while preserving exact serial selectors and device identity.

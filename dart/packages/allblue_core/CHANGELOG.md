@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Support HarmonyOS NEXT (OHOS) `liballblue.so` dynamic fallback alongside existing Native Assets hooks, including the six embedded `allblue_dart_*` bridge callbacks.
+
 ## 0.2.11
 
 - Clean NUL-padded display metadata and keep native snapshots and discovery watchers working when an individual record cannot be represented.

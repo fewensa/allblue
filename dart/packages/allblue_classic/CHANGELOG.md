@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- Add HarmonyOS NEXT (OHOS) Bluetooth Classic RFCOMM SPP transport support over the shared OHOS Host VTable.
+
 ## 0.2.11
 
 - Clean NUL-padded Bluetooth Classic display names while preserving exact device identifiers.
