@@ -16,6 +16,7 @@ export class NapiChannel implements NativeBleChannel {
   private readonly handle: NativeHandle;
   private lastSnapshot: ChannelSnapshot;
   private closed: boolean = false;
+  private readonly stateListeners: Set<(state: number) => void> = new Set<(state: number) => void>();
 
   constructor(native: NativeModule, result: OpenResult) {
     this.native = native;
@@ -118,8 +119,33 @@ export class NapiChannel implements NativeBleChannel {
     return this.watchData<Packet>(sink, capacity, packet);
   }
   watchState(sink: EventSink<number>): Stop {
-    return napiWatch<number, number>(this.native, sink,
-      callback => this.native.subscribe('watchState', { handle: this.handle }, callback), (value: number): number => value);
+    let last = this.state();
+    sink.push(last);
+    if (sink.done) return () => Promise.resolve();
+    const update = (state: number): void => {
+      if (state === last || sink.done) return;
+      last = state;
+      sink.push(state);
+    };
+    this.stateListeners.add(update);
+    const stop = napiWatch<number, number>(this.native, sink,
+      async (callback: (event: NativeEvent<number>) => void): Promise<NativeHandle> => {
+        const token = await this.native.subscribe('watchState', { handle: this.handle }, callback);
+        // Reconcile any transition that happened before registration completed.
+        try {
+          if (!sink.done) update(this.state());
+        } catch (error) {
+          sink.fail(error as Error);
+        }
+        return token;
+      }, (value: number): undefined => {
+        update(value);
+        return undefined;
+      });
+    return (): Promise<void> => {
+      this.stateListeners.delete(update);
+      return stop();
+    };
   }
   setCustomFlow(config: CustomFlowConfig | null, signal?: AbortSignal): Promise<void> {
     return abortable(signal, () => napiCall(() => this.native.invoke('setCustomFlow', { handle: this.handle,
@@ -141,5 +167,7 @@ export class NapiChannel implements NativeBleChannel {
   async close(): Promise<void> {
     this.lastSnapshot = await napiCall(() => this.native.invoke('close', { handle: this.handle }));
     this.closed = true;
+    // The close promise can settle before the native state event is delivered.
+    this.stateListeners.forEach((update: (state: number) => void): void => update(this.lastSnapshot.state));
   }
 }

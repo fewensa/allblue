@@ -164,3 +164,18 @@ test('HID uses its own control handle and report operations, and surfaces native
   mock.results.set('wifiScan', Object.assign(new Error('requires privileges'), { status: -7 }));
   await assert.rejects(WifiHotspot.scan(), UnsupportedError);
 });
+
+test('state subscriptions start with a snapshot and preserve the terminal state when close wins the event race', async () => {
+  const mock = install();
+  const ch = await ALLBlue.openClassic({ transport: 'classic', deviceId: 'C' });
+  const reader = ch.watchState().getReader();
+  assert.equal((await reader.read()).value, 'connected');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(mock.subscriptions[0].operation, 'watchState');
+  // The merged N-API state watcher only sends transitions, and completion of
+  // a close may be delivered before the queued state change.
+  await ch.close();
+  assert.equal((await reader.read()).value, 'disconnected');
+  assert.equal((await reader.read()).done, true);
+  assert.deepEqual(mock.removed, [100]);
+});
