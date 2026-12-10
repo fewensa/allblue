@@ -1,0 +1,10 @@
+{
+  "name": "@allblue/ohos-platform",
+  "version": "0.2.11",
+  "description": "Shared HarmonyOS platform host for ALLBlue",
+  "main": "src/main/ets/AllblueOhosHost.ets",
+  "license": "MIT",
+  "dependencies": {
+    "liballblue_ohos_napi.so": "file:./src/main/cpp/types/liballblue_ohos_napi"
+  }
+}
