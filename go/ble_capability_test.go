@@ -52,7 +52,7 @@ func TestBluezBLEConsumer(t *testing.T) {
 		t.Fatalf("devices: %v %v", devices, err)
 	}
 	d := devices[0]
-	if d.ID != id || d.Ble == nil || d.Ble.LocalName == nil || *d.Ble.LocalName != "Broadcast name" ||
+	if d.ID != id || d.Name != "Sample device" || d.Ble == nil || d.Ble.LocalName == nil || *d.Ble.LocalName != "Broadcast name" ||
 		d.Ble.Address == nil || *d.Ble.Address != id || d.Ble.TxPowerDBm == nil || *d.Ble.TxPowerDBm != -12 ||
 		!bytes.Equal(d.Ble.ServiceData["180f"], []byte{0, 100}) ||
 		!reflect.DeepEqual(d.Ble.ManufacturerRecords, []ble.ManufacturerRecord{{CompanyID: 42, Data: []byte{1, 2, 3}}}) {
@@ -67,8 +67,8 @@ func TestBluezBLEConsumer(t *testing.T) {
 	stopScan()
 	for range stream {
 	}
-	if !reflect.DeepEqual(seen.Ble, d.Ble) {
-		t.Fatalf("live detail %+v", seen.Ble)
+	if seen.ID != d.ID || seen.Name != d.Name || !reflect.DeepEqual(seen.Ble, d.Ble) {
+		t.Fatalf("live device %+v", seen)
 	}
 	out, err := d.ToEndpoint()
 	if err != nil {

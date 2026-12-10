@@ -349,7 +349,7 @@ pub(crate) fn devices() -> HidResult<Vec<ALLBlueHidInfo>> {
     for device in nusb::list_devices()? {
         for iface in device.interfaces().filter(|i| i.class() == 3) {
             let path = path(&device, iface.interface_number());
-            list.push(ALLBlueHidInfo {
+            let mut info = ALLBlueHidInfo {
                 id: path.clone(),
                 path,
                 vid: device.vendor_id(),
@@ -360,7 +360,9 @@ pub(crate) fn devices() -> HidResult<Vec<ALLBlueHidInfo>> {
                 product: device.product_string().map(str::to_owned),
                 serial_number: device.serial_number().map(str::to_owned),
                 ..ALLBlueHidInfo::default()
-            });
+            };
+            info.sanitize_metadata();
+            list.push(info);
         }
     }
     Ok(list)

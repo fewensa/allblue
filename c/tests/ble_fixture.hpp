@@ -6,6 +6,17 @@
 inline void test_ble_fixture() {
     using namespace allblue;
     using namespace std::chrono_literals;
+    allblue_device_t raw{};
+    raw.transport = ALLBLUE_TRANSPORT_SERIAL;
+    raw.id = "/dev/example";
+    raw.path = raw.id;
+    raw.name = "Printer\0padding";
+    raw.serial_number = "Serial\0\0";
+    const auto decoded = detail::device_from_native(raw);
+    assert(decoded.id == raw.id && decoded.name == "Printer");
+    const auto& serial = std::get<SerialDetail>(decoded.detail);
+    assert(serial.path == raw.path && serial.serial_number == "Serial");
+
     if (!std::getenv("ALLBLUE_FIXTURE_BLE_ID")) return;
     auto state = ble::adapter_state_nothrow();
     assert(state.ok() && state.value() == BleAdapterState::On);

@@ -38,7 +38,8 @@ case "${SDK_LANE:?missing SDK lane}" in
         dart analyze --fatal-infos
         for pkg in packages/*; do
             if [[ -d "$pkg/test" ]]; then (cd "$pkg" && dart test); fi
-        done ;;
+        done
+        bash packages/allblue_core/test/fixtures/run_ble_provider.sh --discovery-only ;;
     python)
         python3 -m venv .venv-py
         .venv-py/bin/pip install --upgrade pip pytest hatchling

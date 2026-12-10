@@ -56,8 +56,12 @@ impl NetDiscoverySink for DeviceSink {
             name: n
                 .service_instance_name
                 .clone()
-                .filter(|s| !s.is_empty())
-                .or_else(|| n.hostname.clone()),
+                .and_then(allblue_core::sanitize_device_text)
+                .or_else(|| {
+                    n.hostname
+                        .clone()
+                        .and_then(allblue_core::sanitize_device_text)
+                }),
             transport: Transport::Net,
             detail: DeviceDetail::Net(n),
         };

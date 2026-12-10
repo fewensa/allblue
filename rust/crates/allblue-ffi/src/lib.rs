@@ -22,3 +22,6 @@ mod wifi;
 #[cfg(test)]
 #[path = "../tests/unit/device_ownership.rs"]
 mod device_ownership;
+#[cfg(test)]
+#[path = "../tests/unit/discovery_regression.rs"]
+mod discovery_regression;

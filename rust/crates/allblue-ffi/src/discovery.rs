@@ -24,7 +24,9 @@ pub unsafe extern "C" fn allblue_devices(
         }
         let mut result = Vec::new();
         for d in transport::snapshot(transport::selector(transport)?)? {
-            let item = allblue_device_t::from_core(d)?;
+            let Ok(item) = allblue_device_t::from_core(d) else {
+                continue;
+            };
             if filter.is_none_or(|f| f(&item, user_data) != 0) {
                 result.push(item);
             }
@@ -290,11 +292,11 @@ pub unsafe extern "C" fn allblue_discover_watcher_try_next(
         // SAFETY: caller borrows a live watcher and provides writable pointer storage.
         unsafe {
             output(out_device, ptr::null_mut())?;
-            if let Some(d) = handle(watcher)?.0.try_next()? {
-                output(
-                    out_device,
-                    device::devices(vec![allblue_device_t::from_core(d)?]),
-                )?;
+            let watcher = &handle(watcher)?.0;
+            while let Some(d) = watcher.try_next()? {
+                if let Ok(item) = allblue_device_t::from_core(d) {
+                    return output(out_device, device::devices(vec![item]));
+                }
             }
         }
         Ok(())

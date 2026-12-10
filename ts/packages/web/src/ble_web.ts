@@ -1,5 +1,5 @@
 import { withBleCapability } from "./ble-capability.js";
-import { canonicalBleUuid, selectBleCandidate } from "@allbluex/core";
+import { canonicalBleUuid, deviceText, selectBleCandidate } from "@allbluex/core";
 import { connectError } from "./open-attempt.js";
 import {
   throwIfAborted,
@@ -459,14 +459,20 @@ export async function listWebBleDevices(): Promise<ALLBlueDevice[]> {
     return [];
   }
   const devices = await bluetooth.getDevices();
-  return devices.map(device => advertisedDevice(device));
+  return devices.flatMap(device => {
+    const row = advertisedDevice(device);
+    return row ? [row] : [];
+  });
 }
 
 export function advertisedDevice(device: WebBluetoothDevice,
-  ad?: import("./web_types.js").WebAdvertisement): ALLBlueDevice {
+  ad?: import("./web_types.js").WebAdvertisement): ALLBlueDevice | undefined {
+  if ([device.id, ...(ad?.uuids ?? []), ...(ad?.serviceData?.keys() ?? [])]
+    .some(id => id.includes("\0"))) return;
+  const localName = deviceText(ad?.name);
   return {
     id: device.id,
-    name: device.name ?? null,
+    name: deviceText(device.name) ?? localName ?? null,
     transport: "ble",
     detail: {
       kind: "ble",
@@ -477,7 +483,7 @@ export function advertisedDevice(device: WebBluetoothDevice,
         ({ companyId, data: copyBuffer(view) })),
       ...(ad?.serviceData && { serviceData: Object.fromEntries(Array.from(ad.serviceData,
         ([key, view]) => [key, copyBuffer(view)])) }),
-      ...(ad?.name !== undefined && { localName: ad.name }),
+      ...(localName !== undefined && { localName }),
       ...(ad?.txPower !== undefined && { txPowerDbm: ad.txPower }),
     },
     toEndpoint: () => ({ transport: "ble", deviceId: device.id, device }),

@@ -290,8 +290,9 @@ mod enabled {
                     continue;
                 }
             };
-            if let Some(wanted) = &endpoint.serial_number {
-                if handle.read_serial_number_string_ascii(&desc).as_ref() != Ok(wanted) {
+            if endpoint.serial_number.is_some() {
+                let serial = handle.read_serial_number_string_ascii(&desc).ok();
+                if !endpoint.matches(desc.vendor_id(), desc.product_id(), serial.as_deref()) {
                     continue;
                 }
             }

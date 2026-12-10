@@ -29,6 +29,24 @@ pub struct ALLBlueHidInfo {
     pub max_feature_report_len: usize,
 }
 
+impl ALLBlueHidInfo {
+    /// Remove NUL padding from optional descriptors, preserving the ID and path.
+    pub fn sanitize_metadata(&mut self) {
+        for field in [
+            &mut self.serial_number,
+            &mut self.manufacturer,
+            &mut self.product,
+        ] {
+            if let Some(mut text) = field.take() {
+                if let Some(end) = text.find('\0') {
+                    text.truncate(end);
+                }
+                *field = (!text.is_empty()).then_some(text);
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HidReport {
     pub report_id: u8,
@@ -226,7 +244,7 @@ impl From<allblue_pal::hid::Collection> for ALLBlueHidInfo {
         #[cfg(target_os = "macos")]
         let lengths = c.lengths;
         let [input, output, feature] = lengths;
-        Self {
+        let mut info = Self {
             id: c.path.clone(),
             path: c.path,
             vid: c.vid,
@@ -246,6 +264,8 @@ impl From<allblue_pal::hid::Collection> for ALLBlueHidInfo {
             max_input_report_len: input,
             max_output_report_len: output,
             max_feature_report_len: feature,
-        }
+        };
+        info.sanitize_metadata();
+        info
     }
 }

@@ -22,6 +22,7 @@ test("passive adapter and owned BLE advertisement through snapshot and discovery
   await reader.cancel();
   for (const device of [snapshot[0], live]) {
     assert.equal(device.id, id);
+    assert.equal(device.name, "Sample device");
     assert.equal(device.detail.address, id);
     assert.equal(device.detail.localName, "Broadcast name");
     assert.equal(device.detail.txPowerDbm, -12);

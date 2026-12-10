@@ -27,10 +27,13 @@ impl UsbDeviceExt for ALLBlueDevice {
     }
 }
 
-pub(crate) fn device(id: String, name: Option<String>, detail: UsbDetail) -> ALLBlueDevice {
+pub(crate) fn device(id: String, name: Option<String>, mut detail: UsbDetail) -> ALLBlueDevice {
+    detail.serial_number = detail
+        .serial_number
+        .and_then(allblue_core::sanitize_device_text);
     ALLBlueDevice {
         id,
-        name,
+        name: name.and_then(allblue_core::sanitize_device_text),
         transport: Transport::Usb,
         detail: DeviceDetail::Usb(detail),
     }

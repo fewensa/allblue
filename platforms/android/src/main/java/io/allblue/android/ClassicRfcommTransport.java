@@ -60,7 +60,7 @@ final class ClassicRfcommTransport {
 
         DeviceRecord(String address, String name, int deviceType, String[] uuids) {
             this.address = address;
-            this.name = name;
+            this.name = DeviceText.sanitize(name);
             this.deviceType = deviceType;
             this.uuids = uuids != null ? uuids : new String[0];
         }
@@ -72,7 +72,7 @@ final class ClassicRfcommTransport {
 
     static String safeDeviceName(BluetoothDevice device) {
         try {
-            return device.getName();
+            return DeviceText.sanitize(device.getName());
         } catch (SecurityException ignored) {
             return null;
         }

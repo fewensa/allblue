@@ -144,6 +144,10 @@ fn visit(transport: Transport, mut f: impl FnMut(Transport, Hooks) -> Result<()>
     Ok(())
 }
 pub(crate) fn snapshot(t: Transport) -> Result<Vec<ALLBlueDevice>> {
+    #[cfg(test)]
+    if let Some(rows) = crate::discovery_regression::fixture() {
+        return Ok(rows);
+    }
     let mut list = Vec::new();
     visit(t, |_, h| {
         list.extend((h.snapshot)()?);
@@ -178,6 +182,10 @@ pub(crate) fn start_with_access_control(
     control: &OpenControl,
 ) -> Result<Box<dyn DiscoveryBackend>> {
     control.remaining()?;
+    #[cfg(test)]
+    if let Some(rows) = crate::discovery_regression::fixture() {
+        return Ok(crate::discovery_regression::start(sink, rows));
+    }
     let mut sessions = Sessions(Vec::new());
     if let Err(e) = visit(t, |transport, h| {
         let access = allblue_sdk::ALLBlue::access_with_control(

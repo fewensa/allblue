@@ -78,7 +78,7 @@ impl BleBackend for WindowsWinrtBackend {
                 None,
             )?;
             let mut ad = snapshot(device.BluetoothAddress().map_err(io)?);
-            ad.name = Some(info.Name().map_err(io)?.to_string()).filter(|s| !s.is_empty());
+            ad.name = allblue_core::sanitize_device_text(info.Name().map_err(io)?.to_string());
             device.Close().map_err(io)?;
             devices.push(ad);
         }

@@ -49,7 +49,7 @@ public final class ALLBlueUsbBridge {
                     // Permission may have been revoked since enumeration.
                 }
             }
-            productName = name;
+            productName = DeviceText.sanitize(name);
         }
     }
 
@@ -104,11 +104,10 @@ public final class ALLBlueUsbBridge {
         DeviceInfo info = new DeviceInfo(device, permitted);
         String serial = null;
         if (permitted) {
-            try { serial = device.getSerialNumber(); }
+            try { serial = DeviceText.sanitize(device.getSerialNumber()); }
             catch (SecurityException ignored) { /* detached or revoked */ }
         }
-        // Only numeric USB descriptor fields are packed. Device strings retain
-        // their original values, including punctuation and non-ASCII characters.
+        // Only numeric descriptor fields are packed. Attachment IDs and paths remain exact.
         StringBuilder interfaces = new StringBuilder();
         for (int i = 0; i < info.interfaceCount; i++) {
             UsbInterface iface = device.getInterface(i);

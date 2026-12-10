@@ -114,3 +114,16 @@ pub struct ALLBlueDevice {
     pub transport: Transport,
     pub detail: DeviceDetail,
 }
+
+/// Read a device-supplied display string up to its first NUL byte.
+/// Use this for descriptive text only. Identifiers must retain their exact value.
+pub fn device_text(value: &str) -> Option<&str> {
+    let text = value.split('\0').next().unwrap_or_default();
+    (!text.is_empty()).then_some(text)
+}
+
+/// Remove NUL padding from an owned device display string.
+pub fn sanitize_device_text(mut value: String) -> Option<String> {
+    value.truncate(device_text(&value)?.len());
+    Some(value)
+}

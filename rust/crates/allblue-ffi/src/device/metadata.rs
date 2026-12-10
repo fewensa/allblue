@@ -1,4 +1,4 @@
-use super::string;
+use super::{display_string, string};
 use crate::{
     abi::*,
     boundary::{handle, invalid, output, status},
@@ -44,6 +44,10 @@ impl Metadata {
         power: Option<i16>,
         services: Vec<(String, Vec<u8>)>,
     ) -> Result<Option<Box<Self>>> {
+        let name = display_string(name);
+        if services.iter().any(|(uuid, _)| uuid.contains('\0')) {
+            return Err(invalid("NUL in service data UUID"));
+        }
         if name.is_none()
             && power.is_none()
             && services.is_empty()
@@ -55,7 +59,7 @@ impl Metadata {
         Ok(Some(Box::new(Self {
             address: address.map(string).transpose()?,
             records,
-            name: name.map(string).transpose()?,
+            name,
             power,
             services,
             ..Default::default()

@@ -5,37 +5,32 @@ use std::ffi::{c_char, c_void, CString};
 use std::ptr;
 
 impl allblue_hid_info_t {
-    pub(crate) fn owned(d: ALLBlueHidInfo) -> HidResult<Self> {
-        fn string(value: Option<String>) -> HidResult<*const c_char> {
+    pub(crate) fn owned(mut d: ALLBlueHidInfo) -> HidResult<Self> {
+        fn display(value: Option<String>) -> *const c_char {
             value
-                .map(CString::new)
-                .transpose()
-                .map(|s| s.map_or(ptr::null(), |s| s.into_raw()))
-                .map_err(|_| invalid("NUL in device metadata"))
+                .and_then(|s| CString::new(s).ok())
+                .map_or(ptr::null(), |s| s.into_raw())
         }
-        let mut item = Self {
+        let id = CString::new(d.id.as_str()).map_err(|_| invalid("NUL in HID device ID"))?;
+        let path = CString::new(d.path.as_str()).map_err(|_| invalid("NUL in HID device path"))?;
+        d.sanitize_metadata();
+        Ok(Self {
             struct_size: size_of::<Self>() as u32,
-            id: ptr::null(),
-            path: ptr::null(),
+            id: id.into_raw(),
+            path: path.into_raw(),
             vid: d.vid,
             pid: d.pid,
             release_number: d.release_number,
             usage_page: d.usage_page,
             usage: d.usage,
             bus_type: d.bus_type as i32,
-            serial_number: ptr::null(),
-            manufacturer: ptr::null(),
-            product: ptr::null(),
+            serial_number: display(d.serial_number),
+            manufacturer: display(d.manufacturer),
+            product: display(d.product),
             max_input_report_len: d.max_input_report_len,
             max_output_report_len: d.max_output_report_len,
             max_feature_report_len: d.max_feature_report_len,
-        };
-        item.id = string(Some(d.id))?;
-        item.path = string(Some(d.path))?;
-        item.serial_number = string(d.serial_number)?;
-        item.manufacturer = string(d.manufacturer)?;
-        item.product = string(d.product)?;
-        Ok(item)
+        })
     }
 }
 impl Drop for allblue_hid_info_t {
@@ -82,7 +77,9 @@ pub unsafe extern "C" fn allblue_hid_devices(
         }
         let mut items = Vec::new();
         for d in snapshot()? {
-            let item = allblue_hid_info_t::owned(d)?;
+            let Ok(item) = allblue_hid_info_t::owned(d) else {
+                continue;
+            };
             if filter.is_none_or(|f| f(&item, user_data) != 0) {
                 items.push(item);
             }

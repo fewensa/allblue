@@ -407,7 +407,7 @@ public final class ALLBlueBleBridge {
 
     static String safeDeviceName(BluetoothDevice device) {
         try {
-            return device.getName();
+            return DeviceText.sanitize(device.getName());
         } catch (SecurityException ignored) {
             return null;
         }

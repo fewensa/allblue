@@ -55,9 +55,10 @@ test("MiniApp copies all advertised records and keeps opaque IDs separate from a
     ({ companyId, data: Uint8Array.from(data).buffer }));
   const payload = Uint8Array.from(vector.serviceData["180f"]);
   f.handlers.getBluetoothDevices = o => o.success({ devices: [
-    { deviceId: vector.id, name: vector.displayName, localName: vector.localName, manufacturerData,
+    { deviceId: "invalid\0id", name: "unrepresentable" },
+    { deviceId: vector.id, name: vector.displayName + "\0\0", localName: vector.localName + "\0suffix", manufacturerData,
       txPowerLevel: vector.txPowerDbm, serviceData: { "180f": payload.buffer } },
-    { deviceId: "empty" },
+    { deviceId: "empty", name: "\0", localName: "\0\0" },
   ] });
   const [device, empty] = await createMiniAppALLBlue({ api: f.api }).devices();
   payload.fill(17);
@@ -69,5 +70,26 @@ test("MiniApp copies all advertised records and keeps opaque IDs separate from a
   assert.equal(device.toEndpoint().deviceId, vector.id);
   assert.deepEqual(device.detail.manufacturerData.map(({ companyId, data }) => ({ companyId, data: [...data] })), vector.manufacturerData);
   assert.deepEqual([...device.detail.serviceData["180f"]], vector.serviceData["180f"]);
+  assert.equal(empty.name, null);
   for (const key of ["localName", "address", "txPowerDbm", "serviceData"]) assert.equal(empty.detail[key], undefined);
+});
+
+test("MiniApp live discovery skips malformed identifiers and keeps streaming", async () => {
+  const f = fixture();
+  const reader = createMiniAppALLBlue({ api: f.api }).discover({ transport: "ble" }).getReader();
+  try {
+    await tick();
+    f.emit("BluetoothDeviceFound", { devices: [
+      { deviceId: "bad\0id", name: "invalid" },
+      { deviceId: "printer", name: "\0", localName: "Printer\0\0" },
+    ] });
+    const first = (await reader.read()).value;
+    assert.equal(first.id, "printer");
+    assert.equal(first.name, "Printer");
+    f.emit("BluetoothDeviceFound", { devices: [
+      { deviceId: "bad-uuid", advertisServiceUUIDs: ["18\0ff"] },
+      { deviceId: "next", name: "Next" },
+    ] });
+    assert.equal((await reader.read()).value.id, "next");
+  } finally { await reader.cancel(); }
 });

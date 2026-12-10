@@ -22,10 +22,10 @@ pub(super) fn disconnected() -> Error {
 pub(super) fn advertisement(p: Peripheral) -> Advertisement {
     Advertisement {
         id: p.id,
-        name: p.name,
+        name: p.name.and_then(allblue_core::sanitize_device_text),
         detail: BleDetail {
             address: None,
-            local_name: p.local_name,
+            local_name: p.local_name.and_then(allblue_core::sanitize_device_text),
             tx_power_level: p.tx_power_level,
             service_data: p.service_data,
             rssi: p.rssi,

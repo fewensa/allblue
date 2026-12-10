@@ -18,7 +18,7 @@ impl From<ClassicDevice> for ALLBlueDevice {
     fn from(device: ClassicDevice) -> Self {
         Self {
             id: device.id,
-            name: device.name,
+            name: device.name.and_then(allblue_core::sanitize_device_text),
             transport: Transport::Classic,
             detail: DeviceDetail::Classic(device.detail),
         }
@@ -189,7 +189,8 @@ pub(crate) mod bluez {
             name: p
                 .get("Alias")
                 .and_then(Property::text)
-                .or_else(|| p.get("Name")?.text())
+                .and_then(allblue_core::device_text)
+                .or_else(|| p.get("Name")?.text().and_then(allblue_core::device_text))
                 .map(str::to_owned),
             detail: ClassicDetail {
                 class_of_device: class,

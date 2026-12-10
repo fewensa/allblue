@@ -8,6 +8,11 @@ import '../hid_open_retry.dart';
 import '../hid_runtime.dart';
 import 'web_hid_driver.dart';
 
+String? _productName(String? value) {
+  final name = value?.split('\x00').first;
+  return name == null || name.isEmpty ? null : name;
+}
+
 extension type _FeaturePromise<T extends JSAny?>(JSPromise<T> _) {
   @JS('catch')
   external JSPromise<JSAny?> onRejected(JSFunction handler);
@@ -117,7 +122,7 @@ ALLBlueHidInfo _toHidInfo(_JsHidDevice device, String id) {
     usagePage: usagePage,
     usage: usage,
     busType: HidBusType.usb,
-    product: device.productName,
+    product: _productName(device.productName),
   );
 }
 

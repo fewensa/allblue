@@ -4,6 +4,28 @@ import XCTest
 @testable import ALLBlue
 
 final class BleTests: XCTestCase, @unchecked Sendable {
+    func testPaddedSerialDeviceTextStopsAtTheFirstNul() throws {
+        try "/dev/example".withCString { path in
+            try "Printer\0padding".withCString { name in
+                try "Serial\0\0".withCString { serial in
+                    var raw = allblue_device_t()
+                    raw.transport = Transport.serial.rawValue
+                    raw.id = path
+                    raw.path = path
+                    raw.name = name
+                    raw.serial_number = serial
+                    let device = try XCTUnwrap(ALLBlueDevice(raw))
+                    XCTAssertEqual(device.name, "Printer")
+                    guard case let .serial(detail) = device.detail else {
+                        return XCTFail("Missing serial details")
+                    }
+                    XCTAssertEqual(detail.path, "/dev/example")
+                    XCTAssertEqual(detail.serialNumber, "Serial")
+                }
+            }
+        }
+    }
+
     func testOptionsAndScopedSelectors() {
         let endpoint = ALLBlueEndpoint.ble(deviceId: "id", preferredMtu: 247, writeStallTimeout: 3,
             ivtFallbackOnCreditTimeout: true,

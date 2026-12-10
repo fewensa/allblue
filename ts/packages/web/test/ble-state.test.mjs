@@ -27,9 +27,11 @@ test("Web adapter reports a missing Bluetooth API", async t => {
 });
 test("Web discovery copies available advertising fields and aborts observation", async t => {
   let signal;
-  const device = Object.assign(new EventTarget(), { id: ad.id, name: ad.displayName,
+  const device = Object.assign(new EventTarget(), { id: ad.id, name: ad.displayName + "\0\0",
     async watchAdvertisements(options) { signal = options.signal; } });
-  navigatorFor(t, { bluetooth: { getDevices: async () => [device] } });
+  const invalid = Object.assign(new EventTarget(), { id: "invalid\0id", watchAdvertisements: assert.fail });
+  navigatorFor(t, { bluetooth: { getDevices: async () => [invalid, device] } });
+  assert.deepEqual((await ALLBlue.devices({ transport: "ble" })).map(d => d.id), [ad.id]);
   const reader = ALLBlue.discover({ transport: "ble" }).getReader();
   const initial = (await reader.read()).value;
   assert.equal(initial.detail.localName, undefined);
@@ -40,7 +42,8 @@ test("Web discovery copies available advertising fields and aborts observation",
   const available = ad.manufacturerData.slice(0, 2);
   const manufacturerData = new Map(available.map(({ companyId, data }) =>
     [companyId, new DataView(Uint8Array.from(data).buffer)]));
-  device.dispatchEvent(Object.assign(new Event("advertisementreceived"), { name: ad.localName, txPower: ad.txPowerDbm,
+  device.dispatchEvent(Object.assign(new Event("advertisementreceived"), { uuids: ["18\0ff"] }));
+  device.dispatchEvent(Object.assign(new Event("advertisementreceived"), { name: ad.localName + "\0suffix", txPower: ad.txPowerDbm,
     serviceData: new Map([["180f", new DataView(serviceData.buffer)]]), manufacturerData }));
   const { detail, name } = (await reader.read()).value;
   serviceData.fill(17);
@@ -52,4 +55,15 @@ test("Web discovery copies available advertising fields and aborts observation",
   assert.deepEqual(detail.manufacturerData.map(({ companyId, data }) => ({ companyId, data: [...data] })), available);
   await reader.cancel();
   assert.equal(signal.aborted, true);
+});
+
+test("WebUSB padded descriptors leave distinct device identities", async t => {
+  const devices = ["suffix-a", "suffix-b"].map(suffix => ({
+    vendorId: 1, productId: 2, serialNumber: "serial\0" + suffix, productName: "Printer\0\0",
+  }));
+  navigatorFor(t, { usb: { getDevices: async () => devices } });
+  const rows = await ALLBlue.devices({ transport: "usb" });
+  assert.deepEqual(rows.map(row => [row.name, row.detail.serialNumber]), [["Printer", "serial"], ["Printer", "serial"]]);
+  assert.notEqual(rows[0].id, rows[1].id);
+  assert.equal(rows[1].toEndpoint().device, devices[1]);
 });

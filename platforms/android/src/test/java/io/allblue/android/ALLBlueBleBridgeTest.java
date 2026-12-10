@@ -62,6 +62,15 @@ class ALLBlueBleBridgeTest {
     }
 
     @Test
+    void deviceTextEndsAtTheFirstNul() {
+        assertEquals("Sensor ☀", DeviceText.sanitize("Sensor ☀\0\0"));
+        assertEquals("Printer", DeviceText.sanitize("Printer\0ignored"));
+        assertNull(DeviceText.sanitize("\0\0"));
+        assertNull(DeviceText.sanitize(""));
+        assertNull(DeviceText.sanitize(null));
+    }
+
+    @Test
     void manufacturerFramesPreserveRepeatedCompanyIdsAndIgnoreTruncatedTail() {
         // tests/sdk-contract/fixtures/ble-advertisement.json, encoded as BLE AD structures.
         byte[] raw = {7, -1, 76, 0, 2, 21, 0, -1,

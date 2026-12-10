@@ -1,4 +1,4 @@
-import { BusyError, InvalidArgumentError, netDevice, UnsupportedError, type NetDevice } from "@allbluex/core";
+import { BusyError, deviceText, InvalidArgumentError, netDevice, UnsupportedError, type NetDevice } from "@allbluex/core";
 import { invoke, netError } from "./host-call.js";
 import type { LocalService, MiniAppNetApi } from "./net-host.js";
 import { bounded } from "./wait.js";
@@ -53,11 +53,13 @@ async function browseType(api: Browser, type: string, signal: AbortSignal,
   const stopped = () => { naturallyStopped = true; active = false; complete(); };
   const abort = () => { active = false; complete(); detach(); };
   const found = ({ ip, port, serviceName, serviceType: observed }: LocalService) => {
-    if (!active || !ip?.trim() || !serviceName || !observed ||
+    if (!active || !ip?.trim() || ip.includes("\0") || !serviceName || !observed ||
       serviceType(observed) !== type || !Number.isInteger(port) || port < 1 || port > 65535) return;
     const protocol = type.endsWith("._tcp") ? "tcp" : "udp";
+    const name = deviceText(serviceName);
     const result = netDevice({ kind: "net", host: ip, port, protocol,
-      serviceType: type, serviceInstanceName: serviceName, rawProbeResponse: new Uint8Array() });
+      serviceType: type, ...(name !== undefined && { serviceInstanceName: name }),
+      rawProbeResponse: new Uint8Array() });
     publish({ ...result, id: JSON.stringify([type, serviceName, ip, port]) });
   };
   function detach() {
