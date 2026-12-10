@@ -8,6 +8,7 @@ fn hid_control_fallback_interrupt_reports_and_exclusive_interfaces() -> HidResul
     static CLAIM_ERROR: AtomicUsize = AtomicUsize::new(2);
     static INTERRUPT: AtomicBool = AtomicBool::new(false);
     static INPUT: AtomicBool = AtomicBool::new(false);
+    static DESCRIPTOR_LIMIT: AtomicUsize = AtomicUsize::new(0);
     static CONTROL_WRITES: AtomicUsize = AtomicUsize::new(0);
     static INTERRUPT_WRITES: AtomicUsize = AtomicUsize::new(0);
     static RELEASES: AtomicUsize = AtomicUsize::new(0);
@@ -27,7 +28,10 @@ fn hid_control_fallback_interrupt_reports_and_exclusive_interfaces() -> HidResul
             _ => Response::default(),
         },
         n if n == Op::UsbControl as u32 => match (call.request.arg1, call.request.arg2) {
-            (6, 0x2200) => Response::bytes(DESCRIPTOR.to_vec()),
+            (6, 0x2200) => {
+                DESCRIPTOR_LIMIT.store(call.request.read_limit, SeqCst);
+                Response::bytes(DESCRIPTOR.to_vec())
+            }
             (1, 0x0100) => Response::bytes(b"ctl".to_vec()),
             (1, 0x0300) => Response::bytes(b"get".to_vec()),
             (9, _) => {
@@ -76,6 +80,7 @@ fn hid_control_fallback_interrupt_reports_and_exclusive_interfaces() -> HidResul
 
     CLAIM_ERROR.store(0, SeqCst);
     let device = open(&list[0], reports(), &mut transient)?;
+    assert_eq!(DESCRIPTOR_LIMIT.load(SeqCst), 4096);
     let mut bytes = [0; 3];
     let (_, n) = device.read_input_report(&mut bytes, Some(COMMAND_TIMEOUT))?;
     assert_eq!(n, 3);

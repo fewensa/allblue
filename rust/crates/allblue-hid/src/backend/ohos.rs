@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+const HID_MAX_DESCRIPTOR_SIZE: usize = 4096;
+
 fn error(e: Error) -> HidError {
     let code = match e.code() {
         ErrorCode::InvalidArg => HidErrorCode::InvalidArg,
@@ -94,7 +96,7 @@ pub(crate) fn open(
         .map_err(error)?;
 
     let number = interface.number;
-    let mut descriptor = vec![0; usize::from(u16::MAX)];
+    let mut descriptor = vec![0; HID_MAX_DESCRIPTOR_SIZE];
     let len = session
         .control(
             0x81,

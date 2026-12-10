@@ -11,6 +11,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+const MAX_ATT_MTU: usize = 517;
+
 #[derive(Clone, Copy, Default)]
 pub struct OhosBleBackend;
 
@@ -164,7 +166,7 @@ impl BleBackend for OhosBleBackend {
             .value;
         let mtu = usize::try_from(mtu)
             .ok()
-            .filter(|n| (23..=517).contains(n))
+            .filter(|n| (23..=MAX_ATT_MTU).contains(n))
             .ok_or_else(|| ohos::invalid_reply("invalid ATT MTU"))?;
         Ok(Arc::new(Connection {
             handle: Arc::new(handle),
@@ -275,7 +277,7 @@ impl BleConnection for Connection {
                         Op::BleNotifyNext,
                         Request {
                             timeout: IO_POLL,
-                            read_limit: 512,
+                            read_limit: MAX_ATT_MTU,
                             ..Request::default()
                         },
                     ) {

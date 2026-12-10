@@ -4,10 +4,11 @@ use allblue_pal::ohos::ErrorCode as HostCode;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 #[test]
-fn host_advertisements_gatt_write_notifications_and_link_loss() -> Result<()> {
+fn host_advertisements_gatt_write_mtu_517_notification_and_link_loss() -> Result<()> {
     static WRITES: AtomicUsize = AtomicUsize::new(0);
     static NOTIFICATIONS: AtomicUsize = AtomicUsize::new(0);
     static CLOSED: AtomicUsize = AtomicUsize::new(0);
+    const NOTIFICATION: [u8; 514] = [0x5a; 514];
     let svc = Uuid::assigned(0xff00);
     let tx = Uuid::assigned(0xff01);
     let rx = Uuid::assigned(0xff02);
@@ -18,7 +19,7 @@ fn host_advertisements_gatt_write_notifications_and_link_loss() -> Result<()> {
         n if n == Op::BleState as u32 => Response::value(4),
         n if n == Op::BleList as u32 => Response::bytes([&b"["[..], ad, b"]"].concat()),
         n if n == Op::BleConnect as u32 && call.text == "peer" => Response::value(7),
-        n if n == Op::BleMtu as u32 => Response::value(123),
+        n if n == Op::BleMtu as u32 => Response::value(517),
         n if n == Op::BleServices as u32 => Response::bytes(format!(
             r#"[{{"uuid":"{svc}","characteristics":[{{"uuid":"{tx}","write":true}},{{"uuid":"{rx}","notify":true}}]}}]"#
         ).into_bytes()),
@@ -30,7 +31,7 @@ fn host_advertisements_gatt_write_notifications_and_link_loss() -> Result<()> {
         }
         n if n == Op::BleNotifyNext as u32 && WRITES.load(SeqCst) != 0 => {
             if NOTIFICATIONS.fetch_add(1, SeqCst) == 0 {
-                Response::notification(rx.0.to_be_bytes(), b"reply".to_vec())
+                Response::notification(rx.0.to_be_bytes(), NOTIFICATION.to_vec())
             } else {
                 Response::error(HostCode::Disconnected)
             }
@@ -51,7 +52,7 @@ fn host_advertisements_gatt_write_notifications_and_link_loss() -> Result<()> {
     assert_eq!(devices[0].detail.manufacturer_data, [(1, vec![1, 2])]);
 
     let connection = backend.connect("peer", COMMAND_TIMEOUT)?;
-    assert_eq!(connection.negotiated_mtu(), 123);
+    assert_eq!(connection.negotiated_mtu(), 517);
     assert_eq!(
         connection.read_characteristic(svc, rx, COMMAND_TIMEOUT)?,
         b"read"
@@ -67,9 +68,9 @@ fn host_advertisements_gatt_write_notifications_and_link_loss() -> Result<()> {
         channel.write_report(b"request", allblue_core::WriteMode::SinglePacket)?,
         7
     );
-    let mut bytes = [0; 5];
+    let mut bytes = [0; 514];
     channel.read_exact(&mut bytes, COMMAND_TIMEOUT)?;
-    assert_eq!(&bytes, b"reply");
+    assert_eq!(bytes, NOTIFICATION);
     wait_until(|| channel.disconnect_reason().is_some());
     assert_eq!(
         channel.disconnect_reason().map(|r| r.kind),
