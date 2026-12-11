@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:ffi';
 import 'dart:isolate';
+
 import 'package:ffi/ffi.dart';
+
 import '../device.dart';
 import '../options.dart';
 import '../transport.dart';
@@ -25,36 +27,49 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
   ReceivePort? messages;
   Pointer<_Port> context = nullptr;
   Pointer<AllblueDiscoverer> scan = nullptr;
+  Future<void>? startup;
+  var stopped = false;
+
   void stop() {
+    stopped = true;
+    messages?.close();
+    messages = null;
+    // The worker may still call back with this context before returning.
+    if (startup != null) return;
     if (scan != nullptr) {
       AllblueNativeLibrary.instance.bindings.discoverStop(scan);
       scan = nullptr;
     }
-    messages?.close();
     if (context != nullptr) {
       calloc.free(context);
       context = nullptr;
     }
   }
 
+  void failed(Object error, StackTrace stack) {
+    if (stopped) return;
+    stop();
+    controller.addError(error, stack);
+    unawaited(controller.close());
+  }
+
+  Future<void> startInIsolate(
+      int cached, int complete, int post, int context) async {
+    try {
+      scan = Pointer.fromAddress(
+        await _startClassicInIsolate(cached, complete, post, context),
+      );
+    } catch (error, stack) {
+      failed(error, stack);
+    } finally {
+      startup = null;
+      if (stopped) stop();
+    }
+  }
+
   controller.onListen = () {
     try {
       final lib = AllblueNativeLibrary.instance;
-      final start = lib.library.lookupFunction<
-          Int32 Function(
-              Uint8,
-              Pointer<NativeFunction<_Complete>>,
-              Pointer<Void>,
-              Pointer<NativeFunction<_Detail>>,
-              Pointer<Void>,
-              Pointer<Pointer<AllblueDiscoverer>>),
-          int Function(
-              int,
-              Pointer<NativeFunction<_Complete>>,
-              Pointer<Void>,
-              Pointer<NativeFunction<_Detail>>,
-              Pointer<Void>,
-              Pointer<Pointer<AllblueDiscoverer>>)>('allblue_discover_classic');
       final port = ReceivePort();
       messages = port;
       port.listen((dynamic message) {
@@ -79,23 +94,65 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
       context.ref
         ..port = port.sendPort.nativePort
         ..post = NativeApi.postCObject;
-      using((arena) {
-        final out = arena<Pointer<AllblueDiscoverer>>();
-        lib.checkStatus(start(
-            options.includeCached ? 1 : 0,
-            completeClassic,
-            nullptr,
-            postClassic,
-            context.cast(),
-            out));
-        scan = out.value;
-      });
+      final cached = options.includeCached ? 1 : 0;
+      final complete = completeClassic.address;
+      final post = postClassic.address;
+      if (lib.usesOhosHost) {
+        startup = startInIsolate(cached, complete, post, context.address);
+      } else {
+        scan = Pointer.fromAddress(
+          _startClassic(cached, complete, post, context.address),
+        );
+      }
     } catch (error, stack) {
-      stop();
-      controller.addError(error, stack);
-      unawaited(controller.close());
+      failed(error, stack);
     }
   };
-  controller.onCancel = stop;
+  controller.onCancel = () async {
+    stop();
+    await startup;
+  };
   return controller.stream;
+}
+
+// Create the worker closure here so it captures only sendable arguments.
+Future<int> _startClassicInIsolate(
+  int cached,
+  int complete,
+  int post,
+  int context,
+) =>
+    Isolate.run(() => _startClassic(cached, complete, post, context));
+
+int _startClassic(int cached, int complete, int post, int context) {
+  final lib = AllblueNativeLibrary.instance;
+  final start = lib.library.lookupFunction<
+      Int32 Function(
+        Uint8,
+        Pointer<NativeFunction<_Complete>>,
+        Pointer<Void>,
+        Pointer<NativeFunction<_Detail>>,
+        Pointer<Void>,
+        Pointer<Pointer<AllblueDiscoverer>>,
+      ),
+      int Function(
+        int,
+        Pointer<NativeFunction<_Complete>>,
+        Pointer<Void>,
+        Pointer<NativeFunction<_Detail>>,
+        Pointer<Void>,
+        Pointer<Pointer<AllblueDiscoverer>>,
+      )>('allblue_discover_classic');
+  return using((arena) {
+    final out = arena<Pointer<AllblueDiscoverer>>();
+    lib.checkStatus(start(
+      cached,
+      Pointer.fromAddress(complete),
+      nullptr,
+      Pointer.fromAddress(post),
+      Pointer.fromAddress(context),
+      out,
+    ));
+    return out.value.address;
+  });
 }

@@ -31,7 +31,9 @@ test('descriptor text and platform statuses preserve canonical wire values', () 
 });
 
 test('BLE scan fans out, parses bounded AD records and cleans up the last listener', async (t) => {
-  const start = t.mock.method(ble, 'startBLEScan');
+  const start = t.mock.method(ble, 'startBLEScan', (filters) => {
+    assert.equal(filters, null, 'HarmonyOS requires null for an unfiltered BLE scan');
+  });
   const stop = t.mock.method(ble, 'stopBLEScan');
   const bridge = new AllblueBleBridge();
   const first = bridge.scan();

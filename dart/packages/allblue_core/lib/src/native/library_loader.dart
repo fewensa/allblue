@@ -37,6 +37,9 @@ final class AllblueNativeLibrary {
     return loaded;
   }
 
+  /// Whether this build dispatches platform operations to the OHOS host.
+  bool get usesOhosHost => library.providesSymbol('allblue_ohos_register_host');
+
   /// Reads the thread-local error message recorded by the last failed FFI call.
   String lastErrorMessage() {
     final ptr = bindings.lastErrorMessage();

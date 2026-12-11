@@ -67,7 +67,7 @@ export class AllblueBleBridge {
     if (this.scans.size === 0) {
       try {
         ble.on('BLEDeviceFind', this.onFound);
-        ble.startBLEScan([]);
+        ble.startBLEScan(null);
       } catch (error) {
         closeQuietly(() => ble.off('BLEDeviceFind', this.onFound));
         throw mapKitError(error as Error);
