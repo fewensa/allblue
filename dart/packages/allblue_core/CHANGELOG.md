@@ -2,7 +2,7 @@
 
 ## 0.3.1
 
-- Fix Native Assets resolution on HarmonyOS NEXT (OHOS) for ARM64 and x86_64 using the pinned OHOS release archives and the callbacks embedded in liballblue.so.
+- Skip the Native Assets build hook for HarmonyOS NEXT (OHOS). The Flutter plugin stages the ABI-specific libraries with the Dart callbacks already in liballblue.so.
 
 ## 0.3.0
 
