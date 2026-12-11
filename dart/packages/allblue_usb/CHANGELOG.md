@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Synchronize package version for the ALLBlue v0.3.1 release.
+
 ## 0.3.0
 
 - Add HarmonyOS NEXT (OHOS) USB Host bulk/vendor/printer transport support via `usbManager`.

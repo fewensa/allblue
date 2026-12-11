@@ -1,3 +1,7 @@
+## 0.3.1
+
+- Synchronize package version for the ALLBlue v0.3.1 release.
+
 ## 0.3.0
 
 - Add HarmonyOS NEXT (OHOS) TCP/UDP, UDP/mDNS discovery, per-socket binding via `OH_NetConn_BindSocket`, and process-wide network binding via `connection.setAppNet` through the host.

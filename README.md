@@ -157,7 +157,7 @@ See [Transport capabilities](docs/transport-capabilities.md) for native build pr
 ### JVM (Java / Kotlin)
 
 Starting with `0.2.1`, all seven `io.allblue` artifacts are available without credentials.
-For Android HID, `io.allblue:allblue-hid-android:0.3.0` brings in the Java HID API and the native libraries.
+For Android HID, `io.allblue:allblue-hid-android:0.3.1` brings in the Java HID API and the native libraries.
 
 ```kotlin
 // settings.gradle.kts
@@ -214,7 +214,7 @@ dependencyResolutionManagement {
 }
 
 // build.gradle.kts
-dependencies { implementation("io.allblue:allblue-java:0.3.0") }
+dependencies { implementation("io.allblue:allblue-java:0.3.1") }
 ```
 
 For the public JitPack build of the tag:
@@ -229,7 +229,7 @@ dependencyResolutionManagement {
 }
 
 // build.gradle.kts
-dependencies { implementation("com.github.fewensa.allblue:allblue-java:v0.3.0") }
+dependencies { implementation("com.github.fewensa.allblue:allblue-java:v0.3.1") }
 ```
 
 The [JVM guide](jvm/README.md#installation-gradle--maven) includes the Kotlin, HID and Android artifacts.

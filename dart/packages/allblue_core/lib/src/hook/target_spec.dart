@@ -4,7 +4,7 @@ import 'package:code_assets/code_assets.dart';
 import 'package:path/path.dart' as p;
 
 /// Release version used for pinned native artifact resolution.
-const kAllblueNativeVersion = '0.3.0';
+const kAllblueNativeVersion = '0.3.1';
 
 /// Default release download mirror base URL.
 const kDefaultAllblueMirrorUrl =

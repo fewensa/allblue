@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Synchronize package version for the ALLBlue v0.3.1 release.
+
 ## 0.3.0
 
 - Support HarmonyOS NEXT (OHOS) `liballblue_hid.so` dynamic fallback with API 16+ USB interrupt transfers and API 12+ control-transfer fallback.
