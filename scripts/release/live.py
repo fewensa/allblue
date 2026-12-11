@@ -10,7 +10,8 @@ import subprocess
 
 from swift_dist import verify_manifest
 
-from catalog import (CRATES, DART, MAVEN, MAVEN_URL, NPM, NUGET, PACKAGES, fetch,
+from catalog import (CRATES, DART, GITHUB_PACKAGES_MAVEN_URL, LEGACY_MAVEN_URL, MAVEN, MAVEN_URL,
+                     NPM, NUGET, PACKAGES, SOURCE_REMOTE, SWIFT_MIRROR, fetch,
                      has_published_ohos, has_published_splits, maven_path, metadata, ohos_pins, require)
 from inspect_packages import dart_archive, native_linkage, assets, exact, maven_package, npm_dependencies, npm_tarball, nuget, release_dist, wheels
 
@@ -19,10 +20,14 @@ def document(url):
     return json.loads(fetch(url))
 
 
-def anonymous_maven(artifact, version):
-    base = "https://raw.githubusercontent.com/fewensa/allblue/maven-repo"
+def anonymous_maven(artifact, version, dual_publish=False):
     for ext in ("pom", MAVEN[artifact]):
-        url = f"{base}/{maven_path(artifact, version, ext)}"
+        relative = maven_path(artifact, version, ext)
+        url = f"{MAVEN_URL}/{relative}"
+        if dual_publish:
+            require(fetch(url) == fetch(f"{LEGACY_MAVEN_URL}/{relative}"),
+                    f"Maven mirrors disagree: {relative}")
+            continue
         with urlopen(Request(url, method="HEAD"), timeout=20) as response:
             require(response.status == 200, f"Unexpected response for {url}: {response.status}")
 
@@ -32,7 +37,7 @@ def maven(artifact, version, dist, repo):
         relative = maven_path(artifact, version, ext)
         path = repo / relative
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(fetch(f"{MAVEN_URL}/{relative}"))
+        path.write_bytes(fetch(f"{GITHUB_PACKAGES_MAVEN_URL}/{relative}"))
     maven_package(repo, artifact, version, dist)
 
 
@@ -127,16 +132,15 @@ def go(version):
     tag = "v" + version
     info = document(f"https://proxy.golang.org/github.com/fewensa/allblue/go/@v/{tag}.info")
     require(info["Version"] == tag, "Go proxy version mismatch")
-    root = "https://github.com/fewensa/allblue"
     tags = ["refs/tags/" + prefix + tag for prefix in ("", "go/")]
-    output = subprocess.check_output(["git", "ls-remote", root, *tags, *(t+"^{}" for t in tags)], text=True, timeout=30)
+    output = subprocess.check_output(["git", "ls-remote", SOURCE_REMOTE, *tags, *(t+"^{}" for t in tags)], text=True, timeout=30)
     refs = dict(line.split()[::-1] for line in output.splitlines())
     commits = [refs.get(t+"^{}", refs[t]) for t in tags]
     require(commits[0] == commits[1], "Go tag does not point to release commit")
 
 
 def swift(version, dist):
-    repo = "fewensa/allblue-swift"
+    repo = SWIFT_MIRROR
     ref = document(f"https://api.github.com/repos/{repo}/git/ref/tags/{version}")
     require(ref["ref"] == "refs/tags/" + version, "Missing Swift distribution tag")
     text = fetch(f"https://raw.githubusercontent.com/{repo}/{version}/Package.swift").decode()

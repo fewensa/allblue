@@ -131,9 +131,9 @@ Every ecosystem lives at the repository root as a first-class citizen:
 | **Python** | [`python/`](python/) | PyPI: `allblue`, `allblue-hid` | Sync `with` + `asyncio` (`open_async`), platform-specific wheels |
 | **C# / .NET** | [`dotnet/`](dotnet/) | NuGet: `ALLBlue`, `ALLBlue.Hid` | `.NET 8+` NativeAOT `LibraryImport`, `IAsyncDisposable`, `IAsyncEnumerable` |
 | **Go** | [`go/`](go/) | `github.com/fewensa/allblue/go` | Standard `io.ReadWriteCloser` + `context.Context` + `SetDeadline` |
-| **Swift** | [`swift/`](swift/) | SwiftPM: `https://github.com/fewensa/allblue-swift.git` | Swift 6 `Sendable` `async/await` + `AsyncThrowingStream` (iOS 14+ / macOS 12+ / Linux) |
+| **Swift** | [`swift/`](swift/) | SwiftPM: `https://github.com/fewensa/allblue-release.git` | Swift 6 `Sendable` `async/await` + `AsyncThrowingStream` (iOS 14+ / macOS 12+ / Linux) |
 | **C / C++** | [`c/`](c/) | CMake / `pkg-config` / GitHub Release archives | ISO C11 `allblue.h` + `allblue_ohos.h` + header-only C++17 RAII `allblue.hpp` (exceptions & `*_nothrow`) |
-| **Java / Kotlin** | [`jvm/`](jvm/) | GitHub Packages Maven & JitPack (`io.allblue:allblue-*`) | Zero-dep Java 11 `AutoCloseable` + Kotlin `Flow` |
+| **Java / Kotlin** | [`jvm/`](jvm/) | Public Maven mirror (`io.allblue:allblue-*`) | Zero-dep Java 11 `AutoCloseable` + Kotlin `Flow` |
 | **Zig** | [`zig/`](zig/) | `build.zig.zon` (Zig `0.14+`) | Zig error unions, `reader()` / `writer()`, explicit allocators |
 | **ArkTS (HarmonyOS)** | [`arkts/`](arkts/) | GitHub Release HAR: `allblue-v<ver>-ohos-arkts.har` | Strict ArkTS `Promise` + watcher callbacks backed by bundled `arm64-v8a` & `x86_64` N-API DSOs |
 
@@ -156,8 +156,8 @@ See [Transport capabilities](docs/transport-capabilities.md) for native build pr
 
 ### JVM (Java / Kotlin)
 
-Starting with `0.2.1`, all seven `io.allblue` artifacts are available without credentials.
-For Android HID, `io.allblue:allblue-hid-android:0.3.1` brings in the Java HID API and the native libraries.
+The [release mirror](https://github.com/fewensa/allblue-release) serves `io.allblue` artifacts without credentials, including versions as far back as `0.2.1`.
+For Android HID, `io.allblue:allblue-hid-android:0.4.0` brings in the Java HID API and the native libraries.
 
 ```kotlin
 // settings.gradle.kts
@@ -165,7 +165,7 @@ dependencyResolutionManagement {
     repositories {
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         maven {
-            url = uri("https://raw.githubusercontent.com/fewensa/allblue/maven-repo")
+            url = uri("https://raw.githubusercontent.com/fewensa/allblue-release/main/maven")
             content { includeGroup("io.allblue") }
         }
     }
@@ -178,7 +178,7 @@ dependencyResolutionManagement {
     repositories {
         maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2') }
         maven {
-            url = uri('https://raw.githubusercontent.com/fewensa/allblue/maven-repo')
+            url = uri('https://raw.githubusercontent.com/fewensa/allblue-release/main/maven')
             content { includeGroup 'io.allblue' }
         }
     }
@@ -190,7 +190,7 @@ dependencyResolutionManagement {
 <repositories>
   <repository>
     <id>allblue</id>
-    <url>https://raw.githubusercontent.com/fewensa/allblue/maven-repo</url>
+    <url>https://raw.githubusercontent.com/fewensa/allblue-release/main/maven</url>
   </repository>
 </repositories>
 ```
@@ -214,7 +214,7 @@ dependencyResolutionManagement {
 }
 
 // build.gradle.kts
-dependencies { implementation("io.allblue:allblue-java:0.3.1") }
+dependencies { implementation("io.allblue:allblue-java:0.4.0") }
 ```
 
 For the public JitPack build of the tag:
@@ -229,7 +229,7 @@ dependencyResolutionManagement {
 }
 
 // build.gradle.kts
-dependencies { implementation("com.github.fewensa.allblue:allblue-java:v0.3.1") }
+dependencies { implementation("com.github.fewensa.allblue:allblue-java:v0.4.0") }
 ```
 
 The [JVM guide](jvm/README.md#installation-gradle--maven) includes the Kotlin, HID and Android artifacts.

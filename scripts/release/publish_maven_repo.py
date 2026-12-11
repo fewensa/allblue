@@ -1,4 +1,4 @@
-"""Assemble the public Maven repository on a branch independent of the source tree."""
+"""Assemble and publish Maven artifacts without changing other mirror content."""
 from datetime import datetime, timezone
 import hashlib
 from pathlib import Path
@@ -8,21 +8,15 @@ from xml.etree import ElementTree as ET
 
 from catalog import MAVEN, VERSION, maven_path, require
 
-BRANCH = "maven-repo"
-REMOTE = "https://github.com/fewensa/allblue.git"
+MIRROR = "https://github.com/fewensa/allblue-release.git"
+MIRROR_SSH = "git@github.com:fewensa/allblue-release.git"
+LEGACY_BRANCH = "maven-repo"
 CHECKSUMS = ("md5", "sha1", "sha256")
 
 
-def checkout(repo, remote=REMOTE):
-    # A new orphan branch still needs the same object format as the remote.
-    ref = f"refs/heads/{BRANCH}"
-    refs = subprocess.check_output(["git", "ls-remote", remote, "HEAD", ref], text=True)
-    hashes = {name: oid for oid, name in (line.split() for line in refs.splitlines())}
-    fmt = "sha256" if len(hashes.get("HEAD", "")) == 64 else "sha1"
-    subprocess.run(["git", "init", "--object-format=" + fmt, "-b", BRANCH, repo], check=True)
-    if ref in hashes:
-        subprocess.run(["git", "-C", repo, "fetch", "--depth=1", "--no-tags", remote, ref], check=True)
-        subprocess.run(["git", "-C", repo, "checkout", "-B", BRANCH, "FETCH_HEAD"], check=True)
+def checkout(repo, remote=MIRROR, branch="main"):
+    subprocess.run(["git", "clone", "--branch", branch, "--depth=1", "--no-tags",
+                    remote, repo], check=True)
 
 
 def checksums(path):
@@ -69,18 +63,20 @@ def stage(source, repo, version, dry_run):
         if dry_run or not directory.exists():
             directory.mkdir(parents=True, exist_ok=True)
             for path in (source / relative).iterdir():
+                if path.suffix.removeprefix(".") in CHECKSUMS:
+                    continue
                 shutil.copyfile(path, directory / path.name)
                 write_checksums(directory / path.name)
         merge_metadata(directory.parent, version)
 
 
-def push(repo, version, remote=REMOTE):
+def push(repo, version, remote, branch="main", prefix=Path(".")):
     git = ["git", "-C", repo]
-    subprocess.run([*git, "add", "--force", "io/allblue"], check=True)
+    subprocess.run([*git, "add", "--force", prefix / "io/allblue"], check=True)
     if not subprocess.run([*git, "diff", "--cached", "--quiet"], check=False).returncode:
         return
     subprocess.run([*git, "-c", "user.name=github-actions[bot]", "-c",
                     "user.email=41898282+github-actions[bot]@users.noreply.github.com",
                     "commit", "-m", f"Publish Maven artifacts for {version}"], check=True)
     subprocess.run([*git, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential",
-                    "push", "--atomic", remote, f"HEAD:refs/heads/{BRANCH}"], check=True)
+                    "push", "--atomic", remote, f"HEAD:refs/heads/{branch}"], check=True)

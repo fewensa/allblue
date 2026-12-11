@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- Update to the ALLBlue v0.4.0 release.
+
 ## 0.3.1
 
 - Skip the Native Assets build hook for HarmonyOS NEXT (OHOS). The Flutter plugin stages the ABI-specific libraries with the Dart callbacks already in liballblue.so.

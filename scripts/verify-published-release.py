@@ -10,7 +10,7 @@ import tarfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
-from catalog import (CRATES, DART, LEGACY_MAVEN, MAVEN, NPM, NUGET, PACKAGES, VERSION,
+from catalog import (CRATES, DART, LEGACY_MAVEN, MAVEN, NPM, NUGET, PACKAGES, VERSION, dual_publish_maven,
                      dart_pins, has_published_splits, ohos_pins, require)
 from inspect_packages import dart_archive, native_linkage, exact, maven_repo, npm_tarball, nuget, prebuilds, release_dist, wheels
 import live
@@ -75,8 +75,9 @@ def published(temp, version):
     dist = temp / "release-dist"
     dist.mkdir()
     yield "GitHub Release", lambda: live.github(dist, version)
+    dual_publish = dual_publish_maven(version)
     for artifact in MAVEN:
-        yield f"Anonymous Maven {artifact}", lambda artifact=artifact: live.anonymous_maven(artifact, version)
+        yield f"Anonymous Maven {artifact}", lambda artifact=artifact: live.anonymous_maven(artifact, version, dual_publish)
         yield f"GitHub Packages Maven {artifact}", lambda artifact=artifact: live.maven(artifact, version, dist, temp)
     for wave in CRATES:
         for pkg in wave:

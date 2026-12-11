@@ -41,7 +41,7 @@ import live
 verify = load("verify-published-release")
 fixtures = load("test-resolver-faults")
 packaging = load("test-release-packaging")
-V = "0.3.1"
+V = "0.4.0"
 
 
 class NativeAndDartArchives(unittest.TestCase):
@@ -260,8 +260,8 @@ class Packages(unittest.TestCase):
         manifest = fixtures.manifests(self.dist, split=True)
         doc = inspect.release_dist(self.dist, V, require_splits=True)
         self.assertEqual(len(swift_dist.pins(doc, V)), 9)
-        self.assertIn("allblue-wireless-v0.3.1-android-arm64.aar", catalog.dart_pins(doc, "allblue"))
-        self.assertNotIn("allblue-wireless-v0.3.1-android-arm64.aar", catalog.dart_pins(doc, "allblue-hid"))
+        self.assertIn("allblue-wireless-v0.4.0-android-arm64.aar", catalog.dart_pins(doc, "allblue"))
+        self.assertNotIn("allblue-wireless-v0.4.0-android-arm64.aar", catalog.dart_pins(doc, "allblue-hid"))
         self.assertEqual(len(inspect.assets(V, split=True)), 37)
         self.assertTrue(manifest.is_file())
 
@@ -350,7 +350,7 @@ class Packages(unittest.TestCase):
         with patch.object(live, "document", return_value={"ref": "refs/tags/" + V}), \
                 patch.object(live, "fetch", return_value=text.encode()) as raw:
             live.swift(V, self.dist)
-            raw.assert_called_once_with(f"https://raw.githubusercontent.com/fewensa/allblue-swift/{V}/Package.swift")
+            raw.assert_called_once_with(f"https://raw.githubusercontent.com/fewensa/allblue-release/{V}/Package.swift")
 
     def test_addon_architecture(self):
         data = bytearray(64)
@@ -365,7 +365,7 @@ class Packages(unittest.TestCase):
             inspect.prebuilds(self.root)
 
     def test_gzip_nuget_registration(self):
-        url = "https://api.nuget.org/v3/registration5-gz-semver2/allblue/0.3.1.json"
+        url = "https://api.nuget.org/v3/registration5-gz-semver2/allblue/0.4.0.json"
         response = MagicMock(status=200, headers={"Content-Encoding": "gzip"})
         response.read.return_value = gzip.compress(b'{"listed": true}')
         with patch.dict(os.environ, {"GH_TOKEN": "fixture"}), patch.object(catalog, "urlopen") as opener:
@@ -385,7 +385,7 @@ class Packages(unittest.TestCase):
             self.assertEqual(request.get_header("Accept"), "application/vnd.github+json")
 
     def test_maven_auth_is_not_forwarded_on_redirect(self):
-        url = f"{catalog.MAVEN_URL}/io/allblue/allblue-api/maven-metadata.xml"
+        url = f"{catalog.GITHUB_PACKAGES_MAVEN_URL}/io/allblue/allblue-api/maven-metadata.xml"
         with patch.dict(os.environ, {"GITHUB_TOKEN": "fixture"}, clear=True), patch.object(catalog, "urlopen") as opener:
             opener.return_value.__enter__.return_value = MagicMock(status=200, headers={})
             catalog.fetch(url)
@@ -407,14 +407,37 @@ class Packages(unittest.TestCase):
                 checks[f"Anonymous Maven {artifact}"]()
                 requests = [row.args[0] for row in opener.call_args_list[-2:]]
                 for request, suffix in zip(requests, ("pom", ext)):
-                    self.assertEqual(request.full_url, "https://raw.githubusercontent.com/fewensa/allblue/"
-                                     "maven-repo/" + catalog.maven_path(artifact, version, suffix))
+                    self.assertEqual(request.full_url, "https://raw.githubusercontent.com/fewensa/allblue-release/"
+                                     "main/maven/" + catalog.maven_path(artifact, version, suffix))
                     self.assertEqual(request.get_method(), "HEAD")
                     self.assertFalse(request.has_header("Authorization"))
             self.assertEqual(opener.call_count, 2 * len(catalog.MAVEN))
             response.status = 204
             with self.assertRaisesRegex(ValueError, "204"):
                 checks["Anonymous Maven allblue-hid-android"]()
+
+    def test_legacy_maven_window_and_artifact_parity(self):
+        refs = "abc\trefs/tags/v0.4.10\ndef\trefs/tags/v0.4.2\n012\trefs/tags/v0.4.0\n"
+        with patch.object(catalog.subprocess, "check_output", return_value=refs) as tags:
+            self.assertTrue(catalog.dual_publish_maven("0.4.0"))
+            self.assertFalse(catalog.dual_publish_maven("0.5.0"))
+            tags.assert_not_called()
+            self.assertTrue(catalog.dual_publish_maven("0.4.2"))
+            self.assertFalse(catalog.dual_publish_maven("0.4.10"))
+        version = "0.4.0"
+        checks = dict(verify.published(self.root, version))
+        self.assertEqual(len(checks), 72)
+        artifact = "allblue-hid-android"
+        with patch.object(live, "fetch", return_value=b"same bytes") as fetch:
+            checks[f"Anonymous Maven {artifact}"]()
+            self.assertEqual([call.args[0] for call in fetch.call_args_list], [
+                f"{base}/{catalog.maven_path(artifact, version, ext)}"
+                for ext in ("pom", "aar")
+                for base in (catalog.MAVEN_URL, catalog.LEGACY_MAVEN_URL)
+            ])
+        with patch.object(live, "fetch", side_effect=[b"new", b"different"]):
+            with self.assertRaisesRegex(ValueError, "Maven mirrors disagree"):
+                checks[f"Anonymous Maven {artifact}"]()
 
     def test_jitpack_install(self):
         # JSON is a YAML subset, so the build config needs no extra parser.

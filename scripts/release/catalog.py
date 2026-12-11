@@ -3,6 +3,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
 import time
@@ -81,7 +82,29 @@ def has_published_ohos(version):
     return tuple(map(int, version.split("."))) >= (0, 3, 0)
 
 
-MAVEN_URL = "https://maven.pkg.github.com/fewensa/allblue"
+MAVEN_URL = "https://raw.githubusercontent.com/fewensa/allblue-release/main/maven"
+GITHUB_PACKAGES_MAVEN_URL = "https://maven.pkg.github.com/fewensa/allblue"
+LEGACY_MAVEN_URL = "https://raw.githubusercontent.com/fewensa/allblue/maven-repo"
+SOURCE_REMOTE = "https://github.com/fewensa/allblue.git"
+SWIFT_MIRROR = "fewensa/allblue-release"
+
+
+def dual_publish_maven(version):
+    if not version.startswith("0.4."):
+        return False
+    if version == "0.4.0":
+        return True
+    # Keep the first patch after 0.4.0 eligible on reruns, even if a patch number is skipped.
+    result = subprocess.check_output(
+        ["git", "ls-remote", "--tags", "--refs", SOURCE_REMOTE, "refs/tags/v0.4.*"],
+        text=True, timeout=30,
+    )
+    patches = []
+    for line in result.splitlines():
+        tag = line.split()[1].removeprefix("refs/tags/v")
+        if VERSION.fullmatch(tag) and tag != "0.4.0":
+            patches.append(int(tag.rsplit(".", 1)[1]))
+    return bool(patches) and int(version.rsplit(".", 1)[1]) == min(patches)
 
 
 def maven_path(artifact, version, ext):

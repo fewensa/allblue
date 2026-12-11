@@ -84,40 +84,45 @@ class Packaging(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "architecture"):
             inspect.desktop_jni(files)
 
-    def test_public_maven_branch_accumulates_releases(self):
+    def test_public_maven_accumulates_releases_and_preserves_swift(self):
         for fmt in ("sha1", "sha256"):
             with self.subTest(fmt=fmt), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp)
-                remote = root / "origin"
-                subprocess.run(["git", "init", "-b", "main", "--object-format=" + fmt, remote], check=True)
-                git = ["git", "-C", remote]
+                seed, remote = root / "seed", root / "origin"
+                branch, prefix = ("main", Path("maven")) if fmt == "sha1" else ("maven-repo", Path("."))
+                subprocess.run(["git", "init", "-b", branch, "--object-format=" + fmt, seed], check=True)
+                git = ["git", "-C", seed]
+                (seed / "Package.swift").write_text("Swift fixture")
+                subprocess.run([*git, "add", "Package.swift"], check=True)
                 subprocess.run([*git, "-c", "user.name=Publisher", "-c", "user.email=publisher@example.org",
-                                "commit", "--allow-empty", "-m", "Source"], check=True)
-                ref = "refs/heads/maven-repo"
+                                "commit", "-m", "Source"], check=True)
+                subprocess.run(["git", "clone", "--bare", seed, remote], check=True)
+                git = ["git", "-C", remote]
+                ref = f"refs/heads/{branch}"
                 for index, version in enumerate(("0.2.1", "0.3.0", "0.2.2", "0.2.2")):
                     local = root / "artifacts"
                     repo = root / str(index)
-                    public.checkout(repo, remote.as_uri())
+                    public.checkout(repo, remote.as_uri(), branch)
                     for artifact, ext in catalog.MAVEN.items():
                         path = local / catalog.maven_path(artifact, version, ext)
                         path.parent.mkdir(parents=True, exist_ok=True)
-                        path.write_text(version)
+                        path.write_text(version if index < 3 else "Different retry payload")
                         path.with_suffix(".pom").write_text(artifact)
-                    public.stage(local, repo, version, dry_run=(index == 0))
-                    if index == 0:
-                        self.assertEqual(subprocess.run([*git, "show-ref", "--verify", "--quiet", ref]).returncode, 1)
-                    public.push(repo, version, remote.as_uri())
-                self.assertEqual(subprocess.check_output([*git, "rev-list", "--count", ref], text=True).strip(), "3")
-                self.assertEqual(subprocess.run([*git, "merge-base", "--is-ancestor", "main", ref]).returncode, 1)
+                        public.write_checksums(path)
+                    public.stage(local, repo / prefix, version, dry_run=(index == 0))
+                    public.push(repo, version, remote.as_uri(), branch, prefix)
+                self.assertEqual(subprocess.check_output([*git, "rev-list", "--count", ref], text=True).strip(), "4")
+                self.assertEqual((repo / "Package.swift").read_text(), "Swift fixture")
+                self.assertFalse(any((repo / prefix).rglob("*.sha256.sha256")))
                 for artifact, ext in catalog.MAVEN.items():
-                    metadata = repo / "io/allblue" / artifact / "maven-metadata.xml"
+                    metadata = repo / prefix / "io/allblue" / artifact / "maven-metadata.xml"
                     doc = ET.parse(metadata)
                     self.assertEqual(doc.findtext("versioning/release"), "0.3.0")
                     self.assertEqual(doc.findtext("versioning/latest"), "0.3.0")
                     versions = [n.text for n in doc.findall("versioning/versions/version")]
                     self.assertEqual(versions, ["0.2.1", "0.2.2", "0.3.0"])
                     for version in versions:
-                        path = repo / catalog.maven_path(artifact, version, ext)
+                        path = repo / prefix / catalog.maven_path(artifact, version, ext)
                         self.assertEqual(path.read_text(), version)
                         for file in (path, path.with_suffix(".pom"), metadata):
                             self.assertEqual({side.suffix for side, _ in public.checksums(file)},

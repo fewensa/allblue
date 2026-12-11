@@ -111,8 +111,8 @@ import PackageDescription
 let package = Package(
     name: "PublishedConsumer",
     platforms: [.macOS(.v13)],
-    dependencies: [.package(url: "https://github.com/fewensa/allblue-swift.git", exact: "$VERSION")],
-    targets: [.executableTarget(name: "Smoke", dependencies: [.product(name: "ALLBlue", package: "allblue-swift")])]
+    dependencies: [.package(url: "https://github.com/fewensa/allblue-release.git", exact: "$VERSION")],
+    targets: [.executableTarget(name: "Smoke", dependencies: [.product(name: "ALLBlue", package: "allblue-release")])]
 )
 EOF
     swift package resolve
