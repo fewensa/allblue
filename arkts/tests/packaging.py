@@ -78,6 +78,7 @@ class HarPackagingTests(unittest.TestCase):
             self.assertNotIn("package/build-profile.json5", names)
             self.assertNotIn("package/hvigorfile.ts", names)
             self.assertIn("package/Host.ets", names)
+            self.assertIn("package/src/main/ets/host/SerialKit.ets", names)
             self.assertIn("./src/main/ets/host/AllblueOhosHost",
                           har.extractfile("package/Host.ets").read().decode())
 

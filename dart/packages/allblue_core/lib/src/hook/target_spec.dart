@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:code_assets/code_assets.dart';
-import 'package:path/path.dart' as p;
 
 /// Release version used for pinned native artifact resolution.
 const kAllblueNativeVersion = '0.3.0';
@@ -73,8 +72,6 @@ final class NativeTargetSpec {
   final String ffiLibraryFileName;
   final String? appleSdk;
 
-  bool get isOhos => rustTriple.endsWith('-linux-ohos');
-
   String assetName(String version) => 'allblue-v$version-$archiveSuffix';
 
   Iterable<String> get archiveChoices sync* {
@@ -98,31 +95,7 @@ final class NativeTargetSpec {
     OS os,
     Architecture arch, {
     IOSSdk? iosSdk,
-    Uri? cCompiler,
-    Map<String, String> environment = const {},
   }) {
-    // Older OHOS tools can report Linux. An installed SDK alone does not
-    // identify the target of an ordinary Linux build.
-    if (os.name == 'ohos' ||
-        (os == OS.linux && _usesOhosToolchain(cCompiler, environment))) {
-      final (abi, triple) = switch (arch) {
-        Architecture.arm64 => ('arm64-v8a', 'aarch64-unknown-linux-ohos'),
-        Architecture.x64 => ('x86_64', 'x86_64-unknown-linux-ohos'),
-        _ => (null, null),
-      };
-      if (abi == null || triple == null) {
-        return null;
-      }
-      return NativeTargetSpec(
-        targetId: 'ohos-$abi',
-        archiveSuffix: 'ohos-$abi.tar.gz',
-        isTarGz: true,
-        rustTriple: triple,
-        primaryRelativePath: 'lib/liballblue.so',
-        libraryFileName: 'liballblue.so',
-        ffiLibraryFileName: 'liballblue_ffi.so',
-      );
-    }
     if (os == OS.linux) {
       final (targetId, triple) = switch (arch) {
         Architecture.x64 => ('linux-x86_64-gnu', 'x86_64-unknown-linux-gnu'),
@@ -225,26 +198,5 @@ final class NativeTargetSpec {
       );
     }
     return null;
-  }
-
-  static bool _usesOhosToolchain(
-    Uri? compiler,
-    Map<String, String> environment,
-  ) {
-    if (environment['ALLBLUE_TARGET_OS']?.trim().toLowerCase() == 'ohos') {
-      return true;
-    }
-    if (compiler == null) {
-      return false;
-    }
-    final ndk = environment['OHOS_NDK_HOME']?.trim();
-    if (ndk != null &&
-        ndk.isNotEmpty &&
-        p.isWithin(p.absolute(ndk), compiler.toFilePath())) {
-      return true;
-    }
-    final marker =
-        RegExp(r'(^|[-_])(ohos|openharmony)($|[-_.])', caseSensitive: false);
-    return compiler.pathSegments.any(marker.hasMatch);
   }
 }

@@ -124,7 +124,7 @@ export class BleSession {
       this.connected = true;
       this.connection.push(change.state);
     } else if (change.state === 0) {
-      this.finish(DisconnectKind.BluetoothLinkLost, change.reasonMessage ?? 'BLE connection lost');
+      this.finish(DisconnectKind.BluetoothLinkLost, 'BLE connection lost');
     }
   };
 
@@ -158,7 +158,7 @@ export class BleSession {
         await this.mtuChanges.next(Math.min(1000, Math.max(0, expires - Date.now())));
       } catch (error) {
         const status = mapKitError(error as Error).status;
-        if (status !== BridgeStatus.Timeout && status !== BridgeStatus.Unsupported) throw error;
+        if (status !== BridgeStatus.Timeout && status !== BridgeStatus.Unsupported) throw error as Error;
       }
     }
     this.ensureOpen();

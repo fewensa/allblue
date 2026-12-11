@@ -5,7 +5,7 @@ type Transfer = () => Promise<number>;
 interface Entry {
   run: Transfer;
   resolve: (count: number) => void;
-  reject: (error: Error) => void;
+  reject: (error: BridgeError) => void;
 }
 
 // One kit operation in flight. Closing wakes every waiter immediately and
