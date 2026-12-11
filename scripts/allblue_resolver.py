@@ -82,7 +82,7 @@ def dart_pins(doc, pkg):
     names = (pkg, *PROFILE_PACKAGES) if pkg == "allblue" else (pkg,)
     return {row["asset"]: row["sha256"] for name in names
             for target, row in packages.get(name, {}).get("targets", {}).items()
-            if target not in OHOS_SUFFIXES}
+            if target != "ohos-arkts"}
 
 
 def ohos_pins(doc):

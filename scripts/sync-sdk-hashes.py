@@ -9,13 +9,13 @@ from urllib.parse import urlsplit
 
 from allblue_resolver import (
     OHOS_ARCHIVE_TARGETS,
-    OHOS_SUFFIXES,
     PACKAGES,
     ROOT,
     SUFFIXES,
     SWIFT_BINARIES,
     VERSION,
     asset_name,
+    dart_pins,
     manifest_targets,
 )
 
@@ -128,7 +128,8 @@ def synchronize(args):
         elif pkg == "allblue-ohos":
             selected = [row for row in rows if row[2] == "allblue" and row[3] in OHOS_ARCHIVE_TARGETS]
         elif path.suffix == ".dart" and pkg == "allblue":
-            selected = [row for row in rows if row[2] != "allblue-hid" and row[3] not in OHOS_SUFFIXES]
+            pins = dart_pins(manifest, pkg)
+            selected = [row for row in rows if row[0] in pins]
         else:
             selected = [row for row in rows if row[2] in PACKAGES
                         and row[3] in SUFFIXES and (pkg is None or row[2] == pkg)]

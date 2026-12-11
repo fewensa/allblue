@@ -56,6 +56,8 @@ jobs:
           node-version: "24"
       - name: Test Flutter OHOS native library resolution
         run: node --test scripts/test-ohos-flutter-resolver.mjs
+      - name: Check OHOS Dart release hash pins
+        run: python3 scripts/test-published-release.py Packages.test_ohos_manifest_pins_and_har_parity
       - name: Check SDK surfaces, vectors and receipt verification
         run: |
           python3 scripts/sync-versions.py --check

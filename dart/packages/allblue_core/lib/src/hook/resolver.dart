@@ -195,8 +195,10 @@ final class NativeBinaryResolver {
         p.join(repoRoot.path, 'rust', 'target');
     final candidates = <Directory>[
       Directory(p.join(targetDir, target.rustTriple, 'release-ffi')),
-      Directory(p.join(targetDir, 'release-ffi')),
-      Directory(p.join(targetDir, 'debug')),
+      if (!target.isOhos) ...[
+        Directory(p.join(targetDir, 'release-ffi')),
+        Directory(p.join(targetDir, 'debug')),
+      ],
     ];
     for (final dir in candidates) {
       final hit = _findInDirectory(dir, target);
@@ -264,6 +266,7 @@ final class NativeBinaryResolver {
         'release-ffi',
         '--target-dir',
         targetDir,
+        if (target.isOhos) ...['--target', target.rustTriple],
       ];
       final profile = nativeProfile;
       if (profile != 'full') {
@@ -284,7 +287,10 @@ final class NativeBinaryResolver {
           'cargo build failed (${result.exitCode}): ${result.stderr}',
         );
       }
-      final outDir = Directory(p.join(targetDir, 'release-ffi'));
+      final outDir = Directory(
+        p.join(
+            targetDir, target.isOhos ? target.rustTriple : '', 'release-ffi'),
+      );
       final built = _findInDirectory(outDir, target);
       if (built == null) {
         throw NativeResolutionFailedException(

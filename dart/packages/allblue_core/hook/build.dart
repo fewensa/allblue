@@ -5,7 +5,7 @@ import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:native_toolchain_c/native_toolchain_c.dart';
 
-void main(List<String> args) async {
+Future<void> main(List<String> args) async {
   await build(args, (input, output) async {
     if (!input.config.buildCodeAssets) {
       return;
@@ -20,28 +20,36 @@ void main(List<String> args) async {
       'ALLBLUE_MIRROR_URL',
       'ALLBLUE_CACHE_DIR',
       'ALLBLUE_NATIVE_PROFILE',
+      'ALLBLUE_TARGET_OS',
+      'OHOS_NDK_HOME',
     ]) {
       final defined = input.userDefines[key];
       if (defined != null && defined.toString().isNotEmpty) {
         mergedEnv[key] = defined.toString();
       }
     }
+    final targetOS = codeConfig.targetOS;
     final target = NativeTargetSpec.forTarget(
-      codeConfig.targetOS,
+      targetOS,
       codeConfig.targetArchitecture,
-      iosSdk: codeConfig.targetOS == OS.iOS ? codeConfig.iOS.targetSdk : null,
+      iosSdk: targetOS == OS.iOS ? codeConfig.iOS.targetSdk : null,
+      cCompiler: targetOS == OS.linux ? codeConfig.cCompiler?.compiler : null,
+      environment: mergedEnv,
     );
     if (target == null) {
       return;
     }
 
-    final dartBin = File(Platform.resolvedExecutable).parent;
-    await CBuilder.library(
-      name: 'allblue_packet_port',
-      assetName: 'packet_port',
-      sources: ['src/packet_port.c', 'src/net_port.c'],
-      includes: [dartBin.parent.uri.resolve('include/').toFilePath()],
-    ).run(input: input, output: output);
+    // OHOS liballblue.so already exports the Dart bridge callbacks.
+    if (!target.isOhos) {
+      final dartBin = File(Platform.resolvedExecutable).parent;
+      await CBuilder.library(
+        name: 'allblue_packet_port',
+        assetName: 'packet_port',
+        sources: ['src/packet_port.c', 'src/net_port.c'],
+        includes: [dartBin.parent.uri.resolve('include/').toFilePath()],
+      ).run(input: input, output: output);
+    }
 
     final resolver = NativeBinaryResolver(environment: mergedEnv);
 

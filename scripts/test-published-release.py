@@ -277,15 +277,20 @@ class Packages(unittest.TestCase):
             f"allblue-v{V}-ohos-arm64-v8a.tar.gz",
             f"allblue-v{V}-ohos-x86_64.tar.gz",
         ])
-        for asset in (*pins, f"allblue-v{V}-ohos-arkts.har"):
-            self.assertNotIn(asset, catalog.dart_pins(doc, "allblue"))
+        core_pins = catalog.dart_pins(doc, "allblue")
+        self.assertEqual({name: core_pins[name] for name in pins}, pins)
+        self.assertTrue(pins.keys().isdisjoint(catalog.dart_pins(doc, "allblue-hid")))
+        self.assertNotIn(f"allblue-v{V}-ohos-arkts.har", core_pins)
         repo = self.root / "ohos-repo"
         (repo / "dart/packages/allblue_flutter/ohos").mkdir(parents=True)
         fixtures.cli("sync-sdk-hashes.py", "--manifest", manifest, "--repo-root", repo)
         fixtures.cli("sync-sdk-hashes.py", "--manifest", manifest, "--repo-root", repo, "--check")
         hashes_ts = (repo / "dart/packages/allblue_flutter/ohos/native_hashes.ts").read_text()
+        hashes_dart = (repo / "dart/packages/allblue_core/lib/src/hook/native_hashes.dart").read_text()
         for asset, digest in pins.items():
             self.assertIn(f'    "{asset}": "{digest}",', hashes_ts)
+            self.assertIn(f"  '{asset}': '{digest}',", hashes_dart)
+        self.assertNotIn("ohos-arkts.har", hashes_dart)
         har = self.dist / f"allblue-v{V}-ohos-arkts.har"
         with tarfile.open(har, "r:gz") as source:
             entries = [(m.name, source.extractfile(m).read()) for m in source.getmembers() if m.isfile()]

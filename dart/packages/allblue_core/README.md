@@ -278,6 +278,21 @@ All native `allblue_status_t` failures translate into exhaustive Dart 3 `sealed`
 
 On iOS and macOS, the hook verifies the release XCFramework, selects the SDK slice, and bundles its native code with the app.
 
+On HarmonyOS NEXT (OHOS), the hook bundles `liballblue.so` for `arm64-v8a` or
+`x86_64`. Both archives use the full native profile and include the Dart
+callback bridge. If an older toolchain reports Linux and supplies no identifiable
+OHOS compiler, set `ALLBLUE_TARGET_OS` in the app's `pubspec.yaml`:
+
+```yaml
+hooks:
+  user_defines:
+    allblue_core:
+      ALLBLUE_TARGET_OS: ohos
+```
+
+Source builds require the matching Rust OHOS target and an OHOS NDK linker
+configured for Cargo.
+
 ## License
 
 Released under the [MIT License](https://github.com/fewensa/allblue/blob/main/LICENSE).
