@@ -10,13 +10,15 @@ from catalog import MAVEN, VERSION, maven_path, require
 
 MIRROR = "https://github.com/fewensa/allblue-release.git"
 MIRROR_SSH = "git@github.com:fewensa/allblue-release.git"
-LEGACY_BRANCH = "maven-repo"
 CHECKSUMS = ("md5", "sha1", "sha256")
 
 
-def checkout(repo, remote=MIRROR, branch="main"):
+def checkout(repo, remote=MIRROR, branch="main", commit=None):
     subprocess.run(["git", "clone", "--branch", branch, "--depth=1", "--no-tags",
                     remote, repo], check=True)
+    if commit:
+        head = subprocess.check_output(["git", "-C", repo, "rev-parse", "HEAD"], text=True).strip()
+        require(head == commit, f"{branch} changed during staging. Retry the Maven publish.")
 
 
 def checksums(path):

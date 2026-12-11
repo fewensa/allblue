@@ -417,15 +417,22 @@ class Packages(unittest.TestCase):
                 checks["Anonymous Maven allblue-hid-android"]()
 
     def test_legacy_maven_window_and_artifact_parity(self):
-        refs = "abc\trefs/tags/v0.4.10\ndef\trefs/tags/v0.4.2\n012\trefs/tags/v0.4.0\n"
-        with patch.object(catalog.subprocess, "check_output", return_value=refs) as tags:
-            self.assertTrue(catalog.dual_publish_maven("0.4.0"))
-            self.assertFalse(catalog.dual_publish_maven("0.5.0"))
-            tags.assert_not_called()
-            self.assertTrue(catalog.dual_publish_maven("0.4.2"))
-            self.assertFalse(catalog.dual_publish_maven("0.4.10"))
+        version_xml = b"<metadata><versioning><versions><version>0.4.0</version>%s</versions></versioning></metadata>"
+        with patch.object(catalog.subprocess, "check_output", return_value="abc\trefs/heads/maven-repo\n") as refs, \
+                patch.object(catalog, "fetch", return_value=version_xml % b"") as metadata:
+            self.assertIsNone(catalog.legacy_maven_ref("0.5.0"))
+            refs.assert_not_called()
+            self.assertEqual(catalog.legacy_maven_ref("0.4.0"), "abc")
+            metadata.assert_not_called()
+            self.assertEqual(catalog.legacy_maven_ref("0.4.2"), "abc")
+            metadata.return_value = version_xml % b"<version>0.4.2</version>"
+            self.assertEqual(catalog.legacy_maven_ref("0.4.2"), "abc")
+            self.assertIsNone(catalog.legacy_maven_ref("0.4.10"))
+            refs.return_value = ""
+            self.assertIsNone(catalog.legacy_maven_ref("0.4.10"))
         version = "0.4.0"
-        checks = dict(verify.published(self.root, version))
+        with patch.object(verify, "legacy_maven_ref", return_value="abc"):
+            checks = dict(verify.published(self.root, version))
         self.assertEqual(len(checks), 72)
         artifact = "allblue-hid-android"
         with patch.object(live, "fetch", return_value=b"same bytes") as fetch:
