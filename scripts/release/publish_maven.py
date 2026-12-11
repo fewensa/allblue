@@ -6,7 +6,7 @@ import sys
 import tempfile
 from urllib.error import HTTPError
 
-from catalog import ANDROID_MAVEN, MAVEN, PACKAGES, asset_name
+from catalog import ANDROID_MAVEN, LEGACY_MAVEN_BRANCH, MAVEN, PACKAGES, SOURCE_REMOTE, asset_name, legacy_maven_ref
 from inspect_packages import desktop_jni, maven_repo, release_dist
 import live
 import publish_maven_repo as public
@@ -61,17 +61,26 @@ def publish(version, dist, staging, dry_run):
                  for p in resources.rglob("*") if p.is_file()})
     args.append(f"-PallblueJniResourcesDir={resources}")
     public.checkout(staging)
+    mirror = staging / "maven"
     with tempfile.TemporaryDirectory() as cache:
-        local = Path(cache)
+        local = Path(cache) / "artifacts"
         subprocess.run([*args, f"-Dmaven.repo.local={local}", "publishToMavenLocal"], check=True)
-        public.stage(local, staging, version, dry_run)
-        maven_repo(staging, version, dist)
-    if not dry_run:
-        with tempfile.TemporaryDirectory() as cache:
-            tasks = missing_tasks(version, dist, Path(cache))
+        public.stage(local, mirror, version, dry_run)
+        maven_repo(mirror, version, dist)
+        legacy = Path(cache) / LEGACY_MAVEN_BRANCH
+        legacy_commit = legacy_maven_ref(version)
+        if legacy_commit:
+            public.checkout(legacy, SOURCE_REMOTE, LEGACY_MAVEN_BRANCH, commit=legacy_commit)
+            public.stage(mirror, legacy, version, dry_run)
+            maven_repo(legacy, version, dist)
+        if dry_run:
+            return
+        tasks = missing_tasks(version, dist, Path(cache) / "github-packages")
         if tasks:
             subprocess.run([*args, *tasks], check=True)
-        public.push(staging, version)
+        public.push(staging, version, public.MIRROR_SSH, prefix=Path("maven"))
+        if legacy_commit:
+            public.push(legacy, version, SOURCE_REMOTE, LEGACY_MAVEN_BRANCH)
 
 
 if __name__ == "__main__":

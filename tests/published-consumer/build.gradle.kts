@@ -5,7 +5,7 @@ plugins {
 repositories {
     maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
     exclusiveContent {
-        forRepository { maven("https://raw.githubusercontent.com/fewensa/allblue/maven-repo") }
+        forRepository { maven("https://raw.githubusercontent.com/fewensa/allblue-release/main/maven") }
         filter { includeGroup("io.allblue") }
     }
 }

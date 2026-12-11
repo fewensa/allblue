@@ -1,3 +1,7 @@
+## 0.4.0
+
+- Update to the ALLBlue v0.4.0 release.
+
 ## 0.3.1
 
 - Fix ArkTS strict-mode errors in the HarmonyOS NEXT (OHOS) bridges and load native serial support only where the platform supports it.

@@ -86,14 +86,14 @@ the OS-reported gateway and binding in `Info`. Call `Close()` to release it.
 Add the Go module to your `go.mod`:
 
 ```sh
-go get github.com/fewensa/allblue/go@v0.3.1
+go get github.com/fewensa/allblue/go@v0.4.0
 ```
 
 Because Go's module cache (`$GOMODCACHE`) is read-only, `cmd/allblue-setup` downloads, SHA-256 verifies, and stages the slim static libraries (`liballblue.a` and `liballblue_hid.a`) into a writable directory for `cgo`:
 
 ```sh
 # 1. Stage SHA-256 verified static archives for the current GOOS/GOARCH
-go run github.com/fewensa/allblue/go/cmd/allblue-setup@v0.3.1 -out ./third_party/allblue
+go run github.com/fewensa/allblue/go/cmd/allblue-setup@v0.4.0 -out ./third_party/allblue
 
 # 2. Build or test with CGO_LDFLAGS pointing at the staged directory
 CGO_LDFLAGS="-L$(pwd)/third_party/allblue" go build ./...

@@ -384,10 +384,8 @@ jobs:
         with: {name: swift-dist-readiness, path: swift-dist-readiness/, if-no-files-found: error, overwrite: true}
       - if: needs.verify-tag.outputs.dry_run != 'true'
         env:
-          SWIFT_DIST_DEPLOY_KEY: ${{ secrets.SWIFT_DIST_DEPLOY_KEY }}
-        run: bash scripts/release/publish-swift.sh
-      - if: always()
-        run: rm -f ~/.ssh/swift_dist_ed25519
+          ALLBLUE_RELEASE_DEPLOY_KEY: ${{ secrets.ALLBLUE_RELEASE_DEPLOY_KEY }}
+        run: bash scripts/release/with-mirror-key.sh bash scripts/release/publish-swift.sh
 
   publish-crates:
     needs: [verify-tag, publish-release]
@@ -552,7 +550,8 @@ jobs:
         run: dotnet nuget push 'packages/*.nupkg' --source https://api.nuget.org/v3/index.json --api-key "$API_KEY" --skip-duplicate
 
   publish-maven:
-    needs: [verify-tag, publish-release]
+    # Both jobs push to the release mirror's main branch.
+    needs: [verify-tag, publish-release, publish-swift-dist]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions: {contents: write, packages: write}
@@ -565,14 +564,20 @@ jobs:
         with: {pattern: jni-*, path: jni-resources, merge-multiple: true}
       - uses: actions/setup-java@v6
         with: {distribution: temurin, java-version: '17'}
-      - run: python3 scripts/release/publish_maven.py
+      - run: |
+          if [ "$DRY_RUN" = true ]; then
+            python3 scripts/release/publish_maven.py
+          else
+            bash scripts/release/with-mirror-key.sh python3 scripts/release/publish_maven.py
+          fi
         env:
           VERSION: ${{ needs.verify-tag.outputs.version }}
           DRY_RUN: ${{ needs.verify-tag.outputs.dry_run }}
           GITHUB_TOKEN: ${{ needs.verify-tag.outputs.dry_run != 'true' && github.token || '' }}
+          ALLBLUE_RELEASE_DEPLOY_KEY: ${{ needs.verify-tag.outputs.dry_run != 'true' && secrets.ALLBLUE_RELEASE_DEPLOY_KEY || '' }}
       - uses: actions/upload-artifact@v7
         if: needs.verify-tag.outputs.dry_run == 'true'
-        with: {name: maven-dryrun-dist, path: maven-repo/, if-no-files-found: error, overwrite: true}
+        with: {name: maven-dryrun-dist, path: maven-repo/maven/, if-no-files-found: error, overwrite: true}
 
   verify-published:
     needs: [verify-tag, publish-release, publish-go-tag, publish-swift-dist, publish-crates, publish-dart, publish-npm, publish-pypi-allblue, publish-pypi-hid, publish-nuget, publish-maven]

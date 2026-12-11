@@ -2,15 +2,17 @@
 
 # ALLBlue & ALLBlueHid (Swift 6)
 
+The [release mirror](https://github.com/fewensa/allblue-release) publishes SwiftPM packages at its root and Maven artifacts under [`maven/`](https://github.com/fewensa/allblue-release/tree/main/maven). Development and issue tracking live in [fewensa/allblue](https://github.com/fewensa/allblue).
+
 **All Seas of Hardware I/O** · BLE, Bluetooth Classic, USB, Serial, and Net, with standalone HID.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
-[![Swift 6.0](https://img.shields.io/badge/Swift-6.0%20Strict%20Concurrency-f05138.svg)](https://github.com/fewensa/allblue-swift)
+[![Swift 6.0](https://img.shields.io/badge/Swift-6.0%20Strict%20Concurrency-f05138.svg)](https://github.com/fewensa/allblue-release)
 [![Platforms](https://img.shields.io/badge/Platforms-iOS%2013%2B%20%7C%20macOS%2010.15%2B%20%7C%20Linux-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
 > **ALLBlue Marine Codename — The Legendary Sea (Apple & Linux SwiftPM)**: Swift 6 `Sendable` `async/await` & `AsyncThrowingStream` SDK with SHA-256 pinned 5-slice Apple `XCFramework` bundles and `PrivacyInfo.xcprivacy`.
 
-**ALLBlue for Swift** (`https://github.com/fewensa/allblue-swift.git`) delivers strict-concurrency-clean (`-strict-concurrency=complete`) Swift 6 bindings over **ALLBlue**'s compact zero-Tokio native library. It ships two independent SwiftPM library products in one package — `ALLBlue` for unified byte streams and `ALLBlueHid` for discrete HID report devices — backed by prebuilt 5-slice Apple `XCFramework`s on iOS 13+ and macOS 10.15+, plus native shared/static linking on Linux.
+**ALLBlue for Swift** (`https://github.com/fewensa/allblue-release.git`) delivers strict-concurrency-clean (`-strict-concurrency=complete`) Swift 6 bindings over **ALLBlue**'s compact zero-Tokio native library. It ships two independent SwiftPM library products in one package — `ALLBlue` for unified byte streams and `ALLBlueHid` for discrete HID report devices — backed by prebuilt 5-slice Apple `XCFramework`s on iOS 13+ and macOS 10.15+, plus native shared/static linking on Linux.
 
 ---
 
@@ -67,18 +69,18 @@ The first value is the current state. Cancel the observing task to end a pending
 
 ## Installation (Swift Package Manager)
 
-Add `allblue-swift` to your `Package.swift` or Xcode **Package Dependencies** and attach `ALLBlue`, `ALLBlueHid`, or both to your target:
+Add `allblue-release` to your `Package.swift` or Xcode **Package Dependencies** and attach `ALLBlue`, `ALLBlueHid`, or both to your target:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fewensa/allblue-swift.git", from: "0.3.1"),
+    .package(url: "https://github.com/fewensa/allblue-release.git", from: "0.4.0"),
 ],
 targets: [
     .target(
         name: "MyHardwareApp",
         dependencies: [
-            .product(name: "ALLBlue", package: "allblue-swift"),
-            .product(name: "ALLBlueHid", package: "allblue-swift"), // optional standalone HID product
+            .product(name: "ALLBlue", package: "allblue-release"),
+            .product(name: "ALLBlueHid", package: "allblue-release"), // optional standalone HID product
         ]
     ),
 ]
@@ -323,7 +325,7 @@ transferred driver after it settles. A custom attachment is attempted once.
 
 ## Local Source Builds, Linux Linking & Mirror Overrides
 
-On Apple platforms, `allblue-swift` downloads SHA-256 verified 5-slice `XCFramework` bundles (`ios-arm64`, `ios-arm64_x86_64-simulator`, `ios-arm64_x86_64-maccatalyst`, `macos-arm64_x86_64`) automatically. For Linux builds, local development checkouts, or enterprise mirrors, `Package.swift` honors:
+On Apple platforms, `allblue-release` downloads SHA-256 verified 5-slice `XCFramework` bundles (`ios-arm64`, `ios-arm64_x86_64-simulator`, `ios-arm64_x86_64-maccatalyst`, `macos-arm64_x86_64`) automatically. For Linux builds, local development checkouts, or enterprise mirrors, `Package.swift` honors:
 
 | Environment Variable | Behavior |
 | :--- | :--- |

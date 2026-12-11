@@ -3,11 +3,13 @@ import gzip
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tarfile
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+from xml.etree import ElementTree
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -81,7 +83,35 @@ def has_published_ohos(version):
     return tuple(map(int, version.split("."))) >= (0, 3, 0)
 
 
-MAVEN_URL = "https://maven.pkg.github.com/fewensa/allblue"
+MAVEN_URL = "https://raw.githubusercontent.com/fewensa/allblue-release/main/maven"
+GITHUB_PACKAGES_MAVEN_URL = "https://maven.pkg.github.com/fewensa/allblue"
+LEGACY_MAVEN_BRANCH = "maven-repo"
+LEGACY_MAVEN_URL = f"https://raw.githubusercontent.com/fewensa/allblue/{LEGACY_MAVEN_BRANCH}"
+SOURCE_REMOTE = "https://github.com/fewensa/allblue.git"
+SWIFT_MIRROR = "fewensa/allblue-release"
+
+
+def legacy_maven_ref(version):
+    if not version.startswith("0.4."):
+        return None
+    result = subprocess.check_output(
+        ["git", "ls-remote", SOURCE_REMOTE, f"refs/heads/{LEGACY_MAVEN_BRANCH}"],
+        text=True, timeout=30,
+    )
+    if version == "0.4.0":
+        require(result, "Legacy Maven branch is required for 0.4.0")
+    if not result:
+        return None
+    commit, _ = result.split()
+    if version != "0.4.0":
+        # A patch uses the second slot only after its artifacts land on the legacy branch.
+        root = LEGACY_MAVEN_URL.rsplit("/", 1)[0]
+        metadata = ElementTree.fromstring(fetch(f"{root}/{commit}/io/allblue/allblue-api/maven-metadata.xml"))
+        versions = [node.text for node in metadata.findall("./versioning/versions/version")]
+        require(versions and all(v and VERSION.fullmatch(v) for v in versions), "Invalid legacy Maven versions")
+        if any(v.startswith("0.4.") and v not in ("0.4.0", version) for v in versions):
+            return None
+    return commit
 
 
 def maven_path(artifact, version, ext):

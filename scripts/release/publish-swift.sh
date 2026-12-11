@@ -1,26 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-umask 077
-mkdir -p ~/.ssh
-printf '%s\n' "$SWIFT_DIST_DEPLOY_KEY" > ~/.ssh/swift_dist_ed25519
-unset SWIFT_DIST_DEPLOY_KEY
-chmod 600 ~/.ssh/swift_dist_ed25519
-ssh-keyscan -H github.com >> ~/.ssh/known_hosts
-export GIT_SSH_COMMAND="ssh -i ~/.ssh/swift_dist_ed25519 -o IdentitiesOnly=yes"
-remote=git@github.com:fewensa/allblue-swift.git
-refs=$(git ls-remote "$remote")
-if [[ -z "$refs" ]]; then
-  git init --object-format=sha1 -b main swift-mirror
-  git -C swift-mirror remote add origin "$remote"
-else
-  git clone --branch main "$remote" swift-mirror
-fi
+git clone --branch main git@github.com:fewensa/allblue-release.git swift-mirror
 cd swift-mirror
 # A repeated release must reproduce the tagged tree, even if main has advanced.
 if git show-ref --verify --quiet "refs/tags/$VERSION"; then
   git checkout --detach "refs/tags/$VERSION"
 fi
-rsync -a --delete --exclude='/.git' --exclude='/.build' --exclude='/.swiftpm' ../swift-dist/ ./
+rsync -a --delete --exclude='/.git' --exclude='/.build' --exclude='/.swiftpm' --exclude='/maven/' ../swift-dist/ ./
 git add -A
 if git show-ref --verify --quiet "refs/tags/$VERSION"; then
   git diff --cached --exit-code
