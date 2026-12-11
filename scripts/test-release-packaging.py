@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import tomllib
 import unittest
+from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,6 +84,21 @@ class Packaging(unittest.TestCase):
         files[key] = native_header("darwin-arm64")
         with self.assertRaisesRegex(ValueError, "architecture"):
             inspect.desktop_jni(files)
+
+    def test_legacy_maven_window_uses_published_versions(self):
+        version_xml = b"<metadata><versioning><versions><version>0.4.0</version>%s</versions></versioning></metadata>"
+        with patch.object(catalog.subprocess, "check_output", return_value="abc\trefs/heads/maven-repo\n") as refs, \
+                patch.object(catalog, "fetch", return_value=version_xml % b"") as metadata:
+            self.assertIsNone(catalog.legacy_maven_ref("0.5.0"))
+            refs.assert_not_called()
+            self.assertEqual(catalog.legacy_maven_ref("0.4.0"), "abc")
+            metadata.assert_not_called()
+            self.assertEqual(catalog.legacy_maven_ref("0.4.2"), "abc")
+            metadata.return_value = version_xml % b"<version>0.4.2</version>"
+            self.assertEqual(catalog.legacy_maven_ref("0.4.2"), "abc")
+            self.assertIsNone(catalog.legacy_maven_ref("0.4.10"))
+            refs.return_value = ""
+            self.assertIsNone(catalog.legacy_maven_ref("0.4.10"))
 
     def test_public_maven_accumulates_releases_and_preserves_swift(self):
         for fmt in ("sha1", "sha256"):
