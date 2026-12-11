@@ -155,7 +155,7 @@ export class UsbSession {
       }
     } catch (error) {
       if (held === undefined) closeQuietly(() => { usbManager.releaseInterface(this.pipe, iface); });
-      throw error;
+      throw error as Error;
     }
     this.claimed.set(id, iface);
   }

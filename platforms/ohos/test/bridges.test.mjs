@@ -12,6 +12,7 @@ import { AccessState, BridgeStatus, DisconnectKind, mapKitError } from '../src/m
 import { HostOperation as Op, uuidBytes, uuidText } from '../src/main/ets/HostProtocol.ets';
 import { sanitizeDeviceText } from '../src/main/ets/DeviceText.ets';
 import { access, ble, connection, kitError, native, permission, serialManager, socket, usbManager, wifiManager } from './kits.mjs';
+import { serialKitLoads } from './register-mocks.mjs';
 
 const UUID = '0000180d-0000-1000-8000-00805f9b34fb';
 const status = (expected) => (error) => error.status === expected;
@@ -262,8 +263,10 @@ test('native serial probes API support, validates options and releases failed op
   const hasCapability = t.mock.method(globalThis, 'canIUse', () => false);
   assert.deepEqual(await new AllblueSerialBridge().list(), []);
   await assert.rejects(new AllblueSerialBridge().open('1', 9600, 8, 0, 1, 0), status(BridgeStatus.Unsupported));
+  assert.equal(serialKitLoads.count, 0);
   hasCapability.mock.mockImplementation(() => true);
   assert.deepEqual(await new AllblueSerialBridge().list(), []);
+  assert.equal(serialKitLoads.count, 1);
   const bridge = new AllblueSerialBridge();
   const closes = [];
   Object.assign(serialManager, {
@@ -276,8 +279,12 @@ test('native serial probes API support, validates options and releases failed op
     assert.deepEqual(await bridge.list(), [{ id: '1', name: 'uart' }]);
     await assert.rejects(bridge.open('1', 9600, 8, 0, 1, 1), status(BridgeStatus.Unsupported));
     await assert.rejects(bridge.open('1', 9600, 8, 0, 1, 0), status(BridgeStatus.InvalidArgument));
-    serialManager.setAttribute = () => {};
-    const session = await bridge.open('1', 9600, 8, 0, 1, 0);
+    const attributes = [];
+    serialManager.setAttribute = (port, attr) => attributes.push([port, attr]);
+    const session = await bridge.open('1', 9600, 8, 0, 2, 0);
+    assert.deepEqual(attributes[0], [1, {
+      baudRate: 9600, dataBits: 8, parity: 0, stopBits: serialManager.StopBits.STOPBIT_2,
+    }]);
     assert.deepEqual(await session.read(4, 10), packet(11));
     assert.equal(await session.write(packet(1, 2), 10), 2);
     assert.throws(() => session.control(), status(BridgeStatus.Unsupported));

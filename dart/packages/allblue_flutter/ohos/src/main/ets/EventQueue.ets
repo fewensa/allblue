@@ -2,16 +2,20 @@ import { BridgeError, BridgeStatus } from './BridgeStatus';
 
 interface Waiter<T> {
   resolve: (value: T) => void;
-  reject: (error: Error) => void;
+  reject: (error: BridgeError) => void;
   timer: number;
 }
 
-export class ScanComplete extends Error {}
+export class ScanComplete extends BridgeError {
+  constructor() {
+    super(BridgeStatus.Ok, 'Discovery finished');
+  }
+}
 
 export class EventQueue<T> {
   private entries: T[] = [];
   private waiters: Waiter<T>[] = [];
-  private terminal?: Error;
+  private terminal?: BridgeError;
   private readonly capacity: number;
 
   constructor(capacity: number = 128) {
@@ -52,7 +56,7 @@ export class EventQueue<T> {
 
   finish(): void {
     if (this.terminal !== undefined) return;
-    this.terminal = new ScanComplete('Discovery finished');
+    this.terminal = new ScanComplete();
     this.wake(this.terminal);
   }
 
@@ -66,7 +70,7 @@ export class EventQueue<T> {
     this.wake(error);
   }
 
-  private wake(error: Error): void {
+  private wake(error: BridgeError): void {
     const waiters = this.waiters;
     this.waiters = [];
     for (const waiter of waiters) {
