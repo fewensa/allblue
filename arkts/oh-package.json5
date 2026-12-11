@@ -1,6 +1,6 @@
 {
   "name": "@allbluex/allblue",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Native ALLBlue SDK for HarmonyOS NEXT",
   "license": "MIT",
   "main": "index.ets",

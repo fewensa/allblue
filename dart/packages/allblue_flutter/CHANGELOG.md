@@ -1,3 +1,8 @@
+## 0.3.1
+
+- Fix ArkTS strict-mode errors in the HarmonyOS NEXT (OHOS) bridges and load native serial support only where the platform supports it.
+- Use the HarmonyOS BLE API’s null filter for unfiltered discovery.
+
 ## 0.3.0
 
 - Add HarmonyOS NEXT (OHOS) Flutter plugin support inside `allblue_flutter` (zero new pub packages), bundling the shared OHOS host bridges (`platforms/ohos`) and SHA-256 pinned `arm64-v8a` / `x86_64` native resolution via `ohos/hvigorfile.ts` and `ohos/native_hashes.ts`.

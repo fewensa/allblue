@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-0969da.svg)](https://github.com/fewensa/allblue/blob/main/LICENSE)
 [![.NET 8.0+](https://img.shields.io/badge/.NET-8.0%2B%20%7C%20NativeAOT-512bd4.svg)](https://www.nuget.org/packages/ALLBlue)
-[![Version](https://img.shields.io/badge/version-0.3.0-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
+[![Version](https://img.shields.io/badge/version-0.3.1-0a7ea4.svg)](https://github.com/fewensa/allblue/releases)
 
 > **ALLBlue Marine Codename — The Legendary Sea (.NET 8+ NativeAOT)**: BLE, Bluetooth Classic, USB, and Serial unified behind `System.IO.Stream`, `IAsyncDisposable`, and `IAsyncEnumerable<T>`.
 
@@ -68,7 +68,7 @@ The first value is the current state. Cancelling the token ends a pending read. 
 ## Installation
 
 ```sh
-dotnet add package ALLBlue --version 0.3.0
+dotnet add package ALLBlue --version 0.3.1
 ```
 
 For discrete USB/Bluetooth HID report devices (`[ReportId + Data]`), install the standalone [`ALLBlue.Hid`](https://www.nuget.org/packages/ALLBlue.Hid) NuGet package.

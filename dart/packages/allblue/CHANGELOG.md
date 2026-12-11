@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Synchronize package version for the ALLBlue v0.3.1 release.
+
 ## 0.3.0
 
 - Add full HarmonyOS NEXT (OpenHarmony API 12+) support across BLE, Bluetooth Classic, USB, Serial, Net, and standalone HID for `arm64-v8a` and `x86_64`, alongside the native ArkTS SDK (`.har`) and zero-new-package Flutter OHOS integration.

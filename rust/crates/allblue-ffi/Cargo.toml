@@ -25,16 +25,16 @@ libusb = ["usb", "allblue-usb/libusb"]
 serial = ["dep:allblue-serial", "allblue-sdk/serial"]
 
 [dependencies]
-allblue-sdk = { package = "allblue", version = "0.3.0", path = "../allblue", default-features = false }
-allblue-net = { version = "0.3.0", path = "../allblue-net", optional = true }
-allblue-core = { version = "0.3.0", path = "../allblue-core" }
-allblue-ble = { version = "0.3.0", path = "../allblue-ble", optional = true }
-allblue-classic = { version = "0.3.0", path = "../allblue-classic", optional = true }
-allblue-usb = { version = "0.3.0", path = "../allblue-usb", optional = true }
-allblue-serial = { version = "0.3.0", path = "../allblue-serial", optional = true }
+allblue-sdk = { package = "allblue", version = "0.3.1", path = "../allblue", default-features = false }
+allblue-net = { version = "0.3.1", path = "../allblue-net", optional = true }
+allblue-core = { version = "0.3.1", path = "../allblue-core" }
+allblue-ble = { version = "0.3.1", path = "../allblue-ble", optional = true }
+allblue-classic = { version = "0.3.1", path = "../allblue-classic", optional = true }
+allblue-usb = { version = "0.3.1", path = "../allblue-usb", optional = true }
+allblue-serial = { version = "0.3.1", path = "../allblue-serial", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
-allblue-pal = { version = "0.3.0", path = "../allblue-pal" }
+allblue-pal = { version = "0.3.1", path = "../allblue-pal" }
 
 [lints.rust]
 unsafe_code = "allow"
@@ -46,10 +46,10 @@ unwrap_used = "deny"
 expect_used = "deny"
 
 [target.'cfg(target_env = "ohos")'.dependencies]
-allblue-pal = { version = "0.3.0", path = "../allblue-pal" }
+allblue-pal = { version = "0.3.1", path = "../allblue-pal" }
 
 [dev-dependencies]
-allblue-pal = { version = "0.3.0", path = "../allblue-pal", features = ["ohos-host"] }
+allblue-pal = { version = "0.3.1", path = "../allblue-pal", features = ["ohos-host"] }
 
 [build-dependencies]
 cc = "1"

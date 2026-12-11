@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- Skip the Native Assets build hook for HarmonyOS NEXT (OHOS). The Flutter plugin stages the ABI-specific libraries with the Dart callbacks already in liballblue.so.
+- Start and stop BLE and Bluetooth Classic discovery on worker isolates when using the HarmonyOS host.
+
 ## 0.3.0
 
 - Support HarmonyOS NEXT (OHOS) `liballblue.so` dynamic fallback alongside existing Native Assets hooks, including the six embedded `allblue_dart_*` bridge callbacks.

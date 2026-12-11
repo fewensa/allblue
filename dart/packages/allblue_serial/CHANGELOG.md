@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- Synchronize package version for the ALLBlue v0.3.1 release.
+
 ## 0.3.0
 
 - Add HarmonyOS NEXT (OHOS) dual-engine Serial support (USB-Serial bridges on API 12+ and native `serialManager` on API 19+).

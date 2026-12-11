@@ -1,6 +1,6 @@
 name: allblue_flutter
 description: Flutter plugin that registers the application context and foreground activity for ALLBlue native transports on Android and HarmonyOS.
-version: 0.3.0
+version: 0.3.1
 repository: https://github.com/fewensa/allblue/tree/main/dart/packages/allblue_flutter
 
 environment:
@@ -10,7 +10,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  allblue_core: ^0.3.0
+  allblue_core: ^0.3.1
 
 dev_dependencies:
   lints: ^6.0.0
