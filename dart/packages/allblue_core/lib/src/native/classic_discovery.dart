@@ -28,17 +28,22 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
   Pointer<_Port> context = nullptr;
   Pointer<AllblueDiscoverer> scan = nullptr;
   Future<void>? startup;
+  Future<void>? shutdown;
   var stopped = false;
 
-  void stop() {
-    stopped = true;
-    messages?.close();
-    messages = null;
-    // The worker may still call back with this context before returning.
-    if (startup != null) return;
-    if (scan != nullptr) {
-      AllblueNativeLibrary.instance.bindings.discoverStop(scan);
-      scan = nullptr;
+  Future<void> cleanup() async {
+    // Native startup and teardown can both use the Dart callback context.
+    final pending = startup;
+    if (pending != null) await pending;
+    final handle = scan;
+    scan = nullptr;
+    if (handle != nullptr) {
+      final lib = AllblueNativeLibrary.instance;
+      if (lib.usesOhosHost) {
+        await _stopClassicInIsolate(handle.address);
+      } else {
+        lib.bindings.discoverStop(handle);
+      }
     }
     if (context != nullptr) {
       calloc.free(context);
@@ -46,9 +51,16 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
     }
   }
 
+  Future<void> stop() {
+    stopped = true;
+    messages?.close();
+    messages = null;
+    return shutdown ??= cleanup();
+  }
+
   void failed(Object error, StackTrace stack) {
     if (stopped) return;
-    stop();
+    unawaited(stop());
     controller.addError(error, stack);
     unawaited(controller.close());
   }
@@ -61,9 +73,6 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
       );
     } catch (error, stack) {
       failed(error, stack);
-    } finally {
-      startup = null;
-      if (stopped) stop();
     }
   }
 
@@ -74,7 +83,7 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
       messages = port;
       port.listen((dynamic message) {
         if (message == null) {
-          stop();
+          unawaited(stop());
           unawaited(controller.close());
           return;
         }
@@ -108,10 +117,7 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
       failed(error, stack);
     }
   };
-  controller.onCancel = () async {
-    stop();
-    await startup;
-  };
+  controller.onCancel = stop;
   return controller.stream;
 }
 
@@ -123,6 +129,12 @@ Future<int> _startClassicInIsolate(
   int context,
 ) =>
     Isolate.run(() => _startClassic(cached, complete, post, context));
+
+Future<void> _stopClassicInIsolate(int address) => Isolate.run(() {
+      AllblueNativeLibrary.instance.bindings.discoverStop(
+        Pointer.fromAddress(address),
+      );
+    });
 
 int _startClassic(int cached, int complete, int post, int context) {
   final lib = AllblueNativeLibrary.instance;

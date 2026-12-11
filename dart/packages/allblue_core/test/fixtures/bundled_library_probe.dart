@@ -33,61 +33,80 @@ Future<void> main() async {
     }
   }
 
-  for (final (interactive, expected) in [
-    (false, 'passive'),
-    (true, 'interactive')
-  ]) {
-    final device = await openDiscoveryStream(
-      transport: Transport.ble,
-      interactive: interactive,
-    ).first;
-    if (device.id != expected) {
-      throw StateError('Expected $expected BLE startup, got ${device.id}');
-    }
-  }
-
   final lib = core.library;
   final prepareClassic = lib.lookupFunction<Void Function(), void Function()>(
     'allblue_fixture_prepare_classic',
   );
-  final entered = lib.lookupFunction<Int32 Function(), int Function()>(
+  final classicEntered = lib.lookupFunction<Int32 Function(), int Function()>(
     'allblue_fixture_classic_entered',
   );
   final releaseClassic = lib.lookupFunction<Void Function(), void Function()>(
     'allblue_fixture_release_classic',
   );
+  final prepareStop = lib.lookupFunction<Void Function(), void Function()>(
+    'allblue_fixture_prepare_stop',
+  );
+  final stopEntered = lib.lookupFunction<Int32 Function(), int Function()>(
+    'allblue_fixture_stop_entered',
+  );
+  final releaseStop = lib.lookupFunction<Void Function(), void Function()>(
+    'allblue_fixture_release_stop',
+  );
   final stops = lib.lookupFunction<Int32 Function(), int Function()>(
-    'allblue_fixture_classic_stops',
+    'allblue_fixture_completed_stops',
   );
 
-  Future<void> waitForClassic() async {
+  Future<void> waitFor(int Function() entered, String operation) async {
     final timer = Stopwatch()..start();
     while (entered() == 0) {
       if (timer.elapsed > const Duration(seconds: 5)) {
-        throw StateError(
-            'Classic discovery never entered the native start call');
+        throw StateError('Never entered native $operation');
       }
       await Future<void>.delayed(const Duration(milliseconds: 1));
     }
   }
 
+  for (final (index, interactive, expected) in [
+    (1, false, 'passive'),
+    (2, true, 'interactive')
+  ]) {
+    prepareStop();
+    final pending = openDiscoveryStream(
+      transport: Transport.ble,
+      interactive: interactive,
+    ).first;
+    await waitFor(stopEntered, 'BLE teardown');
+    releaseStop();
+    final device = await pending;
+    if (device.id != expected || stops() != index) {
+      throw StateError(
+          'BLE startup or teardown failed for $expected discovery');
+    }
+  }
+
   prepareClassic();
+  prepareStop();
   final result = discoverClassic(const ClassicDiscoveryOptions()).toList();
-  await waitForClassic();
+  await waitFor(classicEntered, 'Classic startup');
   releaseClassic();
-  if ((await result).single.id != 'classic' || stops() != 1) {
+  await waitFor(stopEntered, 'Classic teardown');
+  releaseStop();
+  if ((await result).single.id != 'classic' || stops() != 3) {
     throw StateError('Classic discovery did not deliver a result and close');
   }
 
   prepareClassic();
+  prepareStop();
   final subscription = discoverClassic(const ClassicDiscoveryOptions()).listen(
     (_) => throw StateError('Received a result after cancellation'),
   );
-  await waitForClassic();
+  await waitFor(classicEntered, 'Classic startup');
   final cancellation = subscription.cancel();
   releaseClassic();
+  await waitFor(stopEntered, 'cancelled Classic teardown');
+  releaseStop();
   await cancellation;
-  if (stops() != 2) {
+  if (stops() != 4) {
     throw StateError('Cancelled Classic startup leaked its handle');
   }
 }
