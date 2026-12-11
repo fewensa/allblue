@@ -279,7 +279,12 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     final w = watcher;
     watcher = nullptr;
     if (w != nullptr) {
-      AllblueNativeLibrary.instance.bindings.discoverWatcherClose(w);
+      final lib = AllblueNativeLibrary.instance;
+      if (lib.usesOhosHost) {
+        await _closeDiscoveryInIsolate(w.address);
+      } else {
+        lib.bindings.discoverWatcherClose(w);
+      }
     }
     final bell = doorbell;
     doorbell = null;
@@ -346,12 +351,13 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     unawaited(cleanup());
   }
 
-  Future<void> startInteractive(int bell) async {
+  Future<void> startInIsolate(int bell) async {
     NativeOpenControl? control;
     try {
       control = NativeOpenControl.create();
       startupControl = control;
-      final address = await _openInteractiveDiscovery(
+      final address = await _openDiscoveryInIsolate(
+        interactive,
         transport.code,
         queueCapacity,
         control.address,
@@ -376,8 +382,8 @@ Stream<ALLBlueDevice> openDiscoveryStream({
       final lib = AllblueNativeLibrary.instance;
       final bell = NativeCallable<AllblueDoorbellNative>.listener(onDoorbell);
       doorbell = bell;
-      if (interactive) {
-        startup = startInteractive(bell.nativeFunction.address);
+      if (interactive || lib.usesOhosHost) {
+        startup = startInIsolate(bell.nativeFunction.address);
         return;
       }
 
@@ -407,7 +413,8 @@ Stream<ALLBlueDevice> openDiscoveryStream({
   return controller.stream;
 }
 
-Future<int> _openInteractiveDiscovery(
+Future<int> _openDiscoveryInIsolate(
+  bool interactive,
   int transport,
   int capacity,
   int control,
@@ -419,7 +426,7 @@ Future<int> _openInteractiveDiscovery(
       const symbol = 'allblue_discover_watcher_open_with_access';
       if (!dll.providesSymbol(symbol)) {
         throw const ALLBlueUnsupportedException(
-          'Native interactive discovery is unavailable',
+          'Native discovery with access options is unavailable',
         );
       }
       final open = dll.lookupFunction<
@@ -447,7 +454,7 @@ Future<int> _openInteractiveDiscovery(
           open(
             transport,
             capacity,
-            1,
+            interactive ? 1 : 0,
             Pointer.fromAddress(control),
             Pointer.fromAddress(doorbell),
             nullptr,
@@ -456,4 +463,10 @@ Future<int> _openInteractiveDiscovery(
         );
         return out.value.address;
       });
+    });
+
+Future<void> _closeDiscoveryInIsolate(int address) => Isolate.run(() {
+      AllblueNativeLibrary.instance.bindings.discoverWatcherClose(
+        Pointer.fromAddress(address),
+      );
     });

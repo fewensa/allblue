@@ -8,7 +8,8 @@ import 'dart:isolate';
 import 'package:test/test.dart';
 
 void main() {
-  test('uses embedded callbacks when the Native Assets map is absent',
+  test(
+      'uses embedded callbacks and starts OHOS discovery without Native Assets',
       () async {
     final temporary = await Directory.systemTemp.createTemp('allblue-bundled-');
     addTearDown(() => temporary.delete(recursive: true));
@@ -19,7 +20,9 @@ void main() {
       '-shared',
       '-fPIC',
       '-I${sdk.path}/include',
+      '-I${root.resolve('../../../c/include/').toFilePath()}',
       fixtures.resolve('bundled_library.c').toFilePath(),
+      fixtures.resolve('ohos_discovery.c').toFilePath(),
       root.resolve('src/packet_port.c').toFilePath(),
       root.resolve('src/net_port.c').toFilePath(),
       '-o',

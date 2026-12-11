@@ -4,10 +4,20 @@ import 'package:allblue_core/src/hook/resolver.dart';
 import 'package:code_assets/code_assets.dart';
 import 'package:hooks/hooks.dart';
 import 'package:native_toolchain_c/native_toolchain_c.dart';
+import 'package:path/path.dart' as p;
 
-void main(List<String> args) async {
+Future<void> main(List<String> args) async {
   await build(args, (input, output) async {
     if (!input.config.buildCodeAssets) {
+      return;
+    }
+
+    // Some supported code_assets versions cannot decode an OS named "ohos".
+    // Let hvigor stage the libraries even when the SDK sends an explicit target.
+    if (input.config.json
+        case {
+          'extensions': {'code_assets': {'target_os': 'ohos'}},
+        }) {
       return;
     }
 
@@ -20,16 +30,26 @@ void main(List<String> args) async {
       'ALLBLUE_MIRROR_URL',
       'ALLBLUE_CACHE_DIR',
       'ALLBLUE_NATIVE_PROFILE',
+      'ALLBLUE_TARGET_OS',
+      'OHOS_NDK_HOME',
     ]) {
       final defined = input.userDefines[key];
       if (defined != null && defined.toString().isNotEmpty) {
         mergedEnv[key] = defined.toString();
       }
     }
+    final targetOS = codeConfig.targetOS;
+    if (targetOS == OS.linux &&
+        _usesOhosToolchain(codeConfig.cCompiler?.compiler, mergedEnv)) {
+      // Flutter OHOS can report Linux while using DevEco clang. Its hvigor
+      // task stages liballblue.so with the Dart callbacks already built in.
+      return;
+    }
+
     final target = NativeTargetSpec.forTarget(
-      codeConfig.targetOS,
+      targetOS,
       codeConfig.targetArchitecture,
-      iosSdk: codeConfig.targetOS == OS.iOS ? codeConfig.iOS.targetSdk : null,
+      iosSdk: targetOS == OS.iOS ? codeConfig.iOS.targetSdk : null,
     );
     if (target == null) {
       return;
@@ -141,4 +161,28 @@ void main(List<String> args) async {
       }
     }
   });
+}
+
+bool _usesOhosToolchain(Uri? compiler, Map<String, String> environment) {
+  if (environment['ALLBLUE_TARGET_OS']?.trim().toLowerCase() == 'ohos') {
+    return true;
+  }
+  if (compiler == null) {
+    return false;
+  }
+  final marker =
+      RegExp(r'(^|[-_])(ohos|openharmony)($|[-_.])', caseSensitive: false);
+  if (compiler.pathSegments.any(marker.hasMatch)) {
+    return true;
+  }
+  final ndk = environment['OHOS_NDK_HOME']?.trim();
+  if (ndk != null &&
+      ndk.isNotEmpty &&
+      p.isWithin(p.absolute(ndk), compiler.toFilePath())) {
+    return true;
+  }
+  final sysroot = compiler.resolve('../../sysroot/usr/lib/');
+  return ['aarch64-linux-ohos', 'x86_64-linux-ohos'].any(
+    (triple) => Directory.fromUri(sysroot.resolve('$triple/')).existsSync(),
+  );
 }

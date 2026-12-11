@@ -184,7 +184,7 @@ export class AllblueOhosHost {
           return jsonReply(JSON.stringify(await session.events.next(timeoutMs)));
         } catch (error) {
           if (error instanceof ScanComplete) return reply(2);
-          throw error;
+          throw error as Error;
         }
       },
       () => session.events.cancel(), session.close));

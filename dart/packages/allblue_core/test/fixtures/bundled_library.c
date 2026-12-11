@@ -6,7 +6,7 @@ const char *allblue_last_error_message(void) { return ""; }
 uint32_t allblue_supported_transports(void) { return (1u << 1) | (1u << 5); }
 
 // The loader resolves its binding table eagerly. Only the ABI, version and
-// capabilities entry points are called by this fixture.
+// capabilities entry points are implemented here.
 #define STUB(name) void allblue_##name(void) {}
 STUB(channel_set_custom_flow)
 STUB(channel_write)
@@ -30,13 +30,9 @@ STUB(channel_unwatch)
 STUB(watcher_open)
 STUB(watcher_try_read)
 STUB(watcher_close)
-STUB(discover_watcher_open)
-STUB(discover_watcher_try_next)
-STUB(discover_watcher_close)
 STUB(devices)
 STUB(devices_free)
 STUB(discover)
-STUB(discover_stop)
 STUB(open_ble)
 STUB(open_classic)
 STUB(open_usb)

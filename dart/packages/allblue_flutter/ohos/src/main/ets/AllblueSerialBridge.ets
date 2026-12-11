@@ -1,6 +1,7 @@
 import type { serialManager } from '@kit.BasicServicesKit';
 import { BridgeError, BridgeStatus, closeQuietly, mapKitError, transferLength } from './BridgeStatus';
 import { sanitizeDeviceText } from './DeviceText';
+import type { SerialKit } from './SerialKit';
 import { SerialQueue } from './SerialQueue';
 
 export interface SerialDeviceInfo {
@@ -8,24 +9,16 @@ export interface SerialDeviceInfo {
   name?: string;
 }
 
-type SerialKit = typeof serialManager;
-
 export class AllblueSerialBridge {
   private loading?: Promise<SerialKit | undefined>;
 
   private async load(): Promise<SerialKit | undefined> {
     if (!this.supported()) return undefined;
     if (this.loading === undefined) {
-      // Loading a kit namespace introduced after API 12 at module startup
-      // would make the USB-serial fallback unavailable on older releases.
-      this.loading = import('@ohos.usbManager.serial').then((module) => {
-        const kit = module.default;
-        if (typeof kit?.getPortList === 'function' && typeof kit.open === 'function' &&
-          typeof kit.close === 'function' && typeof kit.getAttribute === 'function' &&
-          typeof kit.setAttribute === 'function' && typeof kit.read === 'function' &&
-          typeof kit.write === 'function') return kit;
-        return undefined;
-      }, () => undefined);
+      this.loading = import('./SerialKit').then((module): SerialKit | undefined => {
+        const kit = new module.SerialKit();
+        return kit.available() ? kit : undefined;
+      }, (): undefined => undefined);
     }
     return this.loading;
   }
@@ -45,7 +38,7 @@ export class AllblueSerialBridge {
     const kit = await this.load();
     if (kit === undefined) return [];
     try {
-      return kit.getPortList().map((port: serialManager.SerialPort): SerialDeviceInfo =>
+      return kit.getPortList().map((port: Readonly<serialManager.SerialPort>): SerialDeviceInfo =>
         ({ id: port.portId.toString(), name: sanitizeDeviceText(port.deviceName) }));
     } catch (error) {
       const failure = mapKitError(error as Error);
@@ -73,19 +66,13 @@ export class AllblueSerialBridge {
     if (baud <= 0 || dataBits < 5 || dataBits > 8 || parity < 0 || parity > 2 || (stopBits !== 1 && stopBits !== 2)) {
       throw new BridgeError(BridgeStatus.InvalidArgument, 'Invalid serial port attributes');
     }
-    const attr: serialManager.SerialAttribute = {
-      baudRate: baud as serialManager.BaudRates,
-      dataBits: dataBits as serialManager.DataBits,
-      parity: parity as serialManager.Parity,
-      stopBits: stopBits === 1 ? kit.StopBits.STOPBIT_1 : kit.StopBits.STOPBIT_2
-    };
     try {
       kit.open(port);
       try {
-        kit.setAttribute(port, attr);
+        kit.setAttribute(port, baud, dataBits, parity, stopBits);
       } catch (error) {
         closeQuietly(() => kit.close(port));
-        throw error;
+        throw error as Error;
       }
     } catch (error) {
       throw mapKitError(error as Error);
