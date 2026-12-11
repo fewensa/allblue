@@ -279,7 +279,12 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     final w = watcher;
     watcher = nullptr;
     if (w != nullptr) {
-      AllblueNativeLibrary.instance.bindings.discoverWatcherClose(w);
+      final lib = AllblueNativeLibrary.instance;
+      if (lib.usesOhosHost) {
+        await _closeDiscoveryInIsolate(w.address);
+      } else {
+        lib.bindings.discoverWatcherClose(w);
+      }
     }
     final bell = doorbell;
     doorbell = null;
@@ -458,4 +463,10 @@ Future<int> _openDiscoveryInIsolate(
         );
         return out.value.address;
       });
+    });
+
+Future<void> _closeDiscoveryInIsolate(int address) => Isolate.run(() {
+      AllblueNativeLibrary.instance.bindings.discoverWatcherClose(
+        Pointer.fromAddress(address),
+      );
     });

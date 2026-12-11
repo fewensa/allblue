@@ -6,7 +6,31 @@
 
 static atomic_int classic_entered;
 static atomic_int classic_released;
-static atomic_int classic_stops;
+static atomic_int stop_entered;
+static atomic_int stop_released;
+static atomic_int completed_stops;
+
+static int wait_for_release(atomic_int *released) {
+    const struct timespec pause = {.tv_nsec = 1000000};
+    for (int i = 0; i < 5000 && !atomic_load(released); ++i) {
+        nanosleep(&pause, NULL);
+    }
+    return atomic_load(released);
+}
+
+static void wait_for_stop(void) {
+    atomic_store(&stop_entered, 1);
+    if (wait_for_release(&stop_released)) atomic_fetch_add(&completed_stops, 1);
+}
+
+void allblue_fixture_prepare_stop(void) {
+    atomic_store(&stop_entered, 0);
+    atomic_store(&stop_released, 0);
+}
+
+int32_t allblue_fixture_stop_entered(void) { return atomic_load(&stop_entered); }
+void allblue_fixture_release_stop(void) { atomic_store(&stop_released, 1); }
+int32_t allblue_fixture_completed_stops(void) { return atomic_load(&completed_stops); }
 
 int32_t allblue_ohos_register_host(const allblue_ohos_host_vtable_t *host) {
     (void)host;
@@ -20,18 +44,13 @@ void allblue_fixture_prepare_classic(void) {
 
 int32_t allblue_fixture_classic_entered(void) { return atomic_load(&classic_entered); }
 void allblue_fixture_release_classic(void) { atomic_store(&classic_released, 1); }
-int32_t allblue_fixture_classic_stops(void) { return atomic_load(&classic_stops); }
 
 allblue_status_t allblue_discover_classic(uint8_t cached, allblue_doorbell_fn complete,
         allblue_device_filter_fn filter, allblue_discover_fn on_device,
         void *ctx, allblue_discoverer_t **out) {
     (void)cached; (void)filter;
     atomic_store(&classic_entered, 1);
-    const struct timespec pause = {.tv_nsec = 1000000};
-    for (int i = 0; i < 5000 && !atomic_load(&classic_released); ++i) {
-        nanosleep(&pause, NULL);
-    }
-    if (!atomic_load(&classic_released)) return ALLBLUE_ERR_BUSY;
+    if (!wait_for_release(&classic_released)) return ALLBLUE_ERR_BUSY;
     *out = malloc(1);
     if (!*out) return ALLBLUE_ERR_INTERNAL;
     const allblue_device_t device = {.id = "classic", .transport = ALLBLUE_TRANSPORT_CLASSIC};
@@ -41,8 +60,8 @@ allblue_status_t allblue_discover_classic(uint8_t cached, allblue_doorbell_fn co
 }
 
 void allblue_discover_stop(allblue_discoverer_t *scan) {
+    wait_for_stop();
     free(scan);
-    atomic_fetch_add(&classic_stops, 1);
 }
 
 allblue_status_t allblue_open_control_new(const struct allblue_open_retry_t *retry,
@@ -61,14 +80,21 @@ allblue_status_t allblue_discover_watcher_open(int32_t transport, size_t capacit
     return ALLBLUE_ERR_BUSY;
 }
 
+struct fixture_watcher {
+    uint8_t pending;
+    allblue_doorbell_fn notify;
+    void *context;
+};
+
 allblue_status_t allblue_discover_watcher_open_with_access(int32_t transport, size_t capacity,
         uint8_t interactive, const struct allblue_open_control_t *control,
         allblue_doorbell_fn notify, void *ctx, allblue_discover_watcher_t **out) {
-    (void)transport; (void)capacity; (void)control; (void)notify; (void)ctx;
-    uint8_t *pending = malloc(1);
-    if (!pending) return ALLBLUE_ERR_INTERNAL;
-    *pending = interactive ? 2 : 1;
-    *out = (allblue_discover_watcher_t *)pending;
+    (void)transport; (void)capacity; (void)control;
+    struct fixture_watcher *watcher = malloc(sizeof(*watcher));
+    if (!watcher) return ALLBLUE_ERR_INTERNAL;
+    *watcher = (struct fixture_watcher){interactive ? 2 : 1, notify, ctx};
+    *out = (allblue_discover_watcher_t *)watcher;
+    notify(ctx);
     return 0;
 }
 
@@ -76,10 +102,15 @@ allblue_status_t allblue_discover_watcher_try_next(allblue_discover_watcher_t *w
         allblue_device_t **out) {
     static allblue_device_t passive = {.id = "passive", .transport = ALLBLUE_TRANSPORT_BLE};
     static allblue_device_t interactive = {.id = "interactive", .transport = ALLBLUE_TRANSPORT_BLE};
-    uint8_t *pending = (uint8_t *)watcher;
-    *out = *pending == 1 ? &passive : (*pending == 2 ? &interactive : NULL);
-    *pending = 0;
+    struct fixture_watcher *fixture = (struct fixture_watcher *)watcher;
+    *out = fixture->pending == 1 ? &passive : (fixture->pending == 2 ? &interactive : NULL);
+    fixture->pending = 0;
     return 0;
 }
 
-void allblue_discover_watcher_close(allblue_discover_watcher_t *watcher) { free(watcher); }
+void allblue_discover_watcher_close(allblue_discover_watcher_t *watcher) {
+    struct fixture_watcher *fixture = (struct fixture_watcher *)watcher;
+    wait_for_stop();
+    fixture->notify(fixture->context);
+    free(fixture);
+}
