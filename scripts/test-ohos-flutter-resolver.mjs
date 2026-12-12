@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { stageNativeLibraries } from '../dart/packages/allblue_flutter/ohos/native_libraries.ts';
 
-const version = '0.4.0';
+const version = '0.4.1';
 const abis = ['arm64-v8a', 'x86_64'];
 const libraries = ['liballblue.so', 'liballblue_hid.so', 'liballblue_ohos_napi.so'];
 const asset = (abi) => `allblue-v${version}-ohos-${abi}.tar.gz`;
