@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.19)
-project(ALLBlue VERSION 0.4.0 LANGUAGES C CXX)
+project(ALLBlue VERSION 0.4.1 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)

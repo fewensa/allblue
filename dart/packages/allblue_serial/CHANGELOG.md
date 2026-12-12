@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Synchronize package version for the ALLBlue v0.4.1 release.
+
 ## 0.4.0
 
 - Update to the ALLBlue v0.4.0 release.
