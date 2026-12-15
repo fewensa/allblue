@@ -151,18 +151,27 @@ Future<AccessResult> runtimeAccess(
 
 Future<ALLBlueEndpoint> prepareOpenAccess(
     ALLBlueRuntime runtime, ALLBlueEndpoint endpoint,
-    {required bool interactive}) async {
+    {required bool interactive}) =>
+    prepareOpenAccessForHost(runtime, endpoint,
+        interactive: interactive,
+        isIOS: const bool.fromEnvironment('dart.library.io') && Platform.isIOS);
+
+Future<ALLBlueEndpoint> prepareOpenAccessForHost(
+    ALLBlueRuntime runtime, ALLBlueEndpoint endpoint,
+    {required bool interactive, required bool isIOS}) async {
   if (runtime is! ALLBlueAccessRuntime) return endpoint;
   final result = await runtimeAccess(runtime, AccessRequest.open(endpoint),
       interactive: interactive);
-  if (!interactive && endpoint is NetEndpoint &&
-      result.status == AccessStatus.requiresOperation &&
-      const bool.fromEnvironment('dart.library.io') && Platform.isIOS) {
+  if (isIOS && !interactive && endpoint is NetEndpoint &&
+      result.status == AccessStatus.requiresOperation) {
     final wifi = endpoint.wifi;
     if (wifi != null) {
       // A silent loopback status isolates the association prerequisite from LAN consent.
-      final association = await runtimeAccess(runtime,
-          AccessRequest.open(TcpEndpoint(host: '127.0.0.1', port: 1, wifi: wifi)),
+      final loopback = switch (endpoint) {
+        UdpEndpoint() => UdpEndpoint(remoteHost: '127.0.0.1', remotePort: 1, wifi: wifi),
+        TcpEndpoint() => TcpEndpoint(host: '127.0.0.1', port: 1, wifi: wifi),
+      };
+      final association = await runtimeAccess(runtime, AccessRequest.open(loopback),
           interactive: false);
       association.require();
     }

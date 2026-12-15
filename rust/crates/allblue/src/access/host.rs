@@ -46,7 +46,7 @@ pub(super) fn discovery(
         )
         .map(|(state, _)| state),
         #[cfg(feature = "net")]
-        Transport::Net => Ok(network(None, purpose)),
+        Transport::Net => Ok(network(|| true, purpose)),
         _ => crate::native::snapshot(t).map(|_| Ready),
     }
 }
@@ -97,25 +97,44 @@ pub(super) fn local_network(interactive: bool, control: &OpenControl) -> Result<
 }
 
 #[cfg(feature = "net")]
-fn network(host: Option<&str>, purpose: AccessPurpose) -> AccessStatus {
+fn network(uses_lan: impl FnOnce() -> bool, purpose: AccessPurpose) -> AccessStatus {
     #[cfg(target_os = "ios")]
-    if host.is_none_or(local_target) {
-        return ios_network(apple::has_usage("NSLocalNetworkUsageDescription"), purpose);
+    return ios_network(uses_lan(), purpose, || {
+        apple::has_usage("NSLocalNetworkUsageDescription")
+    });
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (uses_lan, purpose);
+        Ready
     }
-    let _ = (host, purpose);
-    Ready
+}
+
+#[cfg(feature = "net")]
+fn udp_uses_lan(endpoint: &crate::net::UdpEndpoint) -> bool {
+    local_target(&endpoint.remote_host)
+        || endpoint
+            .multicast_group
+            .as_deref()
+            .is_some_and(local_target)
 }
 
 #[cfg(all(feature = "net", any(test, target_os = "ios")))]
-fn ios_network(configured: bool, purpose: AccessPurpose) -> AccessStatus {
-    match (configured, purpose) {
+fn ios_network(
+    uses_lan: bool,
+    purpose: AccessPurpose,
+    configured: impl FnOnce() -> bool,
+) -> AccessStatus {
+    if !uses_lan {
+        return Ready;
+    }
+    match (configured(), purpose) {
         (false, _) => MissingConfiguration,
         (true, AccessPurpose::Query) => RequiresOperation,
         (true, AccessPurpose::Operation) => Ready,
     }
 }
 
-#[cfg(all(feature = "net", any(test, target_os = "ios")))]
+#[cfg(feature = "net")]
 fn local_target(host: &str) -> bool {
     use std::net::IpAddr;
     let host = host.trim_end_matches('.');
@@ -177,7 +196,7 @@ pub(super) fn endpoint(
             Unsupported
         } else {
             network_target(
-                network(Some(&e.host), purpose),
+                network(|| local_target(&e.host), purpose),
                 e.wifi.as_ref(),
                 e.bind.is_some(),
                 budget,
@@ -189,7 +208,7 @@ pub(super) fn endpoint(
             Unsupported
         } else {
             network_target(
-                network(Some(&e.remote_host), purpose),
+                network(|| udp_uses_lan(e), purpose),
                 e.wifi.as_ref(),
                 e.bind.is_some(),
                 budget,
@@ -440,13 +459,16 @@ mod tests {
     use super::*;
     #[test]
     fn ios_discovery_and_socket_access() -> Result<()> {
-        assert_eq!(ios_network(true, AccessPurpose::Query), RequiresOperation);
         assert_eq!(
-            ios_network(false, AccessPurpose::Query),
+            ios_network(true, AccessPurpose::Query, || true),
+            RequiresOperation
+        );
+        assert_eq!(
+            ios_network(true, AccessPurpose::Query, || false),
             MissingConfiguration
         );
         for configured in [false, true] {
-            let discovery = ios_network(configured, AccessPurpose::Operation);
+            let discovery = ios_network(true, AccessPurpose::Operation, || configured);
             let open = network_target(discovery, None, false, None, |_| panic!("no hotspot"))?;
             for status in [discovery, open] {
                 if configured {
@@ -464,10 +486,31 @@ mod tests {
     }
 
     #[test]
+    fn loopback_udp_open_checks_the_multicast_join_before_opening() -> Result<()> {
+        let mut endpoint = crate::net::UdpEndpoint::new("127.0.0.1", 9100);
+        let operation = AccessPurpose::Operation;
+        assert_eq!(
+            ios_network(udp_uses_lan(&endpoint), operation, || false),
+            Ready
+        );
+        for group in ["239.255.0.1", "ff02::1"] {
+            endpoint.multicast_group = Some(group.into());
+            ios_network(udp_uses_lan(&endpoint), operation, || true).require(false)?;
+            let status = ios_network(udp_uses_lan(&endpoint), operation, || false);
+            let Err(error) = status.require(false) else {
+                panic!("multicast join allowed without a usage description");
+            };
+            assert_eq!(error.code(), ErrorCode::Permission);
+            assert_eq!(error.message(), "Missing application configuration");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn ios_socket_open_only_requires_interaction_for_a_pending_join() -> Result<()> {
         use crate::net::{SsidMatch, WifiHotspotConfig};
         let wifi = WifiHotspotConfig::new(SsidMatch::Exact("printer".into()));
-        let lan = ios_network(true, AccessPurpose::Operation);
+        let lan = ios_network(true, AccessPurpose::Operation, || true);
         for associated in [false, true] {
             let status = network_target(lan, Some(&wifi), false, None, |_| Ok(associated))?;
             assert_eq!(status.require(false).is_ok(), associated);

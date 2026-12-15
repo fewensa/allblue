@@ -194,4 +194,5 @@ async def async_open_udp(ep: UdpEndpoint, *, retry: OpenRetry | None = None,
 async def async_discover_net(options: NetDiscoveryOptions,
                              filter: Callable[[ALLBlueDevice], bool] | None = None, *,
                              interactive: bool = False) -> DeviceWatcher:
-    return await asyncio.to_thread(discover_net, options, filter, interactive=interactive)
+    from .client import ALLBlue
+    return await ALLBlue.discover_async(Transport.NET, filter, net=options, interactive=interactive)
