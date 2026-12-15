@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Allow explicit network discovery and TCP or UDP opens on configured iOS hosts with the default interaction setting.
+
 ## 0.4.1
 
 - Synchronize package version for the ALLBlue v0.4.1 release.

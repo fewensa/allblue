@@ -1,3 +1,7 @@
+## 0.4.2
+
+- Use the updated iOS Local Network access checks for explicit discovery and socket opens.
+
 ## 0.4.1
 
 - Synchronize package version for the ALLBlue v0.4.1 release.
