@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.2
+
+- Allow explicit LAN operations on configured iOS hosts and preserve UDP when checking hotspot association.
+
 ## 0.4.1
 
 - Synchronize package version for the ALLBlue v0.4.1 release.

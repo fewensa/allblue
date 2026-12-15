@@ -1,3 +1,7 @@
+## 0.4.2
+
+- Forward interaction and filtering options during discovery, and interaction, retry, and cancellation options when opening a channel.
+
 ## 0.4.1
 
 - Synchronize package version for the ALLBlue v0.4.1 release.
