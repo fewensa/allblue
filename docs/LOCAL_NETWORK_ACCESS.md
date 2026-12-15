@@ -6,6 +6,8 @@ Use the existing ALLBlue Access API to offer an optional **Enable Local Network*
 
 **iOS and iPadOS.** Put a nonempty NSLocalNetworkUsageDescription in the signed host's Info.plist. Add the actual service types to NSBonjourServices for Bonjour and grant any operation-specific entitlements. A foreground request uses Apple's TN3179 technique on active, broadcast-capable interfaces with IPv6 link-local addresses. It connects and closes UDP sockets without sending a payload. The user can change Local Network access in Settings. See [Apple platform requirements](APPLE_PLATFORM_REQUIREMENTS.md) and [TN3179](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
 
+On a configured iOS host, a silent LAN status check and a successful targetless onboarding request both report `RequiresOperation`. Apps can start explicit Net discovery or open a LAN TCP or UDP endpoint with the default `interactive = false`. iOS evaluates consent on the actual operation and can prompt on first use. A missing usage description produces `MissingConfiguration` on a status check and a permission error on the operation. Wildcard discovery skips Net. Pass `interactive = true` when the endpoint needs to join a hotspot.
+
 **macOS.** The same approach applies to app bundles on macOS 15 and later. Supply the usage description in the app bundle, and give a sandboxed client com.apple.security.network.client. An app that listens for incoming traffic can also need com.apple.security.network.server. Apple attributes the operation to responsible code. Terminal-launched tools and some system contexts receive automatic access. Standalone executables and macOS versions below 15 report Unsupported through the selector. For a signed GUI app, check System Settings → Privacy & Security → Local Network.
 
 **Android.** For Android 17 / API 37 or later with targetSdkVersion 37 or later, declare android.permission.ACCESS_LOCAL_NETWORK in the app manifest. Keep android.permission.INTERNET for sockets. Register the application context and attach the foreground Activity using the ALLBlue Android host integration. On older devices or targets, ordinary INTERNET access returns Ready without a new prompt. Android 16's deprecated Local Network Protection opt-in uses a separate compatibility test path. Wi-Fi scan and join still use their own permissions. The Android Java or Kotlin UI should use the async request. Direct multicast/broadcast and known on-link flows check the grant without prompting. ALLBlue checks the grant before resolving a .local destination. When an endpoint selects an interface without specifying a network handle, ALLBlue uses the selected interface’s prefix. Declare the normal android.permission.ACCESS_NETWORK_STATE permission if ALLBlue should inspect the active or bound network’s routes for unicast destinations. Without route metadata, ALLBlue relies on the system socket result. Android TCP permission enforcement can surface as a timeout, so a timeout alone leaves permission unconfirmed. See [Android Local Network Protection](https://developer.android.com/privacy-and-security/local-network-permission).
@@ -41,7 +43,7 @@ Linux and Windows return Unsupported for the selector. Use normal ALLBlue discov
 
 ## Scan and onboarding
 
-A **Scan for printers** button can run interactive discovery with the printer's real service types. On Android hosts that enforce the runtime grant, use the same Scan action to check or request the grant first. The optional two-button flow moves that permission step to an earlier **Enable Local Network** button. On Apple hosts, give the user time to dismiss any system prompt before starting the second action. Keep the scan subscription in the screen and cancel it on exit.
+A **Scan for printers** button can start Net discovery with the printer's real service types. On Android hosts that enforce the runtime grant, use the same Scan action to check or request the grant first. The optional two-button flow moves that permission step to an earlier **Enable Local Network** button. On Apple hosts, give the user time to dismiss any system prompt before starting the second action. Keep the scan subscription in the screen and cancel it on exit.
 
 ### Dart and Flutter
 
@@ -57,7 +59,6 @@ StreamSubscription<ALLBlueDevice> scanForPrinters(
     void Function(Object) onError) {
   return ALLBlue.discover(
     transport: Transport.net,
-    interactive: true,
     net: NetDiscoveryOptions(mdnsServiceTypes: serviceTypes),
   ).listen(onPrinter, onError: onError);
 }

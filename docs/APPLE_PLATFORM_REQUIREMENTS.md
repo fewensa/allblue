@@ -30,8 +30,7 @@ join with its cancellation handle returns `Cancelled`.
 Use the [ALLBlue Local Network Access API](LOCAL_NETWORK_ACCESS.md) for an optional foreground onboarding action on supported Apple app hosts.
 
 On iOS, pass the declared service types (for example `_pdl-datastream._tcp`) in
-the existing net discovery options and enable interactive access when the user
-chooses Scan. ALLBlue uses
+the Net discovery options. ALLBlue uses
 `DNSServiceBrowse` and `DNSServiceResolve` through the system responder. Each
 result carries the SRV host and port, service instance, binary TXT values, and
 the interface index supplied by Bonjour. Open the selected device’s endpoint
@@ -39,7 +38,7 @@ to retain that binding. Cancel the discovery subscription when leaving Scan.
 The system selects the DNS destination. A custom raw mDNS destination returns
 `Unsupported` on iOS.
 
-| SDK | Enable interaction in configured discovery |
+| SDK | Request interactive discovery explicitly (optional) |
 | --- | --- |
 | Rust | Call `ALLBlue::discover_with_options(config, filter, true)` with the network configuration. |
 | C / C++ | Call `allblue_discover_net_with_access` with `interactive = 1`, or set `NetDiscoveryConfig.interactive`. |
@@ -60,10 +59,17 @@ to the subsequent LAN operation. An observed DNS-SD policy denial surfaces as
 evidence of the user's authorization state. After changing access in Settings,
 start a fresh discovery.
 
-The shared access status can report `RequiresOperation` on iOS because the host
-decides Local Network authorization during the actual LAN operation. A silent
-status query leaves that decision to the next user-driven scan. MiniApp DNS-SD
-uses the host's own discovery API and support rules.
+With `NSLocalNetworkUsageDescription` present, explicit Net discovery and LAN
+TCP or UDP opens can start with the default `interactive = false`. iOS evaluates
+Local Network consent during the browse or socket operation and may show its
+alert on first use. A missing usage description returns a permission error
+with the message “Missing application configuration.” Wildcard discovery skips
+Net. Opening a socket that needs to join a Wi-Fi hotspot requires
+`interactive = true`. An existing matching association can be reused.
+
+A silent LAN access query still returns `RequiresOperation` on a configured
+iOS host, including after the user grants access. MiniApp DNS-SD uses the
+host's own discovery API and support rules.
 
 macOS 15 and later apply Local Network privacy to LAN operations. The macOS
 backend continues to perform DNS-SD using sockets. It propagates an observed

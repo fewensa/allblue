@@ -6,14 +6,13 @@ from threading import Lock
 from typing import Any, Callable
 
 from . import _net_abi as abi
-from ._cdefs import ffi
-from .channel import AsyncChannel, Channel, open_cancellable, _milliseconds
+from .channel import AsyncChannel, Channel, _milliseconds
 from .endpoints import ALLBlueDevice
 from .errors import UnsupportedError, check, status_error
 from .net_types import (InterfaceKind, NetInterface, NetDetail, NetDiscoveryOptions, NetProtocol, NetworkBinding,
                          TcpEndpoint, UdpEndpoint, WifiHotspotConfig)
 from .process_network import ProcessNetworkBinding as ProcessNetworkBinding
-from .open_retry import _OpenControl
+from .open_retry import OpenRetry
 from .types import Transport
 from .watcher import DeviceWatcher, _Inbox
 
@@ -54,13 +53,9 @@ def native_wifi(config: WifiHotspotConfig, token: Any = None) -> abi.Config:
                       _uint(_milliseconds(config.timeout), 32), token)
 
 
-def open_tcp(ep: TcpEndpoint) -> Channel:
-    return _open_tcp(ep, _OpenControl(None), False)
-
-
-def _open_tcp(ep: TcpEndpoint, control: _OpenControl, interactive: bool) -> Channel:
-    opts = _tcp_options(ep)
-    return Channel(control.open(5, ffi.cast("void *", C.addressof(opts)), interactive))
+def open_tcp(ep: TcpEndpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> Channel:
+    from .client import ALLBlue
+    return ALLBlue.open(ep, retry=retry, interactive=interactive)
 
 
 def _tcp_options(ep: TcpEndpoint) -> abi.Tcp:
@@ -75,13 +70,9 @@ def _tcp_options(ep: TcpEndpoint) -> abi.Tcp:
                    C.pointer(native_wifi(ep.wifi)) if ep.wifi else None)
 
 
-def open_udp(ep: UdpEndpoint) -> Channel:
-    return _open_udp(ep, _OpenControl(None), False)
-
-
-def _open_udp(ep: UdpEndpoint, control: _OpenControl, interactive: bool) -> Channel:
-    opts = _udp_options(ep)
-    return Channel(control.open(6, ffi.cast("void *", C.addressof(opts)), interactive))
+def open_udp(ep: UdpEndpoint, *, retry: OpenRetry | None = None, interactive: bool = False) -> Channel:
+    from .client import ALLBlue
+    return ALLBlue.open(ep, retry=retry, interactive=interactive)
 
 
 def _udp_options(ep: UdpEndpoint) -> abi.Udp:
@@ -188,12 +179,16 @@ def discover_net(options: NetDiscoveryOptions,
     return DeviceWatcher(box, stop, (callback, finished), accepted if filter is not None else None)
 
 
-async def async_open_tcp(ep: TcpEndpoint) -> AsyncChannel:
-    return await open_cancellable(lambda: open_tcp(ep))
+async def async_open_tcp(ep: TcpEndpoint, *, retry: OpenRetry | None = None,
+                         interactive: bool = False) -> AsyncChannel:
+    from .client import ALLBlue
+    return await ALLBlue.open_async(ep, retry=retry, interactive=interactive)
 
 
-async def async_open_udp(ep: UdpEndpoint) -> AsyncChannel:
-    return await open_cancellable(lambda: open_udp(ep))
+async def async_open_udp(ep: UdpEndpoint, *, retry: OpenRetry | None = None,
+                         interactive: bool = False) -> AsyncChannel:
+    from .client import ALLBlue
+    return await ALLBlue.open_async(ep, retry=retry, interactive=interactive)
 
 
 async def async_discover_net(options: NetDiscoveryOptions,

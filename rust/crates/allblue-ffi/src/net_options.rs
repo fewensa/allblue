@@ -62,7 +62,7 @@ pub(crate) unsafe fn tcp_endpoint(o: allblue_tcp_endpoint_t) -> Result<TcpEndpoi
 }
 pub(super) unsafe fn tcp(o: allblue_tcp_endpoint_t) -> Result<Channel> {
     // SAFETY: endpoint data is borrowed only while parsing.
-    TcpChannelDriver::open(unsafe { tcp_endpoint(o)? }, Default::default())
+    allblue_sdk::ALLBlue::open(unsafe { tcp_endpoint(o)? }).map(Into::into)
 }
 pub(crate) unsafe fn udp_endpoint(o: allblue_udp_endpoint_t) -> Result<UdpEndpoint> {
     // SAFETY: caller retains all referenced bindings and strings until open returns.
@@ -86,7 +86,7 @@ pub(crate) unsafe fn udp_endpoint(o: allblue_udp_endpoint_t) -> Result<UdpEndpoi
 }
 pub(super) unsafe fn udp(o: allblue_udp_endpoint_t) -> Result<Channel> {
     // SAFETY: endpoint data is borrowed only while parsing.
-    UdpChannelDriver::open(unsafe { udp_endpoint(o)? }, Default::default())
+    allblue_sdk::ALLBlue::open(unsafe { udp_endpoint(o)? }).map(Into::into)
 }
 unsafe fn array<'a, T>(p: *const T, n: usize) -> Result<&'a [T]> {
     if n == 0 {

@@ -89,7 +89,7 @@ def endpoint(udp, port):
 def test_open(udp):
     with peer(udp) as (sock, port):
         opener = ab.open_udp if udp else ab.open_tcp
-        with opener(endpoint(udp, port)) as ch:
+        with opener(endpoint(udp, port), retry=ab.OpenRetry(2, 0, 3), interactive=True) as ch:
             ch.write(QUERY)
             reply(sock, udp)
             assert ch.read_exact(len(REPLY)) == REPLY
@@ -100,7 +100,7 @@ def test_async_open(udp):
     async def run():
         with peer(udp) as (sock, port):
             opener = ab.async_open_udp if udp else ab.async_open_tcp
-            async with await opener(endpoint(udp, port)) as ch:
+            async with await opener(endpoint(udp, port), retry=ab.OpenRetry(2, 0, 3), interactive=True) as ch:
                 await ch.write(QUERY)
                 await asyncio.to_thread(reply, sock, udp)
                 assert await ch.read_exact(len(REPLY)) == REPLY

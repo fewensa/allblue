@@ -5,6 +5,7 @@ pub(super) fn discovery(
     t: Transport,
     interactive: bool,
     control: &OpenControl,
+    purpose: AccessPurpose,
 ) -> Result<AccessStatus> {
     crate::check_transport(t)?;
     #[cfg(target_env = "ohos")]
@@ -22,7 +23,7 @@ pub(super) fn discovery(
             let mut observed = Unsupported;
             let mut ready = false;
             for &t in crate::supported_transports() {
-                match discovery(t, interactive, control) {
+                match discovery(t, interactive, control, purpose) {
                     Ok(Ready) if !interactive => return Ok(Ready),
                     Ok(Ready) => ready = true,
                     Ok(state @ (Cancelled | Timeout)) => return Ok(state),
@@ -45,7 +46,7 @@ pub(super) fn discovery(
         )
         .map(|(state, _)| state),
         #[cfg(feature = "net")]
-        Transport::Net => Ok(network(None)),
+        Transport::Net => Ok(network(None, purpose)),
         _ => crate::native::snapshot(t).map(|_| Ready),
     }
 }
@@ -96,19 +97,25 @@ pub(super) fn local_network(interactive: bool, control: &OpenControl) -> Result<
 }
 
 #[cfg(feature = "net")]
-fn network(host: Option<&str>) -> AccessStatus {
-    if cfg!(target_os = "ios") && host.is_none_or(local_target) {
-        #[cfg(target_os = "ios")]
-        if !apple::has_usage("NSLocalNetworkUsageDescription") {
-            return MissingConfiguration;
-        }
-        RequiresOperation
-    } else {
-        Ready
+fn network(host: Option<&str>, purpose: AccessPurpose) -> AccessStatus {
+    #[cfg(target_os = "ios")]
+    if host.is_none_or(local_target) {
+        return ios_network(apple::has_usage("NSLocalNetworkUsageDescription"), purpose);
+    }
+    let _ = (host, purpose);
+    Ready
+}
+
+#[cfg(all(feature = "net", any(test, target_os = "ios")))]
+fn ios_network(configured: bool, purpose: AccessPurpose) -> AccessStatus {
+    match (configured, purpose) {
+        (false, _) => MissingConfiguration,
+        (true, AccessPurpose::Query) => RequiresOperation,
+        (true, AccessPurpose::Operation) => Ready,
     }
 }
 
-#[cfg(feature = "net")]
+#[cfg(all(feature = "net", any(test, target_os = "ios")))]
 fn local_target(host: &str) -> bool {
     use std::net::IpAddr;
     let host = host.trim_end_matches('.');
@@ -139,10 +146,11 @@ pub(super) fn endpoint(
     op: AccessOperation,
     interactive: bool,
     control: &OpenControl,
+    purpose: AccessPurpose,
 ) -> Result<AccessStatus> {
     let budget = control.remaining()?;
     ep.check_transport()?;
-    let _ = (op, interactive, budget);
+    let _ = (op, interactive, budget, purpose);
     #[cfg(target_env = "ohos")]
     match ep {
         #[cfg(feature = "ble")]
@@ -168,13 +176,25 @@ pub(super) fn endpoint(
         Endpoint::Tcp(e) => Ok(if op == AccessOperation::Select {
             Unsupported
         } else {
-            network_target(&e.host, e.wifi.as_ref(), e.bind.is_some(), budget)?
+            network_target(
+                network(Some(&e.host), purpose),
+                e.wifi.as_ref(),
+                e.bind.is_some(),
+                budget,
+                crate::net::hotspot::association_ready,
+            )?
         }),
         #[cfg(feature = "net")]
         Endpoint::Udp(e) => Ok(if op == AccessOperation::Select {
             Unsupported
         } else {
-            network_target(&e.remote_host, e.wifi.as_ref(), e.bind.is_some(), budget)?
+            network_target(
+                network(Some(&e.remote_host), purpose),
+                e.wifi.as_ref(),
+                e.bind.is_some(),
+                budget,
+                crate::net::hotspot::association_ready,
+            )?
         }),
         #[cfg(feature = "ble")]
         Endpoint::Ble(e) => {
@@ -356,10 +376,11 @@ fn usb(
 
 #[cfg(feature = "net")]
 fn network_target(
-    host: &str,
+    lan: AccessStatus,
     wifi: Option<&crate::net::WifiHotspotConfig>,
     bound: bool,
     budget: Option<Duration>,
+    association_ready: impl FnOnce(&crate::net::WifiHotspotConfig) -> Result<bool>,
 ) -> Result<AccessStatus> {
     if let Some(wifi) = wifi {
         if bound {
@@ -368,15 +389,18 @@ fn network_target(
                 "Specify wifi or an explicit network binding",
             ));
         }
+        if lan == MissingConfiguration {
+            return Ok(lan);
+        }
         let mut cfg = wifi.clone();
         if let Some(budget) = budget {
             cfg.timeout = cfg.timeout.min(budget);
         }
-        if !crate::net::hotspot::association_ready(&cfg)? {
+        if !association_ready(&cfg)? {
             return Ok(RequiresOperation);
         }
     }
-    Ok(network(Some(host)))
+    Ok(lan)
 }
 
 #[cfg(feature = "classic")]
@@ -414,6 +438,44 @@ pub(super) fn classic(
 #[cfg(all(test, feature = "net"))]
 mod tests {
     use super::*;
+    #[test]
+    fn ios_discovery_and_socket_access() -> Result<()> {
+        assert_eq!(ios_network(true, AccessPurpose::Query), RequiresOperation);
+        assert_eq!(
+            ios_network(false, AccessPurpose::Query),
+            MissingConfiguration
+        );
+        for configured in [false, true] {
+            let discovery = ios_network(configured, AccessPurpose::Operation);
+            let open = network_target(discovery, None, false, None, |_| panic!("no hotspot"))?;
+            for status in [discovery, open] {
+                if configured {
+                    status.require(false)?;
+                } else {
+                    let Err(error) = status.require(false) else {
+                        panic!("missing usage description allowed LAN access");
+                    };
+                    assert_eq!(error.code(), ErrorCode::Permission);
+                    assert_eq!(error.message(), "Missing application configuration");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ios_socket_open_only_requires_interaction_for_a_pending_join() -> Result<()> {
+        use crate::net::{SsidMatch, WifiHotspotConfig};
+        let wifi = WifiHotspotConfig::new(SsidMatch::Exact("printer".into()));
+        let lan = ios_network(true, AccessPurpose::Operation);
+        for associated in [false, true] {
+            let status = network_target(lan, Some(&wifi), false, None, |_| Ok(associated))?;
+            assert_eq!(status.require(false).is_ok(), associated);
+            status.require(true)?;
+        }
+        Ok(())
+    }
+
     #[test]
     fn local_network_scope() {
         for target in [

@@ -192,17 +192,9 @@ pub(crate) fn start_with_access_control(
     }
     let mut sessions = Sessions(Vec::new());
     if let Err(e) = visit(t, |transport, h| {
-        let access = allblue_sdk::ALLBlue::access_with_control(
-            allblue_sdk::AccessRequest::discover(transport),
-            interactive,
-            control,
-        )?;
-        if t == Transport::All
-            && (transport == Transport::Net || access.require(interactive).is_err())
-        {
+        if !allblue_sdk::ALLBlue::prepare_discovery_source(t, transport, interactive, control)? {
             return Ok(());
         }
-        access.require(interactive)?;
         control.remaining()?;
         let destination: Arc<dyn DiscoverySink> = if t == Transport::All {
             Arc::new(TransportSink {

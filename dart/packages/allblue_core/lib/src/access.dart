@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'device.dart';
 import 'endpoint.dart';
@@ -118,6 +119,8 @@ final class AccessResult {
         throw ALLBlueDisconnectedException(text);
       case AccessStatus.unknown:
         throw ALLBlueIoException(text);
+      case AccessStatus.missingConfiguration:
+        throw ALLBluePermissionException(message ?? 'Missing application configuration');
       default:
         throw ALLBluePermissionException(text);
     }
@@ -152,6 +155,19 @@ Future<ALLBlueEndpoint> prepareOpenAccess(
   if (runtime is! ALLBlueAccessRuntime) return endpoint;
   final result = await runtimeAccess(runtime, AccessRequest.open(endpoint),
       interactive: interactive);
+  if (!interactive && endpoint is NetEndpoint &&
+      result.status == AccessStatus.requiresOperation &&
+      const bool.fromEnvironment('dart.library.io') && Platform.isIOS) {
+    final wifi = endpoint.wifi;
+    if (wifi != null) {
+      // A silent loopback status isolates the association prerequisite from LAN consent.
+      final association = await runtimeAccess(runtime,
+          AccessRequest.open(TcpEndpoint(host: '127.0.0.1', port: 1, wifi: wifi)),
+          interactive: false);
+      association.require();
+    }
+    return endpoint;
+  }
   result.require(interactive: interactive);
   if (result.status == AccessStatus.requiresOperation) return endpoint;
   return result.endpoint ??
