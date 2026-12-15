@@ -6,7 +6,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:allblue_core/allblue_core.dart'
-    show ALLBlue, ALLBlueInvalidArgException, Transport;
+    show ALLBlueInvalidArgException;
 import 'package:allblue_net/allblue_net.dart';
 import 'package:test/test.dart';
 
@@ -49,16 +49,8 @@ void main() {
 
     final replies = <String>[];
     final results = StreamIterator(
-      ALLBlue.discover(
-        transport: Transport.net,
-        interactive: true,
-        filter: (device) {
-          final detail = device.detail as NetDetail;
-          final reply = String.fromCharCodes(detail.rawProbeResponse);
-          replies.add(reply);
-          return reply == 'valid';
-        },
-        net: NetDiscoveryOptions(
+      ALLBlueNet.discover(
+        NetDiscoveryOptions(
           bind: link.bind,
           stopUdpOnFirstMatch: true,
           udpProbes: [
@@ -72,6 +64,13 @@ void main() {
               ),
           ],
         ),
+        interactive: true,
+        filter: (device) {
+          final detail = device.detail as NetDetail;
+          final reply = String.fromCharCodes(detail.rawProbeResponse);
+          replies.add(reply);
+          return reply == 'valid';
+        },
       ),
     );
     addTearDown(results.cancel);

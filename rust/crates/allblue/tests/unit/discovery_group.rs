@@ -223,3 +223,16 @@ fn device_stream_wakes_on_arrival_and_terminates_on_stop() -> Result<()> {
         Ok(())
     })
 }
+
+#[test]
+fn wildcard_scan_skips_network_discovery() -> Result<()> {
+    for interactive in [false, true] {
+        assert!(!crate::ALLBlue::prepare_discovery_source(
+            Transport::All,
+            Transport::Net,
+            interactive,
+            &crate::OpenControl::new(None)?
+        )?);
+    }
+    Ok(())
+}

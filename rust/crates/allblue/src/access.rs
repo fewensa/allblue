@@ -11,6 +11,12 @@ use std::time::Duration;
 mod android;
 mod host;
 
+#[derive(Clone, Copy)]
+enum AccessPurpose {
+    Query,
+    Operation,
+}
+
 /// The requested operation owns its endpoint, including one-shot custom driver factories.
 pub enum AccessRequest {
     Discover(Transport),
@@ -94,11 +100,34 @@ impl ALLBlue {
         interactive: bool,
         control: &OpenControl,
     ) -> Result<AccessResult> {
-        let mut result = prepare(request, interactive, control)?;
+        let mut result = prepare(request, interactive, control, AccessPurpose::Query)?;
         if result.status != AccessStatus::Ready {
             result.endpoint = None;
         }
         Ok(result)
+    }
+
+    /// Prepare a single discovery source. Wildcard discovery skips network and inaccessible sources.
+    #[doc(hidden)]
+    pub fn prepare_discovery_source(
+        requested: Transport,
+        source: Transport,
+        interactive: bool,
+        control: &OpenControl,
+    ) -> Result<bool> {
+        if requested == Transport::All && source == Transport::Net {
+            return Ok(false);
+        }
+        let result = prepare(
+            AccessRequest::discover(source),
+            interactive,
+            control,
+            AccessPurpose::Operation,
+        )?;
+        match result.require(interactive) {
+            Err(_) if requested == Transport::All => Ok(false),
+            other => other.map(|()| true),
+        }
     }
 
     pub fn open_with_options(
@@ -182,12 +211,13 @@ fn prepare(
     request: AccessRequest,
     interactive: bool,
     control: &OpenControl,
+    purpose: AccessPurpose,
 ) -> Result<AccessResult> {
     let mut target = None;
     let state = (|| {
         control.remaining()?;
         let (op, endpoint) = match request {
-            AccessRequest::Discover(t) => return host::discovery(t, interactive, control),
+            AccessRequest::Discover(t) => return host::discovery(t, interactive, control, purpose),
             AccessRequest::LocalNetwork => {
                 crate::check_transport(Transport::Net)?;
                 return host::local_network(interactive, control);
@@ -211,7 +241,7 @@ fn prepare(
             }
         };
         let mut endpoint = endpoint;
-        let status = host::endpoint(&mut endpoint, op, interactive, control)?;
+        let status = host::endpoint(&mut endpoint, op, interactive, control, purpose)?;
         target = Some(endpoint);
         Ok(status)
     })()
@@ -236,7 +266,12 @@ pub(crate) fn prepare_open(
     interactive: bool,
     control: &OpenControl,
 ) -> Result<Endpoint> {
-    let result = prepare(AccessRequest::Open(endpoint), interactive, control)?;
+    let result = prepare(
+        AccessRequest::Open(endpoint),
+        interactive,
+        control,
+        AccessPurpose::Operation,
+    )?;
     result.require(interactive)?;
     result
         .endpoint

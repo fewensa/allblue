@@ -74,8 +74,16 @@ const (
 func OpenTCP(ctx context.Context, endpoint TcpEndpoint) (*allblue.Channel, error) {
 	return allblue.Open(ctx, endpoint)
 }
+
+func OpenTCPWithOptions(ctx context.Context, endpoint TcpEndpoint, options allblue.OpenOptions) (*allblue.Channel, error) {
+	return allblue.OpenWithOptions(ctx, endpoint, options)
+}
 func OpenUDP(ctx context.Context, endpoint UdpEndpoint) (*allblue.Channel, error) {
 	return allblue.Open(ctx, endpoint)
+}
+
+func OpenUDPWithOptions(ctx context.Context, endpoint UdpEndpoint, options allblue.OpenOptions) (*allblue.Channel, error) {
+	return allblue.OpenWithOptions(ctx, endpoint, options)
 }
 
 // Interfaces returns one row per active IPv4 address, including loopback.

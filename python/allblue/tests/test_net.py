@@ -2,7 +2,7 @@ import asyncio
 import os
 import socket
 from contextlib import contextmanager
-from threading import Timer
+from threading import Event, Timer
 
 import pytest
 
@@ -89,7 +89,7 @@ def endpoint(udp, port):
 def test_open(udp):
     with peer(udp) as (sock, port):
         opener = ab.open_udp if udp else ab.open_tcp
-        with opener(endpoint(udp, port)) as ch:
+        with opener(endpoint(udp, port), retry=ab.OpenRetry(2, 0, 3), interactive=True) as ch:
             ch.write(QUERY)
             reply(sock, udp)
             assert ch.read_exact(len(REPLY)) == REPLY
@@ -100,7 +100,7 @@ def test_async_open(udp):
     async def run():
         with peer(udp) as (sock, port):
             opener = ab.async_open_udp if udp else ab.async_open_tcp
-            async with await opener(endpoint(udp, port)) as ch:
+            async with await opener(endpoint(udp, port), retry=ab.OpenRetry(2, 0, 3), interactive=True) as ch:
                 await ch.write(QUERY)
                 await asyncio.to_thread(reply, sock, udp)
                 assert await ch.read_exact(len(REPLY)) == REPLY
@@ -207,6 +207,44 @@ def test_discovery_state_overlapping_leases():
             assert next(states) is False
         finally:
             timer.cancel()
+
+
+def test_async_net_discovery_closes_watcher_after_startup_cancellation(monkeypatch):
+    from allblue import client, net
+    from allblue.watcher import DeviceWatcher, _Inbox
+
+    async def run():
+        started, closed = asyncio.Event(), asyncio.Event()
+        release = Event()
+        loop = asyncio.get_running_loop()
+        watcher = DeviceWatcher(_Inbox(), closed.set, ())
+        config = options(False, 9100)
+        received = []
+
+        def accept(device):
+            return True
+
+        def start(options, predicate, *, interactive):
+            received.append((options, predicate, interactive))
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5)
+            return watcher
+
+        monkeypatch.setattr(net, "discover_net", start)
+        monkeypatch.setattr(client, "discover_net", start)
+        task = asyncio.create_task(ab.async_discover_net(config, accept, interactive=True))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            task.cancel()
+            with pytest.raises(ab.ALLBlueCancelledError):
+                await task
+            assert not closed.is_set()
+        finally:
+            release.set()
+        await asyncio.wait_for(closed.wait(), 3)
+        assert received == [(config, accept, True)]
+
+    asyncio.run(run())
 
 
 def test_async_discovery_state_and_cancellation():

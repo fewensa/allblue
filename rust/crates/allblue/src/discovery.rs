@@ -163,30 +163,27 @@ pub(crate) fn request_with_access(
 ) -> Result<DeviceWatcher> {
     match request {
         DiscoveryRequest::Transport(t) => watch(t, filter, |source, sink| {
-            let access = crate::ALLBlue::access_with_control(
-                crate::AccessRequest::discover(source),
+            if !crate::ALLBlue::prepare_discovery_source(
+                t,
+                source,
                 interactive,
                 &crate::OpenControl::new(None)?,
-            )?;
-            if t == Transport::All
-                && (source == Transport::Net || access.require(interactive).is_err())
-            {
+            )? {
                 return Err(Error::new(
                     ErrorCode::Unsupported,
                     "No active discovery source",
                 ));
             }
-            access.require(interactive)?;
             native::scan(source, sink)
         }),
         #[cfg(feature = "net")]
         DiscoveryRequest::Net(cfg) => watch(Transport::Net, None, |_, sink| {
-            crate::ALLBlue::access_with_control(
-                crate::AccessRequest::discover(Transport::Net),
+            crate::ALLBlue::prepare_discovery_source(
+                Transport::Net,
+                Transport::Net,
                 interactive,
                 &crate::OpenControl::new(None)?,
-            )?
-            .require(interactive)?;
+            )?;
             crate::net::NetDiscoveryProvider::start_filtered(
                 cfg.clone(),
                 sink,

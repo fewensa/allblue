@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'device.dart';
 import 'endpoint.dart';
@@ -118,6 +119,8 @@ final class AccessResult {
         throw ALLBlueDisconnectedException(text);
       case AccessStatus.unknown:
         throw ALLBlueIoException(text);
+      case AccessStatus.missingConfiguration:
+        throw ALLBluePermissionException(message ?? 'Missing application configuration');
       default:
         throw ALLBluePermissionException(text);
     }
@@ -148,10 +151,32 @@ Future<AccessResult> runtimeAccess(
 
 Future<ALLBlueEndpoint> prepareOpenAccess(
     ALLBlueRuntime runtime, ALLBlueEndpoint endpoint,
-    {required bool interactive}) async {
+    {required bool interactive}) =>
+    prepareOpenAccessForHost(runtime, endpoint,
+        interactive: interactive,
+        isIOS: const bool.fromEnvironment('dart.library.io') && Platform.isIOS);
+
+Future<ALLBlueEndpoint> prepareOpenAccessForHost(
+    ALLBlueRuntime runtime, ALLBlueEndpoint endpoint,
+    {required bool interactive, required bool isIOS}) async {
   if (runtime is! ALLBlueAccessRuntime) return endpoint;
   final result = await runtimeAccess(runtime, AccessRequest.open(endpoint),
       interactive: interactive);
+  if (isIOS && !interactive && endpoint is NetEndpoint &&
+      result.status == AccessStatus.requiresOperation) {
+    final wifi = endpoint.wifi;
+    if (wifi != null) {
+      // A silent loopback status isolates the association prerequisite from LAN consent.
+      final loopback = switch (endpoint) {
+        UdpEndpoint() => UdpEndpoint(remoteHost: '127.0.0.1', remotePort: 1, wifi: wifi),
+        TcpEndpoint() => TcpEndpoint(host: '127.0.0.1', port: 1, wifi: wifi),
+      };
+      final association = await runtimeAccess(runtime, AccessRequest.open(loopback),
+          interactive: false);
+      association.require();
+    }
+    return endpoint;
+  }
   result.require(interactive: interactive);
   if (result.status == AccessStatus.requiresOperation) return endpoint;
   return result.endpoint ??
