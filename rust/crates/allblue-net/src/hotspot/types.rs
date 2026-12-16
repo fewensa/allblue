@@ -125,12 +125,18 @@ pub struct WifiHotspotSession {
     pub(super) framework_session: Option<i32>,
     observation: Arc<Observation>,
     info: WifiHotspotInfo,
-    release: Option<Box<dyn FnMut() -> Result<()> + Send>>,
+    release: Option<Box<dyn FnMut(bool) -> Result<()> + Send>>,
 }
 impl WifiHotspotSession {
     pub(super) fn new(
         info: WifiHotspotInfo,
-        release: impl FnMut() -> Result<()> + Send + 'static,
+        mut release: impl FnMut() -> Result<()> + Send + 'static,
+    ) -> Self {
+        Self::with_rollback(info, move |_| release())
+    }
+    pub(super) fn with_rollback(
+        info: WifiHotspotInfo,
+        release: impl FnMut(bool) -> Result<()> + Send + 'static,
     ) -> Self {
         let original = info.clone();
         Self {
@@ -158,10 +164,27 @@ impl WifiHotspotSession {
     pub fn watch_state(&self) -> Result<WifiHotspotStateWatch> {
         self.observation.subscribe()
     }
+    pub(super) fn publish(
+        mut self,
+        cancel: Option<&WifiJoinCancellation>,
+        notify: impl FnOnce(&WifiHotspotInfo) -> Result<()>,
+    ) -> Result<Self> {
+        let check = || cancel.map_or(Ok(()), WifiJoinCancellation::check);
+        check()
+            .and_then(|()| notify(self.info()))
+            .and_then(|()| check())
+            .inspect_err(|_| {
+                let _ = self.finish(true);
+            })?;
+        Ok(self)
+    }
     pub fn close(&mut self) -> Result<()> {
+        self.finish(false)
+    }
+    fn finish(&mut self, rollback: bool) -> Result<()> {
         self.observation.close();
         if let Some(f) = self.release.as_mut() {
-            f()?;
+            f(rollback)?;
             self.release = None
         }
         Ok(())
@@ -181,14 +204,18 @@ impl WifiHotspot {
         platform::current()
     }
     pub fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
+        Self::connect_with_info(cfg, |_| Ok(()))
+    }
+
+    /// Keep a join provisional until the binding has copied its network information.
+    #[doc(hidden)]
+    pub fn connect_with_info(
+        cfg: WifiHotspotConfig,
+        notify: impl FnOnce(&WifiHotspotInfo) -> Result<()>,
+    ) -> Result<WifiHotspotSession> {
         cfg.validate()?;
         let cancel = cfg.cancellation.clone();
-        let session = platform::connect(cfg)?;
-        // A platform callback may succeed concurrently with cancellation.
-        if let Some(token) = cancel {
-            token.check()?;
-        }
-        Ok(session)
+        platform::connect(cfg)?.publish(cancel.as_ref(), notify)
     }
 }
 impl WifiHotspotConfig {

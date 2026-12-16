@@ -132,7 +132,13 @@ pub(crate) fn selected(
         Ok(None)
     }
 }
-pub(crate) fn remove(target: &SsidMatch) {
+pub(crate) fn reserve(cfg: &WifiHotspotConfig) -> Result<impl Fn() + Send + 'static> {
+    static RADIO: std::sync::LazyLock<ios_ownership::Radio> =
+        std::sync::LazyLock::new(Default::default);
+    RADIO.reserve(cfg, remove)
+}
+
+fn remove(target: &SsidMatch) {
     let text = NSString::from_str(target.text());
     // SAFETY: Both selectors take an NSString. Older managers may lack prefix removal.
     unsafe {
@@ -163,6 +169,7 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
             "Join Wi-Fi from a background thread",
         ));
     }
+    let owner = std::sync::Mutex::new(Some(reserve(&cfg)?));
     let text = NSString::from_str(cfg.ssid.text());
     let key = cfg.passphrase.as_deref().map(NSString::from_str);
     // SAFETY: selectors correspond to Apple's exact and prefix initializers; the manager copies the configuration.
@@ -181,8 +188,12 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
     };
     let (tx, rx) = mpsc::sync_channel(1);
     let temporary = cfg.join_once;
-    let target = cfg.ssid.clone();
+    let abandoned = WifiJoinCancellation::default();
+    let cancelled = abandoned.clone();
     let callback = RcBlock::new(move |e: *mut AnyObject| {
+        let Some(remove) = owner.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
         let result = if e.is_null() {
             Ok(true)
         } else {
@@ -196,10 +207,7 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
         };
         // A dropped receiver also drops any queued successful apply.
         let _ = tx.send(result.map(|joined_here| {
-            ios_apply::Applied::new(temporary, joined_here, {
-                let target = target.clone();
-                move || remove(&target)
-            })
+            ios_apply::Applied::new(temporary, joined_here, remove).on_abandon(cancelled.clone())
         }));
     });
     // SAFETY: the selectors and block signature match NEHotspotConfigurationManager.
@@ -216,7 +224,11 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
     let applied = if settle {
         rx.recv().map_err(|_| Error::disconnected())??
     } else {
-        wait(&rx, cfg.timeout, cancel)??
+        wait(&rx, cfg.timeout, cancel).inspect_err(|error| {
+            if error.code() == ErrorCode::Cancelled {
+                abandoned.cancel();
+            }
+        })??
     };
     applied.poll(&cfg, start, current_with)
 }

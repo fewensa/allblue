@@ -145,7 +145,7 @@ impl Client {
             Ok(points)
         }
     }
-    fn associated(&self, g: &GUID) -> Result<Option<(String, WifiRadioInfo)>> {
+    fn associated(&self, g: &GUID) -> Result<Option<windows_join::Connection>> {
         let mut len = 0;
         let mut raw = ptr::null_mut();
         // SAFETY: outputs are live and the selected opcode returns connection attributes.
@@ -164,6 +164,9 @@ impl Client {
             }
             check(rc)?;
             let data = Buffer(raw.cast::<WLAN_CONNECTION_ATTRIBUTES>());
+            if (*data.0).isState != wlan_interface_state_connected {
+                return Ok(None);
+            }
             let assoc = &(*data.0).wlanAssociationAttributes;
             let radio = self
                 .bss(g)
@@ -175,7 +178,7 @@ impl Client {
                     bssid: Some(mac(assoc.dot11Bssid)),
                     ..Default::default()
                 });
-            Ok(ssid(&assoc.dot11Ssid).map(|name| (name, radio)))
+            Ok(ssid(&assoc.dot11Ssid).map(|name| (name, radio, (*data.0).wlanConnectionMode)))
         }
     }
 }
@@ -244,7 +247,7 @@ fn find_current(index: Option<u32>, ssid: Option<&SsidMatch>) -> Result<Option<W
                 continue;
             }
         }
-        if let Some((s, radio)) = c.associated(&iface.InterfaceGuid)? {
+        if let Some((s, radio, _)) = c.associated(&iface.InterfaceGuid)? {
             if ssid.is_some_and(|pattern| !pattern.matches(&s)) {
                 continue;
             }
@@ -301,7 +304,7 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let wide: Vec<u16> = profile.encode_utf16().chain([0]).collect();
     let name: Vec<u16> = ssid.encode_utf16().chain([0]).collect();
     // SAFETY: all input buffers and the GUID remain valid for these synchronous API calls.
-    unsafe {
+    let mode = unsafe {
         let mut params: WLAN_CONNECTION_PARAMETERS = std::mem::zeroed();
         if cfg.join_once {
             params.wlanConnectionMode = wlan_connection_mode_temporary_profile;
@@ -323,20 +326,21 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         }
         params.dot11BssType = dot11_BSS_type_infrastructure;
         check(WlanConnect(c.0, &g, &params, ptr::null()))?;
-    }
+        params.wlanConnectionMode
+    };
     let cancel_pending = || {
-        // SAFETY: the selected GUID and client remain live throughout this request.
-        let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
+        windows_join::cancel_if_selected(c.associated(&g), &ssid, mode, || {
+            // SAFETY: a fresh observation confirmed the requested profile on this GUID.
+            let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
+        });
     };
     while start.elapsed() < cfg.timeout {
         if cfg.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
             cancel_pending();
             return Err(Error::cancelled("Wi-Fi join cancelled"));
         }
-        if let Some((_, radio)) = c
-            .associated(&g)
+        if let Some(radio) = windows_join::selected(c.associated(&g), &ssid, mode)
             .inspect_err(|_| cancel_pending())?
-            .filter(|(s, _)| s == &ssid)
         {
             if let Ok(mut details) = link(&g, ssid.clone()) {
                 let joined_bssid = radio.bssid.clone();
@@ -344,8 +348,8 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
                 return Ok(WifiHotspotSession::new(details, move || {
                     let c = client()?;
                     if cfg.join_once
-                        && c.associated(&g)?
-                            .is_some_and(|(s, radio)| s == ssid && radio.bssid == joined_bssid)
+                        && windows_join::selected(c.associated(&g), &ssid, mode)?
+                            .is_some_and(|radio| radio.bssid == joined_bssid)
                     {
                         // SAFETY: this GUID identifies the temporary association we created.
                         let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };

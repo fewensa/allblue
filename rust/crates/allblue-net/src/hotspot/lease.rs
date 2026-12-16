@@ -189,17 +189,18 @@ static RADIO: Pool = Mutex::new(Weak::new());
 fn borrow_matching(
     cfg: &WifiHotspotConfig,
     matching: impl FnOnce(&SsidMatch) -> Result<Option<WifiHotspotInfo>>,
-    remove_app_config: Option<impl Fn(&SsidMatch) + Send + 'static>,
+    remove_app_config: Option<impl Fn() + Send + 'static>,
 ) -> Result<Option<WifiHotspotSession>> {
     let Some(info) = matching(&cfg.ssid)? else {
         return Ok(None);
     };
     // Only iOS can remove just this app's configuration on a borrowed network.
-    // Keep the requested prefix, which may differ from the observed SSID.
-    let target = cfg.join_once.then(|| cfg.ssid.clone());
+    let temporary = cfg.join_once;
     Ok(Some(WifiHotspotSession::new(info, move || {
-        if let (Some(remove), Some(target)) = (&remove_app_config, &target) {
-            remove(target);
+        if temporary {
+            if let Some(remove) = &remove_app_config {
+                remove();
+            }
         }
         Ok(())
     })))
@@ -211,9 +212,9 @@ fn join(cfg: WifiHotspotConfig, interactive: bool) -> Result<WifiHotspotSession>
     #[cfg(not(target_os = "android"))]
     let borrowed = {
         #[cfg(target_os = "ios")]
-        let remove = Some(platform::remove);
+        let remove = Some(platform::reserve(&cfg)?);
         #[cfg(not(target_os = "ios"))]
-        let remove: Option<fn(&SsidMatch)> = None;
+        let remove: Option<fn()> = None;
         borrow_matching(&cfg, platform::matching, remove)?
     };
     if let Some(session) = borrowed {

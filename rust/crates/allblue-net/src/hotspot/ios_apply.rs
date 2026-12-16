@@ -31,31 +31,40 @@ pub(super) fn dispatch(target: &SsidMatch, exact: impl FnOnce(), prefix: impl Fn
 // Carry removal through the channel, polling and finally the live session.
 pub(super) struct Applied<F: FnOnce()> {
     remove: Option<F>,
-    rollback: Option<F>,
+    temporary: bool,
+    joined_here: bool,
+    abandoned: Option<WifiJoinCancellation>,
 }
 
 impl<F: FnOnce()> Drop for Applied<F> {
     fn drop(&mut self) {
-        if let Some(remove) = self.remove.take() {
-            remove();
+        let cancelled = self
+            .abandoned
+            .as_ref()
+            .is_some_and(WifiJoinCancellation::is_cancelled);
+        if self.temporary || (self.joined_here && cancelled) {
+            if let Some(remove) = self.remove.take() {
+                remove();
+            }
         }
     }
 }
 
 impl<F: FnOnce() + Send + 'static> Applied<F> {
     pub(super) fn new(temporary: bool, joined_here: bool, remove: F) -> Self {
-        if temporary {
-            Self {
-                remove: Some(remove),
-                rollback: None,
-            }
-        } else {
-            // Only a new persistent join is rolled back on cancellation or polling error.
-            Self {
-                remove: None,
-                rollback: joined_here.then_some(remove),
-            }
+        Self {
+            remove: Some(remove),
+            temporary,
+            joined_here,
+            abandoned: None,
         }
+    }
+
+    // Only the waiter's cancellation arms rollback. A later token cancellation
+    // after timeout must not change the outcome of an abandoned apply.
+    pub(super) fn on_abandon(mut self, cancelled: WifiJoinCancellation) -> Self {
+        self.abandoned = Some(cancelled);
+        self
     }
 
     pub(super) fn poll(
@@ -72,20 +81,29 @@ impl<F: FnOnce() + Send + 'static> Applied<F> {
             let observed = cancel
                 .map_or(Ok(()), WifiJoinCancellation::check)
                 .and_then(|()| current(left, cancel))
-                .inspect_err(|_| {
-                    if let Some(rollback) = self.rollback.take() {
-                        rollback();
+                .inspect_err(|error| {
+                    if self.joined_here && error.code() != ErrorCode::Timeout {
+                        if let Some(remove) = self.remove.take() {
+                            remove();
+                        }
                     }
                 })?;
             if let Some(details) = observed {
                 if cfg.ssid.matches(&details.ssid) {
                     let mut release = self.remove.take();
-                    return Ok(WifiHotspotSession::new(details, move || {
-                        if let Some(remove) = release.take() {
-                            remove();
-                        }
-                        Ok(())
-                    }));
+                    let temporary = self.temporary;
+                    let joined_here = self.joined_here;
+                    return Ok(WifiHotspotSession::with_rollback(
+                        details,
+                        move |rollback| {
+                            if temporary || (joined_here && rollback) {
+                                if let Some(remove) = release.take() {
+                                    remove();
+                                }
+                            }
+                            Ok(())
+                        },
+                    ));
                 }
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -121,22 +139,32 @@ mod tests {
     }
 
     #[test]
-    fn abandoned_apply_removes_only_temporary_configurations() {
+    fn late_apply_distinguishes_cancellation_from_timeout() {
         for temporary in [true, false] {
             for joined in [true, false] {
-                for queued in [true, false] {
-                    let (tx, rx) = sync_channel(1);
-                    let (removed, events) = sync_channel(1);
-                    let applied =
-                        Applied::new(temporary, joined, move || removed.send(()).unwrap());
-                    if queued {
-                        assert!(tx.send(applied).is_ok());
-                        drop(rx);
-                    } else {
-                        drop(rx);
-                        let _ = tx.send(applied);
+                for cancelled in [true, false] {
+                    for queued in [true, false] {
+                        let abandoned = WifiJoinCancellation::default();
+                        let (tx, rx) = sync_channel(1);
+                        let (removed, events) = sync_channel(1);
+                        let applied =
+                            Applied::new(temporary, joined, move || removed.send(()).unwrap())
+                                .on_abandon(abandoned.clone());
+                        if cancelled {
+                            abandoned.cancel();
+                        }
+                        if queued {
+                            assert!(tx.send(applied).is_ok());
+                            drop(rx);
+                        } else {
+                            drop(rx);
+                            let _ = tx.send(applied);
+                        }
+                        assert_eq!(
+                            events.try_recv().is_ok(),
+                            temporary || (cancelled && joined)
+                        );
                     }
-                    assert_eq!(events.try_recv().is_ok(), temporary);
                 }
             }
         }
