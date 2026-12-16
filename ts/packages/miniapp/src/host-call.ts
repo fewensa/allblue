@@ -19,7 +19,7 @@ export function netError(error: unknown): ALLBlueError {
   if (/(?:^|:)fail cancel(?:led)?$/i.test(message)) return new CancelledError(message);
   if (code === 12004) return new BusyError(message);
   if (code === 12008) return new InvalidArgumentError(message);
-  if ([12002, 12006, 12007, 12009, 12011, 12014].includes(code) || /permission|denied|auth deny|eacces/i.test(message)) {
+  if ([12002, 12006, 12007, 12009, 12011, 12014].includes(code) || /permission|denied|auth deny|eacces|eperm|operation not permitted/i.test(message)) {
     return new PermissionDeniedError(message);
   }
   if ([61, 111, 10061].includes(code) || /ECONNREFUSED|connection refused/i.test(message)) return new SocketRefusedError(message);

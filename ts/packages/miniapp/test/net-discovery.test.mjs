@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ALLBlue, createMiniAppALLBlue, IoError, PermissionDeniedError, UnsupportedError } from "../build/index.mjs";
+import { ALLBlue, createMiniAppALLBlue, DeviceUnavailableError, DisconnectedError, IoError, PermissionDeniedError, UnsupportedError } from "../build/index.mjs";
 import { bytes, fixture, message, tick } from "./net-host.mjs";
 
 const probe = { target: "device-subnet.test", port: 24567, responsePort: 27345,
@@ -15,6 +15,9 @@ test("Taro discovery shares the response port, sends caller bytes, deduplicates 
   const [socket] = udp;
   assert.equal(socket.port, probe.responsePort);
   assert.equal(socket.broadcast, true);
+  assert.deepEqual(socket.sends.map(s => [s.address, s.port, new Uint8Array(s.message)]),
+    [[probe.target, probe.port, bytes(9, 8, 7)]]);
+  await new Promise(resolve => setTimeout(resolve, 45));
   assert.deepEqual(socket.sends.map(s => [s.address, s.port, new Uint8Array(s.message)]),
     net.udpProbes.map(p => [p.target, p.port, bytes(9, 8, 7)]));
   const remoteInfo = { address: "responder.test", port: 35123 };
@@ -148,4 +151,151 @@ test("net-only host skips BLE during aggregate discovery", async () => {
   assert.equal(sdk.supportsTransport("all"), true);
   assert.deepEqual(await sdk.devices(), []);
   assert.equal((await sdk.discover().getReader().read()).done, true);
+});
+
+test("non-fatal per-target UDP send errors are isolated while healthy targets continue", async () => {
+  const { api, udp } = fixture();
+  const create = api.createUDPSocket;
+  api.createUDPSocket = () => {
+    const socket = create();
+    const baseSend = socket.send.bind(socket);
+    socket.send = options => {
+      baseSend(options);
+      if (options.address === "192.168.4.99") throw { errMsg: "send:fail EHOSTUNREACH host unreachable" };
+      if (options.address === "192.168.4.98") return Promise.reject({ errMsg: "send:fail ENOBUFS" });
+    };
+    return socket;
+  };
+  const blue = createMiniAppALLBlue({ api });
+  const reader = blue.discover({
+    transport: "net",
+    net: {
+      udpProbes: [
+        { ...probe, target: "192.168.4.99" },
+        { ...probe, target: "192.168.4.98" },
+        { ...probe, target: "192.168.4.255" },
+      ],
+    },
+  }).getReader();
+  await new Promise(resolve => setTimeout(resolve, 75));
+  assert.equal(udp.length, 1);
+  assert.equal(udp[0].closes, 0);
+  assert.deepEqual(udp[0].sends.map(s => s.address), ["192.168.4.99", "192.168.4.98", "192.168.4.255"]);
+  udp[0].emit("Message", { ...message(7, 8), remoteInfo: { address: "192.168.4.12", port: probe.port } });
+  const device = (await reader.read()).value;
+  assert.equal(device.detail.host, "192.168.4.12");
+  assert.deepEqual(device.detail.rawProbeResponse, bytes(7, 8));
+  await reader.cancel();
+});
+
+test("UDP scan fails when all configured targets fail with non-fatal send errors", async () => {
+  const { api, udp } = fixture();
+  const create = api.createUDPSocket;
+  api.createUDPSocket = () => {
+    const socket = create();
+    socket.send = options => {
+      socket.sends.push(options);
+      if (options.address === "192.168.4.99") throw { errMsg: "send:fail host unreachable" };
+      return Promise.reject({ errMsg: "send:fail network unreachable" });
+    };
+    return socket;
+  };
+  const blue = createMiniAppALLBlue({ api });
+  // Single-target error contract is preserved immediately.
+  const single = blue.discover({ transport: "net", net: { udpProbes: [{ ...probe, target: "192.168.4.99" }] } }).getReader();
+  await assert.rejects(single.read(), DeviceUnavailableError);
+  assert.equal(udp[0].closes, 1);
+
+  // Multi-target fails only once every configured target has failed.
+  const multi = blue.discover({
+    transport: "net",
+    net: { udpProbes: [{ ...probe, target: "192.168.4.99" }, { ...probe, target: "192.168.4.98" }] },
+  }).getReader();
+  await assert.rejects(multi.read(), DeviceUnavailableError);
+  assert.equal(udp[1].closes, 1);
+  assert.deepEqual(udp[1].sends.map(s => s.address), ["192.168.4.99", "192.168.4.98"]);
+});
+
+test("fatal UDP send errors fail immediately even with other healthy targets configured", async () => {
+  for (const [errMsg, expected] of [
+    ["send:fail EACCES permission denied", PermissionDeniedError],
+    ["send:fail EPERM operation not permitted", PermissionDeniedError],
+    ["send:fail unsupported operation", UnsupportedError],
+    ["send:fail socket closed", DisconnectedError],
+  ]) {
+    const { api, udp } = fixture();
+    const create = api.createUDPSocket;
+    api.createUDPSocket = () => {
+      const socket = create();
+      socket.send = options => {
+        socket.sends.push(options);
+        if (options.address === "192.168.4.1") throw { errMsg };
+      };
+      return socket;
+    };
+    const reader = createMiniAppALLBlue({ api }).discover({
+      transport: "net",
+      net: { udpProbes: [{ ...probe, target: "192.168.4.1" }, { ...probe, target: "192.168.4.255" }] },
+    }).getReader();
+    await assert.rejects(reader.read(), expected);
+    assert.equal(udp[0].closes, 1);
+    assert.deepEqual(udp[0].sends.map(s => s.address), ["192.168.4.1"]);
+  }
+});
+
+test("duplicate UDP probe targets are deduplicated and keep the shorter interval and earlier start", async () => {
+  const { api, udp } = fixture();
+  const blue = createMiniAppALLBlue({ api });
+  const reader = blue.discover({
+    transport: "net",
+    net: {
+      udpProbes: [
+        { ...probe, target: "192.168.4.31", startAfterMs: 60, intervalMs: 200 },
+        { ...probe, target: { kind: "directedBroadcast", cidr: "192.168.4.10/27" }, startAfterMs: 0, intervalMs: 40 },
+        { ...probe, target: { kind: "unicast", host: "192.168.4.31" }, payload: bytes(1, 2, 3) },
+      ],
+    },
+  }).getReader();
+  // First two probes resolve to 192.168.4.31 with identical (port, payload), merged to delay=0, interval=40.
+  // Third probe has a different payload, so it is kept and staggered by 20ms.
+  assert.equal(udp.length, 1);
+  assert.deepEqual(udp[0].sends.map(s => [s.address, new Uint8Array(s.message)]),
+    [["192.168.4.31", bytes(9, 8, 7)]]);
+  await new Promise(resolve => setTimeout(resolve, 65));
+  const firstPayloadSends = udp[0].sends.filter(s => new Uint8Array(s.message)[0] === 9);
+  const secondPayloadSends = udp[0].sends.filter(s => new Uint8Array(s.message)[0] === 1);
+  assert.ok(firstPayloadSends.length >= 2, `expected merged shorter interval to repeat, got ${firstPayloadSends.length}`);
+  assert.equal(secondPayloadSends.length, 1);
+  await reader.cancel();
+});
+
+test("multiple zero-delay UDP probes are staggered and hostSweep isolates individual unreachable hosts", async () => {
+  const { api, udp } = fixture();
+  const create = api.createUDPSocket;
+  api.createUDPSocket = () => {
+    const socket = create();
+    socket.send = options => {
+      socket.sends.push(options);
+      if (options.address === "192.168.6.1") throw { errMsg: "send:fail EHOSTUNREACH" };
+    };
+    return socket;
+  };
+  const blue = createMiniAppALLBlue({ api });
+  const reader = blue.discover({
+    transport: "net",
+    net: {
+      udpProbes: [
+        { ...probe, target: { kind: "hostSweep", cidr: "192.168.6.1/24", maxHosts: 2 }, intervalMs: 25 },
+        { ...probe, target: "192.168.6.255" },
+      ],
+    },
+  }).getReader();
+  // Immediately after start: only the first zero-delay probe fires (and its EHOSTUNREACH is isolated).
+  assert.deepEqual(udp[0].sends.map(s => s.address), ["192.168.6.1"]);
+  assert.equal(udp[0].closes, 0);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(udp[0].closes, 0);
+  assert.ok(udp[0].sends.some(s => s.address === "192.168.6.2"), "hostSweep should continue to healthy host");
+  assert.ok(udp[0].sends.some(s => s.address === "192.168.6.255"), "staggered probe should fire after delay");
+  await reader.cancel();
 });

@@ -1,5 +1,5 @@
 import { DeviceUnavailableError, netError } from "./host-call.js";
-import { DisconnectedError, InvalidArgumentError, IoError, TimeoutError, UnsupportedError } from "@allbluex/core";
+import { ALLBlueError, CancelledError, DisconnectedError, InvalidArgumentError, IoError, PermissionError, TimeoutError, UnsupportedError } from "@allbluex/core";
 import type { MiniAppNetApi, SocketMessage, UdpSocket } from "./net-host.js";
 import { address, exactBuffer } from "./net-channel.js";
 import { browseLocalServices } from "./net-mdns.js";
@@ -9,6 +9,36 @@ import { probeTargets, milliseconds } from "./probe-targets.js";
 import { size } from "./ring.js";
 import { activity, requireDiscovery } from "./discovery-state.js";
 import { readable } from "./streams.js";
+
+const UDP_STAGGER_STEP_MS = 20;
+const UDP_STAGGER_MAX_MS = 100;
+
+interface PreparedUdpProbe {
+  localPort: number;
+  port: number;
+  targets: string[];
+  payload: Uint8Array;
+  sweep: boolean;
+  delay: number;
+  interval: number | undefined;
+}
+
+function payloadKey(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, "0");
+  return out;
+}
+
+function isFatalUdpSendError(translated: ALLBlueError, raw: unknown): boolean {
+  if (translated instanceof PermissionError || translated instanceof UnsupportedError ||
+      translated instanceof DisconnectedError || translated instanceof InvalidArgumentError ||
+      translated instanceof CancelledError) {
+    return true;
+  }
+  const info = raw as { errMsg?: string; message?: string } | null;
+  const message = info?.errMsg ?? info?.message ?? String(raw);
+  return /\b(?:eperm|ebadf|enotsock)\b|operation not permitted|bad file descriptor|not a socket/i.test(message);
+}
 
 function sighting(host: string, port: number, protocol: NetDetail["protocol"], rawProbeResponse: Uint8Array,
   bindWifi?: boolean): NetDevice {
@@ -115,6 +145,8 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
         }, started);
         void scan.then(() => { mdnsFinished = true; settled(); }, failed);
       }
+      const prepared: PreparedUdpProbe[] = [];
+      const dedup = new Map<string, PreparedUdpProbe>();
       for (const probe of udpProbes) {
         const targets = probeTargets(probe.target);
         address(targets[0], probe.port);
@@ -122,28 +154,86 @@ export function discoverNet(api: MiniAppNetApi, { net = {}, signal, filter }: Ne
         const delay = milliseconds(probe.startAfterMs ?? 0);
         const sweep = typeof probe.target === "object" && probe.target.kind === "hostSweep";
         const interval = probe.intervalMs === undefined ? undefined : milliseconds(probe.intervalMs, sweep ? 25 : 1);
+        const localPort = probe.localPort ?? probe.responsePort ?? 0;
+        const payload = probe.payload.slice();
+        const key = `${localPort}\0${sweep ? 1 : 0}\0${targets.join("\0")}\0${probe.port}\0${payloadKey(payload)}`;
+        const existing = dedup.get(key);
+        if (existing) {
+          existing.delay = Math.min(existing.delay, delay);
+          existing.interval = existing.interval === undefined ? interval
+            : interval === undefined ? existing.interval
+            : Math.min(existing.interval, interval);
+          continue;
+        }
+        const entry: PreparedUdpProbe = { localPort, port: probe.port, targets, payload, sweep, delay, interval };
+        dedup.set(key, entry);
+        prepared.push(entry);
+      }
+      const totalTargets = prepared.reduce((sum, entry) => sum + entry.targets.length, 0);
+      const targetState: Array<"pending" | "ok" | "failed"> = Array.from({ length: totalTargets }, () => "pending");
+      let failedTargets = 0;
+      const markOk = (index: number) => {
+        if (targetState[index] === "failed") failedTargets--;
+        targetState[index] = "ok";
+      };
+      const handleSendError = (index: number, error: unknown) => {
+        if (udpStopped) return;
+        const translated = netError(error);
+        if (isFatalUdpSendError(translated, error)) {
+          udpFailed(translated);
+          return;
+        }
+        if (targetState[index] !== "failed") {
+          targetState[index] = "failed";
+          failedTargets++;
+        }
+        if (failedTargets >= totalTargets) udpFailed(translated);
+      };
+      let targetOffset = 0;
+      let zeroDelayIndex = 0;
+      for (const probe of prepared) {
+        const baseIndex = targetOffset;
+        targetOffset += probe.targets.length;
+        const effectiveDelay = probe.delay === 0
+          ? Math.min(zeroDelayIndex++ * UDP_STAGGER_STEP_MS, UDP_STAGGER_MAX_MS)
+          : probe.delay;
         let cursor = 0;
-        const deadline = Date.now() + delay + 30_000;
-        const send = () => {
+        const deadline = Date.now() + effectiveDelay + 30_000;
+        const send = (targetIndex: number, targetHost: string) => {
           if (udpStopped) return;
+          let socket: UdpSocket;
           try {
-            const socket = receiver(probe.localPort ?? probe.responsePort ?? 0);
-            const sent = socket.send({ address: targets[cursor], port: probe.port, message: exactBuffer(probe.payload) });
-            Promise.resolve(sent).catch(udpFailed);
-          } catch (error) { udpFailed(error); }
+            socket = receiver(probe.localPort);
+          } catch (error) {
+            udpFailed(error);
+            return;
+          }
+          try {
+            const sent: unknown = socket.send({ address: targetHost, port: probe.port, message: exactBuffer(probe.payload) });
+            if (sent && typeof (sent as PromiseLike<unknown>).then === "function") {
+              void Promise.resolve(sent).then(
+                () => { if (!udpStopped) markOk(targetIndex); },
+                error => { handleSendError(targetIndex, error); },
+              );
+            } else {
+              markOk(targetIndex);
+            }
+          } catch (error) {
+            handleSendError(targetIndex, error);
+          }
         };
         // One finite sweep, at most one host per tick. Other probe kinds keep their repeat interval.
         let timer: ReturnType<typeof setTimeout>;
         const run = () => {
-          if (udpStopped || (sweep && Date.now() > deadline)) return;
-          send();
+          if (udpStopped || (probe.sweep && Date.now() > deadline)) return;
+          send(baseIndex + cursor, probe.targets[cursor]);
           if (udpStopped) return;
-          if (sweep) {
-            if (++cursor < targets.length) timer = setTimeout(run, interval ?? 50);
-          } else if (interval !== undefined) timer = setTimeout(run, interval);
+          if (probe.sweep) {
+            if (++cursor < probe.targets.length) timer = setTimeout(run, probe.interval ?? 50);
+          } else if (probe.interval !== undefined) timer = setTimeout(run, probe.interval);
         };
         udpCleanup.push(() => clearTimeout(timer));
-        if (delay) timer = setTimeout(run, delay);
+        if (effectiveDelay) timer = setTimeout(run, effectiveDelay);
         else run();
         if (udpStopped) break;
       }
