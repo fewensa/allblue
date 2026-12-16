@@ -192,6 +192,10 @@ fn join(cfg: WifiHotspotConfig, interactive: bool) -> Result<WifiHotspotSession>
     }
     #[cfg(not(target_os = "android"))]
     if let Some(info) = platform::matching(&cfg.ssid)? {
+        // iOS removal is scoped to configurations installed by this app.
+        #[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
+        return Ok(ios_apply::matched(cfg, info, platform::remove));
+        #[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
         return Ok(WifiHotspotSession::new(info, || Ok(())));
     }
     if !interactive {

@@ -172,7 +172,7 @@ abstract final class WifiHotspot {
           final opts = nativeWifi(arena, config);
           opts.ref.cancellation = Pointer.fromAddress(cancellation);
           final out = arena<Pointer<Void>>();
-          late WifiHotspotInfo result;
+          WifiHotspotInfo? result;
           final callback = NativeCallable<_Info>.isolateLocal(
               (Pointer<NativeWifiInfo> p, Pointer<Void> _) {
             result = _info(p);
@@ -180,7 +180,12 @@ abstract final class WifiHotspot {
           try {
             lib.checkStatus(
                 connect(opts, callback.nativeFunction, nullptr, out));
-            return (result, out.value.address);
+            final info = result;
+            if (info == null || out.value == nullptr) {
+              if (out.value != nullptr) _release(out.value.address);
+              throw StateError('Missing Wi-Fi session information');
+            }
+            return (info, out.value.address);
           } finally {
             callback.close();
           }

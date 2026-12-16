@@ -132,7 +132,7 @@ pub(crate) fn selected(
         Ok(None)
     }
 }
-fn remove(target: &SsidMatch) {
+pub(crate) fn remove(target: &SsidMatch) {
     let text = NSString::from_str(target.text());
     // SAFETY: Both selectors take an NSString. Older managers may lack prefix removal.
     unsafe {

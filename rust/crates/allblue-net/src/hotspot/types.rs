@@ -182,7 +182,13 @@ impl WifiHotspot {
     }
     pub fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         cfg.validate()?;
-        platform::connect(cfg)
+        let cancel = cfg.cancellation.clone();
+        let session = platform::connect(cfg)?;
+        // A platform callback may succeed concurrently with cancellation.
+        if let Some(token) = cancel {
+            token.check()?;
+        }
+        Ok(session)
     }
 }
 impl WifiHotspotConfig {

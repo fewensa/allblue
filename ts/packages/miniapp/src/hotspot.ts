@@ -4,7 +4,7 @@ import { invoke, netError } from "./host-call.js";
 import type { HostAccessPoint, MiniAppWifiApi, WifiList, WifiParams, WifiResult } from "./net-host.js";
 import type { WifiAccessPoint, WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession } from "./net-types.js";
 import { size } from "./ring.js";
-import { HotspotStateWatches } from "./hotspot-state.js";
+import { HotspotStateWatches, visibleSsid } from "./hotspot-state.js";
 import { bounded, check } from "./wait.js";
 
 export function call<K extends keyof WifiParams>(api: MiniAppWifiApi, key: K, params: WifiParams[K]) {
@@ -133,8 +133,9 @@ export class MiniAppWifiHotspot {
     }
   }
 
-  private async join({ ssid, security, passphrase, partialInfo, signal, timeoutMs = 30000 }: WifiHotspotConfig): Promise<WifiHotspotSession> {
+  private async join({ ssid, security, passphrase, partialInfo, joinOnce, signal, timeoutMs = 30000 }: WifiHotspotConfig): Promise<WifiHotspotSession> {
     check(signal);
+    if (joinOnce === false) throw new UnsupportedError("Host cannot request a persistent Wi-Fi configuration");
     if (security === "unsupported") throw new UnsupportedError("Unsupported Wi-Fi security");
     if (typeof ssid !== "string") {
       if (ssid.kind === "prefix") throw new UnsupportedError("The host requires an exact SSID");
@@ -144,13 +145,14 @@ export class MiniAppWifiHotspot {
     const api = host(this.config);
     const deadline = Date.now() + size(timeoutMs);
     check(signal, deadline);
+    if (!api.startWifi || !api.stopWifi) throw new UnsupportedError("Host cannot manage Wi-Fi");
     const radio = lease(api);
     try {
       await bounded(() => radio.ready, signal, deadline);
       const result = await bounded(() => call(api, "connectWifi", { SSID: ssid, password: passphrase ?? "", ...(partialInfo !== undefined && { partialInfo }),
       }), signal, deadline);
       const network = result?.wifi ? info(result.wifi) : await bounded(() => current(api, partialInfo), signal, deadline);
-      if (!network) throw new DisconnectedError("No connected Wi-Fi network");
+      if (!network || (visibleSsid(network.ssid) && network.ssid !== ssid)) throw new DisconnectedError("Host did not confirm the requested hotspot");
       const watches = new HotspotStateWatches(api, network, partialInfo);
       return {
         info: network,

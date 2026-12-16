@@ -171,14 +171,8 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     std::thread::Builder::new()
         .spawn(move || {
             let session = associate(cfg);
-            if let Err(std::sync::mpsc::SendError(Ok(session))) = tx.send(session) {
-                if let Ok(iface) = iface() {
-                    if name(&iface).as_deref() == Some(&session.info().ssid) {
-                        // SAFETY: this association completed after its caller cancelled.
-                        let (): () = unsafe { msg_send![&*iface, disassociate] };
-                    }
-                }
-            }
+            // An undelivered temporary session closes on drop.
+            let _ = tx.send(session);
         })
         .map_err(crate::socket_sys::error)?;
     loop {
@@ -190,6 +184,13 @@ pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         }
     }
 }
+fn disassociate(iface: &AnyObject, ssid: &str, bssid: Option<&str>) {
+    if name(iface).as_deref() == Some(ssid) && radio(iface).bssid.as_deref() == bssid {
+        // SAFETY: disassociate is a void method on the selected CWInterface.
+        let (): () = unsafe { msg_send![iface, disassociate] };
+    }
+}
+
 pub(crate) fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let iface = iface()?;
     let set = networks(&iface)?;
@@ -200,6 +201,8 @@ pub(crate) fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     if let Some(c) = &cfg.cancellation {
         c.check()?;
     }
+    let ssid = name(&net).ok_or_else(Error::disconnected)?;
+    let bssid = radio(&net).bssid;
     let key = cfg.passphrase.as_deref().map(NSString::from_str);
     // SAFETY: CWInterface accepts a CWNetwork, nullable password and optional NSError output.
     let ok: bool = unsafe {
@@ -214,14 +217,11 @@ pub(crate) fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let start = std::time::Instant::now();
     while start.elapsed() < cfg.timeout {
         if let Some(err) = cfg.cancellation.as_ref().and_then(|c| c.check().err()) {
-            if name(&iface).is_some_and(|name| cfg.ssid.matches(&name)) {
-                // SAFETY: the interface is associated with the cancelled target.
-                let (): () = unsafe { msg_send![&*iface, disassociate] };
-            }
+            disassociate(&iface, &ssid, bssid.as_deref());
             return Err(err);
         }
         if let Ok(Some(details)) = current_on(&iface) {
-            if cfg.ssid.matches(&details.ssid) {
+            if details.ssid == ssid {
                 let joined = details.clone();
                 return Ok(WifiHotspotSession::new(details, move || {
                     let Some(iface) = joined
@@ -232,18 +232,17 @@ pub(crate) fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
                     else {
                         return Ok(());
                     };
-                    if cfg.join_once
-                        && name(&iface).as_ref() == Some(&joined.ssid)
-                        && radio(&iface).bssid == joined.bssid
-                    {
-                        // SAFETY: disassociate is a void method on the selected CWInterface.
-                        let (): () = unsafe { msg_send![&*iface, disassociate] };
+                    if cfg.join_once {
+                        disassociate(&iface, &joined.ssid, joined.bssid.as_deref());
                     }
                     Ok(())
                 }));
             }
         }
         std::thread::sleep(Duration::from_millis(50))
+    }
+    if cfg.join_once {
+        disassociate(&iface, &ssid, bssid.as_deref());
     }
     Err(Error::timeout())
 }

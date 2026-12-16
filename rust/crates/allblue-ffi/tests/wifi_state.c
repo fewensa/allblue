@@ -18,6 +18,11 @@ static void set_network(const char *fixture, const char *network) {
     assert(rename(next, path) == 0);
 }
 
+static void cancel_join(const allblue_wifi_info_t *info, void *token) {
+    assert(info);
+    allblue_wifi_cancel(token);
+}
+
 static void expect_state(allblue_wifi_state_watch_t *watch, int32_t expected) {
     int32_t state = -9;
     assert(allblue_wifi_state_next(watch, 4000, &state) == ALLBLUE_OK);
@@ -59,6 +64,16 @@ void test_wifi_state(void) {
     assert(allblue_wifi_session_close(session) == ALLBLUE_OK);
     expect_state(first, -1);
     allblue_wifi_state_free(first);
+
+    allblue_wifi_cancellation_t *token = allblue_wifi_cancellation_new();
+    config.cancellation = token;
+    assert(allblue_wifi_connect(&config, cancel_join, token, &session) == ALLBLUE_ERR_CANCELLED);
+    assert(!session);
+    allblue_wifi_cancellation_free(token);
+    char path[4096];
+    int length = snprintf(path, sizeof(path), "%s/current", fixture);
+    assert(length > 0 && (size_t)length < sizeof(path));
+    assert(!fopen(path, "r"));
 #elif !defined(HAS_NET)
     assert(allblue_wifi_session_watch_state(NULL, &invalid) == ALLBLUE_ERR_UNSUPPORTED);
     assert(!invalid);

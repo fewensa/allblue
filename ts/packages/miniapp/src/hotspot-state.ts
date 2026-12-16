@@ -14,7 +14,7 @@ interface Listener {
   fail(error: unknown): void;
 }
 
-function ssid(value?: string) {
+export function visibleSsid(value?: string) {
   return value && value.toLowerCase() !== "<unknown ssid>" ? value : undefined;
 }
 
@@ -24,8 +24,8 @@ function bssid(value?: string) {
 }
 
 function classify(original: WifiHotspotInfo, current?: HostAccessPoint): WifiHotspotState {
-  const oldSsid = ssid(original.ssid);
-  const currentSsid = ssid(current?.SSID);
+  const oldSsid = visibleSsid(original.ssid);
+  const currentSsid = visibleSsid(current?.SSID);
   const oldBssid = bssid(original.bssid);
   const currentBssid = bssid(current?.BSSID);
   if ((oldSsid && currentSsid && currentSsid !== oldSsid) || (oldBssid && currentBssid && oldBssid !== currentBssid) ||

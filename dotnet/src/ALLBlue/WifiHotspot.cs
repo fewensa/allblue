@@ -135,7 +135,13 @@ public static unsafe class WifiHotspot
             if (status == (int)ErrorCode.Disconnected && cancellationToken.IsCancellationRequested)
                 status = (int)ErrorCode.Cancelled;
             Errors.Check(status, cancellationToken);
-            return new(session, result.Info!);
+            if (cancellationToken.IsCancellationRequested || session == 0 || result.Info is null)
+            {
+                if (session != 0) Native.WifiClose(session);
+                cancellationToken.ThrowIfCancellationRequested();
+                throw new ALLBlueException(ErrorCode.Internal, "Missing Wi-Fi session information");
+            }
+            return new(session, result.Info);
         }
         finally { Native.FreeCancellation(options.Cancellation); context.Free(); }
     }

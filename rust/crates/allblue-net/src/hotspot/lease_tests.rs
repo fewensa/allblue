@@ -241,3 +241,41 @@ fn already_associated_cleanup_waits_for_last_lease() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn ios_preassociated_lease_releases_original_match_only_for_last_temporary_owner() -> Result<()> {
+    for ssid in [
+        SsidMatch::Exact("Printer".into()),
+        SsidMatch::Prefix("Print".into()),
+    ] {
+        for temporary in [true, false] {
+            let pool = Pool::default();
+            let mut cfg = WifiHotspotConfig::new(ssid.clone());
+            cfg.join_once = temporary;
+            let (removed, events) = channel();
+            let control = OpenControl::new(None)?;
+            let first = acquire_from(
+                &pool,
+                cfg.clone(),
+                false,
+                &control,
+                move |cfg, interactive| {
+                    assert!(!interactive);
+                    let mut session = ios_apply::matched(cfg, info(), move |target| {
+                        removed.send(target.clone()).unwrap();
+                    });
+                    session.set_observer(Box::new(|_| Ok(Some(info()))));
+                    Ok(session)
+                },
+            )?;
+            let second =
+                acquire_from(&pool, cfg, true, &control, |_, _| panic!("unexpected join"))?;
+            drop(first);
+            assert!(events.try_recv().is_err());
+            drop(second);
+            assert_eq!(events.try_recv().ok(), temporary.then(|| ssid.clone()));
+            assert!(events.try_recv().is_err());
+        }
+    }
+    Ok(())
+}

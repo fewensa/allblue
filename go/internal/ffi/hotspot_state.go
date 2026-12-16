@@ -7,6 +7,7 @@ import "C"
 
 import (
 	"context"
+	"runtime"
 
 	"github.com/fewensa/allblue/go/internal/model"
 )
@@ -20,11 +21,17 @@ const (
 )
 
 // WatchState sends a fresh observation followed by changes. Cancel ctx to stop.
-func (s *WifiHotspotSession) WatchState(ctx context.Context) (<-chan WifiHotspotState, error) {
+func (session *WifiHotspotSession) WatchState(ctx context.Context) (<-chan WifiHotspotState, error) {
 	if err := model.ContextError(ctx.Err()); err != nil {
 		return nil, err
 	}
 	states := make(chan WifiHotspotState)
+	if session.owner == nil {
+		close(states)
+		return states, nil
+	}
+	defer runtime.KeepAlive(session.owner)
+	s := session.owner.state
 	var watch *C.allblue_wifi_state_watch_t
 	s.mu.Lock()
 	if s.raw == nil {

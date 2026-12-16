@@ -206,8 +206,13 @@ pub unsafe extern "C" fn allblue_wifi_connect(
             #[cfg(feature = "net")]
             {
                 let cfg = config(o)?;
+                let cancel = cfg.cancellation.clone();
                 let session = WifiHotspot::connect(cfg)?;
                 notify(session.info(), callback, ctx)?;
+                // A caller can cancel while processing the information callback.
+                if cancel.is_some_and(|token| token.is_cancelled()) {
+                    return Err(allblue_core::Error::cancelled("Wi-Fi join cancelled"));
+                }
                 output(out, Box::into_raw(Box::new(WifiSession { session })))
             }
             #[cfg(not(feature = "net"))]

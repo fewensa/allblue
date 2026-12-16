@@ -324,13 +324,20 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         params.dot11BssType = dot11_BSS_type_infrastructure;
         check(WlanConnect(c.0, &g, &params, ptr::null()))?;
     }
+    let cancel_pending = || {
+        // SAFETY: the selected GUID and client remain live throughout this request.
+        let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
+    };
     while start.elapsed() < cfg.timeout {
         if cfg.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
-            // SAFETY: cancel our pending association on this interface.
-            let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
+            cancel_pending();
             return Err(Error::cancelled("Wi-Fi join cancelled"));
         }
-        if let Some((_, radio)) = c.associated(&g)?.filter(|(s, _)| s == &ssid) {
+        if let Some((_, radio)) = c
+            .associated(&g)
+            .inspect_err(|_| cancel_pending())?
+            .filter(|(s, _)| s == &ssid)
+        {
             if let Ok(mut details) = link(&g, ssid.clone()) {
                 let joined_bssid = radio.bssid.clone();
                 details.radio = radio;
@@ -349,9 +356,6 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
         }
         std::thread::sleep(Duration::from_millis(50))
     }
-    // SAFETY: cancel this client's pending connection on its selected interface.
-    unsafe {
-        WlanDisconnect(c.0, &g, ptr::null());
-    }
+    cancel_pending();
     Err(Error::timeout())
 }

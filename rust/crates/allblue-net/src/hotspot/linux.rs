@@ -246,9 +246,15 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             },
         ])
     }
+    let cleanup_timeout = cfg.timeout.max(Duration::from_secs(2));
     if let Err(e) = command::nm_join(&args, cfg.timeout, None, cfg.cancellation.as_ref()) {
-        if cfg.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
-            let _ = nm(&["connection", "delete", "id", &profile], cfg.timeout, None);
+        // NetworkManager can commit the profile before nmcli returns.
+        if matches!(e.code(), ErrorCode::Cancelled | ErrorCode::Timeout) {
+            let _ = nm(
+                &["connection", "delete", "id", &profile],
+                cleanup_timeout,
+                None,
+            );
         }
         return Err(e);
     }
@@ -293,12 +299,20 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     match activate() {
         Ok(details) => Ok(WifiHotspotSession::new(details, move || {
             if cfg.join_once {
-                nm(&["connection", "delete", "id", &profile], cfg.timeout, None)?;
+                nm(
+                    &["connection", "delete", "id", &profile],
+                    cleanup_timeout,
+                    None,
+                )?;
             }
             Ok(())
         })),
         Err(e) => {
-            let _ = nm(&["connection", "delete", "id", &profile], cfg.timeout, None);
+            let _ = nm(
+                &["connection", "delete", "id", &profile],
+                cleanup_timeout,
+                None,
+            );
             Err(e)
         }
     }

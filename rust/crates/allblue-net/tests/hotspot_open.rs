@@ -91,5 +91,14 @@ fn exercise(dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     }
     assert_eq!(fs::read_to_string(dir.join("current"))?, "Office\n");
     assert_eq!(fs::read_to_string(dir.join("calls"))?, "add\nup\ndelete\n");
+
+    fs::remove_file(dir.join("current"))?;
+    fs::write(dir.join("timeout-add"), "")?;
+    let error = allblue_net::WifiHotspot::connect(wifi).err().unwrap();
+    assert_eq!(error.code(), allblue_core::ErrorCode::Timeout);
+    assert_eq!(
+        fs::read_to_string(dir.join("calls"))?,
+        "add\nup\ndelete\nadd\ndelete\n"
+    );
     Ok(())
 }

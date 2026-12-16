@@ -156,6 +156,12 @@ public class WifiHotspotTest {
                     () -> cm.getNetworkCallbacks().size() > initial);
             assertArrayEquals(new String[]{"-11"}, status);
             org.junit.Assert.assertEquals(initial, cm.getNetworkCallbacks().size());
+            assertArrayEquals(new String[]{"-11"}, ALLBlueWifiHotspotBridge.connect(
+                    "Front", true, "", 0, 10000, true, () -> cm.getNetworkCallbacks().size() > initial));
+            org.junit.Assert.assertEquals(initial, cm.getNetworkCallbacks().size());
+            assertArrayEquals(new String[]{"-4"}, ALLBlueWifiHotspotBridge.connect(
+                    "Front", true, "", 0, 0, true, null));
+            org.junit.Assert.assertEquals(initial, cm.getNetworkCallbacks().size());
         } finally {
             ALLBlueAndroidHost.resetForTesting();
         }
