@@ -151,10 +151,32 @@ impl Registration {
         windows_join::selected(current, &watch.target, watch.mode)
     }
 
-    pub(super) fn disconnect(&self, original: Option<&WifiRadioInfo>) -> Result<bool> {
+    pub(super) fn disconnect(&self, original: &WifiRadioInfo) -> Result<()> {
+        self.try_disconnect(Some(original), None).map(|_| ())
+    }
+
+    fn try_disconnect(
+        &self,
+        original: Option<&WifiRadioInfo>,
+        deadline: Option<Instant>,
+    ) -> Result<bool> {
         let watch = &self.watch;
-        let _active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+        let _active = if deadline.is_some() {
+            match ACTIVE.try_lock() {
+                Ok(active) => active,
+                Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+                Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+            }
+        } else {
+            ACTIVE.lock().unwrap_or_else(|e| e.into_inner())
+        };
+        if !watch.attempt.connected() {
+            return Ok(true);
+        }
         let current = self.client.associated(&watch.interface)?;
+        if deadline.is_some_and(|end| Instant::now() >= end) {
+            return Ok(true);
+        }
         if let Some((_, radio, _)) = &current {
             if original.is_some_and(|before| before.bssid != radio.bssid) {
                 return Ok(true);
@@ -174,23 +196,31 @@ impl Registration {
         }
         // The API has no request-scoped cancel. Keep observing after the caller
         // returns and never unregister a callback from inside the callback.
+        let start = Instant::now();
         let pending = Arc::new(Mutex::new(self));
         let worker = pending.clone();
-        let cleanup = |registration: &Self| {
-            registration
-                .watch
-                .attempt
-                .after_completion(|| registration.disconnect(None));
+        let cleanup = move |registration: &Self, budget: Duration| {
+            let deadline = start + budget;
+            registration.watch.attempt.after_completion(deadline, || {
+                registration.try_disconnect(None, Some(deadline))
+            });
         };
         if allblue_core::spawn_worker(
             Some("allblue-wlan-cleanup"),
             Box::new(move || {
-                cleanup(&worker.lock().unwrap_or_else(|e| e.into_inner()));
+                cleanup(
+                    &worker.lock().unwrap_or_else(|e| e.into_inner()),
+                    Duration::from_secs(30),
+                );
             }),
         )
         .is_err()
         {
-            cleanup(&pending.lock().unwrap_or_else(|e| e.into_inner()));
+            // Do not make a cancelled caller wait for the full background budget.
+            cleanup(
+                &pending.lock().unwrap_or_else(|e| e.into_inner()),
+                windows_join::CALLER_BUDGET,
+            );
         }
     }
 }

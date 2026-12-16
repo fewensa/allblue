@@ -362,7 +362,7 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let original = details.radio.clone();
     Ok(WifiHotspotSession::new(details, move || {
         if cfg.join_once {
-            registration.disconnect(Some(&original))?;
+            registration.disconnect(&original)?;
         }
         Ok(())
     }))

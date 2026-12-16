@@ -1,6 +1,9 @@
 use super::WifiRadioInfo;
-use allblue_core::Result;
+use allblue_core::{ErrorCode, Result};
 use std::sync::{Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+pub(super) const CALLER_BUDGET: Duration = Duration::from_millis(150);
 
 pub(super) type Connection = (String, WifiRadioInfo, i32);
 
@@ -77,18 +80,43 @@ impl Attempt {
         Ok(true)
     }
 
-    pub(super) fn after_completion(&self, mut cleanup: impl FnMut() -> Result<bool>) {
+    pub(super) fn after_completion(
+        &self,
+        deadline: Instant,
+        mut cleanup: impl FnMut() -> Result<bool>,
+    ) {
+        // Waiting for the terminal notification and polling for the interface
+        // update share one budget. Both waits wake on supersession.
         let phase = self.phase.lock().unwrap_or_else(|e| e.into_inner());
-        let final_state = self
+        let (mut phase, _) = self
             .changed
-            .wait_while(phase, |p| matches!(p, Phase::Waiting | Phase::Connecting))
+            .wait_timeout_while(
+                phase,
+                deadline.saturating_duration_since(Instant::now()),
+                |p| matches!(p, Phase::Waiting | Phase::Connecting),
+            )
             .unwrap_or_else(|e| e.into_inner());
-        let connected = *final_state == Phase::Connected;
-        drop(final_state);
-        if connected {
-            while self.connected() && matches!(cleanup(), Ok(false)) {
-                std::thread::sleep(std::time::Duration::from_millis(50));
+        while *phase == Phase::Connected && Instant::now() < deadline {
+            drop(phase);
+            match cleanup() {
+                Ok(false) => (),
+                Err(error)
+                    if matches!(
+                        error.code(),
+                        ErrorCode::Io | ErrorCode::Busy | ErrorCode::Timeout
+                    ) => {}
+                _ => return,
             }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            phase = self
+                .changed
+                .wait_timeout_while(
+                    self.phase.lock().unwrap_or_else(|e| e.into_inner()),
+                    remaining.min(Duration::from_millis(50)),
+                    |p| *p == Phase::Connected,
+                )
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
     }
 }
@@ -124,7 +152,7 @@ mod tests {
                 let mut disconnected = false;
                 let mut observations =
                     [None, Some(("Printer".into(), WifiRadioInfo::default(), 1))].into_iter();
-                attempt.after_completion(|| {
+                attempt.after_completion(Instant::now() + Duration::from_secs(2), || {
                     attempt.cancel_if_selected(
                         Ok(observations.next().unwrap()),
                         "Printer",
@@ -165,7 +193,9 @@ mod tests {
             attempt.observe(Event::Start(true));
             attempt.observe(Event::Complete(true));
             assert!(attempt.ended());
-            attempt.after_completion(|| panic!("replacement was disconnected"));
+            attempt.after_completion(Instant::now() + Duration::from_secs(2), || {
+                panic!("replacement was disconnected")
+            });
         }
     }
 
@@ -180,12 +210,82 @@ mod tests {
             attempt.observe(Event::Start(true));
             attempt.observe(event);
             assert!(attempt.ended());
-            attempt.after_completion(|| panic!("unowned interface"));
+            attempt.after_completion(Instant::now() + Duration::from_secs(2), || {
+                panic!("unowned interface")
+            });
         }
         let attempt = Attempt::default();
         attempt.observe(Event::Start(true));
         attempt.observe(Event::Complete(true));
         attempt.observe(Event::Disconnected);
         assert!(attempt.ended());
+    }
+
+    #[test]
+    fn missing_completion_releases_the_waiter_within_the_caller_budget() {
+        let attempt = Attempt::default();
+        attempt.observe(Event::Start(true));
+        let (done, finished) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let deadline = Instant::now() + CALLER_BUDGET;
+            attempt.after_completion(deadline, || panic!("no completion was received"));
+            assert!(Instant::now() >= deadline);
+            done.send(()).unwrap();
+        });
+        finished.recv_timeout(Duration::from_secs(2)).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn unavailable_interface_retries_only_until_the_deadline() {
+        let attempt = Attempt::default();
+        attempt.observe(Event::Start(true));
+        attempt.observe(Event::Complete(true));
+        let deadline = Instant::now() + Duration::from_millis(250);
+        let mut queries = 0;
+        attempt.after_completion(deadline, || {
+            queries += 1;
+            assert!(queries < 20, "cleanup ignored its budget");
+            attempt.cancel_if_selected(Ok(None), "Printer", 1, || panic!("no observed network"))
+        });
+        assert!(queries > 1);
+        assert!(Instant::now() >= deadline);
+    }
+
+    #[test]
+    fn transient_error_requires_a_fresh_match_before_disconnect() {
+        for ssid in ["Printer", "Office"] {
+            let attempt = Attempt::default();
+            attempt.observe(Event::Start(true));
+            attempt.observe(Event::Complete(true));
+            let mut observations = [
+                Err(Error::new(ErrorCode::Io, "temporary query failure")),
+                Ok(Some((ssid.to_owned(), WifiRadioInfo::default(), 1))),
+            ]
+            .into_iter();
+            let mut disconnects = 0;
+            attempt.after_completion(Instant::now() + Duration::from_secs(2), || {
+                attempt.cancel_if_selected(observations.next().unwrap(), "Printer", 1, || {
+                    disconnects += 1;
+                    Ok(())
+                })
+            });
+            assert_eq!(observations.len(), 0);
+            assert_eq!(disconnects, usize::from(ssid == "Printer"));
+        }
+    }
+
+    #[test]
+    fn supersession_stops_retries_after_a_query_error() {
+        let attempt = Attempt::default();
+        attempt.observe(Event::Start(true));
+        attempt.observe(Event::Complete(true));
+        let mut queries = 0;
+        attempt.after_completion(Instant::now() + Duration::from_secs(2), || {
+            queries += 1;
+            attempt.observe(Event::Start(true));
+            Err(Error::timeout())
+        });
+        assert_eq!(queries, 1);
     }
 }
