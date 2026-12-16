@@ -1,3 +1,7 @@
+## 0.4.3
+
+- Isolate non-fatal UDP probe send errors, deduplicate shared probe targets, and stagger initial bursts in native network discovery.
+
 ## 0.4.2
 
 - Forward interaction and filtering options during discovery, and interaction, retry, and cancellation options when opening a channel.

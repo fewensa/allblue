@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Update pinned native library version to v0.4.3 with UDP probe error isolation, target deduplication, and burst staggering.
+
 ## 0.4.2
 
 - Allow explicit LAN operations on configured iOS hosts and preserve UDP when checking hotspot association.
