@@ -28,22 +28,25 @@ impl LinuxBluezBackend {
     pub(super) fn bus(&self, timeout: Duration) -> Result<bus::Connection> {
         bus::open(self.address.as_deref(), timeout)
     }
-}
 
-impl BleBackend for LinuxBluezBackend {
-    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+    fn sample(&self, connection: &mut Option<bus::Connection>) -> Result<crate::BleAdapterState> {
         use crate::BleAdapterState::*;
-        let result = self
-            .bus(Duration::from_secs(2))
-            .and_then(|b| bus::objects(&b));
+        let result = (|| {
+            let bus = match connection {
+                Some(bus) => bus,
+                None => connection.insert(self.bus(Duration::from_secs(2))?),
+            };
+            bus::objects(bus)
+        })();
         let objects = match result {
             Ok(objects) => objects,
             Err(e) => {
+                *connection = None;
                 return Ok(match e.code() {
                     ErrorCode::Permission => Unauthorized,
                     ErrorCode::Unsupported => Unsupported,
                     _ => Unknown,
-                })
+                });
             }
         };
         let mut result = Unsupported;
@@ -62,6 +65,20 @@ impl BleBackend for LinuxBluezBackend {
             }
         }
         Ok(result)
+    }
+}
+
+pub(crate) fn watch_adapter_state() -> Result<crate::BleObserver<crate::BleAdapterState>> {
+    let backend = default_backend();
+    let mut connection = None;
+    crate::BleObserver::new(Duration::from_millis(500), move || {
+        backend.sample(&mut connection)
+    })
+}
+
+impl BleBackend for LinuxBluezBackend {
+    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+        self.sample(&mut None)
     }
     fn devices(&self) -> Result<Vec<Advertisement>> {
         let objects = bus::objects(&self.bus(Duration::from_secs(10))?)?;

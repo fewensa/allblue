@@ -5,6 +5,7 @@ use std::time::Duration;
 
 struct State<T> {
     stopped: bool,
+    last: Option<T>,
     values: VecDeque<Result<T>>,
 }
 
@@ -36,43 +37,103 @@ pub struct BleObserver<T> {
 impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
     pub fn new(
         interval: Duration,
-        sample: impl Fn() -> Result<T> + Send + 'static,
+        mut sample: impl FnMut() -> Result<T> + Send + 'static,
     ) -> Result<Self> {
         let mut last = sample()?;
+        Self::start(Some(last.clone()), move |observation| loop {
+            let (state, _) = observation
+                .quit
+                .wait_timeout_while(observation.lock(), interval, |s| !s.stopped)
+                .unwrap_or_else(|e| e.into_inner());
+            if state.stopped {
+                return;
+            }
+            drop(state);
+            match sample() {
+                Ok(value) if value != last => {
+                    last = value.clone();
+                    observation.send(Ok(value));
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    observation.send(Err(error));
+                    return;
+                }
+            }
+        })
+    }
+
+    /// Subscribe once and keep the returned resource alive until cancellation.
+    /// While subscription is unavailable, emit the passive state and retry after
+    /// the specified interval. Callbacks may run synchronously during setup.
+    pub fn from_events<G: 'static>(
+        retry: Duration,
+        initial_timeout: Duration,
+        fallback: T,
+        mut subscribe: impl FnMut(Arc<dyn Fn(T) + Send + Sync>) -> std::result::Result<G, T>
+            + Send
+            + 'static,
+    ) -> Result<Self> {
+        Self::start(None, move |shared| {
+            let target = shared.clone();
+            let emit = Arc::new(move |value: T| {
+                let mut state = target.lock();
+                if !state.stopped && state.last.as_ref() != Some(&value) {
+                    state.last = Some(value.clone());
+                    state.values.push_back(Ok(value));
+                    target.ready.notify_one();
+                }
+            });
+            while !shared.lock().stopped {
+                match subscribe(emit.clone()) {
+                    Ok(_subscription) => {
+                        let (mut state, _) = shared
+                            .quit
+                            .wait_timeout_while(shared.lock(), initial_timeout, |s| !s.stopped)
+                            .unwrap_or_else(|e| e.into_inner());
+                        if !state.stopped && state.last.is_none() {
+                            state.last = Some(fallback.clone());
+                            state.values.push_back(Ok(fallback));
+                            shared.ready.notify_one();
+                        }
+                        drop(
+                            shared
+                                .quit
+                                .wait_while(state, |s| !s.stopped)
+                                .unwrap_or_else(|e| e.into_inner()),
+                        );
+                        return;
+                    }
+                    Err(value) => {
+                        emit(value);
+                        drop(
+                            shared
+                                .quit
+                                .wait_timeout_while(shared.lock(), retry, |s| !s.stopped)
+                                .unwrap_or_else(|e| e.into_inner()),
+                        );
+                    }
+                }
+            }
+        })
+    }
+
+    fn start(
+        initial: Option<T>,
+        run: impl FnOnce(Arc<Shared<T>>) + Send + 'static,
+    ) -> Result<Self> {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 stopped: false,
-                values: VecDeque::from([Ok(last.clone())]),
+                last: None,
+                values: initial.into_iter().map(Ok).collect(),
             }),
             ready: Condvar::new(),
             quit: Condvar::new(),
         });
         let observation = shared.clone();
-        let worker = crate::spawn_worker(
-            Some("ble-observer"),
-            Box::new(move || loop {
-                let (state, _) = observation
-                    .quit
-                    .wait_timeout_while(observation.lock(), interval, |s| !s.stopped)
-                    .unwrap_or_else(|e| e.into_inner());
-                if state.stopped {
-                    return;
-                }
-                drop(state);
-                match sample() {
-                    Ok(value) if value != last => {
-                        last = value.clone();
-                        observation.send(Ok(value));
-                    }
-                    Ok(_) => {}
-                    Err(error) => {
-                        observation.send(Err(error));
-                        return;
-                    }
-                }
-            }),
-        )
-        .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
+        let worker = crate::spawn_worker(Some("ble-observer"), Box::new(move || run(observation)))
+            .map_err(|e| Error::new(ErrorCode::Io, e.to_string()))?;
         Ok(Self {
             worker: Some(worker),
             shared,

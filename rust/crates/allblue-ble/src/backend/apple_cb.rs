@@ -9,3 +9,4 @@ pub use adapter::{default_backend, AppleCbBackend};
 mod native;
 
 pub use native::interop::{open_native, scan_native, scan_shared, NativeScan};
+pub(crate) use native::subscribe_power;
