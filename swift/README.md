@@ -73,7 +73,7 @@ Add `allblue-release` to your `Package.swift` or Xcode **Package Dependencies** 
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/fewensa/allblue-release.git", from: "0.4.2"),
+    .package(url: "https://github.com/fewensa/allblue-release.git", from: "0.4.3"),
 ],
 targets: [
     .target(

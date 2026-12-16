@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.3
+
+- Isolate non-fatal UDP probe send errors, deduplicate shared probe targets, and stagger initial bursts in network discovery.
+
 ## 0.4.2
 
 - Allow explicit network discovery and TCP or UDP opens on configured iOS hosts with the default interaction setting.
