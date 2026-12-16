@@ -192,10 +192,15 @@ fn cancelled_last_waiter_releases_a_late_session_before_replacement() -> Result<
 }
 
 fn already_associated(cfg: WifiHotspotConfig, removed: Sender<()>) -> Result<WifiHotspotSession> {
-    let applied =
-        ios_apply::Applied::new(cfg.join_once, ios_apply::classify(true, 13)?, move || {
-            removed.send(()).unwrap();
-        });
+    let applied = ios_apply::Applied::new(
+        cfg.join_once,
+        ios_apply::classify(true, 13)?,
+        move |action| {
+            if matches!(action, ConfigAction::Remove) {
+                removed.send(()).unwrap();
+            }
+        },
+    );
     let mut session = applied.poll(&cfg, Instant::now(), |_, _| Ok(Some(info())))?;
     session.set_observer(Box::new(|_| Ok(Some(info()))));
     Ok(session)
@@ -308,7 +313,7 @@ fn non_ios_matches_are_borrowed_without_changing_the_network() -> Result<()> {
                         .clone()
                         .filter(|network| pattern.matches(&network.ssid)))
                 },
-                None::<fn()>,
+                None::<fn(ConfigAction)>,
             )?
             .unwrap();
             session.close()?;
@@ -324,7 +329,7 @@ fn non_ios_matches_are_borrowed_without_changing_the_network() -> Result<()> {
 
 #[test]
 fn unmatched_or_failed_lookup_never_removes_an_ios_configuration() -> Result<()> {
-    let remove = Some(|| panic!("no configuration was borrowed"));
+    let remove = Some(|_| panic!("no configuration was borrowed"));
     assert!(borrow_matching(&request(), |_| Ok(None), remove)?.is_none());
     let result = borrow_matching(&request(), |_| Err(Error::timeout()), remove);
     assert_eq!(result.err().unwrap().code(), ErrorCode::Timeout);
@@ -467,8 +472,12 @@ fn ios_cancellation_during_publication_rolls_back_only_new_persistent_joins() ->
             cfg.join_once = false;
             let token = WifiJoinCancellation::default();
             let (removed, events) = channel();
-            let session = ios_apply::Applied::new(false, joined, move || removed.send(()).unwrap())
-                .poll(&cfg, Instant::now(), |_, _| Ok(Some(info())))?;
+            let session = ios_apply::Applied::new(false, joined, move |action| {
+                if matches!(action, ConfigAction::Remove) {
+                    removed.send(()).unwrap();
+                }
+            })
+            .poll(&cfg, Instant::now(), |_, _| Ok(Some(info())))?;
             let result = session.publish(Some(&token), |_| {
                 if cancel_during_callback {
                     token.cancel();
@@ -487,3 +496,6 @@ fn ios_cancellation_during_publication_rolls_back_only_new_persistent_joins() ->
     }
     Ok(())
 }
+
+#[path = "ios_lease_tests.rs"]
+mod ios_lease_tests;

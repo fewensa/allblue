@@ -1,4 +1,4 @@
-use super::{SsidMatch, WifiHotspotConfig};
+use super::{lease::ConfigAction, SsidMatch, WifiHotspotConfig};
 use allblue_core::{Error, ErrorCode, Result};
 use std::sync::{Arc, Mutex};
 
@@ -13,6 +13,7 @@ struct Active {
     temporary: bool,
     owners: usize,
     remove: bool,
+    keep: bool,
 }
 
 struct Owner<F: Fn(&SsidMatch)> {
@@ -25,13 +26,14 @@ impl Radio {
         &self,
         cfg: &WifiHotspotConfig,
         remove: impl Fn(&SsidMatch) + Send + 'static,
-    ) -> Result<impl Fn() + Send + 'static> {
+    ) -> Result<impl Fn(ConfigAction) + Send + 'static> {
         let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let active = slot.get_or_insert_with(|| Active {
             target: cfg.ssid.clone(),
             temporary: cfg.join_once,
             owners: 0,
             remove: false,
+            keep: false,
         });
         if active.target != cfg.ssid || active.temporary != cfg.join_once {
             return Err(Error::new(
@@ -44,15 +46,20 @@ impl Radio {
             radio: self.clone(),
             remove,
         };
-        Ok(move || owner.request_removal())
+        Ok(move |action| owner.record(action))
     }
 }
 
 impl<F: Fn(&SsidMatch)> Owner<F> {
-    fn request_removal(&self) {
+    fn record(&self, action: ConfigAction) {
         let mut slot = self.radio.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(active) = slot.as_mut() {
-            active.remove = true;
+            // The reservation itself protects a live owner. Remember a successful
+            // persistent close even if a different caller rolls back later.
+            match action {
+                ConfigAction::Remove => active.remove = true,
+                ConfigAction::Keep => active.keep = true,
+            }
         }
     }
 }
@@ -63,7 +70,7 @@ impl<F: Fn(&SsidMatch)> Drop for Owner<F> {
         if let Some(active) = slot.as_mut() {
             active.owners -= 1;
             if active.owners == 0 {
-                if active.remove {
+                if active.remove && !active.keep {
                     (self.remove)(&active.target);
                 }
                 *slot = None;

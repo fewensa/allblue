@@ -132,7 +132,9 @@ pub(crate) fn selected(
         Ok(None)
     }
 }
-pub(crate) fn reserve(cfg: &WifiHotspotConfig) -> Result<impl Fn() + Send + 'static> {
+pub(in crate::hotspot) fn reserve(
+    cfg: &WifiHotspotConfig,
+) -> Result<impl Fn(lease::ConfigAction) + Send + 'static> {
     static RADIO: std::sync::LazyLock<ios_ownership::Radio> =
         std::sync::LazyLock::new(Default::default);
     RADIO.reserve(cfg, remove)
@@ -191,7 +193,7 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
     let abandoned = WifiJoinCancellation::default();
     let cancelled = abandoned.clone();
     let callback = RcBlock::new(move |e: *mut AnyObject| {
-        let Some(remove) = owner.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+        let Some(release) = owner.lock().unwrap_or_else(|e| e.into_inner()).take() else {
             return;
         };
         let result = if e.is_null() {
@@ -207,7 +209,7 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
         };
         // A dropped receiver also drops any queued successful apply.
         let _ = tx.send(result.map(|joined_here| {
-            ios_apply::Applied::new(temporary, joined_here, remove).on_abandon(cancelled.clone())
+            ios_apply::Applied::new(temporary, joined_here, release).on_abandon(cancelled.clone())
         }));
     });
     // SAFETY: the selectors and block signature match NEHotspotConfigurationManager.

@@ -1,5 +1,6 @@
 use super::{
-    SsidMatch, WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession, WifiJoinCancellation,
+    lease::ConfigAction, SsidMatch, WifiHotspotConfig, WifiHotspotInfo, WifiHotspotSession,
+    WifiJoinCancellation,
 };
 use allblue_core::{Error, ErrorCode, Result};
 use std::time::{Duration, Instant};
@@ -29,31 +30,31 @@ pub(super) fn dispatch(target: &SsidMatch, exact: impl FnOnce(), prefix: impl Fn
 
 // Temporary configurations belong to the app even on AlreadyAssociated.
 // Carry removal through the channel, polling and finally the live session.
-pub(super) struct Applied<F: FnOnce()> {
-    remove: Option<F>,
+pub(super) struct Applied<F: FnOnce(ConfigAction)> {
+    release: Option<F>,
     temporary: bool,
     joined_here: bool,
     abandoned: Option<WifiJoinCancellation>,
 }
 
-impl<F: FnOnce()> Drop for Applied<F> {
+impl<F: FnOnce(ConfigAction)> Drop for Applied<F> {
     fn drop(&mut self) {
         let cancelled = self
             .abandoned
             .as_ref()
             .is_some_and(WifiJoinCancellation::is_cancelled);
         if self.temporary || (self.joined_here && cancelled) {
-            if let Some(remove) = self.remove.take() {
-                remove();
+            if let Some(release) = self.release.take() {
+                release(ConfigAction::Remove);
             }
         }
     }
 }
 
-impl<F: FnOnce() + Send + 'static> Applied<F> {
-    pub(super) fn new(temporary: bool, joined_here: bool, remove: F) -> Self {
+impl<F: FnOnce(ConfigAction) + Send + 'static> Applied<F> {
+    pub(super) fn new(temporary: bool, joined_here: bool, release: F) -> Self {
         Self {
-            remove: Some(remove),
+            release: Some(release),
             temporary,
             joined_here,
             abandoned: None,
@@ -83,22 +84,24 @@ impl<F: FnOnce() + Send + 'static> Applied<F> {
                 .and_then(|()| current(left, cancel))
                 .inspect_err(|error| {
                     if self.joined_here && error.code() != ErrorCode::Timeout {
-                        if let Some(remove) = self.remove.take() {
-                            remove();
+                        if let Some(release) = self.release.take() {
+                            release(ConfigAction::Remove);
                         }
                     }
                 })?;
             if let Some(details) = observed {
                 if cfg.ssid.matches(&details.ssid) {
-                    let mut release = self.remove.take();
+                    let mut release = self.release.take();
                     let temporary = self.temporary;
                     let joined_here = self.joined_here;
                     return Ok(WifiHotspotSession::with_rollback(
                         details,
                         move |rollback| {
-                            if temporary || (joined_here && rollback) {
-                                if let Some(remove) = release.take() {
-                                    remove();
+                            if let Some(release) = release.take() {
+                                if temporary || (joined_here && rollback) {
+                                    release(ConfigAction::Remove);
+                                } else if !rollback {
+                                    release(ConfigAction::Keep);
                                 }
                             }
                             Ok(())
@@ -147,9 +150,11 @@ mod tests {
                         let abandoned = WifiJoinCancellation::default();
                         let (tx, rx) = sync_channel(1);
                         let (removed, events) = sync_channel(1);
-                        let applied =
-                            Applied::new(temporary, joined, move || removed.send(()).unwrap())
-                                .on_abandon(abandoned.clone());
+                        let applied = Applied::new(temporary, joined, move |action| {
+                            assert!(matches!(action, ConfigAction::Remove));
+                            removed.send(()).unwrap()
+                        })
+                        .on_abandon(abandoned.clone());
                         if cancelled {
                             abandoned.cancel();
                         }
@@ -186,8 +191,10 @@ mod tests {
                         start -= cfg.timeout + Duration::from_secs(1);
                     }
                     let (removed, events) = sync_channel(1);
-                    let applied =
-                        Applied::new(temporary, joined, move || removed.send(()).unwrap());
+                    let applied = Applied::new(temporary, joined, move |action| {
+                        assert!(matches!(action, ConfigAction::Remove));
+                        removed.send(()).unwrap()
+                    });
                     let result = applied.poll(&cfg, start, |_, _| {
                         Err(Error::new(ErrorCode::Io, "poll failed"))
                     });

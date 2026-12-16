@@ -181,7 +181,7 @@ impl WifiHotspotSession {
     pub fn close(&mut self) -> Result<()> {
         self.finish(false)
     }
-    fn finish(&mut self, rollback: bool) -> Result<()> {
+    pub(super) fn finish(&mut self, rollback: bool) -> Result<()> {
         self.observation.close();
         if let Some(f) = self.release.as_mut() {
             f(rollback)?;
