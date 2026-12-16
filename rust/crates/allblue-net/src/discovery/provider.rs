@@ -96,6 +96,18 @@ pub(super) struct Scan {
     seen: Mutex<Vec<Sighting>>,
 }
 impl Scan {
+    #[cfg(test)]
+    pub(super) fn test_scan(sink: Arc<dyn NetDiscoverySink>) -> Arc<Self> {
+        Arc::new(Self {
+            stopped: AtomicBool::new(false),
+            udp_match: None,
+            sources: AtomicUsize::new(1),
+            activity: Mutex::default(),
+            sink,
+            deduplicate_responses: false,
+            seen: Mutex::default(),
+        })
+    }
     fn stop(&self) -> bool {
         let first = !self.stopped.swap(true, Ordering::AcqRel);
         let lease = self
@@ -291,9 +303,7 @@ impl NetDiscoveryProvider {
                     #[cfg(target_os = "android")]
                     let mut udp_locks = Some(udp_locks);
                     while scan.running() {
-                        let result = probes
-                            .iter_mut()
-                            .try_for_each(|p| p.step(&scan))
+                        let result = udp_probe::step_all(&mut probes, &scan)
                             .and_then(|()| dns.iter_mut().try_for_each(|m| m.step(&scan)));
                         if let Err(e) = result {
                             scan.fail(e);

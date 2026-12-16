@@ -212,6 +212,59 @@ fn shared_response_port_preserves_multi_datagram_responses(
     Ok(())
 }
 
+#[test]
+fn shared_response_port_deduplicates_and_staggers_zero_delay_probes(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let local = (Ipv4Addr::LOCALHOST, 0);
+    let peer = UdpSocket::bind(local)?;
+    peer.set_read_timeout(Some(Duration::from_millis(250)))?;
+    let port = UdpSocket::bind(local)?.local_addr()?.port();
+    let mut cfg = config();
+    // Duplicate (dest, payload) entries on the same shared response_port should send once.
+    for interval in [Duration::from_secs(5), Duration::from_secs(2)] {
+        cfg.udp_probes.push(UdpProbeSpec {
+            port: peer.local_addr()?.port(),
+            payload: b"dup".to_vec(),
+            target: UdpProbeTarget::Unicast("127.0.0.1".into()),
+            start_after: Duration::ZERO,
+            interval,
+            response_port: Some(port),
+        });
+    }
+    // Distinct payloads on the same shared response_port should be staggered in order.
+    for payload in [&b"p2"[..], &b"p3"[..]] {
+        cfg.udp_probes.push(UdpProbeSpec {
+            port: peer.local_addr()?.port(),
+            payload: payload.to_vec(),
+            target: UdpProbeTarget::Unicast("127.0.0.1".into()),
+            start_after: Duration::ZERO,
+            interval: Duration::from_secs(5),
+            response_port: Some(port),
+        });
+    }
+    let (tx, _rx) = mpsc::channel();
+    let session = NetDiscoveryProvider::start(cfg, Arc::new(Sink(tx)))?;
+    let mut received = Vec::new();
+    let mut times = Vec::new();
+    let mut buf = [0u8; 16];
+    for _ in 0..3 {
+        let (n, from) = peer.recv_from(&mut buf)?;
+        assert_eq!(from.port(), port);
+        received.push(buf[..n].to_vec());
+        times.push(std::time::Instant::now());
+    }
+    assert_eq!(
+        received,
+        vec![b"dup".to_vec(), b"p2".to_vec(), b"p3".to_vec()]
+    );
+    // Third zero-delay probe is staggered by 40ms relative to the first.
+    assert!(times[2].saturating_duration_since(times[0]) >= Duration::from_millis(30));
+    // No duplicate fourth datagram arrives within the read timeout.
+    assert!(peer.recv_from(&mut buf).is_err());
+    session.stop();
+    Ok(())
+}
+
 #[cfg(target_os = "ios")]
 #[test]
 fn system_bonjour_owns_its_resolver_destination() -> Result<(), Box<dyn std::error::Error>> {
