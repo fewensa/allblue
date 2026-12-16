@@ -1,3 +1,8 @@
+## 0.4.4
+
+- Keep one CoreBluetooth manager alive per Apple adapter watch.
+- Release temporary iOS hotspot configurations on the last close, including already associated networks, and improve cleanup after cancelled joins.
+
 ## 0.4.3
 
 - Synchronize the package and its native dependencies with ALLBlue v0.4.3.

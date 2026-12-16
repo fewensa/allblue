@@ -4,7 +4,7 @@ Download `allblue-v<version>-ohos-arkts.har` from GitHub Releases. Add it to you
 
 ```json5
 "dependencies": {
-  "@allbluex/allblue": "file:./libs/allblue-v0.4.3-ohos-arkts.har"
+  "@allbluex/allblue": "file:./libs/allblue-v0.4.4-ohos-arkts.har"
 }
 ```
 

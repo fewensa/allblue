@@ -1,3 +1,7 @@
+## 0.4.4
+
+- Release temporary iOS hotspot configurations on the last close, including already associated networks, and improve cleanup after cancelled joins.
+
 ## 0.4.3
 
 - Isolate non-fatal UDP probe send errors, deduplicate shared probe targets, and stagger initial bursts in native network discovery.

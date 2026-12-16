@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4
+
+- Keep one CoreBluetooth manager alive per Apple adapter watch.
+- Release temporary iOS hotspot configurations on the last close, including already associated networks, and improve cleanup after cancelled joins.
+
 ## 0.4.3
 
 - Update pinned native library version to v0.4.3 with UDP probe error isolation, target deduplication, and burst staggering.
