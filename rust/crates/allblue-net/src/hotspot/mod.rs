@@ -2,6 +2,8 @@
 pub mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
+#[cfg(any(test, all(target_vendor = "apple", not(target_os = "macos"))))]
+mod ios_apply;
 mod lease;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod linux;

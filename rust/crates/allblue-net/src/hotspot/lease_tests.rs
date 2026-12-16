@@ -190,3 +190,54 @@ fn cancelled_last_waiter_releases_a_late_session_before_replacement() -> Result<
         Ok(())
     })
 }
+
+fn already_associated(cfg: WifiHotspotConfig, removed: Sender<()>) -> Result<WifiHotspotSession> {
+    let applied =
+        ios_apply::Applied::new(cfg.join_once, ios_apply::classify(true, 13)?, move || {
+            removed.send(()).unwrap();
+        });
+    let mut session = applied.poll(&cfg, Instant::now(), |_, _| Ok(Some(info())))?;
+    session.set_observer(Box::new(|_| Ok(Some(info()))));
+    Ok(session)
+}
+
+#[test]
+fn already_associated_close_removes_only_temporary_configuration_once() -> Result<()> {
+    for temporary in [true, false] {
+        let mut cfg = request();
+        cfg.join_once = temporary;
+        let (removed, events) = channel();
+        let mut session = already_associated(cfg, removed)?;
+        assert!(events.try_recv().is_err());
+        session.close()?;
+        assert_eq!(events.try_recv().is_ok(), temporary);
+        session.close()?;
+        drop(session);
+        assert!(events.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn already_associated_cleanup_waits_for_last_lease() -> Result<()> {
+    for temporary in [true, false] {
+        let pool = Pool::default();
+        let mut cfg = request();
+        cfg.join_once = temporary;
+        cfg.ssid = SsidMatch::Prefix("Print".into());
+        let (removed, events) = channel();
+        let control = OpenControl::new(None)?;
+        let first = acquire_from(&pool, cfg.clone(), true, &control, move |cfg, _| {
+            already_associated(cfg, removed)
+        })?;
+        let second = acquire_from(&pool, cfg, false, &control, |_, _| {
+            panic!("unexpected join")
+        })?;
+        drop(first);
+        assert!(events.try_recv().is_err());
+        drop(second);
+        assert_eq!(events.try_recv().is_ok(), temporary);
+        assert!(events.try_recv().is_err());
+    }
+    Ok(())
+}

@@ -132,13 +132,22 @@ pub(crate) fn selected(
         Ok(None)
     }
 }
-fn remove(ssid: &str) {
-    let text = NSString::from_str(ssid);
-    // SAFETY: removeConfigurationForSSID: takes an NSString on the shared manager.
+fn remove(target: &SsidMatch) {
+    let text = NSString::from_str(target.text());
+    // SAFETY: Both selectors take an NSString. Older managers may lack prefix removal.
     unsafe {
         let mgr: Retained<AnyObject> =
             msg_send![class!(NEHotspotConfigurationManager), sharedManager];
-        let (): () = msg_send![&*mgr,removeConfigurationForSSID:&*text];
+        ios_apply::dispatch(
+            target,
+            || msg_send![&*mgr, removeConfigurationForSSID: &*text],
+            || {
+                let available: bool = msg_send![&*mgr, respondsToSelector: objc2::sel!(removeConfigurationForSSIDPrefix:)];
+                if available {
+                    let (): () = msg_send![&*mgr, removeConfigurationForSSIDPrefix: &*text];
+                }
+            },
+        );
     }
 }
 pub(crate) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
@@ -172,7 +181,7 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
     };
     let (tx, rx) = mpsc::sync_channel(1);
     let temporary = cfg.join_once;
-    let target = cfg.ssid.text().to_owned();
+    let target = cfg.ssid.clone();
     let callback = RcBlock::new(move |e: *mut AnyObject| {
         let result = if e.is_null() {
             Ok(true)
@@ -183,25 +192,15 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
                 let code: isize = msg_send![&*e, code];
                 (code, &*domain == NEHotspotConfigurationErrorDomain)
             };
-            match (hotspot, code) {
-                (true, 13) => Ok(false), // Already associated.
-                _ => {
-                    let kind = match (hotspot, code) {
-                        (true, 7 | 10 | 14 | 16 | 17) => ErrorCode::Permission,
-                        (true, 0..=6 | 15) => ErrorCode::InvalidArg,
-                        (true, 9) => ErrorCode::Busy,
-                        (true, 12) => ErrorCode::Unsupported,
-                        _ => ErrorCode::Io,
-                    };
-                    Err(Error::new(kind, "Hotspot configuration rejected")
-                        .with_os_error(code as i32))
-                }
-            }
+            ios_apply::classify(hotspot, code)
         };
-        let joined = matches!(result, Ok(true));
-        if tx.send(result).is_err() && temporary && joined {
-            remove(&target)
-        }
+        // A dropped receiver also drops any queued successful apply.
+        let _ = tx.send(result.map(|joined_here| {
+            ios_apply::Applied::new(temporary, joined_here, {
+                let target = target.clone();
+                move || remove(&target)
+            })
+        }));
     });
     // SAFETY: the selectors and block signature match NEHotspotConfigurationManager.
     unsafe {
@@ -214,37 +213,10 @@ fn apply(cfg: WifiHotspotConfig, settle: bool) -> Result<WifiHotspotSession> {
     let cancel = cfg.cancellation.as_ref();
     // A shared lease has independent waiter deadlines. Retain the radio until
     // this apply completes so late cleanup cannot remove a newer request.
-    let joined_here = if settle {
+    let applied = if settle {
         rx.recv().map_err(|_| Error::disconnected())??
     } else {
         wait(&rx, cfg.timeout, cancel)??
     };
-    while let Some(left) = cfg.timeout.checked_sub(start.elapsed()) {
-        if let Some(err) = cfg.cancellation.as_ref().and_then(|c| c.check().err()) {
-            if joined_here {
-                remove(cfg.ssid.text());
-            }
-            return Err(err);
-        }
-        if let Some(details) = current_with(left, cancel).inspect_err(|_| {
-            if joined_here {
-                remove(cfg.ssid.text());
-            }
-        })? {
-            if cfg.ssid.matches(&details.ssid) {
-                let joined = cfg.ssid.text().to_owned();
-                return Ok(WifiHotspotSession::new(details, move || {
-                    if temporary && joined_here {
-                        remove(&joined)
-                    }
-                    Ok(())
-                }));
-            }
-        }
-        std::thread::sleep(Duration::from_millis(50))
-    }
-    if temporary && joined_here {
-        remove(cfg.ssid.text())
-    }
-    Err(Error::timeout())
+    applied.poll(&cfg, start, current_with)
 }
