@@ -1,7 +1,7 @@
 import { abortable } from "./abort.js";
-import type { BleChannel, GattReadOptions } from "./ble-channel.js";
+import type { BleChannel, BleMtu, GattReadOptions } from "./ble-channel.js";
 import { DatagramQueue, Ring, size } from "./byte-ring.js";
-import { Broadcast, writable } from "./channel-streams.js";
+import { Broadcast, readable, writable } from "./channel-streams.js";
 import type { ALLBlueChannel, ConnectionState, DisconnectReason, Packet, ReadOptions, SignalOptions,
   WatchOptions, WriteOptions, WriteReport, WriteReportOptions } from "./channel.js";
 import type { CustomEndpoint, CustomGatt, DriverSink } from "./custom-endpoint.js";
@@ -59,7 +59,7 @@ class CustomChannel implements ALLBlueChannel {
   private readonly reads = new ChannelWakeup();
   private readonly permits = new ChannelWakeup();
   private readonly writes = new SerialWrites();
-  private readonly lifetime = new AbortController();
+  protected readonly lifetime = new AbortController();
   private readonly ivt: Flow = { credits: 0 };
   private flow: Flow | undefined;
   private status: ConnectionState = "connecting";
@@ -272,6 +272,44 @@ class CustomBleChannel extends CustomChannel implements BleChannel {
   watchMtu(options?: SignalOptions) {
     this.connected();
     if (!this.gatt.watchMtu) throw new UnsupportedError("Custom driver does not observe MTU changes");
-    return this.gatt.watchMtu(options);
+    const lifetime = this.lifetime.signal;
+    const signal = options?.signal;
+    if (signal?.aborted) return readable<BleMtu>(sink => sink.close(), () => {});
+    const reader = this.gatt.watchMtu(options).getReader();
+    let ended = false;
+    let stop: () => void;
+    function detach() {
+      ended = true;
+      lifetime.removeEventListener("abort", stop);
+      signal?.removeEventListener("abort", stop);
+    }
+    async function cancel() {
+      if (ended) return;
+      detach();
+      try { await reader.cancel(); } finally { reader.releaseLock(); }
+    }
+    return readable<BleMtu>(sink => {
+      stop = () => {
+        if (ended) return;
+        sink.close();
+        void cancel().catch(() => {});
+      };
+      lifetime.addEventListener("abort", stop);
+      signal?.addEventListener("abort", stop);
+      if (lifetime.aborted || signal?.aborted) stop();
+    }, cancel, 1, async sink => {
+      if (ended) return;
+      try {
+        const result = await reader.read();
+        if (ended) return;
+        if (!result.done) { sink.enqueue(result.value); return; }
+        sink.close();
+      } catch (error) {
+        if (ended) return;
+        sink.error(error);
+      }
+      detach();
+      reader.releaseLock();
+    });
   }
 }

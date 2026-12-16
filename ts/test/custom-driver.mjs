@@ -20,6 +20,22 @@ function fixture(overrides = {}) {
 }
 
 export function testCustomDriver(ALLBlue, isBleChannel) {
+  test("channel close and abort cancel custom MTU sources exactly once", { timeout: 5000 }, async () => {
+    let cancelled = 0;
+    const { driver } = fixture({ gatt: {
+      watchMtu() { return new ReadableStream({ cancel() { cancelled++; } }); },
+    } });
+    const channel = await ALLBlue.open({ transport: "custom", driver });
+    const ac = new AbortController();
+    const first = channel.watchMtu({ signal: ac.signal }).getReader();
+    const second = channel.watchMtu().getReader();
+    const pending = [first.read(), second.read()];
+    ac.abort();
+    await channel.close();
+    for (const result of await Promise.all(pending)) assert.equal(result.done, true);
+    assert.equal(cancelled, 2);
+  });
+
   test("normal open borrows a datagram driver and keeps write and terminal evidence", { timeout: 5000 }, async () => {
     const external = fixture();
     const channel = await ALLBlue.open({

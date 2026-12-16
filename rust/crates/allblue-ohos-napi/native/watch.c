@@ -253,8 +253,8 @@ static void *poll_subscription(void *data) {
             event->status = allblue_hid_discovery_state_next(sub->observer, 0, &event->number);
             ready = event->number >= 0;
             break;
-        case BLE_ADAPTER: event->status = allblue_ble_adapter_state_next(sub->observer, 50, &event->number); break;
-        case BLE_MTU: event->status = allblue_ble_mtu_next(sub->observer, 50, &event->mtu); break;
+        case BLE_ADAPTER: event->status = allblue_ble_adapter_state_next(sub->observer, UINT32_MAX, &event->number); break;
+        case BLE_MTU: event->status = allblue_ble_mtu_next(sub->observer, UINT32_MAX, &event->mtu); break;
         default: ready = false; break;
         }
         if (event->status == ALLBLUE_ERR_TIMEOUT || (!event->status && !ready)) {
@@ -276,6 +276,8 @@ void ab_subscription_stop(void *data) {
     Subscription *sub = data;
     atomic_store_explicit(&sub->stopped, true, memory_order_release);
     if (sub->polling) {
+        if (sub->kind == BLE_ADAPTER || sub->kind == BLE_MTU)
+            allblue_ble_observer_cancel(sub->observer);
         pthread_join(sub->thread, NULL);
         sub->polling = false;
     }

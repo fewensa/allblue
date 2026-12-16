@@ -211,6 +211,54 @@ impl Drop for Listener {
     }
 }
 
+// Install matches before the initial snapshot. Well-known sender names follow
+// BlueZ across restarts. Closing this private connection removes all matches.
+pub(super) fn watch_adapters(bus: Connection) -> Result<Connection> {
+    for rule in [
+        "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Adapter1'",
+        "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager'",
+        "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'",
+    ] {
+        bus.inner.add_match_no_cb(rule).map_err(error)?;
+    }
+    Ok(bus)
+}
+
+impl Connection {
+    pub(super) fn is_connected(&self) -> bool {
+        self.inner.channel().is_connected()
+    }
+
+    pub(super) fn adapter_changed(&self) -> Result<bool> {
+        // Bound cancellation latency without issuing any periodic D-Bus calls.
+        let Some(message) = self
+            .inner
+            .channel()
+            .blocking_pop_message(Duration::from_millis(100))
+            .map_err(error)?
+        else {
+            return Ok(false);
+        };
+        Ok(
+            match (message.interface().as_deref(), message.member().as_deref()) {
+                (Some(PROPERTIES), Some("PropertiesChanged")) => {
+                    let (_, props, invalid) =
+                        message.read3::<String, Props, Vec<String>>().map_err(io)?;
+                    props.contains_key("Powered") || invalid.iter().any(|name| name == "Powered")
+                }
+                (Some(MANAGER), Some("InterfacesAdded")) => message
+                    .read2::<dbus::Path<'_>, Interfaces>()
+                    .is_ok_and(|(_, interfaces)| interfaces.contains_key(ADAPTER)),
+                (Some(MANAGER), Some("InterfacesRemoved")) => message
+                    .read2::<dbus::Path<'_>, Vec<String>>()
+                    .is_ok_and(|(_, interfaces)| interfaces.iter().any(|name| name == ADAPTER)),
+                (Some("org.freedesktop.DBus"), Some("NameOwnerChanged")) => true,
+                _ => false,
+            },
+        )
+    }
+}
+
 #[cfg(test)]
 mod open_error_tests {
     use super::*;

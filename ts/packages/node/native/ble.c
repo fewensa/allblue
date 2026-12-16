@@ -83,10 +83,25 @@ typedef struct {
     allblue_ble_observer_t *raw;
     bool mtu;
     uv_work_t cleanup;
+    uv_thread_t reader;
+    napi_threadsafe_function notify;
+    bool started;
 } BleWatch;
 static const napi_type_tag observer_tag = { UINT64_C(0xb82d31023d10e649), UINT64_C(0x9c18e979f29c4629) };
 
-// Stop reading on the JS thread before releasing the native sampler off-thread.
+// Wake next() before joining. The reader never waits for the JS thread.
+static void stop_reader(void *data) {
+    BleWatch *w = data;
+    if (w->started) {
+        w->api.allblue_ble_observer_cancel(w->raw);
+        uv_thread_join(&w->reader);
+        w->started = false;
+    }
+    if (w->notify) {
+        napi_release_threadsafe_function(w->notify, napi_tsfn_abort);
+        w->notify = NULL;
+    }
+}
 static void free_observer(uv_work_t *req) {
     BleWatch *w = req->data;
     w->api.allblue_ble_observer_free(w->raw);
@@ -95,7 +110,8 @@ static void freed(uv_work_t *req, int status) { (void)status; free(req->data); }
 static void release(napi_env env, void *data, void *hint) {
     (void)hint;
     BleWatch *w = data;
-    w->api.allblue_ble_observer_cancel(w->raw);
+    if (env && w->started) napi_remove_env_cleanup_hook(env, stop_reader, w);
+    stop_reader(w);
     uv_loop_t *loop;
     w->cleanup.data = w;
     if (env && napi_get_uv_event_loop(env, &loop) == napi_ok &&
@@ -136,11 +152,9 @@ napi_value ble_value(napi_env env, Job *j) {
     default: return wrap_observer(env, j);
     }
 }
-static BleWatch *watch_arg(napi_env env, napi_callback_info info, bool remove) {
-    napi_value token;
+static BleWatch *watch_arg(napi_env env, napi_value token, bool remove) {
     bool match = false;
     void *data = NULL;
-    if (!get_args(env, info, 1, &token, NULL)) return NULL;
     if (napi_check_object_type_tag(env, token, &observer_tag, &match) != napi_ok || !match ||
         (remove ? napi_remove_wrap(env, token, &data) : napi_unwrap(env, token, &data)) != napi_ok) {
         fail(env, "Invalid BLE observer");
@@ -149,24 +163,80 @@ static BleWatch *watch_arg(napi_env env, napi_callback_info info, bool remove) {
     return data;
 }
 napi_value ble_stop(napi_env env, napi_callback_info info) {
-    BleWatch *w = watch_arg(env, info, true);
+    napi_value token;
+    if (!get_args(env, info, 1, &token, NULL)) return NULL;
+    BleWatch *w = watch_arg(env, token, true);
     if (!w) return NULL;
     release(env, w, NULL);
     napi_value v;
     napi_get_undefined(env, &v);
     return v;
 }
-napi_value ble_next(napi_env env, napi_callback_info info) {
-    BleWatch *w = watch_arg(env, info, false);
-    if (!w) return NULL;
+typedef struct {
+    int status;
+    bool mtu;
+    allblue_ble_mtu_t limits;
     int32_t state;
-    allblue_ble_mtu_t mtu;
-    int status = w->mtu ? w->api.allblue_ble_mtu_next(w->raw, 0, &mtu) :
-        w->api.allblue_ble_adapter_state_next(w->raw, 0, &state);
-    if (!status) return w->mtu ? limits(env, mtu) : integer(env, state);
-    napi_value v;
-    if (status == ALLBLUE_ERR_TIMEOUT) napi_get_undefined(env, &v);
-    else if (status == ALLBLUE_ERR_DISCONNECTED || status == ALLBLUE_ERR_CANCELLED) napi_get_null(env, &v);
-    else { napi_throw(env, js_error(env, status, w->api.allblue_last_error_message())); return NULL; }
-    return v;
+    char message[256];
+} BleEvent;
+
+static void deliver_ble(napi_env env, napi_value cb, void *ctx, void *data) {
+    (void)ctx;
+    BleEvent *event = data;
+    if (env && cb) {
+        napi_value receiver, value;
+        if (!event) value = js_error(env, ALLBLUE_ERR_INTERNAL, "Cannot allocate BLE event");
+        else if (!event->status) value = event->mtu ? limits(env, event->limits) : integer(env, event->state);
+        else if (event->status == ALLBLUE_ERR_DISCONNECTED || event->status == ALLBLUE_ERR_CANCELLED)
+            napi_get_null(env, &value);
+        else value = js_error(env, event->status, event->message);
+        napi_get_undefined(env, &receiver);
+        napi_call_function(env, receiver, cb, 1, &value, NULL);
+    }
+    free(event);
+}
+
+static void read_ble(void *arg) {
+    BleWatch *w = arg;
+    for (;;) {
+        BleEvent *event = calloc(1, sizeof(*event));
+        if (!event) {
+            napi_call_threadsafe_function(w->notify, NULL, napi_tsfn_nonblocking);
+            break;
+        }
+        event->mtu = w->mtu;
+        int status = w->mtu ? w->api.allblue_ble_mtu_next(w->raw, UINT32_MAX, &event->limits) :
+            w->api.allblue_ble_adapter_state_next(w->raw, UINT32_MAX, &event->state);
+        if (status == ALLBLUE_ERR_TIMEOUT) { free(event); continue; }
+        event->status = status;
+        if (status) {
+            const char *why = w->api.allblue_last_error_message();
+            snprintf(event->message, sizeof(event->message), "%s", why ? why : "BLE observation failed");
+        }
+        if (napi_call_threadsafe_function(w->notify, event, napi_tsfn_nonblocking) != napi_ok) {
+            free(event);
+            break;
+        }
+        if (status) break;
+    }
+}
+
+napi_value ble_listen(napi_env env, napi_callback_info info) {
+    napi_value args[2], label;
+    if (!get_args(env, info, 2, args, NULL)) return NULL;
+    BleWatch *w = watch_arg(env, args[0], false);
+    if (!w) return NULL;
+    if (w->started) return fail(env, "BLE observer already listening");
+    napi_create_string_utf8(env, "ALLBlue BLE observation", NAPI_AUTO_LENGTH, &label);
+    if (napi_create_threadsafe_function(env, args[1], NULL, label, 0, 1, NULL, NULL, NULL,
+            deliver_ble, &w->notify) != napi_ok || uv_thread_create(&w->reader, read_ble, w)) {
+        stop_reader(w);
+        return fail(env, "Cannot start BLE observer");
+    }
+    w->started = true;
+    if (napi_add_env_cleanup_hook(env, stop_reader, w) != napi_ok) {
+        stop_reader(w);
+        return fail(env, "Cannot register BLE cleanup");
+    }
+    return NULL;
 }

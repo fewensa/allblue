@@ -2,6 +2,8 @@
 
 #[path = "linux_bluez/fixture.rs"]
 mod fixture;
+#[path = "linux_bluez/observation.rs"]
+mod observation;
 
 use allblue_ble::{
     backend::LinuxBluezBackend, Advertisement, BleBackend, ScanSink, Uuid, WritePropertyMode,
@@ -490,5 +492,27 @@ fn targeted_prepared_writes_keep_the_queue_cutoff_and_selected_confirmation() ->
             ("command".into(), b"ok".to_vec())
         ]
     );
+    Ok(())
+}
+
+#[test]
+fn adapter_watch_reads_only_on_power_signals() -> TestResult {
+    use allblue_ble::BleAdapterState::{Off, On};
+    let f = Fixture::new(false)?;
+    let watch = f.backend.watch_adapter_state()?;
+    assert_eq!(watch.next(WAIT)?, On);
+    f.state.powered.store(false, Ordering::Release);
+    assert!(
+        matches!(watch.next(Duration::from_millis(650)), Err(e) if e.code() == ErrorCode::Timeout)
+    );
+    f.property(
+        "/org/bluez/hci0",
+        "org.bluez.Adapter1",
+        "Powered",
+        Value::from(false),
+    )?;
+    assert_eq!(watch.next(WAIT)?, Off);
+    watch.cancel();
+    assert!(matches!(watch.next(WAIT), Err(e) if e.code() == ErrorCode::Cancelled));
     Ok(())
 }

@@ -1,5 +1,5 @@
 use super::{bus, connection::GattConnection, discovery, objects};
-use crate::{Advertisement, BleBackend, BleConnection, ScanSink};
+use crate::{Advertisement, BleAdapterState, BleBackend, BleConnection, ScanSink};
 use allblue_core::{DiscoveryBackend, Error, ErrorCode, Result};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,22 +28,17 @@ impl LinuxBluezBackend {
     pub(super) fn bus(&self, timeout: Duration) -> Result<bus::Connection> {
         bus::open(self.address.as_deref(), timeout)
     }
-}
 
-impl BleBackend for LinuxBluezBackend {
-    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+    fn snapshot(result: Result<bus::Objects>) -> crate::BleAdapterState {
         use crate::BleAdapterState::*;
-        let result = self
-            .bus(Duration::from_secs(2))
-            .and_then(|b| bus::objects(&b));
         let objects = match result {
             Ok(objects) => objects,
             Err(e) => {
-                return Ok(match e.code() {
+                return match e.code() {
                     ErrorCode::Permission => Unauthorized,
                     ErrorCode::Unsupported => Unsupported,
                     _ => Unknown,
-                })
+                };
             }
         };
         let mut result = Unsupported;
@@ -55,13 +50,109 @@ impl BleBackend for LinuxBluezBackend {
                 .get("Powered")
                 .and_then(allblue_pal::bluez::Property::flag)
             {
-                Some(true) => return Ok(On),
+                Some(true) => return On,
                 Some(false) if result != Unknown => result = Off,
                 None => result = Unknown,
                 _ => {}
             }
         }
-        Ok(result)
+        result
+    }
+
+    fn subscribe(&self) -> (Option<AdapterWatch>, BleAdapterState) {
+        match self
+            .bus(Duration::from_secs(2))
+            .and_then(bus::watch_adapters)
+        {
+            Ok(bus) => {
+                let mut watch = AdapterWatch { bus, retry: false };
+                let initial = watch.snapshot();
+                (Some(watch), initial)
+            }
+            Err(error) => (None, Self::snapshot(Err(error))),
+        }
+    }
+
+    fn reconnect(
+        &self,
+        cancelled: &dyn Fn(Duration) -> bool,
+    ) -> Result<(Option<AdapterWatch>, BleAdapterState)> {
+        // libdbus authentication and AddMatch are synchronous. Never join this
+        // setup from Drop. If cancellation wins, the channel drops the late bus.
+        let backend = self.clone();
+        let (send, receive) = mpsc::channel();
+        allblue_core::spawn_worker(
+            Some("bluez-reconnect"),
+            Box::new(move || {
+                let _ = send.send(backend.subscribe());
+            }),
+        )
+        .map_err(bus::io)?;
+        while !cancelled(Duration::ZERO) {
+            match receive.recv_timeout(Duration::from_millis(50)) {
+                Ok(subscription) => return Ok(subscription),
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::disconnected()),
+            }
+        }
+        Err(Error::cancelled("BlueZ watch cancelled"))
+    }
+
+    /// Observe adapter power and topology signals on this configured bus.
+    pub fn watch_adapter_state(&self) -> Result<crate::BleObserver<BleAdapterState>> {
+        let backend = self.clone();
+        let (mut connection, initial) = backend.subscribe();
+        crate::BleObserver::from_changes(initial, move |cancelled| {
+            while !cancelled(Duration::ZERO) {
+                if let Some(watch) = &mut connection {
+                    if watch.retry && watch.bus.is_connected() {
+                        if cancelled(Duration::from_secs(1)) {
+                            break;
+                        }
+                        return Ok(watch.snapshot());
+                    }
+                    match watch.bus.adapter_changed() {
+                        Ok(false) => continue,
+                        Ok(true) => return Ok(watch.snapshot()),
+                        Err(_) => {
+                            connection = None;
+                            return Ok(BleAdapterState::Unknown);
+                        }
+                    }
+                }
+                if cancelled(Duration::from_secs(1)) {
+                    break;
+                }
+                let (watch, state) = backend.reconnect(cancelled)?;
+                connection = watch;
+                return Ok(state);
+            }
+            Err(Error::cancelled("BlueZ watch cancelled"))
+        })
+    }
+}
+
+struct AdapterWatch {
+    bus: bus::Connection,
+    retry: bool,
+}
+
+impl AdapterWatch {
+    fn snapshot(&mut self) -> BleAdapterState {
+        let result = bus::objects(&self.bus);
+        // A transient failure need not be followed by a power or owner signal.
+        self.retry =
+            matches!(&result, Err(e) if matches!(e.code(), ErrorCode::Timeout | ErrorCode::Io));
+        LinuxBluezBackend::snapshot(result)
+    }
+}
+
+impl BleBackend for LinuxBluezBackend {
+    fn adapter_state(&self) -> Result<crate::BleAdapterState> {
+        Ok(Self::snapshot(
+            self.bus(Duration::from_secs(2))
+                .and_then(|b| bus::objects(&b)),
+        ))
     }
     fn devices(&self) -> Result<Vec<Advertisement>> {
         let objects = bus::objects(&self.bus(Duration::from_secs(10))?)?;

@@ -14,22 +14,19 @@ function observe<T, R>(op: Op.BleWatchAdapter | Op.BleWatchMtu, handle: Handle |
     await load();
     if (sink.done) return () => {};
     const token = await nativeCall(() => addon().run(op, handle, null, 0));
-    let timer: ReturnType<typeof setTimeout>;
-    function drain() {
-      if (sink.done) return;
+    const api = addon();
+    const stop = () => api.bleStop(token);
+    if (!sink.done) {
       try {
-        // The native sampler queues changes independently. Reading it never blocks the event loop.
-        for (;;) {
-          const value = addon().bleNext<R>(token);
-          if (value === null) { sink.finish(); return; }
-          if (value === undefined) break;
-          sink.push(convert(value));
-        }
-        timer = setTimeout(drain, 50);
-      } catch (error) { sink.fail(error); }
+        api.bleListen<R>(token, value => {
+          if (sink.done) return;
+          if (value === null) sink.finish();
+          else if (value instanceof Error) sink.fail(value);
+          else sink.push(convert(value));
+        });
+      } catch (error) { stop(); throw error; }
     }
-    drain();
-    return () => { clearTimeout(timer); addon().bleStop(token); };
+    return stop;
   });
 }
 export const ble = {

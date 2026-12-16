@@ -31,7 +31,7 @@ export interface Binding {
   run(op: Op.BleRead, handle: Handle, arg: object, aux: number): Promise<Uint8Array>;
   run(op: Op.BleMtu, handle: Handle, arg: null, aux: number): Promise<import("@allbluex/core").BleMtu>;
   run(op: Op.BleProfile, handle: Handle, arg: null, aux: number): Promise<Omit<import("@allbluex/core").BleProfileInfo, "writeMode"> & {mode: number}>;
-  bleNext<T>(token: Handle): T | null | undefined;
+  bleListen<T>(token: Handle, callback: (value: T | Error | null) => void): void;
   bleStop(token: Handle): void;
   pairingCreate(timeoutMs: number): Handle;
   pairingTake(handle: Handle): RawPairingPrompt | undefined;

@@ -51,6 +51,16 @@ static void serial_pty(void) {
 } while (0)
 
 void test_native(void) {
+    allblue_ble_observer_t *observer = NULL;
+    int32_t state = -1;
+    assert(allblue_ble_watch_adapter_state(NULL) == ALLBLUE_ERR_INVALID_ARG);
+    assert(allblue_ble_watch_adapter_state(&observer) == ALLBLUE_OK && observer);
+    allblue_ble_observer_cancel(observer);
+    allblue_ble_observer_cancel(observer);
+    assert(allblue_ble_adapter_state_next(observer, 0, &state) == ALLBLUE_ERR_CANCELLED);
+    assert(state == -1);
+    allblue_ble_observer_free(observer);
+
     allblue_channel_t *channel;
     allblue_ble_open_opts_t ble = {.device_id = "test", .profile = 99};
     allblue_classic_open_opts_t classic = {.device_id = "test", .spp_uuid = "invalid"};

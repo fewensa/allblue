@@ -186,3 +186,26 @@ def test_targeted_admission_precedes_async_dispatch():
         assert packets.read_text().splitlines()[before:] == [b"ok".hex()] * 2
 
     asyncio.run(asyncio.wait_for(consume(), 5))
+
+
+@pytest.mark.parametrize("terminal", [ble.StatusCode.CANCELLED, ble.StatusCode.DISCONNECTED])
+def test_terminal_ble_read_releases_handle_once(monkeypatch, terminal):
+    calls = []
+
+    class Library:
+        def allblue_ble_observer_cancel(self, handle):
+            calls.append("cancel")
+
+        def allblue_ble_observer_free(self, handle):
+            calls.append("free")
+
+    def advance(handle, timeout, out):
+        calls.append("next")
+        return terminal
+
+    monkeypatch.setattr(ble, "native", Library)
+    observer = ble.BleObserver(ffi.cast("allblue_ble_observer_t *", 1), advance, "int32_t *", int)
+    assert list(observer) == []
+    assert list(observer) == []
+    observer.close()
+    assert calls == ["next", "cancel", "free"]

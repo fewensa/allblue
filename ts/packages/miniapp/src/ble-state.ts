@@ -47,12 +47,15 @@ export function bleState(config: () => MiniAppConfig) {
         const watching = !!(api.onBluetoothAdapterStateChange && api.offBluetoothAdapterStateChange);
         const stop = () => { detach(); sink.close(); };
         detach = () => {
+          if (closed) return;
           closed = true;
-          if (watching) api.offBluetoothAdapterStateChange!(update);
           signal?.removeEventListener("abort", stop);
+          if (watching) api.offBluetoothAdapterStateChange!(update);
         };
         signal?.addEventListener("abort", stop);
-        if (watching) api.onBluetoothAdapterStateChange!(update);
+        try {
+          if (watching) api.onBluetoothAdapterStateChange!(update);
+        } catch (error) { detach(); sink.error(error); return; }
         void snapshot(api).then(initial => {
           if (closed) return;
           if (last === undefined) publish(initial);

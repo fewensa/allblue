@@ -286,7 +286,22 @@ impl Characteristic {
     }
 }
 
-struct Daemon(Child);
+pub(super) struct Daemon(Child);
+impl Daemon {
+    pub(super) fn start(address: Option<&str>) -> TestResult<(Self, String)> {
+        let mut command = Command::new("dbus-daemon");
+        command.args(["--session", "--nofork", "--print-address=1"]);
+        if let Some(address) = address {
+            command.arg(format!("--address={address}"));
+        }
+        let mut daemon = Self(command.stdout(Stdio::piped()).spawn()?);
+        let mut address = String::new();
+        BufReader::new(daemon.0.stdout.take().ok_or("Missing bus output")?)
+            .read_line(&mut address)?;
+        Ok((daemon, address.trim().to_owned()))
+    }
+}
+
 impl Drop for Daemon {
     fn drop(&mut self) {
         let _ = self.0.kill();
@@ -304,16 +319,8 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new(acquired: bool) -> TestResult<Self> {
-        let mut daemon = Daemon(
-            Command::new("dbus-daemon")
-                .args(["--session", "--nofork", "--print-address=1"])
-                .stdout(Stdio::piped())
-                .spawn()?,
-        );
-        let mut address = String::new();
-        BufReader::new(daemon.0.stdout.take().ok_or("Missing bus output")?)
-            .read_line(&mut address)?;
-        let address = address.trim();
+        let (daemon, address) = Daemon::start(None)?;
+        let address = address.as_str();
         let state = Arc::new(Record::default());
         state.powered.store(true, Ordering::Release);
         state.resolved.store(true, Ordering::Release);
