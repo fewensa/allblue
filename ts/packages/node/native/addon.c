@@ -183,7 +183,7 @@ NAPI_MODULE_INIT() {
         METHOD("supportedTransports", supported_transports), METHOD("load", load), METHOD("run", run_job), METHOD("inspect", inspect),
         METHOD("disconnectReason", disconnect_reason), METHOD("cancelWrites", cancel_writes),
         METHOD("observe", observe), METHOD("stop", stop_observing),
-        METHOD("bleNext", ble_next), METHOD("bleStop", ble_stop),
+        METHOD("bleListen", ble_listen), METHOD("bleStop", ble_stop),
         METHOD("netInfo", channel_net_info), METHOD("netInterfaces", net_interfaces),
         METHOD("acceptUdp", accept_udp),
         METHOD("accessoryStart", accessory_start), METHOD("accessoryNext", accessory_next), METHOD("accessoryClose", accessory_close),

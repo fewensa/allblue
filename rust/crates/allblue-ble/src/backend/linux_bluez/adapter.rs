@@ -29,24 +29,16 @@ impl LinuxBluezBackend {
         bus::open(self.address.as_deref(), timeout)
     }
 
-    fn sample(&self, connection: &mut Option<bus::Connection>) -> Result<crate::BleAdapterState> {
+    fn snapshot(result: Result<bus::Objects>) -> crate::BleAdapterState {
         use crate::BleAdapterState::*;
-        let result = (|| {
-            let bus = match connection {
-                Some(bus) => bus,
-                None => connection.insert(self.bus(Duration::from_secs(2))?),
-            };
-            bus::objects(bus)
-        })();
         let objects = match result {
             Ok(objects) => objects,
             Err(e) => {
-                *connection = None;
-                return Ok(match e.code() {
+                return match e.code() {
                     ErrorCode::Permission => Unauthorized,
                     ErrorCode::Unsupported => Unsupported,
                     _ => Unknown,
-                });
+                };
             }
         };
         let mut result = Unsupported;
@@ -58,27 +50,62 @@ impl LinuxBluezBackend {
                 .get("Powered")
                 .and_then(allblue_pal::bluez::Property::flag)
             {
-                Some(true) => return Ok(On),
+                Some(true) => return On,
                 Some(false) if result != Unknown => result = Off,
                 None => result = Unknown,
                 _ => {}
             }
         }
-        Ok(result)
+        result
     }
-}
 
-pub(crate) fn watch_adapter_state() -> Result<crate::BleObserver<crate::BleAdapterState>> {
-    let backend = default_backend();
-    let mut connection = None;
-    crate::BleObserver::new(Duration::from_millis(500), move || {
-        backend.sample(&mut connection)
-    })
+    fn subscribe(&self) -> (Option<bus::Connection>, crate::BleAdapterState) {
+        match self
+            .bus(Duration::from_secs(2))
+            .and_then(bus::watch_adapters)
+        {
+            Ok(bus) => {
+                let initial = LinuxBluezBackend::snapshot(bus::objects(&bus));
+                (Some(bus), initial)
+            }
+            Err(error) => (None, LinuxBluezBackend::snapshot(Err(error))),
+        }
+    }
+
+    /// Observe adapter power and topology signals on this configured bus.
+    pub fn watch_adapter_state(&self) -> Result<crate::BleObserver<crate::BleAdapterState>> {
+        let backend = self.clone();
+        let (mut connection, initial) = backend.subscribe();
+        crate::BleObserver::from_changes(initial, move |cancelled| {
+            while !cancelled(Duration::ZERO) {
+                if let Some(bus) = &connection {
+                    match bus.adapter_changed() {
+                        Ok(false) => continue,
+                        Ok(true) => return Ok(LinuxBluezBackend::snapshot(bus::objects(bus))),
+                        Err(_) => {
+                            connection = None;
+                            return Ok(crate::BleAdapterState::Unknown);
+                        }
+                    }
+                }
+                if cancelled(Duration::from_secs(1)) {
+                    break;
+                }
+                let (bus, state) = backend.subscribe();
+                connection = bus;
+                return Ok(state);
+            }
+            Err(Error::cancelled("BlueZ watch cancelled"))
+        })
+    }
 }
 
 impl BleBackend for LinuxBluezBackend {
     fn adapter_state(&self) -> Result<crate::BleAdapterState> {
-        self.sample(&mut None)
+        Ok(Self::snapshot(
+            self.bus(Duration::from_secs(2))
+                .and_then(|b| bus::objects(&b)),
+        ))
     }
     fn devices(&self) -> Result<Vec<Advertisement>> {
         let objects = bus::objects(&self.bus(Duration::from_secs(10))?)?;

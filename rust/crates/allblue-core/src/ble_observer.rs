@@ -37,27 +37,47 @@ pub struct BleObserver<T> {
 impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
     pub fn new(
         interval: Duration,
-        mut sample: impl FnMut() -> Result<T> + Send + 'static,
+        sample: impl Fn() -> Result<T> + Send + 'static,
     ) -> Result<Self> {
-        let mut last = sample()?;
-        Self::start(Some(last.clone()), move |observation| loop {
-            let (state, _) = observation
-                .quit
-                .wait_timeout_while(observation.lock(), interval, |s| !s.stopped)
-                .unwrap_or_else(|e| e.into_inner());
-            if state.stopped {
-                return;
+        Self::from_changes(sample()?, move |cancelled| {
+            if cancelled(interval) {
+                return Err(cancelled_error());
             }
-            drop(state);
-            match sample() {
-                Ok(value) if value != last => {
-                    last = value.clone();
-                    observation.send(Ok(value));
+            sample()
+        })
+    }
+
+    /// Wait for source changes on a worker. The supplied cancellation check
+    /// waits up to the requested duration, or checks immediately for ZERO.
+    pub fn from_changes(
+        initial: T,
+        mut next: impl FnMut(&dyn Fn(Duration) -> bool) -> Result<T> + Send + 'static,
+    ) -> Result<Self> {
+        let mut last = initial.clone();
+        Self::start(Some(initial), move |observation| {
+            let cancelled = |timeout: Duration| {
+                let state = observation.lock();
+                if timeout.is_zero() {
+                    return state.stopped;
                 }
-                Ok(_) => {}
-                Err(error) => {
-                    observation.send(Err(error));
-                    return;
+                observation
+                    .quit
+                    .wait_timeout_while(state, timeout, |s| !s.stopped)
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0
+                    .stopped
+            };
+            while !cancelled(Duration::ZERO) {
+                match next(&cancelled) {
+                    Ok(value) if value != last => {
+                        last = value.clone();
+                        observation.send(Ok(value));
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        observation.send(Err(error));
+                        return;
+                    }
                 }
             }
         })
@@ -143,7 +163,7 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
 
     pub fn next(&self, timeout: Duration) -> Result<T> {
         if self.shared.lock().stopped {
-            return Err(cancelled());
+            return Err(cancelled_error());
         }
         let _reader = self.reader.lock().unwrap_or_else(|e| e.into_inner());
         let (mut state, _) = self
@@ -154,16 +174,18 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
             })
             .unwrap_or_else(|e| e.into_inner());
         if state.stopped {
-            return Err(cancelled());
+            return Err(cancelled_error());
         }
-        state
-            .values
-            .pop_front()
-            .unwrap_or_else(|| Err(Error::timeout()))
+        let value = state.values.pop_front();
+        // A sampler exits after reporting its error. No later read can succeed.
+        if matches!(value, Some(Err(_))) {
+            state.stopped = true;
+        }
+        value.unwrap_or_else(|| Err(Error::timeout()))
     }
 }
 
-fn cancelled() -> Error {
+fn cancelled_error() -> Error {
     Error::cancelled("BLE observation cancelled")
 }
 
@@ -186,5 +208,20 @@ impl<T> Drop for BleObserver<T> {
                 let _ = worker.join();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn terminal_error_ends_future_reads() -> Result<()> {
+        let watch = BleObserver::from_changes(1, |_| Err(Error::disconnected()))?;
+        assert_eq!(watch.next(Duration::ZERO)?, 1);
+        assert!(
+            matches!(watch.next(Duration::from_secs(2)), Err(e) if e.code() == ErrorCode::Disconnected)
+        );
+        assert!(matches!(watch.next(Duration::ZERO), Err(e) if e.code() == ErrorCode::Cancelled));
+        Ok(())
     }
 }

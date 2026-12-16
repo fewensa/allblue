@@ -101,3 +101,16 @@ test("invalid BLE selector and timing fail before connecting", async () => {
   await assert.rejects(ALLBlue.open({ ...endpoint, preferredMtu: 65536 }), /outside native range/);
   await assert.rejects(ALLBlue.open({ ...endpoint, writeStallTimeoutMs: 1.1 }), /outside native range/);
 });
+
+test("idle BLE observers leave the worker pool available and cancel pending reads", fixture, async () => {
+  const readers = Array.from({ length: 6 }, () => ALLBlue.ble.watchAdapterState().getReader());
+  try {
+    for (const reader of readers) assert.equal((await reader.read()).value, "on");
+    assert.equal(await ALLBlue.ble.adapterState(), "on");
+    const pending = readers.map(reader => reader.read());
+    await Promise.all(readers.map(reader => reader.cancel()));
+    for (const result of await Promise.all(pending)) assert.equal(result.done, true);
+  } finally {
+    await Promise.all(readers.map(reader => reader.cancel()));
+  }
+});

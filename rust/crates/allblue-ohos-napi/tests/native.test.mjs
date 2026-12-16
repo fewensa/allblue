@@ -145,3 +145,13 @@ test('terminating an environment wakes its outstanding native read', { timeout: 
   const result = await worker.terminate();
   assert.equal(typeof result, 'number');
 });
+
+test('BLE unsubscribe wakes an idle native reader', { timeout: 5000 }, async () => {
+  const snapshot = Promise.withResolvers();
+  const subscription = await native.subscribe('watchBleAdapterState', {}, event => snapshot.resolve(event));
+  try {
+    assert.equal((await snapshot.promise).kind, 'data');
+  } finally {
+    await native.unsubscribe(subscription);
+  }
+});

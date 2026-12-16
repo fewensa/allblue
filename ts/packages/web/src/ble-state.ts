@@ -42,6 +42,8 @@ export const webBleState = {
           status?.addEventListener("change", update);
           update();
           if (!status) stop();
+        }).catch(error => {
+          if (!closed) { detach(); sink.error(error); }
         });
       },
       cancel() { detach(); },

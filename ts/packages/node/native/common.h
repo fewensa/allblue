@@ -183,7 +183,7 @@ allblue_wifi_config_t *parse_wifi(napi_env env, Job *j, napi_value arg);
 int parse_ble_candidates(napi_env env, Job *j, napi_value obj);
 void execute_ble(Job *j);
 napi_value ble_value(napi_env env, Job *j);
-napi_value ble_next(napi_env env, napi_callback_info info);
+napi_value ble_listen(napi_env env, napi_callback_info info);
 napi_value ble_stop(napi_env env, napi_callback_info info);
 int prepare_radio(napi_env env, Job *j, napi_value arg);
 void execute_radio(Job *j);

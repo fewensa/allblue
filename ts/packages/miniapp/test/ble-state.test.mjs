@@ -93,3 +93,12 @@ test("MiniApp live discovery skips malformed identifiers and keeps streaming", a
     assert.equal((await reader.read()).value.id, "next");
   } finally { await reader.cancel(); }
 });
+
+test("failed adapter registration detaches the partially installed listener", async () => {
+  const f = fixture();
+  const register = f.api.onBluetoothAdapterStateChange;
+  f.api.onBluetoothAdapterStateChange = callback => { register(callback); throw new Error("host failure"); };
+  const reader = createMiniAppALLBlue({ api: f.api }).ble.watchAdapterState().getReader();
+  await assert.rejects(reader.read(), /host failure/);
+  assert.equal(f.listeners.get("BluetoothAdapterStateChange").size, 0);
+});

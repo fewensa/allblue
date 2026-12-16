@@ -40,9 +40,14 @@ pub fn watch_adapter_state() -> Result<BleObserver<BleAdapterState>> {
     }
     #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     {
-        crate::backend::linux_bluez::watch_adapter_state()
+        crate::backend::default_backend().watch_adapter_state()
+    }
+    #[cfg(windows)]
+    {
+        crate::backend::windows_winrt::watch_adapter_state()
     }
     #[cfg(not(any(
+        windows,
         target_vendor = "apple",
         all(target_os = "linux", not(target_env = "ohos"))
     )))]

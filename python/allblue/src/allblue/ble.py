@@ -83,11 +83,14 @@ class BleObserver(Generic[T]):
         out = ffi.new(self._ctype)
         while True:
             status = self._advance(handle, 0xffffffff, out)
-            if status in (StatusCode.CANCELLED, StatusCode.DISCONNECTED):
-                return None
-            if status != StatusCode.TIMEOUT:
+            if status == StatusCode.TIMEOUT:
+                continue
+            if status:
+                self.close()
+                if status in (StatusCode.CANCELLED, StatusCode.DISCONNECTED):
+                    return None
                 check(status)
-                return self._decode(out)
+            return self._decode(out)
 
     def __iter__(self) -> BleObserver[T]:
         return self

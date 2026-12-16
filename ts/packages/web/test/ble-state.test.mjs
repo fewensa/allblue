@@ -81,3 +81,15 @@ test("WebUSB padded descriptors leave distinct device identities", async t => {
   attached = [devices[1]];
   assert.equal((await selectBySerial("serial")).status, "unavailable");
 });
+
+test("Web permission listener setup errors end the watch and remove the listener", async t => {
+  let listener;
+  const status = {
+    addEventListener(_, update) { listener = update; throw new Error("setup failed"); },
+    removeEventListener(_, update) { assert.equal(listener, update); listener = undefined; },
+  };
+  navigatorFor(t, { bluetooth: {}, permissions: { query: async () => status } });
+  const reader = ALLBlue.ble.watchAdapterState().getReader();
+  await assert.rejects(reader.read(), /setup failed/);
+  assert.equal(listener, undefined);
+});
