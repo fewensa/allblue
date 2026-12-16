@@ -58,7 +58,10 @@ class Peer:
         if msg.member == "ReadValue":
             uuid = msg.path[-4:]
             if uuid in ("fff4", "fff5"):
-                self.objects[ADAPTER]["org.bluez.Adapter1"]["Powered"] = Variant("b", uuid == "fff5")
+                powered = Variant("b", uuid == "fff5")
+                self.objects[ADAPTER]["org.bluez.Adapter1"]["Powered"] = powered
+                self.bus.send(Message.new_signal(ADAPTER, "org.freedesktop.DBus.Properties",
+                    "PropertiesChanged", "sa{sv}as", ["org.bluez.Adapter1", {"Powered": powered}, []]))
             if uuid in ("ff04", "ff05"):
                 # Publish a peer limit and grant credits after the caller has seen a zero-credit timeout.
                 self.notify("ff03", [2, 11, 0])
