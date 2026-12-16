@@ -5,6 +5,7 @@ use std::time::Duration;
 
 struct State<T> {
     stopped: bool,
+    finished: bool,
     last: Option<T>,
     values: VecDeque<Result<T>>,
 }
@@ -145,6 +146,7 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 stopped: false,
+                finished: false,
                 last: None,
                 values: initial.into_iter().map(Ok).collect(),
             }),
@@ -170,16 +172,20 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
             .shared
             .ready
             .wait_timeout_while(self.shared.lock(), timeout, |s| {
-                !s.stopped && s.values.is_empty()
+                !s.stopped && !s.finished && s.values.is_empty()
             })
             .unwrap_or_else(|e| e.into_inner());
         if state.stopped {
             return Err(cancelled_error());
         }
+        // Preserve the empty-queue result for nonblocking probes. A blocking
+        // reader must never wait for an event after the sampler has exited.
+        if state.finished && !timeout.is_zero() {
+            return Err(cancelled_error());
+        }
         let value = state.values.pop_front();
-        // A sampler exits after reporting its error. No later read can succeed.
         if matches!(value, Some(Err(_))) {
-            state.stopped = true;
+            state.finished = true;
         }
         value.unwrap_or_else(|| Err(Error::timeout()))
     }
@@ -221,7 +227,9 @@ mod tests {
         assert!(
             matches!(watch.next(Duration::from_secs(2)), Err(e) if e.code() == ErrorCode::Disconnected)
         );
-        assert!(matches!(watch.next(Duration::ZERO), Err(e) if e.code() == ErrorCode::Cancelled));
+        assert!(
+            matches!(watch.next(Duration::from_secs(1)), Err(e) if e.code() == ErrorCode::Cancelled)
+        );
         Ok(())
     }
 }
