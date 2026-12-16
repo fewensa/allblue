@@ -225,6 +225,10 @@ pub(super) fn watch_adapters(bus: Connection) -> Result<Connection> {
 }
 
 impl Connection {
+    pub(super) fn is_connected(&self) -> bool {
+        self.inner.channel().is_connected()
+    }
+
     pub(super) fn adapter_changed(&self) -> Result<bool> {
         // Bound cancellation latency without issuing any periodic D-Bus calls.
         let Some(message) = self

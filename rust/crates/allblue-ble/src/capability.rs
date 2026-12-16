@@ -119,20 +119,58 @@ mod tests {
     }
 
     #[test]
-    fn passive_until_allowed_then_drop_before_first_callback(
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    fn passive_then_silent_manager_and_late_power() -> Result<(), Box<dyn std::error::Error>> {
         let (opened, managers) = mpsc::channel();
         let (closed, releases) = mpsc::channel();
         let mut pending = [Unknown, Unauthorized].into_iter();
-        let watch = watch_power(move |_| {
+        let watch = watch_power(move |emit| {
             if let Some(state) = pending.next() {
                 return Err(state);
             }
-            let _ = opened.send(());
+            let _ = opened.send(emit);
             Ok(Manager(closed.clone()))
         })?;
         assert_eq!(watch.next(LIMIT)?, Unknown);
         assert_eq!(watch.next(LIMIT)?, Unauthorized);
+        let emit = managers.recv_timeout(LIMIT)?;
+        assert_eq!(watch.next(LIMIT)?, Unknown);
+        emit(On);
+        assert_eq!(watch.next(LIMIT)?, On);
+        drop(watch);
+        releases.try_recv()?;
+        Ok(())
+    }
+
+    #[test]
+    fn synchronous_duplicate_suppresses_fallback() -> Result<(), Box<dyn std::error::Error>> {
+        let (opened, managers) = mpsc::channel();
+        let mut pending = true;
+        let watch = watch_power(move |emit| {
+            if std::mem::take(&mut pending) {
+                return Err(Unauthorized);
+            }
+            emit(Unauthorized);
+            let _ = opened.send(emit);
+            Ok(())
+        })?;
+        assert_eq!(watch.next(LIMIT)?, Unauthorized);
+        let emit = managers.recv_timeout(LIMIT)?;
+        assert!(
+            matches!(watch.next(Duration::from_millis(1200)), Err(e) if e.code() == allblue_core::ErrorCode::Timeout)
+        );
+        emit(On);
+        assert_eq!(watch.next(LIMIT)?, On);
+        Ok(())
+    }
+
+    #[test]
+    fn drop_before_first_callback() -> Result<(), Box<dyn std::error::Error>> {
+        let (opened, managers) = mpsc::channel();
+        let (closed, releases) = mpsc::channel();
+        let watch = watch_power(move |_| {
+            let _ = opened.send(());
+            Ok(Manager(closed.clone()))
+        })?;
         managers.recv_timeout(LIMIT)?;
         drop(watch);
         releases.try_recv()?;

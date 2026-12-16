@@ -6,6 +6,7 @@ use std::time::Duration;
 struct State<T> {
     stopped: bool,
     finished: bool,
+    received_callback: bool,
     last: Option<T>,
     values: VecDeque<Result<T>>,
 }
@@ -19,6 +20,17 @@ struct Shared<T> {
 impl<T> Shared<T> {
     fn lock(&self) -> MutexGuard<'_, State<T>> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn publish(&self, state: &mut State<T>, value: T)
+    where
+        T: Clone + PartialEq,
+    {
+        if !state.stopped && state.last.as_ref() != Some(&value) {
+            state.last = Some(value.clone());
+            state.values.push_back(Ok(value));
+            self.ready.notify_one();
+        }
     }
 
     fn send(&self, value: Result<T>) {
@@ -99,23 +111,20 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
             let target = shared.clone();
             let emit = Arc::new(move |value: T| {
                 let mut state = target.lock();
-                if !state.stopped && state.last.as_ref() != Some(&value) {
-                    state.last = Some(value.clone());
-                    state.values.push_back(Ok(value));
-                    target.ready.notify_one();
-                }
+                // Even a duplicate confirms the current subscription is reporting.
+                state.received_callback = true;
+                target.publish(&mut state, value);
             });
             while !shared.lock().stopped {
+                shared.lock().received_callback = false;
                 match subscribe(emit.clone()) {
                     Ok(_subscription) => {
                         let (mut state, _) = shared
                             .quit
                             .wait_timeout_while(shared.lock(), initial_timeout, |s| !s.stopped)
                             .unwrap_or_else(|e| e.into_inner());
-                        if !state.stopped && state.last.is_none() {
-                            state.last = Some(fallback.clone());
-                            state.values.push_back(Ok(fallback));
-                            shared.ready.notify_one();
+                        if !state.received_callback {
+                            shared.publish(&mut state, fallback);
                         }
                         drop(
                             shared
@@ -126,7 +135,7 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
                         return;
                     }
                     Err(value) => {
-                        emit(value);
+                        shared.publish(&mut shared.lock(), value);
                         drop(
                             shared
                                 .quit
@@ -147,6 +156,7 @@ impl<T: Send + Clone + PartialEq + 'static> BleObserver<T> {
             state: Mutex::new(State {
                 stopped: false,
                 finished: false,
+                received_callback: false,
                 last: None,
                 values: initial.into_iter().map(Ok).collect(),
             }),

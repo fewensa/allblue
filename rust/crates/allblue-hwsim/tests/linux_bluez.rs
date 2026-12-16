@@ -2,6 +2,8 @@
 
 #[path = "linux_bluez/fixture.rs"]
 mod fixture;
+#[path = "linux_bluez/observation.rs"]
+mod observation;
 
 use allblue_ble::{
     backend::LinuxBluezBackend, Advertisement, BleBackend, ScanSink, Uuid, WritePropertyMode,
