@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4
+
+- Keep one CoreBluetooth manager alive per Apple adapter watch.
+
 ## 0.4.3
 
 - Synchronize the package and its native dependencies with ALLBlue v0.4.3.
