@@ -4,7 +4,9 @@ set -eu
 dir=${0%/*}
 shift 5 # --wait seconds --terse --escape no
 case "$1 $2" in
-    "connection add") echo add >> "$dir/calls" ;;
+    "connection add")
+        echo add >> "$dir/calls"
+        if test -f "$dir/timeout-add"; then exit 3; fi ;;
     "connection up") echo up >> "$dir/calls"; echo Printer > "$dir/current" ;;
     "connection delete") echo delete >> "$dir/calls"; rm -f "$dir/current" ;;
     "--get-values GENERAL.DEVICES") echo lo ;;

@@ -26,8 +26,8 @@ object WifiHotspot {
         withContext(ALLBlue.ioDispatcher) { io.allblue.java.WifiHotspot.currentNetwork().orElse(null) }
 
     suspend fun connect(config: WifiHotspotConfig): WifiHotspotSession {
-        return withContext(ALLBlue.ioDispatcher) {
-            suspendCancellableCoroutine { continuation ->
+        return deliverSession {
+            suspendCancellableCoroutine<WifiHotspotSession> { continuation ->
                 val token = io.allblue.java.WifiHotspot.Cancellation()
                 // Serialize a late cancellation with freeing the token.
                 var finished = false
@@ -45,6 +45,17 @@ object WifiHotspot {
                     synchronized(token) { finished = true; token.close() }
                 }
             }
+        }
+    }
+
+    internal suspend fun deliverSession(join: suspend () -> WifiHotspotSession): WifiHotspotSession {
+        var acquired: WifiHotspotSession? = null
+        return try {
+            withContext(ALLBlue.ioDispatcher) { join().also { acquired = it } }
+        } catch (cancelled: CancellationException) {
+            // Cancellation can discard a successful result on the dispatch back to the caller.
+            acquired?.let { session -> runCatching { session.close() } }
+            throw cancelled
         }
     }
 }

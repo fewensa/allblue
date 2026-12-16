@@ -16,6 +16,8 @@ use windows_sys::{
     },
 };
 
+#[path = "windows_connection.rs"]
+mod connection;
 #[path = "windows_scan.rs"]
 mod scan_notification;
 
@@ -145,7 +147,7 @@ impl Client {
             Ok(points)
         }
     }
-    fn associated(&self, g: &GUID) -> Result<Option<(String, WifiRadioInfo)>> {
+    fn associated(&self, g: &GUID) -> Result<Option<windows_join::Connection>> {
         let mut len = 0;
         let mut raw = ptr::null_mut();
         // SAFETY: outputs are live and the selected opcode returns connection attributes.
@@ -164,6 +166,9 @@ impl Client {
             }
             check(rc)?;
             let data = Buffer(raw.cast::<WLAN_CONNECTION_ATTRIBUTES>());
+            if (*data.0).isState != wlan_interface_state_connected {
+                return Ok(None);
+            }
             let assoc = &(*data.0).wlanAssociationAttributes;
             let radio = self
                 .bss(g)
@@ -175,7 +180,7 @@ impl Client {
                     bssid: Some(mac(assoc.dot11Bssid)),
                     ..Default::default()
                 });
-            Ok(ssid(&assoc.dot11Ssid).map(|name| (name, radio)))
+            Ok(ssid(&assoc.dot11Ssid).map(|name| (name, radio, (*data.0).wlanConnectionMode)))
         }
     }
 }
@@ -244,7 +249,7 @@ fn find_current(index: Option<u32>, ssid: Option<&SsidMatch>) -> Result<Option<W
                 continue;
             }
         }
-        if let Some((s, radio)) = c.associated(&iface.InterfaceGuid)? {
+        if let Some((s, radio, _)) = c.associated(&iface.InterfaceGuid)? {
             if ssid.is_some_and(|pattern| !pattern.matches(&s)) {
                 continue;
             }
@@ -301,7 +306,7 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     let wide: Vec<u16> = profile.encode_utf16().chain([0]).collect();
     let name: Vec<u16> = ssid.encode_utf16().chain([0]).collect();
     // SAFETY: all input buffers and the GUID remain valid for these synchronous API calls.
-    unsafe {
+    let registration = unsafe {
         let mut params: WLAN_CONNECTION_PARAMETERS = std::mem::zeroed();
         if cfg.join_once {
             params.wlanConnectionMode = wlan_connection_mode_temporary_profile;
@@ -322,36 +327,43 @@ pub(super) fn connect(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             params.strProfile = name.as_ptr()
         }
         params.dot11BssType = dot11_BSS_type_infrastructure;
-        check(WlanConnect(c.0, &g, &params, ptr::null()))?;
-    }
-    while start.elapsed() < cfg.timeout {
-        if cfg.cancellation.as_ref().is_some_and(|c| c.is_cancelled()) {
-            // SAFETY: cancel our pending association on this interface.
-            let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
-            return Err(Error::cancelled("Wi-Fi join cancelled"));
+        connection::Registration::start(c, g, ssid.clone(), &params)?
+    };
+    let confirmed = loop {
+        if let Some(error) = cfg
+            .cancellation
+            .as_ref()
+            .and_then(|token| token.check().err())
+        {
+            break Err(error);
         }
-        if let Some((_, radio)) = c.associated(&g)?.filter(|(s, _)| s == &ssid) {
-            if let Ok(mut details) = link(&g, ssid.clone()) {
-                let joined_bssid = radio.bssid.clone();
-                details.radio = radio;
-                return Ok(WifiHotspotSession::new(details, move || {
-                    let c = client()?;
-                    if cfg.join_once
-                        && c.associated(&g)?
-                            .is_some_and(|(s, radio)| s == ssid && radio.bssid == joined_bssid)
-                    {
-                        // SAFETY: this GUID identifies the temporary association we created.
-                        let _ = unsafe { WlanDisconnect(c.0, &g, ptr::null()) };
-                    }
-                    Ok(())
-                }));
+        if start.elapsed() >= cfg.timeout {
+            break Err(Error::timeout());
+        }
+        match registration.current() {
+            Err(error) => break Err(error),
+            Ok(Some(radio)) => {
+                if let Ok(mut details) = link(&g, ssid.clone()) {
+                    details.radio = radio;
+                    break Ok(details);
+                }
             }
+            Ok(None) => (),
         }
-        std::thread::sleep(Duration::from_millis(50))
-    }
-    // SAFETY: cancel this client's pending connection on its selected interface.
-    unsafe {
-        WlanDisconnect(c.0, &g, ptr::null());
-    }
-    Err(Error::timeout())
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let details = match confirmed {
+        Ok(details) => details,
+        Err(error) => {
+            registration.abandon();
+            return Err(error);
+        }
+    };
+    let original = details.radio.clone();
+    Ok(WifiHotspotSession::new(details, move || {
+        if cfg.join_once {
+            registration.disconnect(&original)?;
+        }
+        Ok(())
+    }))
 }

@@ -4,6 +4,8 @@ mod platform;
 #[cfg(not(target_os = "macos"))]
 #[path = "ios_radio.rs"]
 mod platform;
+#[cfg(target_os = "ios")]
+pub(super) use platform::reserve;
 pub(super) use platform::{associate, connect, current, matching, scan};
 
 pub(super) fn selected(

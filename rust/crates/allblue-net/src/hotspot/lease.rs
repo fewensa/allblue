@@ -14,6 +14,7 @@ struct State {
     requested: u64,
     observed: u64,
     observation: Option<Result<WifiHotspotInfo>>,
+    delivered: bool,
     lost: bool,
     finished: bool,
     worker: Option<std::thread::ThreadId>,
@@ -78,29 +79,37 @@ impl Association {
         cfg.cancellation = Some(self.stop.clone());
         let result = self.stop.check().and_then(|()| join(cfg, interactive));
         match result {
-            Ok(session) => {
-                let mut state = self.lock();
-                #[cfg(target_os = "android")]
+            Ok(mut session) => {
                 {
-                    state.framework_session = session.framework_session;
+                    let mut state = self.lock();
+                    #[cfg(target_os = "android")]
+                    {
+                        state.framework_session = session.framework_session;
+                    }
+                    while !state.users.is_empty() {
+                        let ticket = state.requested;
+                        drop(state);
+                        if !self.observe(&session, ticket) {
+                            break;
+                        }
+                        state = self.lock();
+                        if state.users.is_empty() {
+                            break;
+                        }
+                        if state.requested == ticket {
+                            state = self
+                                .changed
+                                .wait_timeout(state, Duration::from_millis(500))
+                                .unwrap_or_else(|e| e.into_inner())
+                                .0;
+                        }
+                    }
                 }
-                while !state.users.is_empty() {
-                    let ticket = state.requested;
-                    drop(state);
-                    if !self.observe(&session, ticket) {
-                        break;
-                    }
-                    state = self.lock();
-                    if state.users.is_empty() {
-                        break;
-                    }
-                    if state.requested == ticket {
-                        state = self
-                            .changed
-                            .wait_timeout(state, Duration::from_millis(500))
-                            .unwrap_or_else(|e| e.into_inner())
-                            .0;
-                    }
+                // A successful network lookup alone does not publish an association.
+                // Decide under the same lock as delivery, then release outside it.
+                let delivered = self.lock().delivered;
+                if !delivered {
+                    let _ = session.finish(true);
                 }
                 // Release the OS request before allowing a replacement on this radio.
             }
@@ -185,14 +194,52 @@ impl HotspotLease {
 type Pool = Mutex<Weak<Association>>;
 static RADIO: Pool = Mutex::new(Weak::new());
 
+#[cfg(any(test, not(target_os = "android")))]
+pub(super) enum ConfigAction {
+    Remove,
+    Keep,
+}
+
+#[cfg(any(test, not(target_os = "android")))]
+fn borrow_matching(
+    cfg: &WifiHotspotConfig,
+    matching: impl FnOnce(&SsidMatch) -> Result<Option<WifiHotspotInfo>>,
+    release: Option<impl Fn(ConfigAction) + Send + 'static>,
+) -> Result<Option<WifiHotspotSession>> {
+    let Some(info) = matching(&cfg.ssid)? else {
+        return Ok(None);
+    };
+    let Some(release) = release else {
+        return Ok(Some(WifiHotspotSession::new(info, || Ok(()))));
+    };
+    // Only iOS can remove just this app's configuration on a borrowed network.
+    let temporary = cfg.join_once;
+    Ok(Some(WifiHotspotSession::with_rollback(
+        info,
+        move |rollback| {
+            if temporary {
+                release(ConfigAction::Remove);
+            } else if !rollback {
+                release(ConfigAction::Keep);
+            }
+            Ok(())
+        },
+    )))
+}
+
 fn join(cfg: WifiHotspotConfig, interactive: bool) -> Result<WifiHotspotSession> {
     #[cfg(target_os = "android")]
-    if let Some(session) = platform::borrow(&cfg.ssid)? {
-        return Ok(session);
-    }
+    let borrowed = platform::borrow(&cfg.ssid)?;
     #[cfg(not(target_os = "android"))]
-    if let Some(info) = platform::matching(&cfg.ssid)? {
-        return Ok(WifiHotspotSession::new(info, || Ok(())));
+    let borrowed = {
+        #[cfg(target_os = "ios")]
+        let release = Some(platform::reserve(&cfg)?);
+        #[cfg(not(target_os = "ios"))]
+        let release: Option<fn(ConfigAction)> = None;
+        borrow_matching(&cfg, platform::matching, release)?
+    };
+    if let Some(session) = borrowed {
+        return Ok(session);
     }
     if !interactive {
         return Err(Error::new(
@@ -357,6 +404,7 @@ fn acquire_from(
                 .as_ref()
                 .ok_or_else(Error::disconnected)?
                 .clone()?;
+            state.delivered = true;
             drop(state);
             reference.live = true;
             return Ok(HotspotLease { reference, info });

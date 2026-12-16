@@ -268,7 +268,9 @@ public final class ALLBlueWifiHotspotBridge {
                 if (info.length > 1 && !actual.isEmpty()) break;
                 Thread.sleep(20);
             } while (SystemClock.elapsedRealtime() - start < timeoutMs);
+            if (cancellation != null && cancellation.cancelled()) return new String[]{"-11"};
             if (callback.lost()) return new String[]{"-5"};
+            if (SystemClock.elapsedRealtime() - start >= timeoutMs) return new String[]{"-4"};
             if (info.length <= 1) return new String[]{"-4"};
             if (info[1].isEmpty()) return new String[]{"-3"};
             int id = NEXT.incrementAndGet();

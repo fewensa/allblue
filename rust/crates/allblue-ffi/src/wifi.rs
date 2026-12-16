@@ -206,8 +206,8 @@ pub unsafe extern "C" fn allblue_wifi_connect(
             #[cfg(feature = "net")]
             {
                 let cfg = config(o)?;
-                let session = WifiHotspot::connect(cfg)?;
-                notify(session.info(), callback, ctx)?;
+                let session =
+                    WifiHotspot::connect_with_info(cfg, |info| notify(info, callback, ctx))?;
                 output(out, Box::into_raw(Box::new(WifiSession { session })))
             }
             #[cfg(not(feature = "net"))]

@@ -7,6 +7,7 @@ import "C"
 import (
 	"context"
 	"github.com/fewensa/allblue/go/internal/model"
+	"runtime"
 	"runtime/cgo"
 	"sync"
 )
@@ -67,8 +68,17 @@ func WifiCurrent() (*model.WifiHotspotInfo, error) {
 }
 
 type WifiHotspotSession struct {
-	Info    model.WifiHotspotInfo
-	close   func() error
+	Info  model.WifiHotspotInfo
+	owner *hotspotOwner
+}
+
+// A watch retains the state but must not keep an abandoned owner alive.
+type hotspotOwner struct {
+	state *hotspotState
+	close func() error
+}
+
+type hotspotState struct {
 	mu      sync.Mutex
 	raw     *C.allblue_wifi_session_t
 	done    chan struct{}
@@ -76,10 +86,10 @@ type WifiHotspotSession struct {
 }
 
 func (s *WifiHotspotSession) Close() error {
-	if s == nil || s.close == nil {
+	if s == nil || s.owner == nil {
 		return nil
 	}
-	return s.close()
+	return s.owner.close()
 }
 
 func (a *stringsArg) wifiConfig(e model.WifiHotspotConfig) C.allblue_wifi_config_t {
@@ -148,8 +158,9 @@ func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSe
 		closeSession()
 		return nil, &model.Error{Code: -10, Message: "Missing hotspot session info"}
 	}
-	session := &WifiHotspotSession{Info: *info, raw: out, done: make(chan struct{})}
-	session.close = sync.OnceValue(func() error {
+	session := &hotspotState{raw: out, done: make(chan struct{})}
+	owner := &hotspotOwner{state: session}
+	owner.close = sync.OnceValue(func() error {
 		session.mu.Lock()
 		session.raw = nil
 		close(session.done)
@@ -158,5 +169,7 @@ func WifiConnect(ctx context.Context, e model.WifiHotspotConfig) (*WifiHotspotSe
 		session.watches.Wait()
 		return err
 	})
-	return session, nil
+	// Native teardown may block. Keep the finalizer queue available.
+	runtime.SetFinalizer(owner, func(o *hotspotOwner) { go o.close() })
+	return &WifiHotspotSession{Info: *info, owner: owner}, nil
 }

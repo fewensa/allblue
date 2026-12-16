@@ -141,3 +141,16 @@ test("Wi-Fi bands include their boundary frequencies and report unknown across g
     for (const frequency of frequencies) assert.equal(wifiBandFromFrequencyMhz(frequency), band);
   }
 });
+
+test("direct joins reject unsupported ownership and release a mismatched association", async () => {
+  const { api, calls } = radio();
+  const helper = new MiniAppWifiHotspot({ api });
+  await assert.rejects(helper.connect({ ssid: "Printer", joinOnce: false }), UnsupportedError);
+  await assert.rejects(helper.connect({ ssid: { kind: "prefix", value: "Print" } }), UnsupportedError);
+  assert.deepEqual(calls, []);
+  await assert.rejects(helper.connect({ ssid: "Printer", joinOnce: true }), DisconnectedError);
+  assert.deepEqual(calls, ["start", ["Printer", "", undefined], "stop"]);
+  delete api.stopWifi;
+  await assert.rejects(helper.connect({ ssid: "Printer" }), UnsupportedError);
+  assert.equal(calls.length, 3);
+});

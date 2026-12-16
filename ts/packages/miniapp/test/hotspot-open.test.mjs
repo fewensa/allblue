@@ -152,3 +152,15 @@ test("TCP retry keeps the original join and releases each refused socket", async
   await channel.close();
   assert.deepEqual(f.calls, ["start", "join", "stop"]);
 });
+
+test("pre-associated sockets release the host Wi-Fi service on last close", async () => {
+  const f = radio();
+  f.state.current = printer;
+  const first = await f.sdk.open(tcp);
+  const second = await f.sdk.open(tcp);
+  await first.close();
+  assert.deepEqual(f.calls, ["start"]);
+  await second.close();
+  assert.deepEqual(f.calls, ["start", "stop"]);
+  assert.equal(f.event(), undefined);
+});

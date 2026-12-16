@@ -90,6 +90,18 @@ public class NetTests
         }
     }
 
+    [Theory]
+    [InlineData(SsidMatch.Exact, true, 0, 0)]
+    [InlineData(SsidMatch.Prefix, true, 1, 0)]
+    [InlineData(SsidMatch.Prefix, false, 1, 1)]
+    public void NativeHotspotPreservesMatchAndOwnership(SsidMatch match, bool once, int prefix, int persistent)
+    {
+        using var scope = new Interop.OpenChannel();
+        var options = scope.Hotspot(new("Printer", match, JoinOnce: once));
+        Assert.Equal(prefix, (int)options.Prefix);
+        Assert.Equal(persistent, (int)options.Persistent);
+    }
+
     [Fact]
     public void CancelBeforeAssociation()
     {

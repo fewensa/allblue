@@ -190,3 +190,312 @@ fn cancelled_last_waiter_releases_a_late_session_before_replacement() -> Result<
         Ok(())
     })
 }
+
+fn already_associated(cfg: WifiHotspotConfig, removed: Sender<()>) -> Result<WifiHotspotSession> {
+    let applied = ios_apply::Applied::new(
+        cfg.join_once,
+        ios_apply::classify(true, 13)?,
+        move |action| {
+            if matches!(action, ConfigAction::Remove) {
+                removed.send(()).unwrap();
+            }
+        },
+    );
+    let mut session = applied.poll(&cfg, Instant::now(), |_, _| Ok(Some(info())))?;
+    session.set_observer(Box::new(|_| Ok(Some(info()))));
+    Ok(session)
+}
+
+#[test]
+fn already_associated_close_removes_only_temporary_configuration_once() -> Result<()> {
+    for temporary in [true, false] {
+        let mut cfg = request();
+        cfg.join_once = temporary;
+        let (removed, events) = channel();
+        let mut session = already_associated(cfg, removed)?;
+        assert!(events.try_recv().is_err());
+        session.close()?;
+        assert_eq!(events.try_recv().is_ok(), temporary);
+        session.close()?;
+        drop(session);
+        assert!(events.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn already_associated_cleanup_waits_for_last_lease() -> Result<()> {
+    for temporary in [true, false] {
+        let pool = Pool::default();
+        let mut cfg = request();
+        cfg.join_once = temporary;
+        cfg.ssid = SsidMatch::Prefix("Print".into());
+        let (removed, events) = channel();
+        let control = OpenControl::new(None)?;
+        let first = acquire_from(&pool, cfg.clone(), true, &control, move |cfg, _| {
+            already_associated(cfg, removed)
+        })?;
+        let second = acquire_from(&pool, cfg, false, &control, |_, _| {
+            panic!("unexpected join")
+        })?;
+        drop(first);
+        assert!(events.try_recv().is_err());
+        drop(second);
+        assert_eq!(events.try_recv().is_ok(), temporary);
+        assert!(events.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn ios_preassociated_lease_releases_original_match_only_for_last_temporary_owner() -> Result<()> {
+    for ssid in [
+        SsidMatch::Exact("Printer".into()),
+        SsidMatch::Prefix("Print".into()),
+    ] {
+        for temporary in [true, false] {
+            let pool = Pool::default();
+            let mut cfg = WifiHotspotConfig::new(ssid.clone());
+            cfg.join_once = temporary;
+            let (removed, events) = channel();
+            let control = OpenControl::new(None)?;
+            let first = acquire_from(
+                &pool,
+                cfg.clone(),
+                false,
+                &control,
+                move |cfg, interactive| {
+                    assert!(!interactive);
+                    let mut session = borrow_matching(
+                        &cfg,
+                        |pattern| Ok(Some(info()).filter(|network| pattern.matches(&network.ssid))),
+                        Some(
+                            ios_ownership::Radio::default().reserve(&cfg, move |target| {
+                                removed.send(target.clone()).unwrap()
+                            })?,
+                        ),
+                    )?
+                    .expect("the current network matches the request");
+                    session.set_observer(Box::new(|_| Ok(Some(info()))));
+                    Ok(session)
+                },
+            )?;
+            let second =
+                acquire_from(&pool, cfg, true, &control, |_, _| panic!("unexpected join"))?;
+            drop(first);
+            assert!(events.try_recv().is_err());
+            drop(second);
+            assert_eq!(events.try_recv().ok(), temporary.then(|| ssid.clone()));
+            assert!(events.try_recv().is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn non_ios_matches_are_borrowed_without_changing_the_network() -> Result<()> {
+    for ssid in [
+        SsidMatch::Exact("Printer".into()),
+        SsidMatch::Prefix("Print".into()),
+    ] {
+        for temporary in [true, false] {
+            let radio = Radio::default();
+            *radio.current.lock().unwrap() = Some(info());
+            let mut cfg = WifiHotspotConfig::new(ssid.clone());
+            cfg.join_once = temporary;
+            let mut session = borrow_matching(
+                &cfg,
+                |pattern| {
+                    Ok(radio
+                        .current
+                        .lock()
+                        .unwrap()
+                        .clone()
+                        .filter(|network| pattern.matches(&network.ssid)))
+                },
+                None::<fn(ConfigAction)>,
+            )?
+            .unwrap();
+            session.close()?;
+            drop(session);
+            assert_eq!(
+                radio.current.lock().unwrap().as_ref().unwrap().ssid,
+                "Printer"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unmatched_or_failed_lookup_never_removes_an_ios_configuration() -> Result<()> {
+    let remove = Some(|_| panic!("no configuration was borrowed"));
+    assert!(borrow_matching(&request(), |_| Ok(None), remove)?.is_none());
+    let result = borrow_matching(&request(), |_| Err(Error::timeout()), remove);
+    assert_eq!(result.err().unwrap().code(), ErrorCode::Timeout);
+    Ok(())
+}
+
+#[test]
+fn macos_failed_confirmation_rolls_back_only_new_associations() {
+    for temporary in [true, false] {
+        for borrowed in [true, false] {
+            for reason in [ErrorCode::Timeout, ErrorCode::Cancelled] {
+                let mut cfg = request();
+                cfg.join_once = temporary;
+                cfg.timeout = Duration::ZERO;
+                if reason == ErrorCode::Cancelled {
+                    let token = WifiJoinCancellation::default();
+                    token.cancel();
+                    cfg.cancellation = Some(token);
+                }
+                let mut released = false;
+                let result = macos_association::confirm(
+                    &cfg,
+                    "Printer",
+                    borrowed,
+                    || panic!("already stopped"),
+                    || released = true,
+                );
+                assert_eq!(result.unwrap_err().code(), reason);
+                assert_eq!(released, !borrowed);
+            }
+        }
+    }
+}
+
+#[test]
+fn macos_prefix_confirms_only_the_selected_network() -> Result<()> {
+    let cfg = WifiHotspotConfig::new(SsidMatch::Prefix("Print".into()));
+    let mut other = info();
+    other.ssid = "Printer-Other".into();
+    let mut observations = [other, info()].into_iter();
+    let details = macos_association::confirm(
+        &cfg,
+        "Printer",
+        false,
+        || Ok(observations.next()),
+        || panic!("unexpected rollback"),
+    )?;
+    assert_eq!(details.ssid, "Printer");
+    Ok(())
+}
+
+#[test]
+fn explicit_and_borrowed_ios_owners_release_only_after_both_close() -> Result<()> {
+    for explicit_first in [true, false] {
+        for close_explicit_first in [true, false] {
+            for temporary in [true, false] {
+                let radio = ios_ownership::Radio::default();
+                let pool = Pool::default();
+                let mut cfg = WifiHotspotConfig::new(SsidMatch::Prefix("Print".into()));
+                cfg.join_once = temporary;
+                let (removed, events) = channel();
+                let explicit = || -> Result<WifiHotspotSession> {
+                    let tx = removed.clone();
+                    let remove =
+                        radio.reserve(&cfg, move |target| tx.send(target.clone()).unwrap())?;
+                    let joined = if explicit_first {
+                        true
+                    } else {
+                        ios_apply::classify(true, 13)?
+                    };
+                    ios_apply::Applied::new(temporary, joined, remove)
+                        .poll(&cfg, Instant::now(), |_, _| Ok(Some(info())))?
+                        .publish(None, |_| Ok(()))
+                };
+                let endpoint = || {
+                    let radio = radio.clone();
+                    let tx = removed.clone();
+                    acquire_from(
+                        &pool,
+                        cfg.clone(),
+                        false,
+                        &OpenControl::new(None)?,
+                        move |cfg, _| {
+                            let remove = radio
+                                .reserve(&cfg, move |target| tx.send(target.clone()).unwrap())?;
+                            let mut session =
+                                borrow_matching(&cfg, |_| Ok(Some(info())), Some(remove))?.unwrap();
+                            session.set_observer(Box::new(|_| Ok(Some(info()))));
+                            Ok(session)
+                        },
+                    )
+                };
+                let (mut session, lease) = if explicit_first {
+                    (explicit()?, endpoint()?)
+                } else {
+                    let lease = endpoint()?;
+                    (explicit()?, lease)
+                };
+                if close_explicit_first {
+                    session.close()?;
+                    assert!(events.try_recv().is_err());
+                    drop(lease);
+                } else {
+                    drop(lease);
+                    assert!(events.try_recv().is_err());
+                    session.close()?;
+                }
+                assert_eq!(events.try_recv().ok(), temporary.then(|| cfg.ssid.clone()));
+                assert!(events.try_recv().is_err());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn temporary_ios_lease_cannot_remove_a_live_persistent_configuration() -> Result<()> {
+    let radio = ios_ownership::Radio::default();
+    let mut cfg = request();
+    cfg.join_once = false;
+    let owner = radio.reserve(&cfg, |_| panic!("persistent configuration removed"))?;
+    let mut session = ios_apply::Applied::new(false, true, owner)
+        .poll(&cfg, Instant::now(), |_, _| Ok(Some(info())))?
+        .publish(None, |_| Ok(()))?;
+    cfg.join_once = true;
+    assert_eq!(
+        radio.reserve(&cfg, |_| ()).err().unwrap().code(),
+        ErrorCode::Busy
+    );
+    session.close()?;
+    drop(radio.reserve(&cfg, |_| ())?);
+    Ok(())
+}
+
+#[test]
+fn ios_cancellation_during_publication_rolls_back_only_new_persistent_joins() -> Result<()> {
+    for joined in [true, ios_apply::classify(true, 13)?] {
+        for cancel_during_callback in [true, false] {
+            let mut cfg = request();
+            cfg.join_once = false;
+            let token = WifiJoinCancellation::default();
+            let (removed, events) = channel();
+            let session = ios_apply::Applied::new(false, joined, move |action| {
+                if matches!(action, ConfigAction::Remove) {
+                    removed.send(()).unwrap();
+                }
+            })
+            .poll(&cfg, Instant::now(), |_, _| Ok(Some(info())))?;
+            let result = session.publish(Some(&token), |_| {
+                if cancel_during_callback {
+                    token.cancel();
+                }
+                Ok(())
+            });
+            if cancel_during_callback {
+                assert_eq!(result.err().unwrap().code(), ErrorCode::Cancelled);
+            } else {
+                let mut session = result?;
+                token.cancel();
+                session.close()?;
+            }
+            assert_eq!(events.try_recv().is_ok(), cancel_during_callback && joined);
+        }
+    }
+    Ok(())
+}
+
+#[path = "ios_lease_tests.rs"]
+mod ios_lease_tests;
