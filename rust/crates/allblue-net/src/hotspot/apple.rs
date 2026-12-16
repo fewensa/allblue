@@ -4,7 +4,7 @@ mod platform;
 #[cfg(not(target_os = "macos"))]
 #[path = "ios_radio.rs"]
 mod platform;
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "ios")]
 pub(super) use platform::remove;
 pub(super) use platform::{associate, connect, current, matching, scan};
 

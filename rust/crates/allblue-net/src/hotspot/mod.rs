@@ -7,6 +7,8 @@ mod ios_apply;
 mod lease;
 #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod linux;
+#[cfg(any(test, target_os = "macos"))]
+mod macos_association;
 pub use lease::{acquire, acquire_with_control, association_ready, HotspotLease};
 mod types;
 mod watch;

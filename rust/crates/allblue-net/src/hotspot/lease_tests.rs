@@ -261,9 +261,12 @@ fn ios_preassociated_lease_releases_original_match_only_for_last_temporary_owner
                 &control,
                 move |cfg, interactive| {
                     assert!(!interactive);
-                    let mut session = ios_apply::matched(cfg, info(), move |target| {
-                        removed.send(target.clone()).unwrap();
-                    });
+                    let mut session = borrow_matching(
+                        &cfg,
+                        |pattern| Ok(Some(info()).filter(|network| pattern.matches(&network.ssid))),
+                        Some(move |target: &SsidMatch| removed.send(target.clone()).unwrap()),
+                    )?
+                    .expect("the current network matches the request");
                     session.set_observer(Box::new(|_| Ok(Some(info()))));
                     Ok(session)
                 },
@@ -277,5 +280,94 @@ fn ios_preassociated_lease_releases_original_match_only_for_last_temporary_owner
             assert!(events.try_recv().is_err());
         }
     }
+    Ok(())
+}
+
+#[test]
+fn non_ios_matches_are_borrowed_without_changing_the_network() -> Result<()> {
+    for ssid in [
+        SsidMatch::Exact("Printer".into()),
+        SsidMatch::Prefix("Print".into()),
+    ] {
+        for temporary in [true, false] {
+            let radio = Radio::default();
+            *radio.current.lock().unwrap() = Some(info());
+            let mut cfg = WifiHotspotConfig::new(ssid.clone());
+            cfg.join_once = temporary;
+            let mut session = borrow_matching(
+                &cfg,
+                |pattern| {
+                    Ok(radio
+                        .current
+                        .lock()
+                        .unwrap()
+                        .clone()
+                        .filter(|network| pattern.matches(&network.ssid)))
+                },
+                None::<fn(&SsidMatch)>,
+            )?
+            .unwrap();
+            session.close()?;
+            drop(session);
+            assert_eq!(
+                radio.current.lock().unwrap().as_ref().unwrap().ssid,
+                "Printer"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn unmatched_or_failed_lookup_never_removes_an_ios_configuration() -> Result<()> {
+    let remove = Some(|_: &SsidMatch| panic!("no configuration was borrowed"));
+    assert!(borrow_matching(&request(), |_| Ok(None), remove)?.is_none());
+    let result = borrow_matching(&request(), |_| Err(Error::timeout()), remove);
+    assert_eq!(result.err().unwrap().code(), ErrorCode::Timeout);
+    Ok(())
+}
+
+#[test]
+fn macos_failed_confirmation_rolls_back_only_new_associations() {
+    for temporary in [true, false] {
+        for borrowed in [true, false] {
+            for reason in [ErrorCode::Timeout, ErrorCode::Cancelled] {
+                let mut cfg = request();
+                cfg.join_once = temporary;
+                cfg.timeout = Duration::ZERO;
+                if reason == ErrorCode::Cancelled {
+                    let token = WifiJoinCancellation::default();
+                    token.cancel();
+                    cfg.cancellation = Some(token);
+                }
+                let mut released = false;
+                let result = macos_association::confirm(
+                    &cfg,
+                    "Printer",
+                    borrowed,
+                    || panic!("already stopped"),
+                    || released = true,
+                );
+                assert_eq!(result.unwrap_err().code(), reason);
+                assert_eq!(released, !borrowed);
+            }
+        }
+    }
+}
+
+#[test]
+fn macos_prefix_confirms_only_the_selected_network() -> Result<()> {
+    let cfg = WifiHotspotConfig::new(SsidMatch::Prefix("Print".into()));
+    let mut other = info();
+    other.ssid = "Printer-Other".into();
+    let mut observations = [other, info()].into_iter();
+    let details = macos_association::confirm(
+        &cfg,
+        "Printer",
+        false,
+        || Ok(observations.next()),
+        || panic!("unexpected rollback"),
+    )?;
+    assert_eq!(details.ssid, "Printer");
     Ok(())
 }

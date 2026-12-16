@@ -185,18 +185,39 @@ impl HotspotLease {
 type Pool = Mutex<Weak<Association>>;
 static RADIO: Pool = Mutex::new(Weak::new());
 
+#[cfg(any(test, not(target_os = "android")))]
+fn borrow_matching(
+    cfg: &WifiHotspotConfig,
+    matching: impl FnOnce(&SsidMatch) -> Result<Option<WifiHotspotInfo>>,
+    remove_app_config: Option<impl Fn(&SsidMatch) + Send + 'static>,
+) -> Result<Option<WifiHotspotSession>> {
+    let Some(info) = matching(&cfg.ssid)? else {
+        return Ok(None);
+    };
+    // Only iOS can remove just this app's configuration on a borrowed network.
+    // Keep the requested prefix, which may differ from the observed SSID.
+    let target = cfg.join_once.then(|| cfg.ssid.clone());
+    Ok(Some(WifiHotspotSession::new(info, move || {
+        if let (Some(remove), Some(target)) = (&remove_app_config, &target) {
+            remove(target);
+        }
+        Ok(())
+    })))
+}
+
 fn join(cfg: WifiHotspotConfig, interactive: bool) -> Result<WifiHotspotSession> {
     #[cfg(target_os = "android")]
-    if let Some(session) = platform::borrow(&cfg.ssid)? {
-        return Ok(session);
-    }
+    let borrowed = platform::borrow(&cfg.ssid)?;
     #[cfg(not(target_os = "android"))]
-    if let Some(info) = platform::matching(&cfg.ssid)? {
-        // iOS removal is scoped to configurations installed by this app.
-        #[cfg(all(target_vendor = "apple", not(target_os = "macos")))]
-        return Ok(ios_apply::matched(cfg, info, platform::remove));
-        #[cfg(not(all(target_vendor = "apple", not(target_os = "macos"))))]
-        return Ok(WifiHotspotSession::new(info, || Ok(())));
+    let borrowed = {
+        #[cfg(target_os = "ios")]
+        let remove = Some(platform::remove);
+        #[cfg(not(target_os = "ios"))]
+        let remove: Option<fn(&SsidMatch)> = None;
+        borrow_matching(&cfg, platform::matching, remove)?
+    };
+    if let Some(session) = borrowed {
+        return Ok(session);
     }
     if !interactive {
         return Err(Error::new(

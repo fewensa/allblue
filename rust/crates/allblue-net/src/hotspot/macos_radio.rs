@@ -203,6 +203,7 @@ pub(crate) fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
     }
     let ssid = name(&net).ok_or_else(Error::disconnected)?;
     let bssid = radio(&net).bssid;
+    let borrowed = name(&iface).as_deref() == Some(&ssid) && radio(&iface).bssid == bssid;
     let key = cfg.passphrase.as_deref().map(NSString::from_str);
     // SAFETY: CWInterface accepts a CWNetwork, nullable password and optional NSError output.
     let ok: bool = unsafe {
@@ -214,35 +215,25 @@ pub(crate) fn associate(cfg: WifiHotspotConfig) -> Result<WifiHotspotSession> {
             "Wi-Fi association failed",
         ));
     }
-    let start = std::time::Instant::now();
-    while start.elapsed() < cfg.timeout {
-        if let Some(err) = cfg.cancellation.as_ref().and_then(|c| c.check().err()) {
-            disassociate(&iface, &ssid, bssid.as_deref());
-            return Err(err);
-        }
-        if let Ok(Some(details)) = current_on(&iface) {
-            if details.ssid == ssid {
-                let joined = details.clone();
-                return Ok(WifiHotspotSession::new(details, move || {
-                    let Some(iface) = joined
-                        .binding
-                        .interface_name
-                        .as_deref()
-                        .and_then(named_iface)
-                    else {
-                        return Ok(());
-                    };
-                    if cfg.join_once {
-                        disassociate(&iface, &joined.ssid, joined.bssid.as_deref());
-                    }
-                    Ok(())
-                }));
+    let details = macos_association::confirm(
+        &cfg,
+        &ssid,
+        borrowed,
+        || current_on(&iface),
+        || disassociate(&iface, &ssid, bssid.as_deref()),
+    )?;
+    let joined = details.clone();
+    Ok(WifiHotspotSession::new(details, move || {
+        if cfg.join_once && !borrowed {
+            if let Some(iface) = joined
+                .binding
+                .interface_name
+                .as_deref()
+                .and_then(named_iface)
+            {
+                disassociate(&iface, &joined.ssid, joined.bssid.as_deref());
             }
         }
-        std::thread::sleep(Duration::from_millis(50))
-    }
-    if cfg.join_once {
-        disassociate(&iface, &ssid, bssid.as_deref());
-    }
-    Err(Error::timeout())
+        Ok(())
+    }))
 }

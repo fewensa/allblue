@@ -4,19 +4,6 @@ use super::{
 use allblue_core::{Error, ErrorCode, Result};
 use std::time::{Duration, Instant};
 
-pub(super) fn matched(
-    cfg: WifiHotspotConfig,
-    info: WifiHotspotInfo,
-    remove: impl Fn(&SsidMatch) + Send + 'static,
-) -> WifiHotspotSession {
-    WifiHotspotSession::new(info, move || {
-        if cfg.join_once {
-            remove(&cfg.ssid);
-        }
-        Ok(())
-    })
-}
-
 pub(super) fn classify(hotspot: bool, code: isize) -> Result<bool> {
     match (hotspot, code) {
         (true, 13) => Ok(false), // Already associated.
