@@ -1,3 +1,7 @@
+## 0.4.5
+
+- Use the updated core to retire native watchers when a Dart isolate exits.
+
 ## 0.4.4
 
 - Release temporary iOS hotspot configurations on the last close, including already associated networks, and improve cleanup after cancelled joins.

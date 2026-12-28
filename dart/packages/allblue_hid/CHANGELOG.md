@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+- Deliver HID events through Dart ports and retire abandoned watchers after isolate shutdown.
+
 ## 0.4.4
 
 - Synchronize the package and its native dependencies with ALLBlue v0.4.4.
