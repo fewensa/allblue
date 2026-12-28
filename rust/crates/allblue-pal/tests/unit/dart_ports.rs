@@ -15,7 +15,7 @@ fn failure_before_registration_retires_once() {
         let _ = done.send(());
     });
     assert!(received.recv_timeout(Duration::from_secs(3)).is_ok());
-    assert!(!registry().entries.contains_key(&(context as usize)));
+    assert!(registry().find(context as usize as i64).is_none());
 }
 
 #[test]

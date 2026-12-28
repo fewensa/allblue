@@ -1,31 +1,29 @@
 use crate::abi::allblue_channel_t;
 use crate::callback::lock;
 use allblue_pal::dart;
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 type Reply = Arc<dyn Fn(allblue_core::FlowDecision) + Send + Sync>;
 struct Flow {
+    id: usize,
     context: usize,
     reply: Option<Reply>,
 }
-static FLOWS: LazyLock<Mutex<HashMap<usize, Flow>>> = LazyLock::new(Mutex::default);
+static FLOWS: Mutex<Vec<Flow>> = Mutex::new(Vec::new());
 
 #[no_mangle]
 pub extern "C" fn allblue_dart_flow_open(context: *mut c_void) -> usize {
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    lock(&FLOWS).insert(
+    lock(&FLOWS).push(Flow {
         id,
-        Flow {
-            context: context as usize,
-            reply: None,
-        },
-    );
+        context: context as usize,
+        reply: None,
+    });
     dart::arm(context, move || {
-        lock(&FLOWS).remove(&id);
+        lock(&FLOWS).retain(|flow| flow.id != id);
     });
     id
 }
@@ -34,7 +32,7 @@ pub extern "C" fn allblue_dart_flow_open(context: *mut c_void) -> usize {
 pub unsafe extern "C" fn allblue_dart_flow_bind(id: usize, channel: *mut allblue_channel_t) {
     // SAFETY: binding borrows the open channel and stores only a weak reference.
     let reply = unsafe { &*channel }.core.deferred_flow();
-    if let Some(flow) = lock(&FLOWS).get_mut(&id) {
+    if let Some(flow) = lock(&FLOWS).iter_mut().find(|flow| flow.id == id) {
         flow.reply = Some(Arc::new(reply));
     }
 }
@@ -47,14 +45,17 @@ pub extern "C" fn allblue_dart_flow_post(
     _: *mut i32,
     id: *mut c_void,
 ) {
-    if let Some(flow) = lock(&FLOWS).get(&(id as usize)) {
+    if let Some(flow) = lock(&FLOWS).iter().find(|flow| flow.id == id as usize) {
         dart::send_bytes(flow.context as *mut c_void, bytes, length);
     }
 }
 
 #[no_mangle]
 pub extern "C" fn allblue_dart_flow_reply(id: usize, credit_delta: i32, mtu: i32) {
-    let reply = lock(&FLOWS).get(&id).and_then(|flow| flow.reply.clone());
+    let reply = lock(&FLOWS)
+        .iter()
+        .find(|flow| flow.id == id)
+        .and_then(|flow| flow.reply.clone());
     if let Some(reply) = reply {
         reply(allblue_core::FlowDecision {
             credit_delta,

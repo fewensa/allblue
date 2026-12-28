@@ -1,6 +1,5 @@
-use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 pub type Post = extern "C" fn(i64, *mut c_void) -> bool;
@@ -28,13 +27,23 @@ struct Entry {
     dead: bool,
 }
 
-#[derive(Default)]
 struct Registry {
-    entries: HashMap<usize, Entry>,
+    entries: Vec<Entry>,
     running: bool,
 }
 
-static PORTS: LazyLock<Mutex<Registry>> = LazyLock::new(Mutex::default);
+impl Registry {
+    fn find(&mut self, key: i64) -> Option<&mut Entry> {
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.target.key == key)
+    }
+}
+
+static PORTS: Mutex<Registry> = Mutex::new(Registry {
+    entries: Vec::new(),
+    running: false,
+});
 static WAKE: Condvar = Condvar::new();
 
 #[cfg(test)]
@@ -65,19 +74,16 @@ pub fn open(port: i64, post: Post, instance_name: usize) -> *mut c_void {
         }
         ports.running = true;
     }
-    ports.entries.insert(
-        key,
-        Entry {
-            target,
-            cleanup: None,
-            dead: false,
-        },
-    );
+    ports.entries.push(Entry {
+        target,
+        cleanup: None,
+        dead: false,
+    });
     key as *mut c_void
 }
 
 pub fn arm(context: *mut c_void, cleanup: impl FnOnce() + Send + 'static) {
-    if let Some(entry) = registry().entries.get_mut(&(context as usize)) {
+    if let Some(entry) = registry().find(context as usize as i64) {
         entry.cleanup = Some(Box::new(cleanup));
         if entry.dead {
             WAKE.notify_one();
@@ -94,23 +100,28 @@ impl Entry {
 }
 
 pub fn close(context: *mut c_void) {
-    let removed = registry().entries.remove(&(context as usize));
-    if let Some(entry) = removed {
+    let mut ports = registry();
+    if let Some(index) = ports
+        .entries
+        .iter()
+        .position(|entry| entry.target.key == context as usize as i64)
+    {
+        let entry = ports.entries.swap_remove(index);
+        drop(ports);
         entry.close();
     }
 }
 
 extern "C" fn dispatch(key: i64, message: *mut c_void) -> bool {
     let target = registry()
-        .entries
-        .get(&(key as usize))
+        .find(key)
         .filter(|entry| !entry.dead)
         .map(|entry| entry.target.clone());
     let Some(target) = target else { return false };
     if (target.post)(target.port, message) {
         return true;
     }
-    if let Some(entry) = registry().entries.get_mut(&(key as usize)) {
+    if let Some(entry) = registry().find(key) {
         entry.dead = true;
         WAKE.notify_one();
     }
@@ -168,16 +179,14 @@ fn reap() {
             ports.running = false;
             return;
         }
-        if let Some(key) = ports
+        if let Some(index) = ports
             .entries
             .iter()
-            .find_map(|(&key, entry)| (entry.dead && entry.cleanup.is_some()).then_some(key))
+            .position(|entry| entry.dead && entry.cleanup.is_some())
         {
-            let removed = ports.entries.remove(&key);
+            let removed = ports.entries.swap_remove(index);
             drop(ports);
-            if let Some(entry) = removed {
-                entry.close();
-            }
+            removed.close();
             continue;
         }
         let (ports, timeout) = WAKE
@@ -186,7 +195,7 @@ fn reap() {
         if timeout.timed_out() {
             let targets: Vec<_> = ports
                 .entries
-                .values()
+                .iter()
                 .filter(|entry| entry.cleanup.is_some())
                 .map(|entry| entry.target.clone())
                 .collect();
