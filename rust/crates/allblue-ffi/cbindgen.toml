@@ -169,4 +169,9 @@ args = "horizontal"
 "target_vendor = apple" = "__APPLE__"
 
 [export]
-exclude = ["allblue_ohos_register_host"]
+exclude = [
+    "allblue_ohos_register_host",
+    "allblue_dart_flow_open", "allblue_dart_flow_bind", "allblue_dart_flow_post",
+    "allblue_dart_flow_reply", "allblue_dart_watch_count", "allblue_dart_state",
+    "allblue_dart_subscriptions",
+]

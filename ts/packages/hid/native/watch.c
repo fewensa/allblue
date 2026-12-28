@@ -20,6 +20,7 @@ typedef struct {
     napi_threadsafe_function notify;
     napi_deferred *flushed;
     bool active;
+    bool hooked;
 } HidWatch;
 
 static const napi_type_tag hid_watch_tag = {
@@ -92,7 +93,11 @@ static void drain(HidWatch *w) {
     }
 }
 
-static void cleanup(void *data) { drain(data); }
+static void cleanup(void *data) {
+    HidWatch *watch = data;
+    watch->hooked = false;
+    drain(watch);
+}
 
 static void flushed(napi_env env, void *data, void *hint) {
     (void)hint;
@@ -107,7 +112,8 @@ static void flushed(napi_env env, void *data, void *hint) {
 
 static void finalize(napi_env env, void *data, void *hint) {
     (void)hint;
-    napi_remove_env_cleanup_hook(env, cleanup, data);
+    HidWatch *watch = data;
+    if (watch->hooked) napi_remove_env_cleanup_hook(env, cleanup, data);
     drain(data);
     free(data);
 }
@@ -174,7 +180,11 @@ napi_value hid_observe(napi_env env, napi_callback_info info) {
         return hid_fail(env, "Cannot retain HID subscription");
     }
     napi_type_tag_object(env, token, &hid_watch_tag);
-    napi_add_env_cleanup_hook(env, cleanup, w);
+    if (napi_add_env_cleanup_hook(env, cleanup, w) != napi_ok) {
+        drain(w);
+        return hid_fail(env, "Cannot register subscription cleanup");
+    }
+    w->hooked = true;
     return token;
 }
 

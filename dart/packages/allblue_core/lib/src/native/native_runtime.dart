@@ -37,7 +37,8 @@ final class NativeALLBlueRuntime
     final library = AllblueNativeLibrary.instance.library;
     const symbol = 'allblue_supported_transports';
     if (!library.providesSymbol(symbol)) return const {};
-    final mask = library.lookupFunction<Uint32 Function(), int Function()>(symbol)();
+    final mask =
+        library.lookupFunction<Uint32 Function(), int Function()>(symbol)();
     return {
       for (final kind in Transport.values)
         if (kind != Transport.all && (mask & (1 << kind.code)) != 0) kind,
@@ -107,6 +108,7 @@ final class NativeALLBlueRuntime
             endpoint,
             nativeOpen(request),
             customFlowParseAddress: flowBridge?.nativeFunction.address,
+            customFlowToken: flowBridge?.token,
           );
           return FfiALLBlueChannel.fromAddress(
             chAddress,

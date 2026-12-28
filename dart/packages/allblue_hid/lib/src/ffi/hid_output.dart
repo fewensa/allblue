@@ -8,6 +8,7 @@ import '../hid_exception.dart';
 import '../hid_write_report.dart';
 import 'hid_bindings.dart';
 import 'hid_library_loader.dart';
+import 'native_port.dart';
 
 typedef _Submitted = Void Function(Pointer<Void>);
 
@@ -51,22 +52,21 @@ Future<HidWriteReport> reportOutput(
     return out.value;
   });
   final drained = Completer<void>();
-  final callback = onSubmitted == null
-      ? null
-      : NativeCallable<_Submitted>.listener((Pointer<Void> marker) {
-          if (marker == nullptr) {
-            Zone.current.runGuarded(onSubmitted);
-          } else {
-            drained.complete();
-          }
-        });
+  final port = onSubmitted == null ? null : ReceivePort();
+  port?.listen((dynamic marker) {
+    if (marker == 1) {
+      Zone.current.runGuarded(onSubmitted!);
+    } else {
+      drained.complete();
+    }
+  });
   try {
     final command = <Object>[
       'report',
       ticket.address,
       id,
       TransferableTypedData.fromList([payload]),
-      callback?.nativeFunction.address ?? 0
+      port?.sendPort ?? 0
     ];
     // Reserve the ticket and snapshot the payload at entry. Dispatch to the
     // worker after the caller has received its pending operation.
@@ -74,13 +74,10 @@ Future<HidWriteReport> reportOutput(
         await Future.microtask(() => dispatch(command)) as List<Object?>;
     return raw.single! as HidWriteReport;
   } finally {
-    if (callback != null) {
-      // The C call has returned and released its callback. Drain earlier
-      // notifications via the same listener before publishing the final report.
-      callback.nativeFunction
-          .asFunction<void Function(Pointer<Void>)>()(Pointer.fromAddress(1));
+    if (port != null) {
+      port.sendPort.send(null);
       await drained.future;
-      callback.close();
+      port.close();
     }
     lib.library.lookupFunction<
         Void Function(Pointer<Void>),
@@ -114,8 +111,22 @@ List<Object?> executeOutput(List<Object> cmd) {
             Pointer<NativeFunction<_Submitted>>,
             Pointer<Void>,
             Pointer<_Output>)>('allblue_hid_prepared_output_write_report');
-    final status = report(Pointer.fromAddress(cmd[1] as int), cmd[2] as int,
-        buf, bytes.length, Pointer.fromAddress(cmd[4] as int), nullptr, out);
+    final destination = cmd[4];
+    final target =
+        destination is SendPort ? NativePort(lib.library, destination) : null;
+    final int status;
+    try {
+      status = report(
+          Pointer.fromAddress(cmd[1] as int),
+          cmd[2] as int,
+          buf,
+          bytes.length,
+          target?.bell ?? nullptr,
+          target?.context ?? nullptr,
+          out);
+    } finally {
+      target?.close();
+    }
     final r = out.ref;
     final code = status == 0 ? r.status : status;
     final unknown = r.unknown;

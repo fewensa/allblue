@@ -16,6 +16,7 @@ pub mod apple;
 pub mod apple_local_network;
 #[cfg(all(target_os = "linux", not(target_env = "ohos"), feature = "dbus"))]
 pub mod bluez;
+pub mod dart;
 mod error;
 #[cfg(any(windows, target_os = "macos"))]
 pub mod hid;

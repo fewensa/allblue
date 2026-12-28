@@ -63,6 +63,7 @@ final class FfiALLBlueChannel
       _finalizer.attach(this, channel.cast<Void>(), detach: this);
     }
     netInfo = tcp ? readNetInfo(channel) : null;
+    initialCustomFlow?.bind(channel);
   }
 
   /// Wraps a newly opened native `allblue_channel_t*` handle.
@@ -391,11 +392,14 @@ final class FfiALLBlueChannel
   Future<void> setCustomFlow(CustomFlowConfig? config) async {
     final ch = _requireOpen();
     final lib = AllblueNativeLibrary.instance;
-    final next = config == null ? null : CustomFlowBridge(config);
+    final next = config == null
+        ? null
+        : CustomFlowBridge(config, loopback: _customHooks != null);
     Pointer<AllblueCustomFlow> flow = nullptr;
     try {
       flow = next?.allocStruct() ?? nullptr;
       lib.checkStatus(lib.bindings.channelSetCustomFlow(ch, flow));
+      next?.bind(ch);
     } catch (_) {
       next?.close();
       rethrow;

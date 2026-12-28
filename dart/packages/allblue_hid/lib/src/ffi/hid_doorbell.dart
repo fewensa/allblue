@@ -9,12 +9,13 @@ import '../hid_info.dart';
 import 'hid_bindings.dart';
 import 'hid_library_loader.dart';
 import 'hid_marshal.dart';
+import 'native_port.dart';
 
 const _initialScratchCap = 4096;
 const _maxScratchCap = 65536;
 
 /// Independent Track A Broadcast-Tee input report stream backed by
-/// `allblue_hid_watcher_open` and a `NativeCallable.listener` doorbell.
+/// `allblue_hid_watcher_open` and a native port doorbell.
 final class HidReportWatcher {
   HidReportWatcher({
     required this.device,
@@ -33,7 +34,7 @@ final class HidReportWatcher {
 
   late final StreamController<HidInputReport> _controller;
   Pointer<AllblueHidWatcher> _watcher = nullptr;
-  NativeCallable<AllblueHidDoorbellNative>? _doorbell;
+  NativePort? _doorbell;
   Pointer<Uint8> _outReportId = nullptr;
   Pointer<Uint8> _scratchBuf = nullptr;
   int _scratchCap = 0;
@@ -48,16 +49,14 @@ final class HidReportWatcher {
       return;
     }
     final lib = AllblueHidNativeLibrary.instance;
-    final doorbell = NativeCallable<AllblueHidDoorbellNative>.listener(
-      _onDoorbell,
-    );
+    final doorbell = NativePort.listen(lib.library, _onDoorbell);
     final outWatcher = calloc<Pointer<AllblueHidWatcher>>();
     try {
       final status = lib.bindings.watcherOpen(
         device,
         queueCapacity,
-        doorbell.nativeFunction,
-        nullptr,
+        doorbell.bell,
+        doorbell.context,
         outWatcher,
       );
       if (status != 0) {
@@ -74,6 +73,7 @@ final class HidReportWatcher {
       }
       _doorbell = doorbell;
       _watcher = outWatcher.value;
+      doorbell.own(_watcher.cast(), 'allblue_hid_watcher_close');
       _outReportId = calloc<Uint8>();
       _scratchCap = _initialScratchCap;
       _scratchBuf = calloc<Uint8>(_scratchCap);
@@ -84,7 +84,7 @@ final class HidReportWatcher {
     }
   }
 
-  void _onDoorbell(Pointer<Void> _) {
+  void _onDoorbell(int _) {
     if (_closed || _drainScheduled) {
       return;
     }
@@ -143,11 +143,7 @@ final class HidReportWatcher {
     _closed = true;
     onDisposed(this);
 
-    final watcher = _watcher;
     _watcher = nullptr;
-    if (watcher != nullptr) {
-      AllblueHidNativeLibrary.instance.bindings.watcherClose(watcher);
-    }
 
     final doorbell = _doorbell;
     _doorbell = null;
@@ -178,7 +174,7 @@ Stream<ALLBlueHidInfo> openHidDiscoveryStream({
   int queueCapacity = 256,
 }) {
   Pointer<AllblueHidDiscoverWatcher> watcher = nullptr;
-  NativeCallable<AllblueHidDoorbellNative>? doorbell;
+  NativePort? doorbell;
   Pointer<Pointer<AllblueHidInfoNative>> outInfo = nullptr;
   var closed = false;
   var drainScheduled = false;
@@ -190,11 +186,7 @@ Stream<ALLBlueHidInfo> openHidDiscoveryStream({
       return;
     }
     closed = true;
-    final w = watcher;
     watcher = nullptr;
-    if (w != nullptr) {
-      AllblueHidNativeLibrary.instance.bindings.discoverWatcherClose(w);
-    }
     final bell = doorbell;
     doorbell = null;
     bell?.close();
@@ -243,7 +235,7 @@ Stream<ALLBlueHidInfo> openHidDiscoveryStream({
     }
   }
 
-  void onDoorbell(Pointer<Void> _) {
+  void onDoorbell(int _) {
     if (closed || drainScheduled) {
       return;
     }
@@ -260,14 +252,13 @@ Stream<ALLBlueHidInfo> openHidDiscoveryStream({
         return;
       }
       final lib = AllblueHidNativeLibrary.instance;
-      final bell =
-          NativeCallable<AllblueHidDoorbellNative>.listener(onDoorbell);
+      final bell = NativePort.listen(lib.library, onDoorbell);
       final outWatcher = calloc<Pointer<AllblueHidDiscoverWatcher>>();
       try {
         final status = lib.bindings.discoverWatcherOpen(
           queueCapacity,
-          bell.nativeFunction,
-          nullptr,
+          bell.bell,
+          bell.context,
           outWatcher,
         );
         if (status != 0) {
@@ -281,6 +272,7 @@ Stream<ALLBlueHidInfo> openHidDiscoveryStream({
         }
         doorbell = bell;
         watcher = outWatcher.value;
+        bell.own(watcher.cast(), 'allblue_hid_discover_watcher_close');
         outInfo = calloc<Pointer<AllblueHidInfoNative>>();
         drain();
       } finally {

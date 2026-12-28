@@ -13,6 +13,7 @@ Future<T> withNativeBle<T>(
   BleEndpoint endpoint,
   NativeEndpointCall<T> call, {
   int? customFlowParseAddress,
+  int? customFlowToken,
 }) async {
   endpoint.validateBleOptions();
   final preferredMtu = endpoint.preferredMtu ?? 0;
@@ -65,7 +66,7 @@ Future<T> withNativeBle<T>(
               Pointer<NativeFunction<AllblueFlowParseNative>>.fromAddress(
             customFlowParseAddress,
           )
-          ..userData = nullptr;
+          ..userData = Pointer.fromAddress(customFlowToken ?? 0);
       }
       Pointer<NativeBleCandidate> rows = nullptr;
       if (candidates.isNotEmpty || delayMs != 0) {

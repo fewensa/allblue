@@ -30,7 +30,12 @@ final class _AccessRequest extends Struct {
 
 final class _AccessResult extends Opaque {}
 
-typedef _Outcome = ({AccessStatus status, String? identity, String? protocol, String? message});
+typedef _Outcome = ({
+  AccessStatus status,
+  String? identity,
+  String? protocol,
+  String? message
+});
 
 Future<AccessResult> nativeAccess(
   AccessRequest request, {
@@ -67,7 +72,9 @@ Future<AccessResult> nativeAccess(
   } on ALLBlueUnsupportedException catch (error) {
     return AccessResult(AccessStatus.unsupported, error.message);
   }
-  if (outcome.status != AccessStatus.ready) return AccessResult(outcome.status, outcome.message);
+  if (outcome.status != AccessStatus.ready) {
+    return AccessResult(outcome.status, outcome.message);
+  }
   return AccessResult.ready(_preparedEndpoint(endpoint, outcome));
 }
 
@@ -79,6 +86,7 @@ Future<_Outcome> _bleAccess(BleEndpoint endpoint, _AccessCall call) async {
       endpoint,
       call.target,
       customFlowParseAddress: flow?.nativeFunction.address,
+      customFlowToken: flow?.token,
     );
   } finally {
     flow?.close();
@@ -112,7 +120,12 @@ final class _AccessCall {
     final symbol =
         interactive ? 'allblue_request_access' : 'allblue_access_status';
     if (!dll.providesSymbol(symbol)) {
-      return (status: AccessStatus.unsupported, identity: null, protocol: null, message: null);
+      return (
+        status: AccessStatus.unsupported,
+        identity: null,
+        protocol: null,
+        message: null
+      );
     }
 
     final status = dll.lookupFunction<Int32 Function(Pointer<_AccessResult>),
@@ -151,11 +164,18 @@ final class _AccessCall {
             : AccessStatus.unknown;
         const messageSymbol = 'allblue_access_result_message';
         final message = dll.providesSymbol(messageSymbol)
-            ? _text(dll.lookupFunction<Pointer<Utf8> Function(Pointer<_AccessResult>),
-                Pointer<Utf8> Function(Pointer<_AccessResult>)>(messageSymbol)(result))
+            ? _text(dll.lookupFunction<
+                Pointer<Utf8> Function(Pointer<_AccessResult>),
+                Pointer<Utf8> Function(
+                    Pointer<_AccessResult>)>(messageSymbol)(result))
             : null;
         if (state != AccessStatus.ready || kind == 0) {
-          return (status: state, identity: null, protocol: null, message: message);
+          return (
+            status: state,
+            identity: null,
+            protocol: null,
+            message: message
+          );
         }
         final endpoint = prepared(result);
         if (endpoint == nullptr ||
@@ -176,7 +196,12 @@ final class _AccessCall {
         final protocol = kind == 2
             ? _text(resolved.cast<AllblueClassicOpenOpts>().ref.mfiProtocol)
             : null;
-        return (status: state, identity: identity, protocol: protocol, message: message);
+        return (
+          status: state,
+          identity: identity,
+          protocol: protocol,
+          message: message
+        );
       } finally {
         free(result);
       }

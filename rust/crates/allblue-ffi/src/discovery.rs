@@ -5,7 +5,6 @@ use crate::{device, transport};
 use allblue_core::{ALLBlueDevice, DeviceWatcher, DiscoveryBackend, DiscoverySink, Error};
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 #[no_mangle]
@@ -225,7 +224,7 @@ pub unsafe extern "C" fn allblue_discover_stop(p: *mut allblue_discoverer_t) {
         });
     }
 }
-pub struct DiscoverWatcher(DeviceWatcher, Arc<AtomicBool>);
+pub struct DiscoverWatcher(DeviceWatcher, Arc<Callbacks>);
 
 #[no_mangle]
 pub unsafe extern "C" fn allblue_discover_watcher_open(
@@ -269,16 +268,16 @@ pub unsafe extern "C" fn allblue_discover_watcher_open_with_access(
         let t = transport::selector(transport)?;
         // SAFETY: the external caller retains this optional handle through startup.
         let control = unsafe { transport::clone_control(control) }?;
-        let (enabled, bell) = doorbell(on_readable, Context(user_data));
+        let (calls, bell) = doorbell(on_readable, Context(user_data));
         let w = DeviceWatcher::open(queue_capacity, bell, |sink| {
             transport::start_with_access_control(t, sink, interactive != 0, &control)
         })
-        .inspect_err(|_| enabled.store(false, Ordering::Release))?;
+        .inspect_err(|_| calls.stop())?;
         // SAFETY: validated storage receives the newly owned handle.
         unsafe {
             output(
                 out_watcher,
-                Box::into_raw(Box::new(DiscoverWatcher(w, enabled))),
+                Box::into_raw(Box::new(DiscoverWatcher(w, calls))),
             )
         }
     })
@@ -308,7 +307,7 @@ pub unsafe extern "C" fn allblue_discover_watcher_close(p: *mut allblue_discover
         guard((), || {
             // SAFETY: caller releases the live handle exactly once after other pull calls.
             unsafe {
-                handle(p)?.1.store(false, Ordering::Release);
+                handle(p)?.1.stop();
                 handle(p)?.0.close();
                 drop(Box::from_raw(p));
             }

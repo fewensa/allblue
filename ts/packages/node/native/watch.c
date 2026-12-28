@@ -25,6 +25,7 @@ typedef struct {
     napi_threadsafe_function notify;
     napi_deferred *flushed;
     bool active;
+    bool hooked;
 } Watch;
 static const napi_type_tag watch_tag = { UINT64_C(0x298709fcb327be15), UINT64_C(0x9d4c7305d426ea95) };
 
@@ -152,7 +153,11 @@ static void drain(Watch *w) {
         w->owner = NULL;
     }
 }
-static void cleanup(void *data) { drain(data); }
+static void cleanup(void *data) {
+    Watch *watch = data;
+    watch->hooked = false;
+    drain(watch);
+}
 static void flushed(napi_env env, void *data, void *hint) {
     (void)hint;
     napi_deferred *promise = data;
@@ -165,7 +170,8 @@ static void flushed(napi_env env, void *data, void *hint) {
 }
 static void finalize(napi_env env, void *data, void *hint) {
     (void)hint;
-    napi_remove_env_cleanup_hook(env, cleanup, data);
+    Watch *watch = data;
+    if (watch->hooked) napi_remove_env_cleanup_hook(env, cleanup, data);
     drain(data);
     free(data);
 }
@@ -225,7 +231,11 @@ napi_value observe(napi_env env, napi_callback_info info) {
         drain(w); free(w); return fail(env, "Cannot retain subscription");
     }
     napi_type_tag_object(env, token, &watch_tag);
-    napi_add_env_cleanup_hook(env, cleanup, w);
+    if (napi_add_env_cleanup_hook(env, cleanup, w) != napi_ok) {
+        drain(w);
+        return fail(env, "Cannot register subscription cleanup");
+    }
+    w->hooked = true;
     return token;
 }
 static Watch *watch_arg(napi_env env, napi_callback_info info) {

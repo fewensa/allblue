@@ -10,23 +10,16 @@ import '../transport.dart';
 import 'bindings.dart';
 import 'device_marshal.dart';
 import 'library_loader.dart';
+import 'native_port.dart';
 import 'port_callbacks.dart';
 
 typedef _Detail = Void Function(Pointer<Void>, Pointer<Void>);
 typedef _Complete = Void Function(Pointer<Void>);
 
-final class _Port extends Struct {
-  @Int64()
-  external int port;
-  external Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>
-      post;
-}
-
 Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
   final controller = StreamController<ALLBlueDevice>();
   ReceivePort? messages;
-  Pointer<_Port> context = nullptr;
-  Pointer<AllblueDiscoverer> scan = nullptr;
+  NativePort? target;
   Future<void>? startup;
   Future<void>? shutdown;
   var stopped = false;
@@ -35,26 +28,17 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
     // Native startup and teardown can both use the Dart callback context.
     final pending = startup;
     if (pending != null) await pending;
-    final handle = scan;
-    scan = nullptr;
-    if (handle != nullptr) {
-      final lib = AllblueNativeLibrary.instance;
-      if (lib.usesOhosHost) {
-        await _stopClassicInIsolate(handle.address);
-      } else {
-        lib.bindings.discoverStop(handle);
-      }
+    if (AllblueNativeLibrary.instance.usesOhosHost) {
+      await target?.closeInWorker();
+    } else {
+      target?.close();
     }
-    if (context != nullptr) {
-      calloc.free(context);
-      context = nullptr;
-    }
+    messages?.close();
+    messages = null;
   }
 
   Future<void> stop() {
     stopped = true;
-    messages?.close();
-    messages = null;
     return shutdown ??= cleanup();
   }
 
@@ -68,9 +52,7 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
   Future<void> startInIsolate(
       int cached, int complete, int post, int context) async {
     try {
-      scan = Pointer.fromAddress(
-        await _startClassicInIsolate(cached, complete, post, context),
-      );
+      await _startClassicInIsolate(cached, complete, post, context);
     } catch (error, stack) {
       failed(error, stack);
     }
@@ -82,6 +64,7 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
       final port = ReceivePort();
       messages = port;
       port.listen((dynamic message) {
+        if (stopped || message == -1) return;
         if (message == null) {
           unawaited(stop());
           unawaited(controller.close());
@@ -99,19 +82,15 @@ Stream<ALLBlueDevice> discoverClassic(ClassicDiscoveryOptions options) {
                 sppUuids: uuids.where(isDeviceUuid).toList(),
                 mfiProtocols: uuids.where((s) => !isDeviceUuid(s)).toList())));
       });
-      context = calloc<_Port>();
-      context.ref
-        ..port = port.sendPort.nativePort
-        ..post = NativeApi.postCObject;
+      target = NativePort(lib.library, port.sendPort);
+      final context = target!.context;
       final cached = options.includeCached ? 1 : 0;
       final complete = completeClassic.address;
       final post = postClassic.address;
       if (lib.usesOhosHost) {
         startup = startInIsolate(cached, complete, post, context.address);
       } else {
-        scan = Pointer.fromAddress(
-          _startClassic(cached, complete, post, context.address),
-        );
+        _startClassic(cached, complete, post, context.address);
       }
     } catch (error, stack) {
       failed(error, stack);
@@ -129,12 +108,6 @@ Future<int> _startClassicInIsolate(
   int context,
 ) =>
     Isolate.run(() => _startClassic(cached, complete, post, context));
-
-Future<void> _stopClassicInIsolate(int address) => Isolate.run(() {
-      AllblueNativeLibrary.instance.bindings.discoverStop(
-        Pointer.fromAddress(address),
-      );
-    });
 
 int _startClassic(int cached, int complete, int post, int context) {
   final lib = AllblueNativeLibrary.instance;
@@ -165,6 +138,8 @@ int _startClassic(int cached, int complete, int post, int context) {
       Pointer.fromAddress(context),
       out,
     ));
+    NativePort.attach(
+        lib.library, context, out.value.cast(), 'allblue_discover_stop');
     return out.value.address;
   });
 }

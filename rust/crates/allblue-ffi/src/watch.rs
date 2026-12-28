@@ -1,8 +1,8 @@
 use crate::abi::*;
 use crate::boundary::*;
+use crate::callback::Callbacks;
 use allblue_core::Watcher;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 #[no_mangle]
@@ -204,7 +204,7 @@ pub unsafe extern "C" fn allblue_channel_unwatch(
 }
 pub struct WatcherHandle {
     watcher: Watcher,
-    enabled: Arc<AtomicBool>,
+    calls: Arc<Callbacks>,
 }
 #[no_mangle]
 pub unsafe extern "C" fn allblue_watcher_open(
@@ -215,14 +215,17 @@ pub unsafe extern "C" fn allblue_watcher_open(
     out_watcher: *mut *mut allblue_watcher_t,
 ) -> allblue_status_t {
     status(|| {
-        let (enabled, cb) = doorbell(on_readable, Context(user_data));
+        let (calls, cb) = doorbell(on_readable, Context(user_data));
         // SAFETY: caller supplies a live channel and writable output slot.
         unsafe {
             output(out_watcher, std::ptr::null_mut())?;
-            let watcher = handle(ch)?.core.open_doorbell_watcher(queue_capacity, cb)?;
+            let watcher = handle(ch)?
+                .core
+                .open_doorbell_watcher(queue_capacity, cb)
+                .inspect_err(|_| calls.stop())?;
             output(
                 out_watcher,
-                Box::into_raw(Box::new(WatcherHandle { watcher, enabled })),
+                Box::into_raw(Box::new(WatcherHandle { watcher, calls })),
             )
         }
     })
@@ -250,7 +253,7 @@ pub unsafe extern "C" fn allblue_watcher_close(p: *mut allblue_watcher_t) {
             // SAFETY: caller releases this live allocation once. Drain before reclaiming storage.
             unsafe {
                 let w = handle(p)?;
-                w.enabled.store(false, Ordering::Release);
+                w.calls.stop();
                 w.watcher.close();
                 drop(Box::from_raw(p));
             }

@@ -1,4 +1,38 @@
 #include <stdint.h>
+#include <stdlib.h>
+#include <dart_native_api.h>
+
+typedef struct {
+    Dart_Port port;
+    bool (*post)(Dart_Port, Dart_CObject *);
+    void *handle;
+    void (*release)(void *);
+} FixturePort;
+
+void *allblue_dart_open(Dart_Port port, bool (*post)(Dart_Port, Dart_CObject *), uintptr_t name) {
+    (void)name;
+    FixturePort *target = calloc(1, sizeof(*target));
+    if (target) {
+        target->port = port;
+        target->post = post;
+    }
+    return target;
+}
+
+void allblue_dart_own(FixturePort *target, void *handle, void (*release)(void *)) {
+    target->handle = handle;
+    target->release = release;
+}
+
+void allblue_dart_close(FixturePort *target) {
+    if (target->release) target->release(target->handle);
+    free(target);
+}
+
+void allblue_dart_bell(FixturePort *target) {
+    Dart_CObject value = {.type = Dart_CObject_kInt64, .value.as_int64 = 1};
+    if (!target->post(target->port, &value)) return;
+}
 
 uint32_t allblue_abi_version(void) { return 1; }
 const char *allblue_version_string(void) { return "bundled core fixture"; }

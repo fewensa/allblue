@@ -51,7 +51,7 @@ void allblue_dart_post_packet(const packet_detail *p, void *context) {
     message.type = Dart_CObject_kArray;
     message.value.as_array.length = 7;
     message.value.as_array.values = fields;
-    target->post(target->port, &message);
+    if (!target->post(target->port, &message)) return;
 }
 
 typedef struct {
@@ -67,7 +67,6 @@ __attribute__((visibility("default"), used))
 #endif
 void allblue_dart_post_submitted(void *context) {
     submission_port *submission = context;
-    submission->fired = 1;
     Dart_CObject event = integer(1);
-    submission->target.post(submission->target.port, &event);
+    submission->fired = submission->target.post(submission->target.port, &event);
 }

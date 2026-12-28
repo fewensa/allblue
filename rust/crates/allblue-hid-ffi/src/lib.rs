@@ -3,6 +3,7 @@ mod abi;
 mod activity;
 mod boundary;
 mod custom;
+mod dart;
 mod device;
 mod discovery;
 mod info;

@@ -13,12 +13,13 @@ import '../transport.dart';
 import 'bindings.dart';
 import 'device_marshal.dart';
 import 'library_loader.dart';
+import 'native_port.dart';
 import 'open_control.dart';
 
 const _watcherScratchCap = 4096;
 
 /// Independent Track A Broadcast-Tee byte stream backed by `allblue_watcher_t`
-/// and a `NativeCallable.listener` doorbell.
+/// and a native port doorbell.
 final class ChannelDataWatcher {
   ChannelDataWatcher({
     required this.channel,
@@ -37,7 +38,7 @@ final class ChannelDataWatcher {
 
   late final StreamController<Uint8List> _controller;
   Pointer<AllblueWatcher> _watcher = nullptr;
-  NativeCallable<AllblueDoorbellNative>? _doorbell;
+  NativePort? _doorbell;
   Pointer<Uint8> _scratchBuf = nullptr;
   Pointer<Size> _outRead = nullptr;
   bool _drainScheduled = false;
@@ -50,16 +51,14 @@ final class ChannelDataWatcher {
       return;
     }
     final lib = AllblueNativeLibrary.instance;
-    final doorbell = NativeCallable<AllblueDoorbellNative>.listener(
-      _onDoorbell,
-    );
+    final doorbell = NativePort.listen(lib.library, _onDoorbell);
     final outWatcher = calloc<Pointer<AllblueWatcher>>();
     try {
       final status = lib.bindings.watcherOpen(
         channel,
         queueCapacity,
-        doorbell.nativeFunction,
-        nullptr,
+        doorbell.bell,
+        doorbell.context,
         outWatcher,
       );
       if (status != 0) {
@@ -73,6 +72,7 @@ final class ChannelDataWatcher {
       }
       _doorbell = doorbell;
       _watcher = outWatcher.value;
+      doorbell.own(_watcher.cast(), 'allblue_watcher_close');
       _scratchBuf = calloc<Uint8>(_watcherScratchCap);
       _outRead = calloc<Size>();
       _drain();
@@ -81,7 +81,7 @@ final class ChannelDataWatcher {
     }
   }
 
-  void _onDoorbell(Pointer<Void> _) {
+  void _onDoorbell(int _) {
     if (_closed || _drainScheduled) {
       return;
     }
@@ -137,11 +137,7 @@ final class ChannelDataWatcher {
     _closed = true;
     onDisposed(this);
 
-    final watcher = _watcher;
     _watcher = nullptr;
-    if (watcher != nullptr) {
-      AllblueNativeLibrary.instance.bindings.watcherClose(watcher);
-    }
 
     final doorbell = _doorbell;
     _doorbell = null;
@@ -163,7 +159,7 @@ final class ChannelDataWatcher {
 }
 
 /// Connection state stream backed by `allblue_channel_watch_state` and a
-/// `NativeCallable.listener` receiving `int32_t state` safely by value.
+/// native port receiving the state by value.
 final class ChannelStateWatcher {
   ChannelStateWatcher({required this.channel, required this.onDisposed}) {
     _controller = StreamController<ConnectionState>(
@@ -176,8 +172,7 @@ final class ChannelStateWatcher {
   final void Function(ChannelStateWatcher watcher) onDisposed;
 
   late final StreamController<ConnectionState> _controller;
-  NativeCallable<AllblueWatchStateNative>? _callable;
-  int? _watchId;
+  NativePort? _callable;
   bool _closed = false;
   bool _terminal = false;
 
@@ -188,13 +183,13 @@ final class ChannelStateWatcher {
       return;
     }
     final lib = AllblueNativeLibrary.instance;
-    final callable = NativeCallable<AllblueWatchStateNative>.listener(_onState);
+    final callable = NativePort.listen(lib.library, _onState);
     final outWatchId = calloc<Uint64>();
     try {
       final status = lib.bindings.channelWatchState(
         channel,
-        callable.nativeFunction,
-        nullptr,
+        lib.library.lookup('allblue_dart_state'),
+        callable.context,
         outWatchId,
       );
       if (status != 0) {
@@ -207,13 +202,13 @@ final class ChannelStateWatcher {
         return;
       }
       _callable = callable;
-      _watchId = outWatchId.value;
+      callable.subscriptions(channel.cast(), outWatchId.value);
     } finally {
       calloc.free(outWatchId);
     }
   }
 
-  void _onState(int rawState, Pointer<Void> _) {
+  void _onState(int rawState) {
     if (_closed || _controller.isClosed) {
       return;
     }
@@ -223,8 +218,7 @@ final class ChannelStateWatcher {
     _controller.add(state);
   }
 
-  void publishDisconnected() =>
-      _onState(ConnectionState.disconnected.code, nullptr);
+  void publishDisconnected() => _onState(ConnectionState.disconnected.code);
 
   /// Unwatches native callback first (draining in-flight calls), then closes.
   Future<void> close() async {
@@ -233,12 +227,6 @@ final class ChannelStateWatcher {
     }
     _closed = true;
     onDisposed(this);
-
-    final watchId = _watchId;
-    _watchId = null;
-    if (watchId != null && channel != nullptr) {
-      AllblueNativeLibrary.instance.bindings.channelUnwatch(channel, watchId);
-    }
 
     final callable = _callable;
     _callable = null;
@@ -251,7 +239,7 @@ final class ChannelStateWatcher {
 }
 
 /// Opens a live discovery [Stream] using `allblue_discover_watcher_open` and a
-/// `NativeCallable.listener` doorbell with Dart-side [filter] evaluation.
+/// native port doorbell with Dart-side [filter] evaluation.
 Stream<ALLBlueDevice> openDiscoveryStream({
   required Transport transport,
   bool interactive = false,
@@ -259,7 +247,7 @@ Stream<ALLBlueDevice> openDiscoveryStream({
   int queueCapacity = 256,
 }) {
   Pointer<AllblueDiscoverWatcher> watcher = nullptr;
-  NativeCallable<AllblueDoorbellNative>? doorbell;
+  NativePort? doorbell;
   Pointer<Pointer<AllblueDeviceNative>> outDevice = nullptr;
   var closed = false;
   var drainScheduled = false;
@@ -276,19 +264,14 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     startupControl?.cancel();
     final pending = startup;
     if (pending != null) await pending;
-    final w = watcher;
     watcher = nullptr;
-    if (w != nullptr) {
-      final lib = AllblueNativeLibrary.instance;
-      if (lib.usesOhosHost) {
-        await _closeDiscoveryInIsolate(w.address);
-      } else {
-        lib.bindings.discoverWatcherClose(w);
-      }
-    }
     final bell = doorbell;
     doorbell = null;
-    bell?.close();
+    if (bell != null && AllblueNativeLibrary.instance.usesOhosHost) {
+      await bell.closeInWorker();
+    } else {
+      bell?.close();
+    }
     if (outDevice != nullptr) {
       calloc.free(outDevice);
       outDevice = nullptr;
@@ -334,7 +317,7 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     }
   }
 
-  void onDoorbell(Pointer<Void> _) {
+  void onDoorbell(int _) {
     if (closed || drainScheduled) {
       return;
     }
@@ -362,6 +345,7 @@ Stream<ALLBlueDevice> openDiscoveryStream({
         queueCapacity,
         control.address,
         bell,
+        doorbell!.context.address,
       );
       watcher = Pointer.fromAddress(address);
       if (!closed) {
@@ -380,10 +364,10 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     onListen: () {
       if (closed) return;
       final lib = AllblueNativeLibrary.instance;
-      final bell = NativeCallable<AllblueDoorbellNative>.listener(onDoorbell);
+      final bell = NativePort.listen(lib.library, onDoorbell);
       doorbell = bell;
       if (interactive || lib.usesOhosHost) {
-        startup = startInIsolate(bell.nativeFunction.address);
+        startup = startInIsolate(bell.bell.address);
         return;
       }
 
@@ -394,13 +378,14 @@ Stream<ALLBlueDevice> openDiscoveryStream({
             lib.bindings.discoverWatcherOpen(
               transport.code,
               queueCapacity,
-              bell.nativeFunction,
-              nullptr,
+              bell.bell,
+              bell.context,
               out,
             ),
           );
           return out.value;
         });
+        bell.own(watcher.cast(), 'allblue_discover_watcher_close');
         outDevice = calloc<Pointer<AllblueDeviceNative>>();
         drain();
       } catch (error, stack) {
@@ -419,6 +404,7 @@ Future<int> _openDiscoveryInIsolate(
   int capacity,
   int control,
   int doorbell,
+  int context,
 ) =>
     Isolate.run(() {
       final lib = AllblueNativeLibrary.instance;
@@ -457,16 +443,12 @@ Future<int> _openDiscoveryInIsolate(
             interactive ? 1 : 0,
             Pointer.fromAddress(control),
             Pointer.fromAddress(doorbell),
-            nullptr,
+            Pointer.fromAddress(context),
             out,
           ),
         );
+        NativePort.attach(
+            dll, context, out.value.cast(), 'allblue_discover_watcher_close');
         return out.value.address;
       });
-    });
-
-Future<void> _closeDiscoveryInIsolate(int address) => Isolate.run(() {
-      AllblueNativeLibrary.instance.bindings.discoverWatcherClose(
-        Pointer.fromAddress(address),
-      );
     });
