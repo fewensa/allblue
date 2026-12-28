@@ -13,8 +13,8 @@ name = "allblue_hid"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-allblue-pal = { version = "0.4.4", path = "../allblue-pal" }
-allblue-hid = { version = "0.4.4", path = "../allblue-hid" }
+allblue-pal = { version = "0.4.5", path = "../allblue-pal" }
+allblue-hid = { version = "0.4.5", path = "../allblue-hid" }
 futures-core = "0.3"
 
 [lints.rust]
@@ -26,4 +26,4 @@ unwrap_used = "deny"
 expect_used = "deny"
 
 [dev-dependencies]
-allblue-pal = { version = "0.4.4", path = "../allblue-pal", features = ["ohos-host"] }
+allblue-pal = { version = "0.4.5", path = "../allblue-pal", features = ["ohos-host"] }

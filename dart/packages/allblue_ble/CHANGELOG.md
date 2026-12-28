@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+
+- Use the updated core to retire native watchers when a Dart isolate exits.
+
 ## 0.4.4
 
 - Keep one CoreBluetooth manager alive per Apple adapter watch.

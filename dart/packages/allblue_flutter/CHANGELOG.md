@@ -1,3 +1,7 @@
+## 0.4.5
+
+- Prevent native callbacks from calling a destroyed Dart isolate after Flutter Hot Restart. Reclaim abandoned subscriptions even when no events arrive.
+
 ## 0.4.4
 
 - Keep one CoreBluetooth manager alive per Apple adapter watch.
