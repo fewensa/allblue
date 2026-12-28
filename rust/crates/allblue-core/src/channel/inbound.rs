@@ -2,6 +2,22 @@ use super::ChannelShared;
 use crate::{ConnectionState, DisconnectReason, Error, ErrorCode, InboundSink};
 use std::sync::Weak;
 
+impl super::Channel {
+    pub fn active_watchers(&self) -> usize {
+        self.shared().hub.active_watchers()
+    }
+
+    pub fn deferred_flow(&self) -> impl Fn(crate::FlowDecision) + Send + Sync + 'static {
+        let shared = std::sync::Arc::downgrade(self.shared());
+        let controller = self.shared().flow.current_controller();
+        move |decision| {
+            if let (Some(shared), Some(controller)) = (shared.upgrade(), &controller) {
+                shared.flow.apply_deferred(controller, decision);
+            }
+        }
+    }
+}
+
 pub(super) struct WeakChannelSink(pub(super) Weak<ChannelShared>);
 
 impl InboundSink for WeakChannelSink {

@@ -46,22 +46,22 @@ dart pub add allblue_core
 
 ## Worker-Isolate & Doorbell FFI Architecture
 
-`allblue_core` eliminates UI-isolate blocking and cross-thread C-callback hazards by combining a dedicated background Worker Isolate with lock-free `NativeCallable` doorbells:
+Blocking I/O runs on worker isolates. Native producers post copied messages through the VM's `NativeApi.postCObject` entry point, not through isolate-owned code. Each registration supplies its own port and VM entry point, so restarting an isolate requires no global API initialization. Rejected posts retire the subscription on a separate thread after native callbacks drain. Idle subscriptions receive a periodic liveness probe.
 
 ```text
   Caller / UI Isolate                       Native Engine (liballblue C11 ABI)
   -------------------                       ----------------------------------
   ALLBlue.open / write / readExact  ------> Worker Isolate (blocking C calls off-UI)
                                                        |
-  ch.watch() (Stream<Uint8List>)    <------ NativeCallable.listener doorbell
+  ch.watch() (Stream<Uint8List>)    <------ Native port doorbell
                                             + allblue_watcher_try_read (Track A queue)
                                                        |
-  ALLBlue.discover()                <------ NativeCallable.listener doorbell
+  ALLBlue.discover()                <------ Native port doorbell
                                             + allblue_discover_watcher_try_next
                                             (cancel -> allblue_discover_watcher_close)
                                                        |
-  CustomFlowConfig.parsePacket      <-----> NativeCallable.blocking on dedicated Isolate
-                                            (synchronous creditDelta & newMtu return)
+  CustomFlowConfig.parsePacket      <-----> Copied hardware frame and deferred reply
+                                            (loopback injection stays synchronous)
 ```
 
 ---

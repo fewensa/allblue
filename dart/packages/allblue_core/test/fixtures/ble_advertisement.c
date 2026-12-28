@@ -61,6 +61,18 @@ struct DiscoverWatcher {
 };
 static struct DiscoverWatcher *active;
 
+void allblue_dart_bell(void *);
+
+int32_t allblue_dart_discovery(int32_t transport, size_t capacity, uint8_t interactive,
+        const struct allblue_open_control_t *control, void *ctx, allblue_discover_watcher_t **out) {
+    (void)transport; (void)capacity; (void)interactive; (void)control;
+    static struct DiscoverWatcher fixture;
+    fixture = (struct DiscoverWatcher){allblue_dart_bell, ctx, 0, 1};
+    active = &fixture;
+    *out = (allblue_discover_watcher_t *)active;
+    return 0;
+}
+
 void allblue_fixture_next_advertisement(void) {
     if (active && active->bell) {
         active->readable = 1;

@@ -11,6 +11,7 @@ import '../net.dart';
 import '../transport.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
+import 'native_port.dart';
 import 'net_open.dart';
 import 'net_structs.dart';
 import 'port_callbacks.dart';
@@ -19,59 +20,47 @@ typedef _Detail = Void Function(Pointer<Void>, Pointer<Void>);
 typedef _Interface = Void Function(Pointer<NativeNetInterface>, Pointer<Void>);
 
 Future<List<NetInterface>> nativeNetInterfaces() => Isolate.run(() {
-  final lib = AllblueNativeLibrary.instance;
-  if (!lib.library.providesSymbol('allblue_net_interfaces')) {
-    throw const ALLBlueUnsupportedException(
-      'Interface enumeration is unavailable',
-    );
-  }
-  final query = lib.library
-      .lookupFunction<
-        Int32 Function(Pointer<NativeFunction<_Interface>>, Pointer<Void>),
-        int Function(Pointer<NativeFunction<_Interface>>, Pointer<Void>)
-      >('allblue_net_interfaces');
-  final rows = <NetInterface>[];
-  String? text(Pointer<Utf8> p) => p == nullptr ? null : p.toDartString();
-  final callback = NativeCallable<_Interface>.isolateLocal((
-    Pointer<NativeNetInterface> p,
-    Pointer<Void> _,
-  ) {
-    final row = p.ref;
-    rows.add(
-      NetInterface(
-        NetworkBinding(
-          interfaceName: text(row.bind.interfaceName),
-          interfaceIndex: row.bind.interfaceIndex == 0
-              ? null
-              : row.bind.interfaceIndex,
-          localIp: text(row.bind.localIp),
-          networkHandle: row.bind.networkHandle == 0
-              ? null
-              : row.bind.networkHandle,
-        ),
-        row.prefixLen,
-        row.kind >= 0 && row.kind < NetInterfaceKind.values.length
-            ? NetInterfaceKind.values[row.kind]
-            : NetInterfaceKind.unknown,
-      ),
-    );
-  });
-  try {
-    lib.checkStatus(query(callback.nativeFunction, nullptr));
-    return rows;
-  } finally {
-    callback.close();
-  }
-});
-
-final class _Port extends Struct {
-  @Int64()
-  external int port;
-  external Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>
-  post;
-  external Pointer<NativeFunction<Pointer<Utf8> Function(Pointer<Void>)>>
-  instanceName;
-}
+      final lib = AllblueNativeLibrary.instance;
+      if (!lib.library.providesSymbol('allblue_net_interfaces')) {
+        throw const ALLBlueUnsupportedException(
+          'Interface enumeration is unavailable',
+        );
+      }
+      final query = lib.library.lookupFunction<
+          Int32 Function(Pointer<NativeFunction<_Interface>>, Pointer<Void>),
+          int Function(Pointer<NativeFunction<_Interface>>,
+              Pointer<Void>)>('allblue_net_interfaces');
+      final rows = <NetInterface>[];
+      String? text(Pointer<Utf8> p) => p == nullptr ? null : p.toDartString();
+      final callback = NativeCallable<_Interface>.isolateLocal((
+        Pointer<NativeNetInterface> p,
+        Pointer<Void> _,
+      ) {
+        final row = p.ref;
+        rows.add(
+          NetInterface(
+            NetworkBinding(
+              interfaceName: text(row.bind.interfaceName),
+              interfaceIndex:
+                  row.bind.interfaceIndex == 0 ? null : row.bind.interfaceIndex,
+              localIp: text(row.bind.localIp),
+              networkHandle:
+                  row.bind.networkHandle == 0 ? null : row.bind.networkHandle,
+            ),
+            row.prefixLen,
+            row.kind >= 0 && row.kind < NetInterfaceKind.values.length
+                ? NetInterfaceKind.values[row.kind]
+                : NetInterfaceKind.unknown,
+          ),
+        );
+      });
+      try {
+        lib.checkStatus(query(callback.nativeFunction, nullptr));
+        return rows;
+      } finally {
+        callback.close();
+      }
+    });
 
 Pointer<NativeNetOptions> _options(
   Arena arena,
@@ -177,26 +166,19 @@ Stream<ALLBlueDevice> discoverNet(
 }) {
   final controller = StreamController<ALLBlueDevice>();
   ReceivePort? messages;
-  Pointer<_Port> context = nullptr;
+  NativePort? target;
   Pointer<AllblueDiscoverer> scan = nullptr;
   void stop() {
-    if (scan != nullptr) {
-      AllblueNativeLibrary.instance.bindings.discoverStop(scan);
-      scan = nullptr;
-    }
+    target?.close();
+    scan = nullptr;
     messages?.close();
-    if (context != nullptr) {
-      calloc.free(context);
-      context = nullptr;
-    }
   }
 
   controller.onListen = () {
     try {
       final lib = AllblueNativeLibrary.instance;
       final deferUdpMatch = options.stopUdpOnFirstMatch && filter != null;
-      final needsScheduling =
-          options.stopUdpOnFirstMatch ||
+      final needsScheduling = options.stopUdpOnFirstMatch ||
           options.udpProbes.any(
             (p) =>
                 p.startAfter != Duration.zero ||
@@ -211,13 +193,13 @@ Stream<ALLBlueDevice> discoverNet(
       final accept = deferUdpMatch
           ? lib.library.lookupFunction<
               Int32 Function(Pointer<AllblueDiscoverer>),
-              int Function(Pointer<AllblueDiscoverer>)
-            >(acceptSymbol)
+              int Function(Pointer<AllblueDiscoverer>)>(acceptSymbol)
           : null;
       final port = ReceivePort();
       messages = port;
       var accepted = false;
       port.listen((dynamic message) {
+        if (message == -1) return;
         if (scan == nullptr) return;
         final fields = message as List<Object?>;
         if (fields[0] case final int status) {
@@ -233,8 +215,7 @@ Stream<ALLBlueDevice> discoverNet(
         try {
           final device = _device(fields);
           final detail = device.detail;
-          final probe =
-              detail is NetDetail &&
+          final probe = detail is NetDetail &&
               detail.protocol == NetProtocol.udp &&
               detail.serviceType == null;
           if ((probe && accepted) ||
@@ -251,20 +232,19 @@ Stream<ALLBlueDevice> discoverNet(
           if (!controller.isClosed) controller.addError(error, stack);
         }
       });
-      context = calloc<_Port>();
-      context.ref
-        ..port = port.sendPort.nativePort
-        ..post = NativeApi.postCObject
-        ..instanceName = lib.library.lookup(
-          'allblue_net_service_instance_name',
-        );
+      target = NativePort(lib.library, port.sendPort,
+          name: lib.library
+              .lookup<Void>(
+                'allblue_net_service_instance_name',
+              )
+              .address);
       using((arena) {
         final out = arena<Pointer<AllblueDiscoverer>>();
         lib.checkStatus(
           _start(
             lib,
             _options(arena, options, deferUdpMatch),
-            context.cast(),
+            target!.context,
             out,
             interactive,
           ),
@@ -288,40 +268,20 @@ int _start(
   Pointer<Pointer<AllblueDiscoverer>> out,
   bool interactive,
 ) {
-  const symbol = 'allblue_discover_net_with_access';
+  const symbol = 'allblue_dart_net';
   final callback = postNet;
-  if (lib.library.providesSymbol(symbol)) {
-    final start = lib.library.lookupFunction<
-        Int32 Function(
-            Pointer<NativeNetOptions>,
-            Uint8,
-            Pointer<Void>,
-            Pointer<NativeFunction<_Detail>>,
-            Pointer<Void>,
-            Pointer<Pointer<AllblueDiscoverer>>),
-        int Function(
-            Pointer<NativeNetOptions>,
-            int,
-            Pointer<Void>,
-            Pointer<NativeFunction<_Detail>>,
-            Pointer<Void>,
-            Pointer<Pointer<AllblueDiscoverer>>)>(symbol);
-    return start(options, interactive ? 1 : 0, nullptr, callback, context, out);
-  }
-  if (interactive) {
-    throw const ALLBlueUnsupportedException(
-        'Configured network access is unavailable');
-  }
   final start = lib.library.lookupFunction<
       Int32 Function(
           Pointer<NativeNetOptions>,
+          Uint8,
           Pointer<NativeFunction<_Detail>>,
           Pointer<Void>,
           Pointer<Pointer<AllblueDiscoverer>>),
       int Function(
           Pointer<NativeNetOptions>,
+          int,
           Pointer<NativeFunction<_Detail>>,
           Pointer<Void>,
-          Pointer<Pointer<AllblueDiscoverer>>)>('allblue_discover_net');
-  return start(options, callback, context, out);
+          Pointer<Pointer<AllblueDiscoverer>>)>(symbol);
+  return start(options, interactive ? 1 : 0, callback, context, out);
 }

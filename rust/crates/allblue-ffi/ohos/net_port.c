@@ -83,8 +83,9 @@ void allblue_dart_post_net(const net_detail *d, void *ctx) {
         message.type = Dart_CObject_kArray;
         message.value.as_array.length = (intptr_t)n;
         message.value.as_array.values = fields;
-        target->post(target->port, &message);
+        if (!target->post(target->port, &message)) goto release;
     }
+release:
     free(fields);
     free(values);
 }
@@ -101,7 +102,7 @@ void allblue_dart_complete_net(int32_t status, const char *diagnostic, void *ctx
     Dart_CObject result = {.type = Dart_CObject_kArray};
     result.value.as_array.length = 2;
     result.value.as_array.values = values;
-    target->post(target->port, &result);
+    if (!target->post(target->port, &result)) return;
 }
 
 typedef struct allblue_device_t {
@@ -145,8 +146,9 @@ void allblue_dart_post_classic(const allblue_device_t *d, void *ctx) {
         Dart_CObject msg = {.type = Dart_CObject_kArray};
         msg.value.as_array.length = (intptr_t)n;
         msg.value.as_array.values = fields;
-        target->post(target->port, &msg);
+        if (!target->post(target->port, &msg)) goto release;
     }
+release:
     free(fields);
     free(values);
 }
@@ -158,5 +160,5 @@ __attribute__((visibility("default"), used))
 void allblue_dart_complete_classic(void *ctx) {
     net_port *target = ctx;
     Dart_CObject msg = {.type = Dart_CObject_kNull};
-    target->post(target->port, &msg);
+    if (!target->post(target->port, &msg)) return;
 }

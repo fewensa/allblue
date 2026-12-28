@@ -3,58 +3,32 @@ import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart';
-
 import '../channel.dart';
 import '../exception.dart';
 import 'bindings.dart';
 import 'library_loader.dart';
+import 'native_port.dart';
 import 'port_callbacks.dart';
-
-typedef _PacketCallback = Void Function(Pointer<Void>, Pointer<Void>);
-
-final class _PacketPort extends Struct {
-  @Int64()
-  external int port;
-  external Pointer<NativeFunction<Int8 Function(Int64, Pointer<Dart_CObject>)>>
-      post;
-}
 
 Stream<ALLBluePacket> openPacketStream(
     Pointer<AllblueChannel> Function() channel, Set<void Function()> active) {
   late StreamController<ALLBluePacket> controller;
   ReceivePort? messages;
-  Pointer<_PacketPort> context = nullptr;
+  NativePort? target;
   Pointer<AllblueChannel> handle = nullptr;
-  int? watchId;
-  int? stateId;
-  NativeCallable<AllblueWatchStateNative>? stateCallback;
   ALLBlueException? terminal;
 
   void stop() {
-    final id = watchId;
-    if (id != null) {
-      AllblueNativeLibrary.instance.bindings.channelUnwatch(handle, id);
-      watchId = null;
-    }
-    if (stateId != null) {
-      AllblueNativeLibrary.instance.bindings.channelUnwatch(handle, stateId!);
-      stateId = null;
-    }
-    stateCallback?.close();
-    stateCallback = null;
+    target?.close();
+    target = null;
     active.remove(stop);
-    if (context != nullptr) {
-      calloc.free(context);
-      context = nullptr;
-    }
     // The unwatch drained native callbacks. Finish after their queued messages.
     messages?.sendPort.send(null);
     messages = null;
   }
 
-  void onState(int state, Pointer<Void> _) {
-    if (state != 3 || watchId == null) return;
+  void onState(int state) {
+    if (state != 3 || target == null) return;
     final lib = AllblueNativeLibrary.instance;
     final status = lib.library.lookupFunction<
         Int32 Function(Pointer<AllblueChannel>),
@@ -75,7 +49,9 @@ Stream<ALLBluePacket> openPacketStream(
     final port = ReceivePort();
     messages = port;
     port.listen((dynamic message) {
-      if (message == null) {
+      if (message is int) {
+        onState(message);
+      } else if (message == null) {
         if (terminal != null) controller.addError(terminal!);
         port.close();
         unawaited(controller.close());
@@ -90,37 +66,16 @@ Stream<ALLBluePacket> openPacketStream(
             source: fields[6] as String?));
       }
     });
-    final out = calloc<Uint64>();
     try {
       final lib = AllblueNativeLibrary.instance;
-      final register = lib.library.lookupFunction<
-          Int32 Function(
-              Pointer<AllblueChannel>,
-              Pointer<NativeFunction<_PacketCallback>>,
-              Pointer<Void>,
-              Pointer<Uint64>),
-          int Function(
-              Pointer<AllblueChannel>,
-              Pointer<NativeFunction<_PacketCallback>>,
-              Pointer<Void>,
-              Pointer<Uint64>)>('allblue_channel_watch_packet_details');
-      context = calloc<_PacketPort>();
-      context.ref
-        ..port = port.sendPort.nativePort
-        ..post = NativeApi.postCObject;
-      lib.checkStatus(register(handle, postPacket, context.cast(), out));
-      watchId = out.value;
+      final lease = NativePort(lib.library, port.sendPort);
+      target = lease;
+      lib.checkStatus(lease.subscriptions(handle.cast(), postPacket.cast()));
       active.add(stop);
-      stateCallback = NativeCallable<AllblueWatchStateNative>.listener(onState);
-      lib.checkStatus(lib.bindings.channelWatchState(
-          handle, stateCallback!.nativeFunction, nullptr, out));
-      stateId = out.value;
-      onState(lib.bindings.channelState(handle), nullptr);
+      onState(lib.bindings.channelState(handle));
     } catch (error, stack) {
       controller.addError(error, stack);
       stop();
-    } finally {
-      calloc.free(out);
     }
   }
 

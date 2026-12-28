@@ -8,6 +8,7 @@ mod boundary;
 mod callback;
 mod channel;
 mod custom;
+mod dart;
 mod device;
 mod discovery;
 mod flow;

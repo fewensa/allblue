@@ -1,36 +1,71 @@
 import 'dart:ffi';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
 import '../write_mode.dart';
 import 'bindings.dart';
+import 'library_loader.dart';
+import 'native_port.dart';
 
 /// Bridges a Dart [CustomFlowConfig] to `allblue_custom_flow_t`.
-///
-/// The [NativeCallable.isolateLocal] callback lives on the caller Isolate while
-/// blocking channel writes execute on the background I/O worker Isolate,
-/// allowing synchronous credit/MTU updates without deadlocking writes.
-///
-/// Call [close] strictly AFTER native replacement (`allblue_channel_set_custom_flow`)
-/// or `allblue_channel_close` has drained all active invocations.
 final class CustomFlowBridge {
-  CustomFlowBridge(this.config) {
-    _callable = NativeCallable<AllblueFlowParseNative>.isolateLocal(
-      _onFlowPacket,
-    );
+  CustomFlowBridge(this.config, {bool loopback = false}) {
+    if (loopback) {
+      _callable =
+          NativeCallable<AllblueFlowParseNative>.isolateLocal(_onFlowPacket);
+      return;
+    }
+    final events = ReceivePort();
+    _events = events;
+    try {
+      final port = NativePort(_library, events.sendPort);
+      _port = port;
+      _token = port.context.address;
+    } catch (_) {
+      close();
+      rethrow;
+    }
   }
 
   final CustomFlowConfig config;
-  late final NativeCallable<AllblueFlowParseNative> _callable;
+  NativeCallable<AllblueFlowParseNative>? _callable;
+  DynamicLibrary get _library => AllblueNativeLibrary.instance.library;
+  ReceivePort? _events;
+  NativePort? _port;
+  int _token = 0;
+  int get token => _token;
   bool _closed = false;
+
+  void bind(Pointer<AllblueChannel> channel) {
+    if (_events == null) return;
+    _library.lookupFunction<Void Function(UintPtr, Pointer<AllblueChannel>),
+        void Function(int, Pointer<AllblueChannel>)>(
+      'allblue_dart_flow_bind',
+    )(_token, channel);
+    final reply = _library.lookupFunction<Void Function(UintPtr, Int32, Int32),
+        void Function(int, int, int)>(
+      'allblue_dart_flow_reply',
+    );
+    _events!.listen((dynamic event) {
+      if (_closed || event is! Uint8List) return;
+      try {
+        final decision = config.parsePacket(event);
+        if (!_closed) reply(_token, decision.creditDelta, decision.newMtu ?? 0);
+      } on Object {
+        return;
+      }
+    });
+  }
 
   /// Function pointer suitable for `allblue_custom_flow_t.parse_fn`.
   Pointer<NativeFunction<AllblueFlowParseNative>> get nativeFunction {
     if (_closed) {
       throw StateError('CustomFlowBridge has already been closed');
     }
-    return _callable.nativeFunction;
+    return _callable?.nativeFunction ??
+        _library.lookup('allblue_dart_flow_post');
   }
 
   /// Allocates and initializes a versioned `allblue_custom_flow_t` struct.
@@ -44,7 +79,7 @@ final class CustomFlowBridge {
       ..initialCredits = config.initialCredits
       ..initialMtu = config.initialMtu
       ..parseFn = nativeFunction
-      ..userData = nullptr;
+      ..userData = Pointer.fromAddress(_token);
     return ptr;
   }
 
@@ -93,6 +128,8 @@ final class CustomFlowBridge {
       return;
     }
     _closed = true;
-    _callable.close();
+    _callable?.close();
+    _port?.close();
+    _events?.close();
   }
 }

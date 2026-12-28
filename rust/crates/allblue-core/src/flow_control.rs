@@ -153,6 +153,26 @@ impl FlowGate {
         drop(old);
     }
 
+    pub(crate) fn current_controller(&self) -> Option<std::sync::Weak<CustomFlowConfig>> {
+        self.lock()
+            .custom
+            .as_ref()
+            .map(|(config, _)| Arc::downgrade(config))
+    }
+
+    pub(crate) fn apply_deferred(
+        &self,
+        controller: &std::sync::Weak<CustomFlowConfig>,
+        decision: FlowDecision,
+    ) {
+        if let Some((current, balance)) = &mut self.lock().custom {
+            if std::ptr::eq(Arc::as_ptr(current), controller.as_ptr()) {
+                balance.apply(decision);
+                self.changed.notify_all();
+            }
+        }
+    }
+
     pub fn on_flow_frame(&self, bytes: &[u8]) {
         let config = {
             let mut inner = self.lock();
@@ -179,12 +199,7 @@ impl FlowGate {
         if let Some(config) = config {
             let decision = config.controller.parse_flow_packet(bytes);
             // A parser may replace itself. Never credit its successor.
-            if let Some((current, balance)) = &mut self.lock().custom {
-                if Arc::ptr_eq(current, &config) {
-                    balance.apply(decision);
-                    self.changed.notify_all();
-                }
-            }
+            self.apply_deferred(&Arc::downgrade(&config), decision);
         }
     }
 

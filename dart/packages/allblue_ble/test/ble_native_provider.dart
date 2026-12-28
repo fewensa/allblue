@@ -1,8 +1,26 @@
+import 'dart:typed_data';
+
 import 'package:allblue_ble/allblue_ble.dart';
 import 'package:allblue_core/allblue_core.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('flow frames arriving during open credit the bound channel', () async {
+    final packets = <Uint8List>[];
+    final channel = await ALLBlue.open(BleEndpoint(
+        deviceId: 'flow',
+        writeMode: WriteMode.customFlow,
+        customFlow: CustomFlowConfig(parsePacket: (frame) {
+          packets.add(frame);
+          return FlowDecision(creditDelta: frame.last);
+        })));
+    addTearDown(channel.close);
+    await channel
+        .write(Uint8List.fromList([7]), mode: WriteMode.customFlow)
+        .timeout(const Duration(seconds: 3));
+    expect(packets.single, [42, 1]);
+  });
+
   test('native adapter watcher maps every state and cancels while waiting',
       () async {
     expect(await ALLBlueBle.adapterState(), BleAdapterState.off);

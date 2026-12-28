@@ -1,12 +1,10 @@
 use crate::abi::*;
+use crate::callback::Callbacks;
 use allblue_core::{Error, ErrorCode, Result, WriteMode};
 use std::cell::RefCell;
 use std::ffi::{c_char, c_void, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::Arc;
 
 thread_local! {
     static LAST_ERROR: RefCell<CString> = RefCell::default();
@@ -172,17 +170,17 @@ type Doorbell = Box<dyn Fn() + Send + Sync>;
 pub(crate) fn doorbell(
     cb: allblue_doorbell_fn,
     ctx: Context,
-) -> (Arc<AtomicBool>, Option<Doorbell>) {
-    let enabled = Arc::new(AtomicBool::new(true));
-    let active = enabled.clone();
+) -> (Arc<Callbacks>, Option<Doorbell>) {
+    let calls = Arc::new(Callbacks::default());
+    let active = calls.clone();
     let bell = cb.map(|f| {
         Box::new(move || {
-            if active.load(Ordering::Acquire) {
+            if let Some(_call) = active.enter() {
                 f(ctx.ptr());
             }
         }) as Doorbell
     });
-    (enabled, bell)
+    (calls, bell)
 }
 
 #[cfg(any(feature = "net", feature = "classic"))]
