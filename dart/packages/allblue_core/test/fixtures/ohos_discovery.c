@@ -10,6 +10,27 @@ static atomic_int stop_entered;
 static atomic_int stop_released;
 static atomic_int completed_stops;
 
+void fixture_own(void *, void *, void (*)(void *));
+void allblue_dart_bell(void *);
+
+static void release_scan(void *handle) { allblue_discover_stop(handle); }
+static void release_queue(void *handle) { allblue_discover_watcher_close(handle); }
+
+int32_t allblue_dart_classic(uint8_t cached, allblue_doorbell_fn complete,
+        allblue_discover_fn callback, void *ctx, allblue_discoverer_t **out) {
+    int32_t result = allblue_discover_classic(cached, complete, NULL, callback, ctx, out);
+    if (!result) fixture_own(ctx, *out, release_scan);
+    return result;
+}
+
+int32_t allblue_dart_discovery(int32_t transport, size_t capacity, uint8_t interactive,
+        const struct allblue_open_control_t *control, void *ctx, allblue_discover_watcher_t **out) {
+    int32_t result = allblue_discover_watcher_open_with_access(transport, capacity, interactive,
+        control, allblue_dart_bell, ctx, out);
+    if (!result) fixture_own(ctx, *out, release_queue);
+    return result;
+}
+
 static int wait_for_release(atomic_int *released) {
     const struct timespec pause = {.tv_nsec = 1000000};
     for (int i = 0; i < 5000 && !atomic_load(released); ++i) {

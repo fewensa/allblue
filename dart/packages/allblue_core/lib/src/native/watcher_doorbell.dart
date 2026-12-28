@@ -39,8 +39,6 @@ final class ChannelDataWatcher {
   late final StreamController<Uint8List> _controller;
   Pointer<AllblueWatcher> _watcher = nullptr;
   NativePort? _doorbell;
-  Pointer<Uint8> _scratchBuf = nullptr;
-  Pointer<Size> _outRead = nullptr;
   bool _drainScheduled = false;
   bool _closed = false;
 
@@ -54,10 +52,13 @@ final class ChannelDataWatcher {
     final doorbell = NativePort.listen(lib.library, _onDoorbell);
     final outWatcher = calloc<Pointer<AllblueWatcher>>();
     try {
-      final status = lib.bindings.watcherOpen(
+      final status = lib.library.lookupFunction<
+          Int32 Function(Pointer<AllblueChannel>, Size, Pointer<Void>,
+              Pointer<Pointer<AllblueWatcher>>),
+          int Function(Pointer<AllblueChannel>, int, Pointer<Void>,
+              Pointer<Pointer<AllblueWatcher>>)>('allblue_dart_watch')(
         channel,
         queueCapacity,
-        doorbell.bell,
         doorbell.context,
         outWatcher,
       );
@@ -72,9 +73,6 @@ final class ChannelDataWatcher {
       }
       _doorbell = doorbell;
       _watcher = outWatcher.value;
-      doorbell.own(_watcher.cast(), 'allblue_watcher_close');
-      _scratchBuf = calloc<Uint8>(_watcherScratchCap);
-      _outRead = calloc<Size>();
       _drain();
     } finally {
       calloc.free(outWatcher);
@@ -92,44 +90,45 @@ final class ChannelDataWatcher {
     });
   }
 
-  void _drain() {
-    if (_closed || _watcher == nullptr) {
-      return;
-    }
-    final bindings = AllblueNativeLibrary.instance.bindings;
-    while (!_closed && _watcher != nullptr) {
-      final status = bindings.watcherTryRead(
-        _watcher,
-        _scratchBuf,
-        _watcherScratchCap,
-        _outRead,
-      );
-      if (status != 0) {
-        final lib = AllblueNativeLibrary.instance;
-        final cause = lib.library.lookupFunction<
-                Int32 Function(Pointer<AllblueChannel>),
-                int Function(Pointer<AllblueChannel>)>(
-            'allblue_channel_terminal_error')(channel);
-        if (cause != 0) {
-          _controller.addError(
-            ALLBlueException.fromStatus(cause, lib.lastErrorMessage()),
-          );
+  void _drain() => using((arena) {
+        if (_closed || _watcher == nullptr) {
+          return;
         }
-        unawaited(close());
-        return;
-      }
-      final count = _outRead.value;
-      if (count == 0) {
-        return;
-      }
-      final chunk = Uint8List.fromList(_scratchBuf.asTypedList(count));
-      if (!_controller.isClosed) {
-        _controller.add(chunk);
-      }
-    }
-  }
+        final bindings = AllblueNativeLibrary.instance.bindings;
+        final scratch = arena<Uint8>(_watcherScratchCap);
+        final outRead = arena<Size>();
+        while (!_closed && _watcher != nullptr) {
+          final status = bindings.watcherTryRead(
+            _watcher,
+            scratch,
+            _watcherScratchCap,
+            outRead,
+          );
+          if (status != 0) {
+            final lib = AllblueNativeLibrary.instance;
+            final cause = lib.library.lookupFunction<
+                    Int32 Function(Pointer<AllblueChannel>),
+                    int Function(Pointer<AllblueChannel>)>(
+                'allblue_channel_terminal_error')(channel);
+            if (cause != 0) {
+              _controller.addError(
+                ALLBlueException.fromStatus(cause, lib.lastErrorMessage()),
+              );
+            }
+            unawaited(close());
+            return;
+          }
+          final count = outRead.value;
+          if (count == 0) {
+            return;
+          }
+          final chunk = Uint8List.fromList(scratch.asTypedList(count));
+          if (!_controller.isClosed) {
+            _controller.add(chunk);
+          }
+        }
+      });
 
-  /// Releases native watcher first (draining doorbells), then closes callable.
   Future<void> close() async {
     if (_closed) {
       return;
@@ -142,15 +141,6 @@ final class ChannelDataWatcher {
     final doorbell = _doorbell;
     _doorbell = null;
     doorbell?.close();
-
-    if (_scratchBuf != nullptr) {
-      calloc.free(_scratchBuf);
-      _scratchBuf = nullptr;
-    }
-    if (_outRead != nullptr) {
-      calloc.free(_outRead);
-      _outRead = nullptr;
-    }
 
     if (!_controller.isClosed) {
       await _controller.close();
@@ -184,28 +174,17 @@ final class ChannelStateWatcher {
     }
     final lib = AllblueNativeLibrary.instance;
     final callable = NativePort.listen(lib.library, _onState);
-    final outWatchId = calloc<Uint64>();
-    try {
-      final status = lib.bindings.channelWatchState(
-        channel,
-        lib.library.lookup('allblue_dart_state'),
-        callable.context,
-        outWatchId,
-      );
-      if (status != 0) {
-        callable.close();
-        final err = ALLBlueException.fromStatus(status, lib.lastErrorMessage());
-        _closed = true;
-        onDisposed(this);
-        _controller.addError(err);
-        unawaited(_controller.close());
-        return;
-      }
-      _callable = callable;
-      callable.subscriptions(channel.cast(), outWatchId.value);
-    } finally {
-      calloc.free(outWatchId);
+    final status = callable.subscriptions(channel.cast());
+    if (status != 0) {
+      callable.close();
+      final err = ALLBlueException.fromStatus(status, lib.lastErrorMessage());
+      _closed = true;
+      onDisposed(this);
+      _controller.addError(err);
+      unawaited(_controller.close());
+      return;
     }
+    _callable = callable;
   }
 
   void _onState(int rawState) {
@@ -248,7 +227,6 @@ Stream<ALLBlueDevice> openDiscoveryStream({
 }) {
   Pointer<AllblueDiscoverWatcher> watcher = nullptr;
   NativePort? doorbell;
-  Pointer<Pointer<AllblueDeviceNative>> outDevice = nullptr;
   var closed = false;
   var drainScheduled = false;
   NativeOpenControl? startupControl;
@@ -272,50 +250,48 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     } else {
       bell?.close();
     }
-    if (outDevice != nullptr) {
-      calloc.free(outDevice);
-      outDevice = nullptr;
-    }
     if (!controller.isClosed) {
       await controller.close();
     }
   }
 
-  void drain() {
-    if (closed || watcher == nullptr) {
-      return;
-    }
-    final lib = AllblueNativeLibrary.instance;
-    while (!closed && watcher != nullptr) {
-      outDevice.value = nullptr;
-      final status = lib.bindings.discoverWatcherTryNext(watcher, outDevice);
-      if (status != 0) {
-        if (!controller.isClosed) {
-          controller.addError(
-            ALLBlueException.fromStatus(status, lib.lastErrorMessage()),
-          );
+  void drain() => using((arena) {
+        final outDevice = arena<Pointer<AllblueDeviceNative>>();
+        if (closed || watcher == nullptr) {
+          return;
         }
-        unawaited(cleanup());
-        return;
-      }
-      final devPtr = outDevice.value;
-      if (devPtr == nullptr) {
-        return;
-      }
-      final ALLBlueDevice device;
-      try {
-        device = marshalNativeDevice(devPtr);
-      } finally {
-        lib.bindings.devicesFree(devPtr, 1);
-      }
-      if (closed || controller.isClosed) {
-        return;
-      }
-      if (filter == null || filter(device)) {
-        controller.add(device);
-      }
-    }
-  }
+        final lib = AllblueNativeLibrary.instance;
+        while (!closed && watcher != nullptr) {
+          outDevice.value = nullptr;
+          final status =
+              lib.bindings.discoverWatcherTryNext(watcher, outDevice);
+          if (status != 0) {
+            if (!controller.isClosed) {
+              controller.addError(
+                ALLBlueException.fromStatus(status, lib.lastErrorMessage()),
+              );
+            }
+            unawaited(cleanup());
+            return;
+          }
+          final devPtr = outDevice.value;
+          if (devPtr == nullptr) {
+            return;
+          }
+          final ALLBlueDevice device;
+          try {
+            device = marshalNativeDevice(devPtr);
+          } finally {
+            lib.bindings.devicesFree(devPtr, 1);
+          }
+          if (closed || controller.isClosed) {
+            return;
+          }
+          if (filter == null || filter(device)) {
+            controller.add(device);
+          }
+        }
+      });
 
   void onDoorbell(int _) {
     if (closed || drainScheduled) {
@@ -334,7 +310,7 @@ Stream<ALLBlueDevice> openDiscoveryStream({
     unawaited(cleanup());
   }
 
-  Future<void> startInIsolate(int bell) async {
+  Future<void> startInIsolate() async {
     NativeOpenControl? control;
     try {
       control = NativeOpenControl.create();
@@ -344,12 +320,10 @@ Stream<ALLBlueDevice> openDiscoveryStream({
         transport.code,
         queueCapacity,
         control.address,
-        bell,
         doorbell!.context.address,
       );
       watcher = Pointer.fromAddress(address);
       if (!closed) {
-        outDevice = calloc<Pointer<AllblueDeviceNative>>();
         drain();
       }
     } catch (error, stack) {
@@ -367,26 +341,13 @@ Stream<ALLBlueDevice> openDiscoveryStream({
       final bell = NativePort.listen(lib.library, onDoorbell);
       doorbell = bell;
       if (interactive || lib.usesOhosHost) {
-        startup = startInIsolate(bell.bell.address);
+        startup = startInIsolate();
         return;
       }
 
       try {
-        watcher = using((arena) {
-          final out = arena<Pointer<AllblueDiscoverWatcher>>();
-          lib.checkStatus(
-            lib.bindings.discoverWatcherOpen(
-              transport.code,
-              queueCapacity,
-              bell.bell,
-              bell.context,
-              out,
-            ),
-          );
-          return out.value;
-        });
-        bell.own(watcher.cast(), 'allblue_discover_watcher_close');
-        outDevice = calloc<Pointer<AllblueDeviceNative>>();
+        watcher = Pointer.fromAddress(_openDiscovery(
+            false, transport.code, queueCapacity, 0, bell.context.address));
         drain();
       } catch (error, stack) {
         failed(error, stack);
@@ -403,52 +364,50 @@ Future<int> _openDiscoveryInIsolate(
   int transport,
   int capacity,
   int control,
-  int doorbell,
   int context,
 ) =>
-    Isolate.run(() {
-      final lib = AllblueNativeLibrary.instance;
-      final dll = lib.library;
-      const symbol = 'allblue_discover_watcher_open_with_access';
-      if (!dll.providesSymbol(symbol)) {
-        throw const ALLBlueUnsupportedException(
-          'Native discovery with access options is unavailable',
-        );
-      }
-      final open = dll.lookupFunction<
-          Int32 Function(
-            Int32,
-            Size,
-            Uint8,
-            Pointer<Void>,
-            Pointer<NativeFunction<AllblueDoorbellNative>>,
-            Pointer<Void>,
-            Pointer<Pointer<AllblueDiscoverWatcher>>,
-          ),
-          int Function(
-            int,
-            int,
-            int,
-            Pointer<Void>,
-            Pointer<NativeFunction<AllblueDoorbellNative>>,
-            Pointer<Void>,
-            Pointer<Pointer<AllblueDiscoverWatcher>>,
-          )>(symbol);
-      return using((arena) {
-        final out = arena<Pointer<AllblueDiscoverWatcher>>();
-        lib.checkStatus(
-          open(
-            transport,
-            capacity,
-            interactive ? 1 : 0,
-            Pointer.fromAddress(control),
-            Pointer.fromAddress(doorbell),
-            Pointer.fromAddress(context),
-            out,
-          ),
-        );
-        NativePort.attach(
-            dll, context, out.value.cast(), 'allblue_discover_watcher_close');
-        return out.value.address;
-      });
-    });
+    Isolate.run(() =>
+        _openDiscovery(interactive, transport, capacity, control, context));
+
+int _openDiscovery(
+    bool interactive, int transport, int capacity, int control, int context) {
+  final lib = AllblueNativeLibrary.instance;
+  final dll = lib.library;
+  const symbol = 'allblue_dart_discovery';
+  if (!dll.providesSymbol(symbol)) {
+    throw const ALLBlueUnsupportedException(
+      'Native discovery with access options is unavailable',
+    );
+  }
+  final open = dll.lookupFunction<
+      Int32 Function(
+        Int32,
+        Size,
+        Uint8,
+        Pointer<Void>,
+        Pointer<Void>,
+        Pointer<Pointer<AllblueDiscoverWatcher>>,
+      ),
+      int Function(
+        int,
+        int,
+        int,
+        Pointer<Void>,
+        Pointer<Void>,
+        Pointer<Pointer<AllblueDiscoverWatcher>>,
+      )>(symbol);
+  return using((arena) {
+    final out = arena<Pointer<AllblueDiscoverWatcher>>();
+    lib.checkStatus(
+      open(
+        transport,
+        capacity,
+        interactive ? 1 : 0,
+        Pointer.fromAddress(control),
+        Pointer.fromAddress(context),
+        out,
+      ),
+    );
+    return out.value.address;
+  });
+}

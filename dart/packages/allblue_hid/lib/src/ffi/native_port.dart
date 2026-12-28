@@ -34,16 +34,6 @@ final class NativePort {
   Pointer<NativeFunction<Void Function(Pointer<Void>)>> get bell =>
       library.lookup('allblue_hid_dart_bell');
 
-  void own(Pointer<Void> handle, String release) {
-    library.lookupFunction<
-        Void Function(
-            Pointer<Void>, Pointer<Void>, Pointer<NativeFunction<_Release>>),
-        void Function(
-            Pointer<Void>, Pointer<Void>, Pointer<NativeFunction<_Release>>)>(
-      'allblue_hid_dart_own',
-    )(context, handle, library.lookup(release));
-  }
-
   void close() {
     if (context == nullptr) return;
     library.lookupFunction<_Release, void Function(Pointer<Void>)>(

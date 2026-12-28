@@ -10,7 +10,6 @@ import 'library_loader.dart';
 import 'native_port.dart';
 
 /// Bridges a Dart [CustomFlowConfig] to `allblue_custom_flow_t`.
-///
 final class CustomFlowBridge {
   CustomFlowBridge(this.config, {bool loopback = false}) {
     if (loopback) {
@@ -23,10 +22,7 @@ final class CustomFlowBridge {
     try {
       final port = NativePort(_library, events.sendPort);
       _port = port;
-      _token = _library.lookupFunction<UintPtr Function(Pointer<Void>),
-          int Function(Pointer<Void>)>(
-        'allblue_dart_flow_open',
-      )(port.context);
+      _token = port.context.address;
     } catch (_) {
       close();
       rethrow;

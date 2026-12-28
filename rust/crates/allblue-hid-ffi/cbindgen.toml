@@ -50,4 +50,4 @@ enum {
 "InputSink" = "allblue_hid_input_sink"
 
 [export]
-exclude = ["allblue_ohos_register_host"]
+exclude = ["allblue_ohos_register_host", "allblue_hid_dart_watch", "allblue_hid_dart_discovery"]

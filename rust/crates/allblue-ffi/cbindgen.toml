@@ -171,7 +171,8 @@ args = "horizontal"
 [export]
 exclude = [
     "allblue_ohos_register_host",
-    "allblue_dart_flow_open", "allblue_dart_flow_bind", "allblue_dart_flow_post",
-    "allblue_dart_flow_reply", "allblue_dart_watch_count", "allblue_dart_state",
+    "allblue_dart_watch", "allblue_dart_flow_bind", "allblue_dart_flow_post",
+    "allblue_dart_flow_reply", "allblue_dart_watch_count", "allblue_dart_discovery",
+    "allblue_dart_net", "allblue_dart_classic",
     "allblue_dart_subscriptions",
 ]

@@ -62,10 +62,10 @@ else:
     apple = "-D__APPLE__=1" if family == "apple" else "-U__APPLE__"
     text = subprocess.check_output(["cc", "-E", "-P", "-x", "c", apple, header], text=True)
     names = set(re.findall(r"\b(" + stem + r"_[a-zA-Z0-9_]+)\s*\((?!\s*\*)", text))
-    names.update(f"{stem}_dart_{op}" for op in ("open", "close", "bell", "own"))
+    names.update(f"{stem}_dart_{op}" for op in ("open", "close", "bell", "watch", "discovery"))
     if stem == "allblue":
         names.update(f"allblue_dart_{op}" for op in (
-            "state", "subscriptions", "watch_count", "flow_open", "flow_bind", "flow_post", "flow_reply"))
+            "classic", "net", "subscriptions", "watch_count", "flow_bind", "flow_post", "flow_reply"))
 if not names or any(not re.fullmatch(stem + r"_\w+", name, re.ASCII) for name in names):
     sys.exit("Empty or invalid public symbol list")
 for name in sorted(names):

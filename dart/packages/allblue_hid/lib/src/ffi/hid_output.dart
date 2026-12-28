@@ -54,6 +54,7 @@ Future<HidWriteReport> reportOutput(
   final drained = Completer<void>();
   final port = onSubmitted == null ? null : ReceivePort();
   port?.listen((dynamic marker) {
+    if (marker == -1) return;
     if (marker == 1) {
       Zone.current.runGuarded(onSubmitted!);
     } else {

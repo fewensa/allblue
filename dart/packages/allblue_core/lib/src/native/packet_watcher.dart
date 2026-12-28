@@ -3,8 +3,6 @@ import 'dart:ffi';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:ffi/ffi.dart';
-
 import '../channel.dart';
 import '../exception.dart';
 import 'bindings.dart';
@@ -12,19 +10,15 @@ import 'library_loader.dart';
 import 'native_port.dart';
 import 'port_callbacks.dart';
 
-typedef _PacketCallback = Void Function(Pointer<Void>, Pointer<Void>);
-
 Stream<ALLBluePacket> openPacketStream(
     Pointer<AllblueChannel> Function() channel, Set<void Function()> active) {
   late StreamController<ALLBluePacket> controller;
   ReceivePort? messages;
   NativePort? target;
   Pointer<AllblueChannel> handle = nullptr;
-  int? watchId;
   ALLBlueException? terminal;
 
   void stop() {
-    watchId = null;
     target?.close();
     target = null;
     active.remove(stop);
@@ -34,7 +28,7 @@ Stream<ALLBluePacket> openPacketStream(
   }
 
   void onState(int state) {
-    if (state != 3 || watchId == null) return;
+    if (state != 3 || target == null) return;
     final lib = AllblueNativeLibrary.instance;
     final status = lib.library.lookupFunction<
         Int32 Function(Pointer<AllblueChannel>),
@@ -72,41 +66,16 @@ Stream<ALLBluePacket> openPacketStream(
             source: fields[6] as String?));
       }
     });
-    final out = calloc<Uint64>();
     try {
       final lib = AllblueNativeLibrary.instance;
-      final register = lib.library.lookupFunction<
-          Int32 Function(
-              Pointer<AllblueChannel>,
-              Pointer<NativeFunction<_PacketCallback>>,
-              Pointer<Void>,
-              Pointer<Uint64>),
-          int Function(
-              Pointer<AllblueChannel>,
-              Pointer<NativeFunction<_PacketCallback>>,
-              Pointer<Void>,
-              Pointer<Uint64>)>('allblue_channel_watch_packet_details');
       final lease = NativePort(lib.library, port.sendPort);
       target = lease;
-      final state = lib.library.lookup<NativeFunction<AllblueWatchStateNative>>(
-          'allblue_dart_state');
-      lib.checkStatus(register(handle, postPacket, lease.context, out));
-      watchId = out.value;
+      lib.checkStatus(lease.subscriptions(handle.cast(), postPacket.cast()));
       active.add(stop);
-      try {
-        lib.checkStatus(
-            lib.bindings.channelWatchState(handle, state, lease.context, out));
-      } catch (_) {
-        lib.bindings.channelUnwatch(handle, watchId!);
-        rethrow;
-      }
-      lease.subscriptions(handle.cast(), out.value, watchId!);
       onState(lib.bindings.channelState(handle));
     } catch (error, stack) {
       controller.addError(error, stack);
       stop();
-    } finally {
-      calloc.free(out);
     }
   }
 

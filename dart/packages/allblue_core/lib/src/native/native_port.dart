@@ -32,23 +32,6 @@ final class NativePort {
   final DynamicLibrary library;
   late Pointer<Void> context;
   ReceivePort? _events;
-  Pointer<NativeFunction<Void Function(Pointer<Void>)>> get bell =>
-      library.lookup('allblue_dart_bell');
-
-  void own(Pointer<Void> handle, String release) {
-    attach(library, context.address, handle, release);
-  }
-
-  static void attach(DynamicLibrary library, int address, Pointer<Void> handle,
-      String release) {
-    library.lookupFunction<
-        Void Function(
-            Pointer<Void>, Pointer<Void>, Pointer<NativeFunction<_Release>>),
-        void Function(
-            Pointer<Void>, Pointer<Void>, Pointer<NativeFunction<_Release>>)>(
-      'allblue_dart_own',
-    )(Pointer.fromAddress(address), handle, library.lookup(release));
-  }
 
   Future<void> closeInWorker() async {
     final address = context.address;
@@ -74,11 +57,11 @@ final class NativePort {
     _events?.close();
   }
 
-  void subscriptions(Pointer<Void> channel, int state, [int packets = 0]) {
-    library.lookupFunction<
-        Void Function(Pointer<Void>, Pointer<Void>, Uint64, Uint64),
-        void Function(Pointer<Void>, Pointer<Void>, int, int)>(
+  int subscriptions(Pointer<Void> channel, [Pointer<Void>? packets]) {
+    return library.lookupFunction<
+        Int32 Function(Pointer<Void>, Pointer<Void>, Pointer<Void>),
+        int Function(Pointer<Void>, Pointer<Void>, Pointer<Void>)>(
       'allblue_dart_subscriptions',
-    )(context, channel, state, packets);
+    )(context, channel, packets ?? nullptr);
   }
 }

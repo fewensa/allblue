@@ -33,6 +33,14 @@ void _watch((int, SendPort) args) {
   });
 }
 
+void _register((int, SendPort) args) {
+  final handle = Pointer<AllblueChannel>.fromAddress(args.$1);
+  for (var attempt = 0; attempt < 16; attempt++) {
+    openPacketStream(() => handle, {}).listen((_) {});
+    if (attempt == 0) args.$2.send(true);
+  }
+}
+
 void main() {
   test('killed isolates release live packet, state and byte subscriptions',
       () async {
@@ -53,14 +61,19 @@ void main() {
     final producer = Timer.periodic(
         const Duration(milliseconds: 2), (_) => socket.add([1, 2, 3]));
     addTearDown(producer.cancel);
-    for (var restart = 0; restart < 4; restart++) {
+    for (var restart = 0; restart < 8; restart++) {
       final ready = ReceivePort();
       final exited = ReceivePort();
-      final isolate = await Isolate.spawn(_watch, (address, ready.sendPort),
+      final isolate = await Isolate.spawn(
+          restart < 4 ? _watch : _register, (address, ready.sendPort),
           onExit: exited.sendPort, onError: ready.sendPort);
       try {
         expect(await ready.first.timeout(const Duration(seconds: 4)), true);
-        expect(count(handle), 4);
+        if (restart < 4) {
+          expect(count(handle), 4);
+        } else {
+          expect(count(handle), greaterThanOrEqualTo(2));
+        }
       } finally {
         isolate.kill(priority: Isolate.immediate);
         await exited.first.timeout(const Duration(seconds: 4));

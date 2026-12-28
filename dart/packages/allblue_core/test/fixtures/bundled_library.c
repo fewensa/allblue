@@ -19,7 +19,8 @@ void *allblue_dart_open(Dart_Port port, bool (*post)(Dart_Port, Dart_CObject *),
     return target;
 }
 
-void allblue_dart_own(FixturePort *target, void *handle, void (*release)(void *)) {
+void fixture_own(void *context, void *handle, void (*release)(void *)) {
+    FixturePort *target = context;
     target->handle = handle;
     target->release = release;
 }
@@ -29,7 +30,8 @@ void allblue_dart_close(FixturePort *target) {
     free(target);
 }
 
-void allblue_dart_bell(FixturePort *target) {
+void allblue_dart_bell(void *context) {
+    FixturePort *target = context;
     Dart_CObject value = {.type = Dart_CObject_kInt64, .value.as_int64 = 1};
     if (!target->post(target->port, &value)) return;
 }

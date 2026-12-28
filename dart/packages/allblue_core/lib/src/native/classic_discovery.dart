@@ -115,7 +115,6 @@ int _startClassic(int cached, int complete, int post, int context) {
       Int32 Function(
         Uint8,
         Pointer<NativeFunction<_Complete>>,
-        Pointer<Void>,
         Pointer<NativeFunction<_Detail>>,
         Pointer<Void>,
         Pointer<Pointer<AllblueDiscoverer>>,
@@ -123,23 +122,19 @@ int _startClassic(int cached, int complete, int post, int context) {
       int Function(
         int,
         Pointer<NativeFunction<_Complete>>,
-        Pointer<Void>,
         Pointer<NativeFunction<_Detail>>,
         Pointer<Void>,
         Pointer<Pointer<AllblueDiscoverer>>,
-      )>('allblue_discover_classic');
+      )>('allblue_dart_classic');
   return using((arena) {
     final out = arena<Pointer<AllblueDiscoverer>>();
     lib.checkStatus(start(
       cached,
       Pointer.fromAddress(complete),
-      nullptr,
       Pointer.fromAddress(post),
       Pointer.fromAddress(context),
       out,
     ));
-    NativePort.attach(
-        lib.library, context, out.value.cast(), 'allblue_discover_stop');
     return out.value.address;
   });
 }
