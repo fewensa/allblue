@@ -93,6 +93,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _states = ch.watch_state();
     ch.write(&[0xa5], WriteMode::Default)?;
     assert_eq!(watched.next().as_deref(), Some(&[0xa5][..]));
+    let mut marker = [0];
+    ch.read_exact(&mut marker, limit)?;
+    assert_eq!(marker, [0xa5]);
     ch.clear_read_buffer()?;
     assert_eq!(ch.try_read(&mut [0])?, 0);
     let data: Vec<u8> = (0..=255).collect();

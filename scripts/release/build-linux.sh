@@ -12,7 +12,7 @@ build_target() {
   local rustflags=${RUSTFLAGS:-}
   if [[ $triple == x86_64-unknown-linux-gnu ]]; then
     # Match the native GNU build: resolve unwinding through the system libgcc ABI.
-    rustflags+=" -Clink-arg=$(gcc -print-file-name=libgcc_s.so.1)"
+    rustflags+=" -Clink-arg=$(gcc -print-file-name=libgcc_s.so.1) -Clink-arg=-Wl,--hash-style=gnu"
   fi
   RUSTFLAGS="$rustflags" scripts/build-slim-ffi.sh "${triple}.2.17" allblue-ffi allblue-hid-ffi
   local out="rust/target/${triple}/release-ffi"
